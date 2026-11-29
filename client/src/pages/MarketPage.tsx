@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AtSign, Briefcase, Coins, Crown, Store, Tag, XCircle, ShoppingBag, Info, Gem, Box } from "lucide-react";
+import { AtSign, Briefcase, DollarSign, Crown, Store, Tag, XCircle, ShoppingBag, Info, Gem, Box } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,8 @@ import { FragmentCard } from "@/components/rewards/FragmentCard";
 import { ALL_FRAGMENTS, getFragment, CASES, MARKET_FEE_PERCENT, MIN_LISTING_PRICE, MAX_LISTING_PRICE, sellerReceives, type FragmentDef } from "@shared/fragments";
 import { cn } from "@/lib/utils";
 import { formatUsdAmount } from "@shared/wallet";
+import { levelForXp } from "@shared/xp";
+import { SELL_UNLOCK_LEVEL } from "@shared/market-gate";
 
 export default function MarketPage() {
   const { t } = useLanguage();
@@ -44,6 +46,12 @@ export default function MarketPage() {
     () => ALL_FRAGMENTS.filter((f) => (inventory?.[f.id] || 0) >= 1),
     [inventory],
   );
+
+  // P80 §5 — the trader level drives the seller gate (server re-validates;
+  // a tampered client just sees the same refusal from the API). xp rides the
+  // economy row but is not typed on the client Economy interface.
+  const sellLevel = levelForXp(Number((economy as any)?.xp) || 0);
+  const sellLocked = sellLevel < SELL_UNLOCK_LEVEL;
 
   // owned cases of every kind: the two built-ins + the owner's custom cases
   const ownedCases: { caseId: string; name: string; count: number; isGold: boolean; def?: CustomCaseDef }[] = useMemo(() => {
@@ -166,7 +174,7 @@ export default function MarketPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
-            <Coins className="h-4 w-4" /> {formatUsdAmount(coins)}
+            <DollarSign className="h-4 w-4" /> {formatUsdAmount(coins)}
           </Badge>
           <span className="text-xs text-muted-foreground">USD account balance</span>
         </div>
@@ -331,7 +339,13 @@ export default function MarketPage() {
               <CardTitle className="flex items-center gap-2 text-lg"><Tag className="h-5 w-5 text-primary" />{t("sellTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {ownedSellable.length === 0 && ownedCases.length === 0 ? (
+              {/* P80 §5 — selling unlocks at Level 5 (server-enforced too);
+                  buying stays open to every level */}
+              {sellLocked ? (
+                <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[12px] font-medium leading-snug text-amber-300">
+                  {t("sellLockedLevel5").replace("{level}", String(sellLevel))}
+                </p>
+              ) : ownedSellable.length === 0 && ownedCases.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("nothingToSell")}</p>
               ) : (
                 <>
@@ -524,7 +538,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
         disabled={insufficient || buyMutation.isPending}
         onClick={() => buyMutation.mutate({ listingId: listing.id, quantity: qty })}
       >
-        {insufficient ? t("insufficientCoins") : <><Coins className="mr-1.5 h-4 w-4" />{t("buyButton")}{avail > 1 ? ` (${qty})` : ""}</>}
+        {insufficient ? t("insufficientCoins") : <><DollarSign className="mr-1.5 h-4 w-4" />{t("buyButton")}{avail > 1 ? ` (${qty})` : ""}</>}
       </Button>
     </div>
   );

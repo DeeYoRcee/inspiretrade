@@ -1,17 +1,12 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
-var admin = adminNamespace.default ?? adminNamespace;
-var HttpError = class extends Error {
-  constructor(status, code, message) {
-    super(message || code);
-    this.status = status;
-    this.code = code;
-  }
-};
-var app = null;
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -119,8 +114,24 @@ function firestore() {
   ensureApp();
   return admin.firestore();
 }
+var admin, HttpError, app;
+var init_firebase = __esm({
+  "api/_src/lib/firebase.ts"() {
+    "use strict";
+    admin = adminNamespace.default ?? adminNamespace;
+    HttpError = class extends Error {
+      constructor(status, code, message) {
+        super(message || code);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    app = null;
+  }
+});
 
 // api/_src/admin/gift.ts
+init_firebase();
 var gift_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
@@ -185,6 +196,7 @@ function safeParse(raw) {
 }
 
 // api/_src/admin/grant-vip.ts
+init_firebase();
 var grant_vip_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
@@ -238,6 +250,7 @@ function safeParse2(raw) {
 }
 
 // api/_src/admin/withdrawals.ts
+init_firebase();
 var withdrawals_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -295,6 +308,7 @@ function safeParse3(raw) {
 }
 
 // api/_src/admin/deposits.ts
+init_firebase();
 var deposits_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -352,6 +366,7 @@ function safeParse4(raw) {
 }
 
 // api/_src/admin/chat-delete.ts
+init_firebase();
 var chat_delete_default = handle(async (req, res) => {
   assertPost(req);
   await requireAdmin(req);
@@ -372,6 +387,7 @@ function safeParse5(raw) {
 }
 
 // api/_src/admin/chat-send.ts
+init_firebase();
 var chat_send_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
@@ -411,6 +427,7 @@ function safeParse6(raw) {
 }
 
 // api/_src/admin/support.ts
+init_firebase();
 var support_default = handle(async (req, res) => {
   assertPost(req);
   await requireAdmin(req);
@@ -472,6 +489,7 @@ function safeParse7(raw) {
 }
 
 // api/_src/admin/set-username.ts
+init_firebase();
 var USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 var set_username_default = handle(async (req, res) => {
   assertPost(req);
@@ -524,6 +542,7 @@ function safeParse8(raw) {
 }
 
 // api/_src/admin/media.ts
+init_firebase();
 import { createHash } from "crypto";
 
 // api/_src/lib/vip.ts
@@ -597,6 +616,8 @@ async function mediaGet(req, res) {
 }
 
 // api/_src/admin/publish-profile.ts
+init_firebase();
+init_firebase();
 var USERNAME_RE2 = /^[a-zA-Z0-9_]{3,20}$/;
 function safeParse10(raw) {
   try {
@@ -642,6 +663,7 @@ var publish_profile_default = handle(async (req, res) => {
 });
 
 // api/_src/admin/profile-repair.ts
+init_firebase();
 var KEY_RE = /^[a-z0-9_]{3,20}$/;
 var profile_repair_default = handle(async (req, res) => {
   assertPost(req);
@@ -709,6 +731,9 @@ function safeParse11(raw) {
     return {};
   }
 }
+
+// api/_src/admin/username-market.ts
+init_firebase();
 
 // shared/fragments.ts
 var FRAGMENTS = [
@@ -846,6 +871,7 @@ function safeParse12(raw) {
 }
 
 // api/_src/admin/cases.ts
+init_firebase();
 var CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 function safeParse13(raw) {
   try {
@@ -962,6 +988,12 @@ var cases_default = handle(async (req, res) => {
   }
   throw new HttpError(400, "BAD_ACTION", "Unknown case action (use caseCreate|caseDelete|caseGrant)");
 });
+
+// api/_src/admin/frame.ts
+init_firebase();
+
+// api/_src/lib/platform.ts
+init_firebase();
 
 // shared/roles.ts
 var ROLE_RANK = {
@@ -1309,14 +1341,19 @@ var frame_default = handle(async (req, res) => {
 var frame_default2 = frame_default;
 
 // api/_src/admin/platform.ts
+init_firebase();
 import * as adminNamespace2 from "firebase-admin";
 
 // api/_src/admin/platform-guard.ts
+init_firebase();
 function assertRole(role, action) {
   if (!role || !can(role, action)) {
     throw new HttpError(403, "FORBIDDEN", `Action "${action}" requires elevated admin permissions`);
   }
 }
+
+// api/_src/trading/store.ts
+init_firebase();
 
 // shared/terminal.ts
 var INSTRUMENTS = [
@@ -2299,6 +2336,7 @@ async function setRole(admin2, role, body) {
 }
 
 // api/_src/admin/index.ts
+init_firebase();
 function safeParse15(raw) {
   try {
     return JSON.parse(raw);

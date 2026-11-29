@@ -7,12 +7,24 @@
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementAmount } from "../lib/firebase";
 import { getFragment, CASES, MAX_ACTIVE_LISTINGS, MIN_LISTING_PRICE, MAX_LISTING_PRICE } from "../lib/fragments";
 import { getAdminRole } from "../lib/platform";
+import { levelForXp } from "../../../shared/xp";
+import { SELL_UNLOCK_LEVEL } from "../../../shared/market-gate";
 
 const CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 
 export default handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
+  // P80 §5 — server-authoritative level gate (a tampered client cannot
+  // bypass it by calling the API directly). Admins keep their tools.
+  const admin = await getAdminRole(user).catch(() => null);
+  if (!admin) {
+    const xp = Number((await rtdb().ref(`economy/${user.uid}/xp`).get()).val()) || 0;
+    const level = levelForXp(xp);
+    if (level < SELL_UNLOCK_LEVEL) {
+      throw new HttpError(403, "SELL_LOCKED", `Selling unlocks at Level ${SELL_UNLOCK_LEVEL} — you are Level ${level}. Earn XP by trading to unlock the seller tools.`);
+    }
+  }
   const { fragmentId, caseId, price } = req.body || {};
   const body = (req.body && typeof req.body === "object") ? req.body : {};
   const kind = body.kind === "case" ? "case" : "fragment";

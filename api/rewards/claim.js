@@ -1,17 +1,12 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
-var admin = adminNamespace.default ?? adminNamespace;
-var HttpError = class extends Error {
-  constructor(status, code, message) {
-    super(message || code);
-    this.status = status;
-    this.code = code;
-  }
-};
-var app = null;
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -109,6 +104,24 @@ async function logLedger(entry) {
     console.error("[api] ledger write failed", e);
   }
 }
+var admin, HttpError, app;
+var init_firebase = __esm({
+  "api/_src/lib/firebase.ts"() {
+    "use strict";
+    admin = adminNamespace.default ?? adminNamespace;
+    HttpError = class extends Error {
+      constructor(status, code, message) {
+        super(message || code);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    app = null;
+  }
+});
+
+// api/_src/rewards/claim.ts
+init_firebase();
 
 // shared/fragments.ts
 var FRAGMENTS = [

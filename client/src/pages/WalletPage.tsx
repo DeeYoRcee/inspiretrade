@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Wallet, Coins, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert,
+  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,14 +33,9 @@ interface WithdrawRequest {
 
 // P79 — USD 1:1 quick amounts: what the user pays IS what gets credited
 // (the old "$45 → 50 coins" bundles contradicted the 1:1 USD wallet).
-const DEPOSIT_PACKS = [
-  { usd: 10, popular: false },
-  { usd: 50, popular: true },
-  { usd: 100, popular: false },
-];
-
 const STATUS_STYLES: Record<string, string> = {
   pending: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  processing: "bg-sky-500/15 text-sky-400 border-sky-500/30",
   paid: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
   approved: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
   rejected: "bg-red-500/15 text-red-400 border-red-500/30",
@@ -113,8 +108,6 @@ export default function WalletPage() {
 
   // ---- in-app deposit requests (replaces the Telegram contact flow) ----
   const [depAmount, setDepAmount] = useState("");
-  const [depMethod, setDepMethod] = useState("crypto");
-  const [depDetails, setDepDetails] = useState("");
   const [deposits, setDeposits] = useState<DepositRequest[]>([]);
   // P75 — prop purchases + 402pay payments (read-own RTDB nodes)
   const [orders, setOrders] = useState<PropOrder[]>([]);
@@ -155,24 +148,6 @@ export default function WalletPage() {
       } else {
         toast({ title: t("serverError"), description: t("paymentUnavailable"), variant: "destructive" });
       }
-    },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
-  });
-
-  const depositMutation = useMutation({
-    mutationFn: async () =>
-      authedFetch("/api/wallet?action=deposit", {
-        amount: Number(depAmount),
-        method: depMethod,
-        details: depDetails.trim(),
-      }) as Promise<{ request: DepositRequest }>,
-    onSuccess: (data) => {
-      toast({ title: t("depositRequested"), description: `${formatUsdAmount(data.request.amount)} — ${t("statusPending")}` });
-      setDepAmount("");
-      setDepDetails("");
-      openDepositHistory();
     },
     onError: (error: any) => {
       toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
@@ -263,8 +238,9 @@ export default function WalletPage() {
         <Card className="glass-panel border-primary/25">
           <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
             <div className="flex items-center gap-4">
+              {/* P80 — plain USD: the old INSP coin glyph is a DollarSign now */}
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/25 via-amber-500/10 to-transparent">
-                <Coins className="h-8 w-8 text-amber-400" />
+                <DollarSign className="h-8 w-8 text-amber-400" />
               </div>
               <div>
                 <p className="text-xs uppercase tracking-widest text-muted-foreground">{t("walletBalance")}</p>
@@ -281,7 +257,9 @@ export default function WalletPage() {
       </motion.div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Deposit — in-app request, no Telegram needed */}
+        {/* Deposit — 402pay hosted checkout ONLY (P80: the manual request
+            form and the quick-pick bundles are gone; every deposit rides the
+            server-verified webhook rail) */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">
@@ -291,7 +269,7 @@ export default function WalletPage() {
               {/* P75 — instant card deposit via the 402pay hosted checkout.
                   The balance is credited ONLY from the server-verified
                   webhook — the success redirect itself never credits. */}
-              <div className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+              <fieldset disabled={WALLET_SOON} className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
                 <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-300"><CreditCard className="h-4 w-4" />{t("depositInstantTitle")}</p>
                 <div className="flex gap-2">
                   <Input
@@ -311,82 +289,15 @@ export default function WalletPage() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
-              </div>
-              {WALLET_SOON && soonBanner}
-              <fieldset disabled={WALLET_SOON} className="space-y-4">
-              <p className="text-xs text-muted-foreground">{t("depositInAppNote")}</p>
-              <div className="grid grid-cols-3 gap-2">
-                {DEPOSIT_PACKS.map((pack) => (
-                  <button
-                    key={pack.usd}
-                    onClick={() => setDepAmount(String(pack.usd))}
-                    className={cn(
-                      "relative flex flex-col items-center gap-1 rounded-xl border px-3 py-4 text-center transition-all hover:border-primary/50 hover:bg-primary/5",
-                      depAmount === String(pack.usd) || (pack.popular && !depAmount)
-                        ? "border-primary/50 bg-primary/10"
-                        : "border-border/60 bg-card/50",
-                    )}
-                  >
-                    {pack.popular && (
-                      <span className="absolute -top-2 rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold text-primary-foreground">
-                        BEST
-                      </span>
-                    )}
-                    {/* P79 — plain USD: the old INSP coin glyph is gone and the
-                        credited amount equals the paid amount (1:1) */}
-                    <span className="font-number text-lg font-bold">${pack.usd}</span>
-                    <span className="text-[11px] text-muted-foreground">USD</span>
-                  </button>
-                ))}
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">{t("depositAmount")} (min ${MIN_DEPOSIT})</label>
-                <Input
-                  type="number"
-                  min={MIN_DEPOSIT}
-                  value={depAmount}
-                  onChange={(e) => setDepAmount(e.target.value)}
-                  placeholder="10"
-                  className="h-11 rounded-xl"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">{t("withdrawMethod")}</label>
-                <Select value={depMethod} onValueChange={setDepMethod}>
-                  <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
-                  <SelectContent className="glass-panel border-border/60">
-                    <SelectItem value="crypto">{t("depositMethodCrypto")}</SelectItem>
-                    <SelectItem value="other">{t("depositMethodOther")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">{t("depositDetailsLabel")}</label>
-                <Input
-                  value={depDetails}
-                  onChange={(e) => setDepDetails(e.target.value)}
-                  placeholder={t("depositDetailsPlaceholder")}
-                  maxLength={300}
-                  className="h-11 rounded-xl"
-                />
-              </div>
-              <Button
-                size="lg"
-                className="w-full rounded-xl font-semibold"
-                disabled={
-                  depositMutation.isPending ||
-                  !Number(depAmount) ||
-                  Number(depAmount) < MIN_DEPOSIT ||
-                  !depDetails.trim()
-                }
-                onClick={() => depositMutation.mutate()}
-              >
-                {depositMutation.isPending ? t("depositing") : <><Clock className="mr-2 h-5 w-5" />{t("depositRequestButton")}</>}
-              </Button>
-              <p className="text-center text-[11px] text-muted-foreground">{t("depositProcessNote")}</p>
+                {/* P80 — soft, non-alarming fee disclosure: the card fee is the
+                    PROVIDER's, not ours; crypto avoids it entirely */}
+                <p className="rounded-lg bg-card/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                  {t("depositCardFeeNote")}
+                </p>
               </fieldset>
+              {WALLET_SOON && soonBanner}
 
-              {/* last 10 deposit requests with their status */}
+              {/* older manual requests still show their status until settled */}
               {deposits.length > 0 && (
                 <div className="space-y-2 border-t border-border/40 pt-3">
                   <div className="flex items-center justify-between">
@@ -412,7 +323,9 @@ export default function WalletPage() {
           </Card>
         </motion.div>
 
-        {/* Withdraw */}
+        {/* Withdraw — instant self-service (P80: no approval request — the
+            balance is deducted atomically right away and the payout goes
+            straight into the operator's queue) */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">
@@ -433,16 +346,11 @@ export default function WalletPage() {
                   className="h-11 rounded-xl"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">{t("withdrawMethod")}</label>
-                <Select value={method} onValueChange={setMethod}>
-                  <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
-                  <SelectContent className="glass-panel border-border/60">
-                    <SelectItem value="crypto">{t("methodCrypto")}</SelectItem>
-                    <SelectItem value="telegram">{t("methodTelegram")}</SelectItem>
-                    <SelectItem value="other">{t("methodOther")}</SelectItem>
-                  </SelectContent>
-                </Select>
+              {/* P80 — crypto-only payout (the Telegram-gifts / "other" options
+                  are gone); the payout network is fixed and shown plainly */}
+              <div className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-3 py-2.5 text-sm">
+                <span className="text-muted-foreground">{t("withdrawMethod")}</span>
+                <span className="font-semibold">Crypto (USDT TRC20)</span>
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">{t("withdrawDetails")}</label>
@@ -456,7 +364,7 @@ export default function WalletPage() {
               </div>
               <Button
                 size="lg"
-                className="w-full rounded-xl font-semibold"
+                className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
                 disabled={
                   withdrawMutation.isPending ||
                   !Number(amount) ||
@@ -466,9 +374,9 @@ export default function WalletPage() {
                 }
                 onClick={() => withdrawMutation.mutate()}
               >
-                {withdrawMutation.isPending ? t("withdrawing") : <><Clock className="mr-2 h-5 w-5" />{t("withdrawRequestButton")}</>}
+                {withdrawMutation.isPending ? t("withdrawing") : t("withdrawNowButton")}
               </Button>
-              <p className="text-center text-[11px] text-muted-foreground">{t("withdrawProcessNote")}</p>
+              <p className="text-center text-[11px] text-muted-foreground">{t("withdrawInstantNote")}</p>
               </fieldset>
             </CardContent>
           </Card>

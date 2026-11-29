@@ -88,6 +88,10 @@ export async function createPropOrderWallet(uid: string, body: any) {
   await orderKeyGuard(uid, orderKey);
   const challenge = await resolveChallenge(body);
   const price = computePropPriceUsd(challenge.priceSpec);
+  // P80 §3 — an unpinned Instant size has NO agreed price: refuse (never $0)
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet — choose another size or contact support");
+  }
 
   // server-authoritative reserve — insufficient balance can never create a challenge
   await decrementAmount(
@@ -155,6 +159,10 @@ export async function createPropCheckout(uid: string, body: any) {
   await orderKeyGuard(uid, orderKey);
   const challenge = await resolveChallenge(body);
   const price = computePropPriceUsd(challenge.priceSpec);
+  // P80 §3 — same refusal for the card rail (an unpinned Instant size has no price)
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet — choose another size or contact support");
+  }
 
   const paymentRef = rtdb().ref(`payments/${uid}`).push();
   const paymentId = paymentRef.key as string;

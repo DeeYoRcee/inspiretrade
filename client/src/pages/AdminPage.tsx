@@ -860,7 +860,7 @@ export default function AdminPage() {
                     <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[w.status])}>
                       {w.status}
                     </Badge>
-                    {w.status === "pending" && (
+                    {["pending", "processing"].includes(w.status) && (
                       <>
                         <Button
                           size="sm"

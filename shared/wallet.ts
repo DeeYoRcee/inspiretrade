@@ -16,9 +16,8 @@
 /** Account sizes the platform supports (server clamp: 5,000…5,000,000). */
 export const PROP_SIZES = [5000, 10000, 25000, 50000, 100000, 200000] as const;
 
-/** Official base price list in USD (owner's fixed table, Phase 78 — replaces
- *  the Phase 75 placeholder list; the size is the ONLY base-price driver:
- *  no rule/kind modifiers are applied). */
+/** Official 2-Step base price list in USD (owner's fixed table, Phase 78 —
+ *  kept as the legacy export; the per-kind tables below are authoritative). */
 export const PROP_BASE_PRICE_USD: Record<number, number> = {
   5000: 20,
   10000: 40,
@@ -26,6 +25,19 @@ export const PROP_BASE_PRICE_USD: Record<number, number> = {
   50000: 189,
   100000: 350,
   200000: 650,
+};
+
+/**
+ * P80 §3 — per-kind price tables (the owner's exact numbers). 2-Step keeps
+ * the Phase 78 table; 1-Step gets its own; Instant is pinned ONLY where the
+ * owner specified it ($100,000 = $3,000) — the remaining Instant sizes have
+ * no agreed price anywhere in the project specifications, so they stay null
+ * and both the builder and the server REFUSE to price them (no guessing).
+ */
+export const PROP_PRICE_TABLES: Record<PropKind, Record<number, number | null>> = {
+  "2step": { 5000: 20, 10000: 40, 25000: 100, 50000: 189, 100000: 350, 200000: 650 },
+  "1step": { 5000: 40, 10000: 75, 25000: 180, 50000: 300, 100000: 550, 200000: 1000 },
+  instant: { 5000: null, 10000: null, 25000: null, 50000: null, 100000: 3000, 200000: null },
 };
 
 /** Keeping the account alive after a payout = +25% of the base price. */
@@ -129,7 +141,9 @@ export function computePropPriceUsd(spec: PropOrderSpec): {
   burnSurchargeUsd: number;
 } {
   const size = Math.round(Number(spec.size) || 0);
-  const base = PROP_BASE_PRICE_USD[size] ?? 0;
+  // P80 — the per-kind table IS the price of the standard configuration
+  // (null = the owner has not agreed a price for this size → unpurchasable).
+  const base = PROP_PRICE_TABLES[spec.kind]?.[size] ?? 0;
   // An admin-defined challenge type may pin its own base price.
   const pinned = Number(spec.challengeTypePriceUsd);
   const effectiveBase = Number.isFinite(pinned) && pinned > 0 ? pinned : base;
@@ -153,7 +167,9 @@ export function computePropPriceUsd(spec: PropOrderSpec): {
   // alive (+25% of the ruled base). The server recomputes this on every
   // order — the client value is display-only.
   const burnSurchargeUsd = spec.burnAfterPayout ? 0 : round2(ruledBase * (BURN_SURCHARGE_PCT / 100));
-  const priceUsd = Math.max(5, round2(ruledBase + burnSurchargeUsd));
+  // P80 — the $5 floor only applies when the table actually prices the size:
+  // an unpinned Instant size must surface as 0 (TBA), never as a fake $5.
+  const priceUsd = effectiveBase > 0 ? Math.max(5, round2(ruledBase + burnSurchargeUsd)) : 0;
   if (burnSurchargeUsd > 0) modifiers.push(`Keep after payout +${BURN_SURCHARGE_PCT}%`);
   return { baseUsd: effectiveBase, factor, modifiers, priceUsd, burnSurchargeUsd };
 }

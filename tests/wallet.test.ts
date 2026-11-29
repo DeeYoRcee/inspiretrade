@@ -155,9 +155,12 @@ test("pricing: a higher profit target makes the challenge cheaper (10% → 20%)"
 });
 
 test("pricing: instant ignores the profit target (no evaluation to price)", () => {
-  const p = computePropPriceUsd({ size: 5000, kind: "instant", ...BASELINE_RULES, profitTargetPct: 5, burnAfterPayout: true });
+  // P80 — checked on the PINNED Instant size ($100,000 = $3,000); the other
+  // Instant sizes are unpinned (TBA) and have no price to move at all
+  const p = computePropPriceUsd({ size: 100000, kind: "instant", ...BASELINE_RULES, profitTargetPct: 5, burnAfterPayout: true });
   assert.equal(p.factor, 1);
-  assert.equal(p.priceUsd, 20);
+  assert.equal(p.priceUsd, 3000);
+  assert.ok(!p.modifiers.some((m) => m.includes("Profit Target")));
 });
 
 test("pricing: combined rule deviations multiply and stay inside the total clamp", () => {
@@ -167,12 +170,41 @@ test("pricing: combined rule deviations multiply and stay inside the total clamp
   assert.ok(p.modifiers.length >= 5); // 4 rule lines + the combined line
 });
 
-test("pricing: every kind prices the same at the baseline rule set", () => {
-  for (const kind of ["2step", "1step", "instant"] as const) {
-    const p = computePropPriceUsd({ size: 5000, kind, ...BASELINE_RULES, profitTargetPct: kind === "instant" ? null : 10, burnAfterPayout: true });
-    assert.equal(p.priceUsd, 20, `kind ${kind} must price at the bare table value at baseline`);
+test("pricing: P80 per-kind tables — 2-Step keeps the Phase 78 table", () => {
+  for (const [size, px] of [[5000, 20], [10000, 40], [25000, 100], [50000, 189], [100000, 350], [200000, 650]] as const) {
+    const p = computePropPriceUsd({ size, kind: "2step", ...BASELINE_RULES, burnAfterPayout: true });
+    assert.equal(p.priceUsd, px, `2step $${size} must stay $${px}`);
     assert.equal(p.modifiers.length, 0);
   }
+});
+
+test("pricing: P80 1-Step table — the owner's exact six prices", () => {
+  for (const [size, px] of [[5000, 40], [10000, 75], [25000, 180], [50000, 300], [100000, 550], [200000, 1000]] as const) {
+    const p = computePropPriceUsd({ size, kind: "1step", ...BASELINE_RULES, burnAfterPayout: true });
+    assert.equal(p.priceUsd, px, `1step $${size} must price $${px}`);
+    assert.equal(p.modifiers.length, 0);
+  }
+});
+
+test("pricing: P80 Instant — $100,000 is $3,000; the other five sizes stay unpinned", () => {
+  const pinned = computePropPriceUsd({ size: 100000, kind: "instant", ...BASELINE_RULES, burnAfterPayout: true });
+  assert.equal(pinned.priceUsd, 3000);
+  for (const size of [5000, 10000, 25000, 50000, 200000]) {
+    const p = computePropPriceUsd({ size, kind: "instant", ...BASELINE_RULES, burnAfterPayout: true });
+    assert.equal(p.priceUsd, 0, `instant $${size} has no agreed price — must not silently guess`);
+  }
+});
+
+test("pricing: burn/keep applies to the per-kind tables (1-Step $10,000 → $75 / $93.75)", () => {
+  const burn = computePropPriceUsd({ size: 10000, kind: "1step", ...BASELINE_RULES, burnAfterPayout: true });
+  const keep = computePropPriceUsd({ size: 10000, kind: "1step", ...BASELINE_RULES, burnAfterPayout: false });
+  assert.equal(burn.priceUsd, 75);
+  assert.equal(keep.priceUsd, 93.75);
+});
+
+test("pricing: custom rule factors still move per-kind prices (1-Step, not just 2-Step)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "1step", ...BASELINE_RULES, dailyDrawdownPct: 6, burnAfterPayout: true });
+  assert.equal(p.priceUsd, 44.8); // $40 × 1.12
 });
 
 test("pricing: an admin-pinned challengeTypePriceUsd replaces the base", () => {
@@ -183,8 +215,8 @@ test("pricing: an admin-pinned challengeTypePriceUsd replaces the base", () => {
 });
 
 test("pricing: burn surcharge is applied to the effective base price", () => {
-  const p = computePropPriceUsd({ size: 25000, kind: "instant", ...BASELINE_RULES, burnAfterPayout: false });
-  assert.equal(p.priceUsd, 125); // 100 + 25%
+  const p = computePropPriceUsd({ size: 100000, kind: "instant", ...BASELINE_RULES, burnAfterPayout: false });
+  assert.equal(p.priceUsd, 3750); // 3000 + 25%
 });
 
 test("pricing: the Burn/Keep choice is REQUIRED (fail-closed validation)", () => {

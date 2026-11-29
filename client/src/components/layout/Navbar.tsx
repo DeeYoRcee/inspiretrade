@@ -7,7 +7,7 @@ const QUICK_THEMES: Theme[] = ["dark", "light", "ocean", "forest", "vader", "sno
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { AllSettingsDialog } from "@/components/layout/AllSettingsDialog";
 import { Button } from "@/components/ui/button";
-import { LogOut, Send, Instagram, TriangleAlert as AlertTriangle, Palette, Crown, Settings, Newspaper, Globe as Globe2, LayoutDashboard, Activity, UserRound, Gift, Store, Coins, ChartCandlestick, Wallet, ShieldCheck, Award, User as UserIcon, Package, Users, Zap } from "lucide-react";
+import { LogOut, Send, Instagram, TriangleAlert as AlertTriangle, Palette, Crown, Settings, Newspaper, Globe as Globe2, LayoutDashboard, Activity, UserRound, Gift, Store, DollarSign, ChartCandlestick, Wallet, ShieldCheck, Award, User as UserIcon, Package, Users, Zap } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePremiumStatus } from "@/hooks/use-premium";
@@ -69,7 +69,8 @@ export function Navbar() {
                     (full value in the tooltip / wallet page) keeps it fixed.
                     P75 — the account balance is displayed in USD. */}
                 <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-amber-400 transition-colors hover:bg-amber-400/10" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
-                  <Coins className="h-3.5 w-3.5 shrink-0" />
+                  {/* P80 — plain USD: the old INSP coin glyph is a DollarSign now */}
+                  <DollarSign className="h-3.5 w-3.5 shrink-0" />
                   <span className="font-number whitespace-nowrap tabular-nums">{formatUsdAmount(economy.coins, { compact: true })}</span>
                 </button>
               </>

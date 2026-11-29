@@ -116,6 +116,8 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
     burnAfterPayout: burnChoice !== false,
   }), [size, kind, target, split, maxDd, dailyLoss, burnChoice]);
   const priceKnown = burnChoice !== null;
+  // P80 §3 — null table entries (unpinned Instant sizes) = no agreed price
+  const priceMissing = price.baseUsd <= 0;
   const kindLabel = KINDS.find((k) => k.id === kind)!.label;
 
   // Instant = no evaluation: the engine only "passes" at the unreachable
@@ -224,16 +226,26 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
               <RuleSlider label="Profit Split" value={split} min={70} max={95} step={5} suffix="%" onChange={setSplit} />
             </div>
             <div className="mt-4">
-              <p className="mb-1.5 text-[10px] font-medium text-muted-foreground">Leverage</p>
-              <div className="flex flex-wrap gap-1">
+              <div className="mb-1 flex items-baseline justify-between">
+                <p className="text-[10px] font-medium text-muted-foreground">Leverage</p>
+                <span className="font-number text-sm font-bold">1:{leverage}</span>
+              </div>
+              {/* P80 §4 — free leverage selection over the SERVER-enforced stops
+                  (ALLOWED_LEVERAGES in trading/store.ts validates every order;
+                  the engine prices margin from the saved value). A slider instead
+                  of the two fixed 1:100 / 1:500 chips — the range stays sensible
+                  (1:10…1:500) and the exact selected value is shown above and in
+                  the summary before purchase. */}
+              <input
+                type="range" min={0} max={LEVERAGES.length - 1} step={1}
+                value={LEVERAGES.indexOf(leverage) < 0 ? LEVERAGES.indexOf(100) : LEVERAGES.indexOf(leverage)}
+                aria-label="Leverage"
+                onChange={(e) => setLeverage(LEVERAGES[Number(e.target.value)])}
+                className="w-full accent-emerald-400"
+              />
+              <div className="flex justify-between font-number text-[9px] text-muted-foreground">
                 {LEVERAGES.map((l) => (
-                  <button
-                    key={l} onClick={() => setLeverage(l)} aria-pressed={leverage === l}
-                    className={cn(
-                      "rounded-md border px-2 py-1 font-number text-[11px] font-semibold",
-                      leverage === l ? "border-primary/60 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground",
-                    )}
-                  >1:{l}</button>
+                  <span key={l}>{l}</span>
                 ))}
               </div>
             </div>
@@ -326,16 +338,26 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground">One-Time Payment</span>
               <span className="text-right">
-                {priceKnown && price.burnSurchargeUsd > 0 && (
-                  <span className="mr-2 font-number text-xs text-muted-foreground line-through">{money2(price.baseUsd)}</span>
+                {/* P80 §3 — Instant sizes without an agreed owner price stay TBA
+                    (server refuses the order too — never $0) */}
+                {!priceMissing ? (
+                  <>
+                    {priceKnown && price.burnSurchargeUsd > 0 && (
+                      <span className="mr-2 font-number text-xs text-muted-foreground line-through">{money2(price.baseUsd)}</span>
+                    )}
+                    <span className="font-number text-2xl font-bold">{money2(priceKnown ? price.priceUsd : price.baseUsd)}</span>
+                  </>
+                ) : (
+                  <span className="font-number text-2xl font-bold">TBA</span>
                 )}
-                <span className="font-number text-2xl font-bold">{money2(priceKnown ? price.priceUsd : price.baseUsd)}</span>
               </span>
             </div>
             <p className="mt-1 text-[10px] text-muted-foreground">
-              {priceKnown
-                ? "Final price confirmed server-side at checkout (keep-after-payout adds +25%)."
-                : "Choose the Burn/Keep option in Optional Rules to see the final price."}
+              {priceMissing
+                ? "This Instant size has no agreed price yet — pick $100,000 ($3,000) or another challenge type."
+                : priceKnown
+                  ? "Final price confirmed server-side at checkout (keep-after-payout adds +25%)."
+                  : "Choose the Burn/Keep option in Optional Rules to see the final price."}
             </p>
           </div>
 
@@ -347,10 +369,10 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
 
           <Button
             className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
-            disabled={!CHALLENGES_ENABLED || !priceKnown}
+            disabled={!CHALLENGES_ENABLED || !priceKnown || priceMissing}
             onClick={submit}
           >
-            {<><Rocket className="mr-2 h-4 w-4" />{priceKnown ? <>Buy Now · {money2(price.priceUsd)}</> : "Choose Burn / Keep to continue"}</>}
+            {<><Rocket className="mr-2 h-4 w-4" />{priceMissing ? "Price TBA" : priceKnown ? <>Buy Now · {money2(price.priceUsd)}</> : "Choose Burn / Keep to continue"}</>}
           </Button>
           {!user && <p className="text-center text-[10px] text-muted-foreground">Sign in to purchase the account.</p>}
 

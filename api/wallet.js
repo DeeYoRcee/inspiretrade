@@ -123,25 +123,23 @@ function firestore() {
 // api/_src/wallet/withdraw.ts
 var MIN_WITHDRAW = 5;
 var METHODS = {
-  crypto: "Crypto (USDT TRC20)",
-  telegram: "Telegram gift / stars",
-  other: "Other (agree with owner)"
+  crypto: "Crypto (USDT TRC20)"
 };
 var withdraw_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
   const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
   const amount = Math.floor(Number(body.amount) || 0);
-  const method = String(body.method || "");
+  const method = String(body.method || "crypto");
   const details = String(body.details || "").trim().slice(0, 200);
   if (!METHODS[method]) {
-    throw new HttpError(400, "INVALID_METHOD", "Choose a withdrawal method");
+    throw new HttpError(400, "INVALID_METHOD", "Withdrawals are paid out in crypto (USDT TRC20)");
   }
   if (amount < MIN_WITHDRAW) {
     throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is $${MIN_WITHDRAW} (USD)`);
   }
   if (!details) {
-    throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (address / contact)");
+    throw new HttpError(400, "MISSING_DETAILS", "Provide your USDT (TRC20) wallet address");
   }
   const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
   await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough USD on the balance"));
@@ -153,11 +151,11 @@ var withdraw_default = handle(async (req, res) => {
     method,
     methodLabel: METHODS[method],
     details,
-    status: "pending",
+    status: "processing",
     at: Date.now()
   };
   await requestRef.set(request);
-  await logLedger({ type: "withdraw_request", uid: user.uid, amount, method });
+  await logLedger({ type: "withdraw_request", uid: user.uid, amount, method, instant: true });
   res.status(200).json({ ok: true, request });
 });
 function safeParse(raw) {
@@ -626,13 +624,10 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
 
 // shared/wallet.ts
 var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5];
-var PROP_BASE_PRICE_USD = {
-  5e3: 20,
-  1e4: 40,
-  25e3: 100,
-  5e4: 189,
-  1e5: 350,
-  2e5: 650
+var PROP_PRICE_TABLES = {
+  "2step": { 5e3: 20, 1e4: 40, 25e3: 100, 5e4: 189, 1e5: 350, 2e5: 650 },
+  "1step": { 5e3: 40, 1e4: 75, 25e3: 180, 5e4: 300, 1e5: 550, 2e5: 1e3 },
+  instant: { 5e3: null, 1e4: null, 25e3: null, 5e4: null, 1e5: 3e3, 2e5: null }
 };
 var BURN_SURCHARGE_PCT = 25;
 var MIN_DEPOSIT_USD = 10;
@@ -674,7 +669,7 @@ function ruleFactor(value, baseline, sensitivity, clampRange, label, skip, inver
 }
 function computePropPriceUsd(spec) {
   const size = Math.round(Number(spec.size) || 0);
-  const base = PROP_BASE_PRICE_USD[size] ?? 0;
+  const base = PROP_PRICE_TABLES[spec.kind]?.[size] ?? 0;
   const pinned = Number(spec.challengeTypePriceUsd);
   const effectiveBase = Number.isFinite(pinned) && pinned > 0 ? pinned : base;
   const isInstant = spec.kind === "instant";
@@ -690,7 +685,7 @@ function computePropPriceUsd(spec) {
   if (factor !== 1) modifiers.unshift(`Custom rules \xD7${factor.toFixed(2)}`);
   const ruledBase = round2(effectiveBase * factor);
   const burnSurchargeUsd = spec.burnAfterPayout ? 0 : round2(ruledBase * (BURN_SURCHARGE_PCT / 100));
-  const priceUsd = Math.max(5, round2(ruledBase + burnSurchargeUsd));
+  const priceUsd = effectiveBase > 0 ? Math.max(5, round2(ruledBase + burnSurchargeUsd)) : 0;
   if (burnSurchargeUsd > 0) modifiers.push(`Keep after payout +${BURN_SURCHARGE_PCT}%`);
   return { baseUsd: effectiveBase, factor, modifiers, priceUsd, burnSurchargeUsd };
 }
@@ -873,6 +868,9 @@ async function createPropOrderWallet(uid, body) {
   await orderKeyGuard(uid, orderKey);
   const challenge = await resolveChallenge(body);
   const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
   await decrementAmount(
     rtdb().ref(`economy/${uid}/coins`),
     price.priceUsd,
@@ -945,6 +943,9 @@ async function createPropCheckout(uid, body) {
   await orderKeyGuard(uid, orderKey);
   const challenge = await resolveChallenge(body);
   const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
   const paymentRef = rtdb().ref(`payments/${uid}`).push();
   const paymentId = paymentRef.key;
   const reference = makePaymentReference("PROP");
