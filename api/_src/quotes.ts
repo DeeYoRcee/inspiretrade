@@ -892,13 +892,20 @@ export default handle(async (req, res) => {
     const gateRef = rtdb().ref(`config/metalsBackfillAt/${symbol}/${tf}`);
     const lastAt = Number((await gateRef.once("value")).val() || 0);
     const nowMs = Date.now();
-    if (nowMs - lastAt < 30000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((30000 - (nowMs - lastAt)) / 1000) });
+    // P78b — 30s → 3s: the admin UI now drives SMALL resumable batches in a
+    // loop, so the gate only needs to stop concurrent double-fire.
+    if (nowMs - lastAt < 3000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3000 - (nowMs - lastAt)) / 1000) });
     await gateRef.set(nowMs);
     const step = await runBackfillStep({
       symbol,
       tf,
       months: raw?.months != null ? Number(raw.months) : 240, // full genuine Dukascopy depth
-      maxDays: raw?.maxDays != null ? Number(raw.maxDays) : 240, // Phase 28: deeper per step
+      // P78b — SMALL BATCH: every request is bounded (~8 day files, 7 s wall
+      // clock) so a step always finishes INSIDE the client's 15 s fetch
+      // timeout and the serverless limit. The cursor persists after each
+      // step — the admin UI loops calls and the walk simply resumes.
+      maxDays: Math.min(Number(raw?.maxDays) || 240, 8),
+      deadlineMs: Math.min(Number(raw?.deadlineMs) || 7000, 7000),
     });
     return res.json(step as BackfillResult);
   }
@@ -971,10 +978,13 @@ export default handle(async (req, res) => {
     const gateRef = rtdb().ref(`config/deepBackfillAt/${symbol}/${tf}`);
     const lastAt = Number((await gateRef.once("value")).val() || 0);
     const nowMs = Date.now();
-    if (nowMs - lastAt < 30000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((30000 - (nowMs - lastAt)) / 1000) });
+    // P78b — 30s → 3s: small resumable batches are looped by the caller.
+    if (nowMs - lastAt < 3000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3000 - (nowMs - lastAt)) / 1000) });
     await gateRef.set(nowMs);
     const step = tf === "1m"
-      ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: raw?.maxDays != null ? Number(raw.maxDays) : 240 })
+      // P78b — SMALL BATCH (see backfill-metals): bounded inside every
+      // client/serverless timeout; the cursor resumes where it stopped.
+      ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: Math.min(Number(raw?.maxDays) || 240, 8), deadlineMs: Math.min(Number(raw?.deadlineMs) || 7000, 7000) })
       : await foldBackfillStep({ symbol, tf, force: !!raw?.force });
     return res.json(step as BackfillResult);
   }

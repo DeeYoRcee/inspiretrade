@@ -326,7 +326,7 @@ export async function dukaWalkM1(code: string, fromSec: number, toSec: number, m
   for (let i = 0; i < days.length && fileUsed + files < fileBudget; i += 5) {
     if (Date.now() - startedAt > deadlineMs) { timedOut = true; break; }
     const chunk = days.slice(i, i + 5);
-    const bufs = await Promise.all(chunk.map((d) => fetchDukaDay(dukaSym, d, 14000)));
+    const bufs = await Promise.all(chunk.map((d) => fetchDukaDay(dukaSym, d, 7000)));
     if (oldest == null && files === 0 && bufs.every((b) => b == null) && i >= 5) break; // CDN unreachable
     for (let k = 0; k < chunk.length; k++) {
       const buf = bufs[k];
@@ -522,7 +522,10 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
         let algoNote = "";
         let algoWritten = 0;
         try {
-          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + (req.deadlineMs ?? 18000));
+          // P78b — the gap fill gets its OWN 5 s budget (not the walk's
+          // deadline): after a bounded 7 s walk the shared deadline would
+          // already be spent and the repair would silently never run.
+          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + 5000);
           algoWritten = gap.written;
           algoNote = gap.note;
         } catch { /* the gap fill is best-effort — the primary walk result stands */ }

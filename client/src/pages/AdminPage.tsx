@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -71,6 +71,11 @@ export default function AdminPage() {
   const [histBusy, setHistBusy] = useState(false);
   const [histLog, setHistLog] = useState("");
   const [histCoverage, setHistCoverage] = useState("");
+  // P78b — resumable deep-fill loop: symbol choice + a stop flag the async
+  // loop checks between batches (progress persists server-side, so a stop
+  // or a page reload never loses the walk cursor).
+  const [histSymbol, setHistSymbol] = useState<"XAUUSD" | "XAGUSD">("XAUUSD");
+  const histStopRef = useRef(false);
 
   // Case factory — create custom cases, grant cases of any type
   const { data: customCases } = useCustomCases();
@@ -449,45 +454,89 @@ export default function AdminPage() {
               </CardContent>
             </Card>
 
-            {/* Phase 30 — XAUUSD history deep fill: ONE resumable
-                backfill-metals step per click + live coverage readout
-                (earliest candle, count, providers). The browser self-heal
-                advances the store too; this button is the manual trigger. */}
+            {/* Phase 30/78b — XAUUSD/XAGUSD history deep fill: a LOOP of small
+                resumable batches. Root cause of the old "Request timed out
+                after 15000ms": one request ran up to ~240 day files / 18 s —
+                longer than the client fetch timeout and the serverless wall
+                clock. Now every batch is bounded (~8 day files, ≤7 s server
+                budget) and the admin UI loops it with live progress. The
+                server cursor (histState) persists after EVERY batch, so
+                stopping, cooldowns or reloads always resume — never restart. */}
             <Card className="glass-panel border-amber-500/30 lg:col-span-2">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-lg"><History className="h-5 w-5 text-amber-400" />History deep fill (XAUUSD / XAGUSD)</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Runs one resumable Dukascopy backfill step (up to ~240 day files, 60 s budget) for the shared store, then shows live coverage. Repeat clicks (or simply leaving a chart open) keep walking deeper — progress is never restarted.
+                  Auto-batch mode: bounded ~8-day-file steps loop until the window is covered (or you press Stop). Progress is stored server-side after every batch — re-running continues from the cursor. Dukascopy-empty weekdays are repaired from AlgoSpecial in the same batches (per-day provider tags, no mixing).
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex overflow-hidden rounded-lg border border-amber-500/40">
+                    {(["XAUUSD", "XAGUSD"] as const).map((s) => (
+                      <button
+                        key={s}
+                        disabled={histBusy}
+                        onClick={() => setHistSymbol(s)}
+                        className={cn("px-3 py-1.5 text-xs font-bold transition-colors", histSymbol === s ? "bg-amber-500 text-black" : "text-muted-foreground hover:text-foreground")}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
                   <Button
                     size="sm"
                     className="rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 font-semibold text-black hover:from-amber-400 hover:to-yellow-300"
                     disabled={histBusy}
                     onClick={async () => {
                       setHistBusy(true);
-                      setHistLog("Running backfill step…");
+                      histStopRef.current = false;
+                      const sym = histSymbol;
+                      let batches = 0, written = 0, errors = 0;
+                      let oldest: number | null = null;
+                      let done = false;
+                      setHistLog("");
+                      const log = (line: string) => setHistLog((prev) => (prev ? `${prev}\n${line}` : line));
                       try {
-                        const step = await authedFetch<any>("/api/quotes?action=backfill-metals", { symbol: "XAUUSD", tf: "1m" });
-                        setHistLog(`Step: ${step?.ok ? "ok" : "failed"} · provider ${step?.provider || "?"} · written ${step?.written ?? 0} · skipped ${step?.skipped ?? 0} · oldest ${step?.oldest ? new Date(step.oldest * 1000).toISOString().slice(0, 10) : "?"}${step?.error ? ` · ${step.error}` : ""}${step?.note ? ` · ${step.note}` : ""}`);
-                      } catch (e) {
-                        setHistLog(`Step failed: ${e instanceof Error ? e.message : "network"}`);
-                      }
-                      try {
-                        const cov = await authedFetch<any>("/api/quotes?action=hist-status&symbol=XAUUSD&tfs=1m,1h,1d");
+                        while (batches < 40 && !histStopRef.current && !done) {
+                          batches++;
+                          try {
+                            const step = await authedFetch<any>("/api/quotes?action=backfill-metals", { symbol: sym, tf: "1m" }, { timeoutMs: 25000 });
+                            if (step?.reason === "cooldown") {
+                              await new Promise((r) => setTimeout(r, ((step?.retryInSec ?? 3) + 1) * 1000));
+                              batches--; // the gate fired — this iteration didn't run a batch
+                              continue;
+                            }
+                            written += Number(step?.written) || 0;
+                            if (step?.oldest != null) oldest = step.oldest;
+                            if (step?.ok === false || step?.error) errors++;
+                            log(`batch ${batches}: ${step?.ok === false ? "FAILED" : "ok"} · provider ${step?.provider || "?"} · written ${step?.written ?? 0} · oldest ${step?.oldest ? new Date(step.oldest * 1000).toISOString().slice(0, 10) : "—"}${step?.error ? ` · ${step.error}` : ""}${step?.note ? ` · ${step.note}` : ""}`);
+                            if (step?.done || step?.ok === false) done = true;
+                          } catch (e) {
+                            errors++;
+                            log(`batch ${batches}: FAILED · ${e instanceof Error ? e.message : "network"}`);
+                            if (batches >= 3 && errors >= batches) { log("stopping — every batch failed (provider unreachable?)"); done = true; }
+                          }
+                        }
+                        if (histStopRef.current) log(`stopped by you after ${batches} batches · cursor resumes next run`);
+                        const cov = await authedFetch<any>(`/api/quotes?action=hist-status&symbol=${sym}&tfs=1m,1h,1d`, undefined, { timeoutMs: 20000 });
                         const rows = (cov?.rows || []).map((r: any) => `${r.tf}: ${r.candleCount} candles, earliest ${r.earliest ? new Date(r.earliest * 1000).toISOString().slice(0, 10) : "—"}`).join(" · ");
-                        setHistCoverage(rows || "no coverage rows");
-                      } catch { /* keep previous */ }
+                        setHistCoverage(`${sym} — ${rows || "no coverage rows"} · this run: ${batches} batches, +${written} candles, ${errors} errors`);
+                      } catch (e) {
+                        setHistCoverage(`coverage read failed: ${e instanceof Error ? e.message : "network"}`);
+                      }
                       setHistBusy(false);
                     }}
                   >
-                    {histBusy ? "Working…" : "Run deep-fill step + check coverage"}
+                    {histBusy ? "Batching…" : `Run deep fill (${histSymbol}) · auto-batch`}
                   </Button>
+                  {histBusy && (
+                    <Button size="sm" variant="outline" className="rounded-xl" onClick={() => { histStopRef.current = true; }}>
+                      Stop
+                    </Button>
+                  )}
                 </div>
-                {histLog && <p className="text-[11px] font-mono leading-relaxed text-emerald-400">{histLog}</p>}
-                {histCoverage && <p className="text-[11px] font-mono leading-relaxed text-amber-300">{histCoverage}</p>}
+                {histLog && <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-emerald-400">{histLog}</pre>}
+                {histCoverage && <p className="font-mono text-[11px] leading-relaxed text-amber-300">{histCoverage}</p>}
               </CardContent>
             </Card>
           </div>

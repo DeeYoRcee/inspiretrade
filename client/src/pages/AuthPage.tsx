@@ -273,7 +273,7 @@ export default function AuthPage() {
     <div className="min-h-dvh w-full bg-background text-foreground grid lg:grid-cols-[1.15fr_1fr]">
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-12"
+        className="relative hidden min-h-dvh lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-12"
         onMouseMove={onHeroMove}
         style={{
           background:
@@ -315,7 +315,7 @@ export default function AuthPage() {
       </div>
 
       {/* ================= AUTH PANEL (right) ================================ */}
-      <div className="relative flex items-center justify-center p-4 sm:p-8 min-h-dvh lg:min-h-0"
+      <div className="relative flex items-center justify-center p-4 sm:p-8 min-h-dvh"
         style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
       >
         <Particles reduced={reduced} />

@@ -1174,16 +1174,82 @@ const spotTicker = new Map<string, {
   lastPrice: number;
   lastChangeAt: number;
   intervals: number[];
+  tailFilled: boolean;
+  lastSource?: "biquote" | "gold-api";
 }>();
+
+/**
+ * P78b — source-switch logging (owner spec: interruptions, source switching
+ * and price differences must be logged). Capped ring buffer + console —
+ * also exposed as window.__spotFeedDiag for a quick production check.
+ */
+const spotFeedDiag: { switches: { at: string; from: string; to: string; priceDelta: number }[]; lastSource: string; lastPollAt: string } = {
+  switches: [], lastSource: "none", lastPollAt: "none",
+};
+function logSourceSwitch(code: string, from: "biquote" | "gold-api" | undefined, to: "biquote" | "gold-api", priceDelta: number): void {
+  spotFeedDiag.lastSource = `${code}:${to}`;
+  spotFeedDiag.lastPollAt = new Date().toISOString();
+  if (from && from !== to) {
+    const rec = { at: new Date().toISOString(), from: `${code}:${from}`, to: `${code}:${to}`, priceDelta: Math.round(priceDelta * 100) / 100 };
+    spotFeedDiag.switches.push(rec);
+    if (spotFeedDiag.switches.length > 20) spotFeedDiag.switches.shift();
+    console.info(`[spot-feed] source switch ${rec.from} → ${rec.to} (Δ $${rec.priceDelta})`);
+  }
+}
+if (typeof window !== "undefined") {
+  (window as unknown as { __spotFeedDiag?: unknown }).__spotFeedDiag = spotFeedDiag;
+}
+
+/**
+ * P78b — THE "chart N minutes behind TradingView" ROOT-CAUSE FIX.
+ *
+ * While no chart was open, candles were only recorded by the server cron
+ * hops (minutes apart), and the client recorder only folds the CURRENT
+ * minute — so on open/reconnect the tail ended 2-4+ minutes in the past and
+ * looked "behind" the live market. biquote.io serves REAL observed ticks
+ * (`GET /api/{symbol}/history?count=` — newest → oldest, up to 1000), so on
+ * every fresh subscribe the tail is back-filled from those ticks through
+ * the SAME recorder semantics (recordSpot: provider minute bucket, session
+ * gate, out-of-order/idempotence protection — a finished minute is never
+ * rewritten, a closed market records nothing). The 1s poller then keeps the
+ * tail live, so the chart starts continuous up to NOW.
+ */
+async function fillTailFromBiquoteHistory(code: string): Promise<void> {
+  const symbol = code === "XAG" ? "XAGUSD" : code === "XAU" ? "XAUUSD" : code;
+  const tick = code === "XAG" ? 0.001 : 0.01;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(`https://biquote.io/api/${encodeURIComponent(symbol)}/history?count=1000`, { signal: controller.signal });
+    clearTimeout(abortTimer);
+    if (!res.ok) return;
+    const rows: any[] = await res.json();
+    if (!Array.isArray(rows) || !rows.length) return;
+    const chronological = [...rows].reverse(); // newest → oldest served
+    let folded = 0;
+    for (const r of chronological) {
+      const price = Math.round(Number(r?.mid ?? r?.last) / tick) * tick;
+      const ts = Date.parse(r?.timestamp || "");
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(ts)) continue;
+      recordSpot(code, price, Math.floor(ts / 1000));
+      folded++;
+    }
+    if (folded) console.info(`[spot-feed] ${code}: tail back-filled from ${folded} biquote history ticks`);
+  } catch {
+    clearTimeout(abortTimer);
+    // biquote history unavailable — the recorded store + 1s poller carry on
+  }
+}
 
 function spotTickerOn(code: string, key: string, handler: SpotHandler): () => void {
   let e = spotTicker.get(code);
   if (!e) {
-    e = { handlers: new Map(), timer: null, inflight: false, fails: 0, lastPrice: 0, lastChangeAt: 0, intervals: [] };
+    e = { handlers: new Map(), timer: null, inflight: false, fails: 0, lastPrice: 0, lastChangeAt: 0, intervals: [], tailFilled: false };
     spotTicker.set(code, e);
   }
   e.handlers.set(key, handler);
   if (!e.timer) {
+    void fillTailFromBiquoteHistory(code); // close the pre-open recording gap FIRST
     void spotPoll(code); // immediate first observation
     e.timer = setInterval(() => void spotPoll(code), 1000);
     // Phase 59: the 1s cadence is fixed — backoff instead is applied INSIDE
@@ -1236,11 +1302,14 @@ async function fetchBiquoteSpot(code: string): Promise<{ price: number; provider
 /** Shared downstream of both spot sources: latency math, recorder fold,
  *  handler dispatch. Extracted verbatim from the old gold-api-only poll. */
 function applySpotTick(
-  e: { lastPrice: number; lastChangeAt: number; intervals: number[]; fails: number; handlers: Map<string, SpotHandler> },
+  e: { lastPrice: number; lastChangeAt: number; intervals: number[]; fails: number; handlers: Map<string, SpotHandler>; lastSource?: "biquote" | "gold-api" },
   code: string,
   price: number,
   providerAt: number,
+  source: "biquote" | "gold-api",
 ): boolean {
+  logSourceSwitch(code, e.lastSource, source, e.lastPrice ? price - e.lastPrice : 0);
+  e.lastSource = source;
   const providerDelaySec = providerAt ? Math.max(0, Math.round((Date.now() - providerAt) / 1000)) : null;
   if (providerDelaySec != null && providerDelaySec > 600) {
     // the provider stamp is minutes/hours old — the market is CLOSED
@@ -1286,7 +1355,7 @@ async function spotPoll(code: string): Promise<void> {
     // Gold-api below remains the production fallback (unchanged logic).
     const bi = await fetchBiquoteSpot(code);
     if (bi) {
-      applySpotTick(e, code, bi.price, bi.providerAt);
+      applySpotTick(e, code, bi.price, bi.providerAt, "biquote");
       return;
     }
     const controller = new AbortController();
@@ -1303,7 +1372,7 @@ async function spotPoll(code: string): Promise<void> {
     // number the badge reports (not our poll round-trip)
     const providerAt = Date.parse(data?.updatedAt || "") || 0;
     if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
-    applySpotTick(e, code, price, providerAt);
+    applySpotTick(e, code, price, providerAt, "gold-api");
   } catch {
     e.fails += 1;
     e.lastFailAt = Date.now(); // Phase 59: backoff clock starts at the failure

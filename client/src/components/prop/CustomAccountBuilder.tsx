@@ -199,8 +199,15 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
           </div>
 
           <div className="rounded-xl border border-border/50 bg-card/40 p-4">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {kind === "instant" ? "Instant Account Risk Rules" : "Optional Rules"}
+            </p>
+            {/* P78 — the owner's fixed USD table is the ONLY price driver, so
+                these sliders shape the RULES of the challenge, never the
+                price. The note below prevents the "why doesn't the price
+                change?" confusion. */}
+            <p className="mb-3 text-[10px] leading-snug text-muted-foreground">
+              These rules define your challenge — the price follows the account size table and the Burn/Keep choice below.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {kind !== "instant" && (

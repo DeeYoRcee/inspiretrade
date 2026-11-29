@@ -1391,7 +1391,7 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
       break;
     }
     const chunk = days.slice(i, i + 5);
-    const bufs = await Promise.all(chunk.map((d) => fetchDukaDay(dukaSym, d, 14e3)));
+    const bufs = await Promise.all(chunk.map((d) => fetchDukaDay(dukaSym, d, 7e3)));
     if (oldest == null && files === 0 && bufs.every((b) => b == null) && i >= 5) break;
     for (let k = 0; k < chunk.length; k++) {
       const buf = bufs[k];
@@ -1501,7 +1501,7 @@ async function runBackfillStep(req) {
         let algoNote = "";
         let algoWritten = 0;
         try {
-          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + (req.deadlineMs ?? 18e3));
+          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + 5e3);
           algoWritten = gap.written;
           algoNote = gap.note;
         } catch {
@@ -2566,15 +2566,19 @@ var quotes_default = handle(async (req, res) => {
     const gateRef = rtdb().ref(`config/metalsBackfillAt/${symbol}/${tf}`);
     const lastAt = Number((await gateRef.once("value")).val() || 0);
     const nowMs = Date.now();
-    if (nowMs - lastAt < 3e4) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e4 - (nowMs - lastAt)) / 1e3) });
+    if (nowMs - lastAt < 3e3) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e3 - (nowMs - lastAt)) / 1e3) });
     await gateRef.set(nowMs);
     const step = await runBackfillStep({
       symbol,
       tf,
       months: raw?.months != null ? Number(raw.months) : 240,
       // full genuine Dukascopy depth
-      maxDays: raw?.maxDays != null ? Number(raw.maxDays) : 240
-      // Phase 28: deeper per step
+      // P78b — SMALL BATCH: every request is bounded (~8 day files, 7 s wall
+      // clock) so a step always finishes INSIDE the client's 15 s fetch
+      // timeout and the serverless limit. The cursor persists after each
+      // step — the admin UI loops calls and the walk simply resumes.
+      maxDays: Math.min(Number(raw?.maxDays) || 240, 8),
+      deadlineMs: Math.min(Number(raw?.deadlineMs) || 7e3, 7e3)
     });
     return res.json(step);
   }
@@ -2631,9 +2635,9 @@ var quotes_default = handle(async (req, res) => {
     const gateRef = rtdb().ref(`config/deepBackfillAt/${symbol}/${tf}`);
     const lastAt = Number((await gateRef.once("value")).val() || 0);
     const nowMs = Date.now();
-    if (nowMs - lastAt < 3e4) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e4 - (nowMs - lastAt)) / 1e3) });
+    if (nowMs - lastAt < 3e3) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e3 - (nowMs - lastAt)) / 1e3) });
     await gateRef.set(nowMs);
-    const step = tf === "1m" ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: raw?.maxDays != null ? Number(raw.maxDays) : 240 }) : await foldBackfillStep({ symbol, tf, force: !!raw?.force });
+    const step = tf === "1m" ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: Math.min(Number(raw?.maxDays) || 240, 8), deadlineMs: Math.min(Number(raw?.deadlineMs) || 7e3, 7e3) }) : await foldBackfillStep({ symbol, tf, force: !!raw?.force });
     return res.json(step);
   }
   if (action === "hist-backfill" && req.method === "POST") {
