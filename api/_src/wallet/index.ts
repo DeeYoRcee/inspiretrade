@@ -1,17 +1,29 @@
 /**
- * POST /api/wallet?action=withdraw|deposit
+ * POST /api/wallet?action=withdraw|deposit|checkout|order-prop|order-checkout|pay-webhook
  *
  * Single wallet serverless function (Vercel Hobby = max 12 functions).
  *
- * withdraw — atomically reserves INSP from the user's balance and stores a
- *            pending withdrawal request (processed via /api/admin?action=withdrawals).
- * deposit  — in-app deposit REQUEST (no balance change): the user submits
- *            amount + payment details, the owner approves via
- *            /api/admin?action=deposits and the coins are credited then.
- *            Replaces the old "contact the owner on Telegram" flow.
+ * withdraw        — atomically reserves USD from the user's balance and stores
+ *                   a pending withdrawal request (processed via /api/admin?action=withdrawals).
+ * deposit         — in-app deposit REQUEST (no balance change): the owner
+ *                   approves via /api/admin?action=deposits and the balance is
+ *                   credited then.
+ * checkout        — P75 402pay deposit hosted-checkout (server-created, unique
+ *                   reference); credits ONLY via the verified webhook.
+ * order-prop      — P75 buy a prop challenge with the wallet balance (server
+ *                   pricing incl. the burn-after-payout +25% modifier).
+ * order-checkout  — P75 buy a prop challenge via 402pay (pending order +
+ *                   hosted checkout; settled by the webhook only).
+ * pay-webhook     — P75 402pay webhook: HMAC-verified over the RAW body
+ *                   (pay402-core), idempotent settlement (deposits credit the
+ *                   balance, prop orders create the challenge account).
+ *                   Never trusts a browser success redirect.
  */
 import withdraw from "./withdraw";
 import deposit from "./deposit";
+import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event } from "./orders";
+import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent } from "./pay402-core";
+import { requireUser, assertPost } from "../lib/firebase";
 
 function safeParse(raw: string): any {
   try {
@@ -33,16 +45,84 @@ function getAction(req: any): string {
   return String(body?.action || "withdraw");
 }
 
+/** read the raw request body when the stream is still available (whop pattern) */
+async function readRawBody(req: any): Promise<string | null> {
+  try {
+    if (typeof req.body === "string" && req.body) return req.body;
+    if (req.body === undefined || req.body === null) {
+      if (req.readableEnded) return null;
+      const chunks: Buffer[] = [];
+      for await (const ch of req) chunks.push(ch as Buffer);
+      return Buffer.concat(chunks).toString("utf8");
+    }
+    return null; // parsed object — the JSON.stringify fallback verifies instead
+  } catch {
+    return null;
+  }
+}
+
+/** an unverifiable webhook delivery is ALWAYS rejected — never processed */
+async function handlePayWebhook(req: any, res: any) {
+  const cfg = readPay402Config();
+  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "Payment provider is not configured" });
+  const raw = await readRawBody(req);
+  const candidates: string[] = [];
+  if (raw) candidates.push(raw);
+  if (req.body && typeof req.body === "object") {
+    const s = JSON.stringify(req.body);
+    if (s && !candidates.includes(s)) candidates.push(s);
+  }
+  const header = String(req.headers?.["x-402pay-signature"] || req.headers?.["x-signature"] || "");
+  const verified = candidates.some((c) => verifyWebhookSignature(c, header, cfg.webhookSecret));
+  if (!verified) {
+    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
+  }
+  const event = normalizeWebhookEvent(safeParse(raw || JSON.stringify(req.body || {})));
+  const result = await settle402Event(event);
+  return res.status(200).json({ ok: true, action: result.action });
+}
+
+/** authed action wrapper: requireUser + JSON body → handler(uid, body) */
+async function guardUser(req: any, res: any, run: (uid: string, body: any) => Promise<any>) {
+  assertPost(req);
+  const user = await requireUser(req);
+  const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+  const result = await run(user.uid, body);
+  return res.status(200).json(result);
+}
+
 export default async function handler(req: any, res: any) {
   const action = getAction(req);
-  switch (action) {
-    case "withdraw":
-      return withdraw(req, res);
-    case "deposit":
-      return deposit(req, res);
-    default:
-      return res
-        .status(400)
-        .json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit)" });
+
+  // the webhook is provider → server: no user token, signature-verified
+  if (action === "pay-webhook") {
+    try {
+      return await handlePayWebhook(req, res);
+    } catch (e: any) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
+
+  try {
+    switch (action) {
+      case "withdraw":
+        return await withdraw(req, res);
+      case "deposit":
+        return await deposit(req, res);
+      case "checkout":
+        return await guardUser(req, res, createDepositCheckout);
+      case "order-prop":
+        return await guardUser(req, res, createPropOrderWallet);
+      case "order-checkout":
+        return await guardUser(req, res, createPropCheckout);
+      default:
+        return res
+          .status(400)
+          .json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
+    }
+  } catch (e: any) {
+    const status = e?.status || e?.statusCode || (String(e?.message || "").includes("token") ? 401 : 500);
+    return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
   }
 }

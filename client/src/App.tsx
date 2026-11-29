@@ -24,6 +24,7 @@ import { FreeTerminalLanding, FreeJournalLanding } from "@/pages/FreeLandingPage
 import PropFirmPage from "@/pages/PropFirmPage";
 import LeaderboardPage from "@/pages/LeaderboardPage";
 import RewardsPage from "@/pages/RewardsPage";
+import LevelsPage from "@/pages/LevelsPage";
 import ProfilePage from "@/pages/ProfilePage";
 import MarketPage from "@/pages/MarketPage";
 import InventoryPage from "@/pages/InventoryPage";
@@ -307,6 +308,13 @@ function RewardsRoute() {
   return <AppLayout><RewardsPage /></AppLayout>;
 }
 
+function LevelsRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><LevelsPage /></AppLayout>;
+}
+
 function ProfileRoute() {
   const { user, loading } = useAuth();
   if (loading) return <LoadingScreen />;
@@ -406,6 +414,7 @@ function Router() {
         <Route path="/prop-firm" component={PropFirmRoute} />
         <Route path="/leaderboard" component={LeaderboardRoute} />
         <Route path="/rewards" component={RewardsRoute} />
+        <Route path="/levels" component={LevelsRoute} />
         <Route path="/profile" component={ProfileRoute} />
         <Route path="/market" component={MarketRoute} />
         <Route path="/inventory" component={InventoryRoute} />

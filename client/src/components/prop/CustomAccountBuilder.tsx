@@ -14,7 +14,7 @@
  * challenges yet, so Buy Now creates the account directly.
  */
 import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { PropPurchaseDialog, type PropPurchaseSpec } from "@/components/prop/PropPurchaseDialog";
 import { Rocket } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useTrading } from "@/hooks/use-trading";
@@ -101,9 +101,8 @@ function RuleSlider({ label, value, min, max, step, suffix, onChange }: {
 
 export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: string) => void }) {
   const { user } = useAuth();
-  const { createAccount, busy: creating } = useTrading();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
+  void onCreated;
 
   const [sizeIdx, setSizeIdx] = useState(1); // $10,000
   const [kind, setKind] = useState<Kind>("2step");
@@ -131,36 +130,25 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
     maxTradingDays: kind === "instant" ? 365 : null,
   }), [kind, target, maxDd, dailyLoss]);
 
-  const submit = async () => {
+  // P75 — Buy Now opens the unified PURCHASE flow (wallet balance / 402pay +
+  // burn-after-payout). Direct account creation was a free path and is closed
+  // server-side; the server re-prices everything it displays here.
+  const [purchaseSpec, setPurchaseSpec] = useState<PropPurchaseSpec | null>(null);
+  const submit = () => {
     if (!user) {
-      toast({ title: "Sign in required", description: "Sign in to create your custom challenge account." });
+      toast({ title: "Sign in required", description: "Sign in to purchase your custom challenge account." });
       return;
     }
-    try {
-      const acc = await createAccount({
-        label: `Custom ${kindLabel} ${size / 1000}K`.slice(0, 32),
-        startingBalance: size,
-        leverage,
-        rules,
-      });
-      if (!acc) {
-        toast({ title: "Could not create the account", description: "Try again in a moment." });
-        return;
-      }
-      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
-      toast({
-        title: `Custom ${money(size)} ${kindLabel} account created`,
-        description: kind === "instant"
-          ? "Risk rules only — no profit target. Find it under My accounts."
-          : `Target ${target}% · drawdown ${maxDd}% · daily loss ${dailyLoss}%. Find it under My accounts.`,
-      });
-      onCreated(acc.id);
-    } catch (e) {
-      toast({
-        title: "Could not create the account",
-        description: e instanceof Error ? e.message : String(e),
-      });
-    }
+    setPurchaseSpec({
+      challengeTypeId: null,
+      label: `Custom ${kindLabel} ${size / 1000}K`.slice(0, 32),
+      size,
+      kind,
+      rules,
+      leverage,
+      profitSplitPct: split,
+      maxDrawdownPct: maxDd,
+    });
   };
 
   return (
@@ -290,7 +278,7 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
                 <span className="font-number text-2xl font-bold">{money2(price.final)}</span>
               </span>
             </div>
-            <p className="mt-1 text-[10px] text-muted-foreground">Placeholder pricing — real prices coming soon.</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">Final price confirmed server-side at checkout (keep-after-payout adds +25%).</p>
           </div>
 
           {!CHALLENGES_ENABLED && (
@@ -301,12 +289,12 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
 
           <Button
             className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
-            disabled={creating || !CHALLENGES_ENABLED}
+            disabled={!CHALLENGES_ENABLED}
             onClick={submit}
           >
-            {creating ? "Creating…" : <><Rocket className="mr-2 h-4 w-4" />Buy Now</>}
+            {<><Rocket className="mr-2 h-4 w-4" />Buy Now · {money2(price.final)}</>}
           </Button>
-          {!user && <p className="text-center text-[10px] text-muted-foreground">Sign in to create the account.</p>}
+          {!user && <p className="text-center text-[10px] text-muted-foreground">Sign in to purchase the account.</p>}
 
           <p className="text-center text-[10px] leading-4 text-muted-foreground">
             The account is created instantly with server-enforced rules. The engine enforces one
@@ -314,6 +302,7 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
           </p>
         </CardContent>
       </Card>
+      <PropPurchaseDialog spec={purchaseSpec} onClose={() => setPurchaseSpec(null)} />
     </div>
   );
 }

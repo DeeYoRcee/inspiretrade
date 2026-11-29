@@ -19,6 +19,7 @@ import { usePriceMap } from "@/lib/price-store";
 import { useAuth } from "@/hooks/use-auth";
 import { db, auth } from "@/lib/firebase";
 import { get, push, ref, set } from "firebase/database";
+import { claimActivityXp } from "@/lib/api";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -168,7 +169,7 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
   const saveToJournal = async (tr: ServerTrade, silent = false, dedupeKey?: string) => {
     if (!auth.currentUser) return;
     try {
-      await push(ref(db, `trades/${auth.currentUser.uid}`), {
+      const pushed = await push(ref(db, `trades/${auth.currentUser.uid}`), {
         assetName: getInstrument(tr.symbol)?.name ?? tr.symbol,
         entryPrice: tr.entry,
         exitPrice: tr.exit,
@@ -188,6 +189,9 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
         ...(account?.id ? { propAccountId: account.id } : {}),
         propAccountLabel: account?.label ?? "DEMO",
       });
+      // P78 — journal XP: the server verifies the entry exists, dedupes by id
+      // and enforces the daily cap; failures never break the journal flow
+      if (pushed?.key) void claimActivityXp("journal", pushed.key);
       // manual saves mark the same key so the auto-sync never double-journals
       if (dedupeKey && autoSavedRef.current) {
         autoSavedRef.current.add(dedupeKey);

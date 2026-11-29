@@ -17,6 +17,7 @@
  */
 import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { push, ref as dbRef } from "firebase/database";
+import { claimActivityXp } from "@/lib/api";
 import { Play, Pause, ChevronsLeft, ChevronLeft, ChevronRight, History as HistoryIcon, Trash2, BookMarked, X } from "lucide-react";
 import { getInstrument } from "@shared/terminal";
 import { positionPnlUsd } from "@shared/trading-engine";
@@ -450,7 +451,7 @@ async function saveClosedTrade(
     if (seen.includes(key)) return;
     const spec = (await import("@shared/terminal")).getInstrument(t.symbol);
     const screenshot = captureChart(chartBox);
-    await push(dbRef(db, `trades/${uid}`), {
+    const pushed = await push(dbRef(db, `trades/${uid}`), {
       assetName: spec?.name ?? t.symbol,
       instrumentSymbol: t.symbol,
       instrumentName: spec?.name ?? t.symbol,
@@ -470,6 +471,8 @@ async function saveClosedTrade(
       replaySessionId: ev.sessionId,
       imageBase64: screenshot ?? undefined,
     });
+    // P78 — journal XP (server-verified, deduped, daily-capped; best-effort)
+    if (pushed?.key) void claimActivityXp("journal", pushed.key);
     seen.push(key);
     try { localStorage.setItem(lsKey, JSON.stringify(seen.slice(-500))); } catch { /* quota */ }
     toast({ title: "Replay trade saved to journal", description: `${t.side.toUpperCase()} ${t.symbol} ${t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)} USD` });

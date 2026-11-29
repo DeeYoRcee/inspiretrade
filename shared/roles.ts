@@ -121,8 +121,10 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
 
 /** P38 — kill-switch: challenge (prop account) purchases are OFF until launch.
  *  Admin-gifted challenge accounts bypass the public route and keep working.
- *  Flip to true when challenges go live (redeploy). */
-export const CHALLENGES_ENABLED = false;
+ *  P75 — challenges are LIVE via the paid-order flow (/api/wallet?action=
+ *  order-prop / order-checkout + webhook settlement). The free
+ *  /api/trading?action=create CHALLENGE path stays blocked. */
+export const CHALLENGES_ENABLED = true;
 
 const num = (v: unknown, lo: number, hi: number, fallback: number): number => {
   const n = Number(v);

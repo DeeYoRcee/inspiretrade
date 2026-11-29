@@ -84,3 +84,22 @@ export async function authedFetch<T = any>(path: string, body?: unknown, opts?: 
   }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
+
+/**
+ * P78 — ask the server for activity XP (journal entry / replay session /
+ * backtest). The server verifies the referenced activity node, dedupes by
+ * refId and enforces the daily caps — the client can never forge XP.
+ * Returns null on any failure: XP is a bonus and must never break the
+ * activity flow the user is in.
+ */
+export async function claimActivityXp(
+  source: "journal" | "replay" | "backtest",
+  refId: string | null | undefined,
+): Promise<{ granted: boolean; level?: number; levelUp?: boolean; xp?: number } | null> {
+  if (!refId) return null;
+  try {
+    return await authedFetch("/api/rewards/claim", { action: "xp", source, refId });
+  } catch {
+    return null;
+  }
+}

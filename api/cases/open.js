@@ -215,6 +215,11 @@ var open_default = handle(async (req, res) => {
   const now = Date.now();
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const caseType = String(body.type || "inspire");
+  const idemKey = typeof body.key === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(body.key) ? body.key : null;
+  if (idemKey) {
+    const prior = (await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).get()).val();
+    if (prior && prior?.ok) return res.status(200).json(prior);
+  }
   let fragments;
   let counterRef;
   let caseName;
@@ -227,7 +232,7 @@ var open_default = handle(async (req, res) => {
     noCasesError = new HttpError(
       400,
       caseType === "gold" ? "NO_GOLD_CASES" : caseType === "trading" ? "NO_TRADING_CASES" : "NO_CASES",
-      caseType === "gold" ? "You have no Gold Cases to open" : caseType === "trading" ? "You have no Trading Cases to open" : "You have no cases to open"
+      caseType === "gold" ? "No Gold Cases left to open (already opened or not owned yet)" : caseType === "trading" ? "No Trading Cases left to open (already opened or not owned yet)" : "No cases left to open (already opened or not owned yet)"
     );
   } else {
     if (!CASE_ID_RE.test(caseType)) throw new HttpError(400, "BAD_CASE", "Unknown case");
@@ -241,9 +246,9 @@ var open_default = handle(async (req, res) => {
     }
     caseName = String(def.name || caseType);
     counterRef = db.ref(`economy/${user.uid}/customCases/${caseType}`);
-    noCasesError = new HttpError(400, "NO_CASES", "You have no cases of this type to open");
+    noCasesError = new HttpError(400, "NO_CASES", "No cases of this type left to open");
   }
-  await decrementCounter(counterRef, noCasesError);
+  const after = await decrementCounter(counterRef, noCasesError);
   const blackDef = caseType === "inspire" || caseType === "gold" || caseType === "trading" ? CASES[caseType].blackDrop : null;
   if (blackDef && Math.random() < BLACK_DROP_PERCENT / 100) {
     const reference = makeBlackReference(caseType);
@@ -260,14 +265,18 @@ var open_default = handle(async (req, res) => {
     };
     await claimRef.set(claim);
     await logLedger({ type: "case_open_black", uid: user.uid, caseType, caseName, claimId: claimRef.key, accountSize: blackDef.accountSize });
-    return res.status(200).json({ ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference } });
+    const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
+    if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
+    return res.status(200).json(blackPayload);
   }
   const totalWeight = fragments.reduce((s, f) => s + f.dropPercent, 0);
   const fragment = rollFragment(fragments, totalWeight);
   await db.ref(`inventory/${user.uid}/${fragment.id}/count`).transaction((current) => (current || 0) + 1);
   await db.ref(`inventory/${user.uid}/${fragment.id}/updatedAt`).set(now);
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
-  res.status(200).json({ ok: true, caseType, caseName, fragment });
+  const payload = { ok: true, caseType, caseName, fragment, remaining: after };
+  if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
+  res.status(200).json(payload);
 });
 export {
   open_default as default,

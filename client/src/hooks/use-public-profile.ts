@@ -3,6 +3,7 @@ import { get, ref, update } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
+import { levelForXp } from "@shared/xp";
 import type { Trade } from "@/hooks/use-trades";
 import {
   createPublicProfileSnapshot,
@@ -153,7 +154,7 @@ export function useSavePublicProfile() {
         // (users/{uid}/profile/avatar) with the auth photoURL as fallback,
         // plus held usernames / profile video / social handles
         let avatar: string | null = null;
-        let profileFields: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null } = {};
+        let profileFields: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null; media?: Record<string, any>; traderLevel?: number; traderXp?: number; avatarVideoTrim?: { trimStart?: number; trimEnd?: number } } = {};
         try {
           const { get: rtdbGet } = await import("firebase/database");
           const profileSnap = await rtdbGet(ref(db, `users/${user.uid}/profile`));
@@ -167,7 +168,30 @@ export function useSavePublicProfile() {
           if (p.social && typeof p.social === "object") profileFields.social = p.social;
           if (typeof p.profileVideo === "string") profileFields.profileVideo = p.profileVideo;
           if (typeof p.avatarVideo === "string" && p.avatarVideo) profileFields.avatarVideo = p.avatarVideo;
+          // P78 — media gallery passthrough (validated by the publicProfiles rules)
+          if (p.media && typeof p.media === "object") profileFields.media = p.media;
+          // P75 — the hero video's posted segment rides the snapshot explicitly:
+          // the public page must play the trim even when its media map is
+          // incomplete (legacy uploads before the trim feature)
+          if (typeof p.avatarVideo === "string" && p.avatarVideo && p.media && typeof p.media === "object") {
+            const videoItem = Object.values(p.media as Record<string, any>).find(
+              (m: any) => m?.kind === "video" && m?.src === p.avatarVideo,
+            );
+            const trimEndVal = Number(videoItem?.trimEnd);
+            if (trimEndVal > 0) {
+              profileFields.avatarVideoTrim = { trimStart: Number(videoItem?.trimStart) || 0, trimEnd: trimEndVal };
+            }
+          }
         } catch { /* profile read is best-effort */ }
+        // P74 — trader level rides the snapshot from the server-authoritative
+        // economy.xp (written only by the rewards dispatcher)
+        try {
+          const { get: rtdbGet } = await import("firebase/database");
+          const ecoSnap = await rtdbGet(ref(db, `economy/${user.uid}/xp`));
+          const xpVal = Number(ecoSnap.val()) || 0;
+          profileFields.traderXp = xpVal;
+          profileFields.traderLevel = levelForXp(xpVal);
+        } catch { /* economy read is best-effort */ }
         // P75 — equipped profile frame: the server-owned value in frames/<uid>
         // (read-own rule). If the rule is not deployed yet the read fails and
         // the snapshot simply publishes without a frame — never a forged one.
@@ -179,7 +203,7 @@ export function useSavePublicProfile() {
         } catch { /* frames rule not live yet — publish without the frame */ }
         if (!avatar) avatar = user.photoURL || null;
 
-        updates[`publicProfiles/${saveKey}`] = createPublicProfileSnapshot({
+        const snapshot = createPublicProfileSnapshot({
           uid: user.uid,
           // the snapshot must carry the KEY it is stored under — when the
           // settings handle moved (redirect-followed above), usernameKey has
@@ -191,6 +215,16 @@ export function useSavePublicProfile() {
           avatar,
           profile: profileFields,
         });
+        // P74 — trader level passthrough (server-authoritative economy.xp)
+        if (profileFields.traderLevel) {
+          (snapshot as any).traderLevel = profileFields.traderLevel;
+          (snapshot as any).traderXp = profileFields.traderXp;
+        }
+        // P75 — hero trim passthrough
+        if (profileFields.avatarVideoTrim) {
+          (snapshot as any).avatarVideoTrim = profileFields.avatarVideoTrim;
+        }
+        updates[`publicProfiles/${saveKey}`] = snapshot;
       } else if (previousUsernameKey) {
         // disabling — clear the LIVE published snapshot (follow the chain if
         // the settings handle has since moved), stubs stay for old URLs

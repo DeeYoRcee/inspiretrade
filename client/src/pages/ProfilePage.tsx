@@ -1,15 +1,19 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { updateProfile } from "firebase/auth";
 import { ref, getDatabase } from "firebase/database";
 import { MediaLightbox } from "@/components/media-lightbox";
+import {
+  MAX_PROFILE_VIDEO_SECONDS, sortedMediaList, resolveProfileMediaSrc,
+  bindTrimLoop, readVideoDuration, type ProfileMediaItem,
+} from "@/lib/profile-media";
 import type { PublicProfileSettings } from "@/lib/public-profile";
 import { titlesForProfile, TitleStrip } from "@/pages/TitlesPage";
 import {
   Camera, Clapperboard, Copy, Crown, Instagram, Loader2, Pencil, Send, Trash2, Twitter, Video, Activity, Target, TrendingUp, TrendingDown, CalendarDays,
-  X, History, StickyNote, BarChart3,
+  X, History, StickyNote, BarChart3, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,6 +23,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { saveUserProfile, useUserProfile } from "@/hooks/use-premium";
 import { ALL_FRAGMENTS } from "@shared/fragments";
 import { useTrades } from "@/hooks/use-trades";
+import { useEconomy } from "@/hooks/use-economy";
+import { levelForXp, levelStyleFor, xpForNextLevel, totalXpForLevel } from "@shared/xp";
 import { usePublicProfileSettings, useSavePublicProfile } from "@/hooks/use-public-profile";
 import { authedFetch } from "@/lib/api";
 import { UsernameDialog } from "@/components/dashboard/UsernameDialog";
@@ -151,6 +157,14 @@ function StatCell({
 export default function ProfilePage() {
   const { user } = useAuth();
   const { t } = useLanguage();
+  // P78 — Trader Level badge (server-authoritative XP; display-only here)
+  const { data: economy } = useEconomy();
+  const traderLevel = levelForXp(Number((economy as any)?.xp) || 0);
+  const traderStyle = levelStyleFor(traderLevel);
+  // P74 — XP progress for the profile badge (updates live from the economy)
+  const traderXpTotal = Number((economy as any)?.xp) || 0;
+  const traderNeed = xpForNextLevel(traderLevel) || 1;
+  const traderInto = Math.max(0, traderXpTotal - totalXpForLevel(traderLevel));
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
@@ -174,6 +188,11 @@ export default function ProfilePage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   // Telegram-style: tap the avatar photo/video → full-screen viewer
   const [mediaView, setMediaView] = useState<{ src: string; kind: "image" | "video" } | null>(null);
+  // P78 — Telegram-style media gallery: strip pager + trim editor state
+  const [stripView, setStripView] = useState<number | null>(null);
+  const [trimDraft, setTrimDraft] = useState<{ start: number; end: number } | null>(null);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const editVideoRef = useRef<HTMLVideoElement | null>(null);
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
   const [igDraft, setIgDraft] = useState("");
   const [tgDraft, setTgDraft] = useState("");
@@ -252,6 +271,26 @@ export default function ProfilePage() {
     if (m) return `/api/admin?action=media-get&id=${m[1]}`;
     return v; // legacy data URL
   }, [profile?.avatarVideo]);
+  // P78 — media gallery (oldest-first, Telegram order) + the item the hero
+  // avatar is currently showing (for trim playback)
+  const mediaItems = useMemo(() => sortedMediaList(profile?.media), [profile?.media]);
+  const heroMedia = useMemo(
+    () => mediaItems.find((m) => m.kind === "video" && m.src === profile?.avatarVideo) || null,
+    [mediaItems, profile?.avatarVideo],
+  );
+  // P75 — Telegram-style segment playback on the own page too: explicit trim
+  // wins; a video with NO trim metadata (legacy upload) plays its first
+  // MAX_PROFILE_VIDEO_SECONDS only — never the raw full-length file.
+  const heroTrimStart = heroMedia?.trimStart ?? 0;
+  const heroTrimEnd = heroMedia?.trimEnd != null && heroMedia.trimEnd > 0
+    ? Math.min(heroMedia.trimEnd, MAX_PROFILE_VIDEO_SECONDS)
+    : MAX_PROFILE_VIDEO_SECONDS;
+  useEffect(() => {
+    return bindTrimLoop(heroVideoRef.current, heroTrimStart, heroTrimEnd);
+  }, [heroTrimStart, heroTrimEnd, avatarVideoSrc]);
+  useEffect(() => {
+    return bindTrimLoop(editVideoRef.current, heroTrimStart, heroTrimEnd);
+  }, [heroTrimStart, heroTrimEnd, avatarVideoSrc]);
   // Phase 33: video avatars are a VIP feature (server-enforced on media-upload)
   const canUploadVideo = !!(profile?.ceo || profile?.isPremium || profile?.premiumPlan);
   // Telegram-collectible style: every handle this account holds
@@ -314,6 +353,13 @@ export default function ProfilePage() {
     setTgDraft(profile?.social?.telegram || "");
     setXDraft(profile?.social?.x || "");
     setNameDraft(user?.displayName || profile?.displayName || "");
+    // P78 — prefill the trim editor from the hero video's stored range
+    if (heroMedia && heroMedia.kind === "video") {
+      const dur = heroMedia.duration || heroMedia.trimEnd || MAX_PROFILE_VIDEO_SECONDS;
+      setTrimDraft({ start: heroMedia.trimStart ?? 0, end: heroMedia.trimEnd ?? Math.min(dur, MAX_PROFILE_VIDEO_SECONDS) });
+    } else {
+      setTrimDraft(null);
+    }
     setEditOpen(true);
   };
 
@@ -328,6 +374,12 @@ export default function ProfilePage() {
       }
       if (file.size > 6 * 1024 * 1024) {
         toast({ title: t("fileTooLarge"), description: t("profileVideoTooLarge"), variant: "destructive" });
+        return;
+      }
+      // P78 — Telegram-style max duration: reject longer clips up front
+      const duration = await readVideoDuration(file);
+      if (duration != null && duration > MAX_PROFILE_VIDEO_SECONDS) {
+        toast({ title: t("profileVideoTooLong").replace("{max}", String(MAX_PROFILE_VIDEO_SECONDS)), variant: "destructive" });
         return;
       }
       setAvatarBusy(true);
@@ -348,7 +400,19 @@ export default function ProfilePage() {
         } catch {
           // not VIP-shaped / network — fall back to the direct write (rules decide)
         }
-        await saveUserProfile(user.uid, { avatarVideo: stored, avatar: null });
+        await saveUserProfile(user.uid, {
+          avatarVideo: stored,
+          avatar: null,
+          // P78 — append to the gallery (the hero keeps showing the latest)
+          ...(mediaMapPatch(user, profile, {
+            kind: "video",
+            src: stored,
+            trimStart: 0,
+            trimEnd: duration != null ? Math.min(duration, MAX_PROFILE_VIDEO_SECONDS) : undefined,
+            duration: duration ?? undefined,
+            at: Date.now(),
+          })),
+        } as any);
         queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
         await republishIfEnabled();
         toast({ title: t("profileSaved") });
@@ -367,7 +431,12 @@ export default function ProfilePage() {
     setAvatarBusy(true);
     try {
       const dataUrl = await fileToAvatarDataUrl(file);
-      await saveUserProfile(user.uid, { avatar: dataUrl, avatarVideo: null });
+      await saveUserProfile(user.uid, {
+        avatar: dataUrl,
+        avatarVideo: null,
+        // P78 — append to the gallery (the hero keeps showing the latest)
+        ...(mediaMapPatch(user, profile, { kind: "image", src: dataUrl, at: Date.now() })),
+      } as any);
       queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
       await republishIfEnabled();
       toast({ title: t("profileSaved") });
@@ -386,6 +455,34 @@ export default function ProfilePage() {
       queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
       await republishIfEnabled();
       toast({ title: t("profileSaved") });
+    } catch {
+      toast({ title: t("error"), variant: "destructive" });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  /** P78 — build the updated media map after appending one item. */
+  function mediaMapPatch(
+    u: { uid: string } | null,
+    prof: typeof profile,
+    item: Omit<ProfileMediaItem, "id"> & { id?: string },
+  ): { media: Record<string, ProfileMediaItem> } | {} {
+    if (!u) return {};
+    const id = item.id || (item.kind === "video" && item.src?.startsWith("media:") ? item.src.slice(6) : `${item.kind === "video" ? "v" : "i"}${Date.now()}`);
+    return { media: { ...((prof as any)?.media || {}), [id]: item } };
+  }
+
+  /** P78 — remove one gallery item (the avatar/hero fields stay untouched). */
+  const removeMediaItem = async (item: ProfileMediaItem & { id: string }) => {
+    if (!user || avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      const map = { ...((profile as any)?.media || {}) } as Record<string, ProfileMediaItem>;
+      delete map[item.id];
+      await saveUserProfile(user.uid, { media: map } as any);
+      queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
+      await republishIfEnabled();
     } catch {
       toast({ title: t("error"), variant: "destructive" });
     } finally {
@@ -427,6 +524,17 @@ export default function ProfilePage() {
       settings: settings ?? createDefaultPublicProfileSettings(),
     });
   };
+
+  // P74 — republish the public snapshot automatically when the trader level
+  // changes, so visitors always see the current level without a manual save
+  const prevTraderLevelRef = useRef(traderLevel);
+  useEffect(() => {
+    if (prevTraderLevelRef.current !== traderLevel && publishedUsername) {
+      prevTraderLevelRef.current = traderLevel;
+      void republishIfEnabled().catch(() => { /* best effort */ });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [traderLevel]);
 
   const onBackgroundSaved = (background: string | null) => {
     if (!user) return;
@@ -570,6 +678,7 @@ export default function ProfilePage() {
               lives on the hero card now (video / image / initials branches) */}
           {avatarVideoSrc || profileVideoSrc ? (
             <video
+              ref={heroVideoRef}
               src={avatarVideoSrc || profileVideoSrc!}
               autoPlay
               loop
@@ -604,6 +713,35 @@ export default function ProfilePage() {
               {initials}
             </div>
           )}
+          {/* P78 — Telegram-style media strip: previously posted photos and
+              video clips, scrollable; each video plays only its trim window */}
+          {mediaItems.length > 0 && (
+            <div className="mx-auto mt-4 flex max-w-full gap-2 overflow-x-auto pb-1 snap-x [scrollbar-width:thin]">
+              {mediaItems.map((m, i) => (
+                <div
+                  key={m.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setStripView(i)}
+                  onKeyDown={(e) => e.key === "Enter" && setStripView(i)}
+                  className="relative h-14 w-14 shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl border border-border/60 bg-card/50 transition hover:border-primary/60"
+                >
+                  {m.kind === "video" ? (
+                    <video src={resolveProfileMediaSrc(m.src) || undefined} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                  ) : (
+                    <img src={m.src} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                  )}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); void removeMediaItem(m); }}
+                    aria-label="Remove media"
+                    className="absolute right-0.5 top-0.5 rounded-full bg-black/60 px-1 text-[10px] leading-4 text-white/90 hover:bg-black/80"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <h1 className="mt-4 text-xl font-bold tracking-tight">{displayName}</h1>
           {/* Phase 32b: Telegram-style badge to the RIGHT of the handle */}
           <div className="mt-0.5 flex items-center justify-center gap-1.5">
@@ -620,6 +758,26 @@ export default function ProfilePage() {
                 <Crown className="h-2.5 w-2.5" />VIP
               </span>
             )}
+            {/* P74 — Trader Level badge with live XP progress (band-colored) */}
+            <span
+              className="inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-bold uppercase tracking-wider"
+              style={{ borderColor: `${traderStyle.color}66`, color: traderStyle.color, background: `${traderStyle.color}14` }}
+              title={`${t("traderLevel")} · ${traderStyle.name}`}
+            >
+              <Zap className="h-2.5 w-2.5" />Lv {traderLevel}
+            </span>
+          </div>
+          {/* P74 — mini XP progress bar under the handle; always visible */}
+          <div className="mx-auto mt-2 w-full max-w-[220px]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full transition-[width] duration-700"
+                style={{ width: `${Math.min(100, (traderInto / traderNeed) * 100)}%`, background: traderStyle.color }}
+              />
+            </div>
+            <p className="font-number mt-1 text-center text-[10px] text-muted-foreground">
+              {traderXpTotal.toLocaleString()} XP · {traderStyle.name}
+            </p>
           </div>
           {/* P67 user request: earned titles (CEO / VIP / Collector) show on
               the profile card for everyone */}
@@ -829,7 +987,7 @@ export default function ProfilePage() {
               aria-label={t("profileChangePhoto")}
             >
               {avatarVideoSrc || profileVideoSrc ? (
-                <video src={avatarVideoSrc || profileVideoSrc!} autoPlay loop muted playsInline className="h-20 w-20 rounded-full border-2 border-border object-cover" />
+                <video ref={editVideoRef} src={avatarVideoSrc || profileVideoSrc!} autoPlay loop muted playsInline className="h-20 w-20 rounded-full border-2 border-border object-cover" />
               ) : avatarSrc ? (
                 <img src={avatarSrc} alt={displayName} className="h-20 w-20 rounded-full border-2 border-border object-cover" referrerPolicy="no-referrer" />
               ) : (
@@ -855,6 +1013,53 @@ export default function ProfilePage() {
               }}
             />
             <span className="text-xs text-muted-foreground">{t("profileMediaHint")}</span>
+            {/* P78 — trim editor for the hero video: pick the segment visitors
+                see (like a Telegram profile clip) instead of the full file */}
+            {heroMedia && trimDraft && (
+              <div className="w-full space-y-2 rounded-xl border border-border/50 bg-card/40 p-3">
+                <p className="text-xs font-semibold">{t("profileTrimTitle")}</p>
+                <input
+                  type="range" min={0} step={0.1}
+                  max={Math.floor((heroMedia.duration || heroMedia.trimEnd || MAX_PROFILE_VIDEO_SECONDS) * 10) / 10}
+                  value={trimDraft.start}
+                  aria-label="trim start"
+                  onChange={(e) => setTrimDraft((d) => d ? { start: Math.min(Number(e.target.value), d.end - 0.5), end: d.end } : d)}
+                  className="w-full accent-primary"
+                />
+                <input
+                  type="range" min={0} step={0.1}
+                  max={Math.floor((heroMedia.duration || heroMedia.trimEnd || MAX_PROFILE_VIDEO_SECONDS) * 10) / 10}
+                  value={trimDraft.end}
+                  aria-label="trim end"
+                  onChange={(e) => setTrimDraft((d) => d ? { start: d.start, end: Math.max(Number(e.target.value), d.start + 0.5) } : d)}
+                  className="w-full accent-primary"
+                />
+                <p className="text-[11px] text-muted-foreground">{trimDraft.start.toFixed(1)}s – {trimDraft.end.toFixed(1)}s</p>
+                <Button
+                  size="sm" variant="outline"
+                  className="w-full rounded-lg"
+                  disabled={avatarBusy}
+                  onClick={async () => {
+                    if (!user || !heroMedia || !trimDraft) return;
+                    setAvatarBusy(true);
+                    try {
+                      const map = { ...((profile as any)?.media || {}) } as Record<string, ProfileMediaItem>;
+                      map[heroMedia.id] = { ...heroMedia, trimStart: trimDraft.start, trimEnd: trimDraft.end };
+                      await saveUserProfile(user.uid, { media: map } as any);
+                      queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
+                      await republishIfEnabled();
+                      toast({ title: t("profileSaved") });
+                    } catch {
+                      toast({ title: t("error"), variant: "destructive" });
+                    } finally {
+                      setAvatarBusy(false);
+                    }
+                  }}
+                >
+                  {t("profileTrimSave")}
+                </Button>
+              </div>
+            )}
             {avatarSrc && (
               <button
                 type="button"
@@ -1004,6 +1209,17 @@ export default function ProfilePage() {
         kind={mediaView?.kind}
         caption={displayName}
         onClose={() => setMediaView(null)}
+      />
+      {/* P78 — gallery pager over the media strip (trim-aware videos) */}
+      <MediaLightbox
+        src={stripView != null ? resolveProfileMediaSrc(mediaItems[stripView]?.src) : null}
+        kind={stripView != null ? mediaItems[stripView]?.kind : "image"}
+        caption={displayName}
+        trimStart={stripView != null ? mediaItems[stripView]?.trimStart : undefined}
+        trimEnd={stripView != null ? mediaItems[stripView]?.trimEnd : undefined}
+        onPrev={stripView != null && stripView > 0 ? () => setStripView((i) => (i ?? 1) - 1) : undefined}
+        onNext={stripView != null && stripView < mediaItems.length - 1 ? () => setStripView((i) => (i ?? -1) + 1) : undefined}
+        onClose={() => setStripView(null)}
       />
     </div>
   );

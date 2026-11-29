@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
@@ -315,9 +315,9 @@ export default function AdminPage() {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="space-y-1.5">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                      <Coins className="h-3.5 w-3.5 text-yellow-500" />INSP
+                      <Coins className="h-3.5 w-3.5 text-yellow-500" />USD
                     </label>
-                    <Input type="number" min={-2000000} max={2000000} value={spawnCoins} onChange={(e) => setSpawnCoins(e.target.value)} placeholder="±INSP" className="h-11 rounded-xl" />
+                    <Input type="number" min={-2000000} max={2000000} value={spawnCoins} onChange={(e) => setSpawnCoins(e.target.value)} placeholder="±USD" className="h-11 rounded-xl" />
                   </div>
                   <div className="space-y-1.5">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -349,6 +349,8 @@ export default function AdminPage() {
               </CardContent>
             </Card>
 
+            {/* P74 — level reward requests: user request → owner review → delivered */}
+            <RewardRequestsCard />
             {/* Phase 34: grant VIP to any user */}
             <Card className="glass-panel border-violet-500/30">
               <CardHeader className="pb-3">
@@ -739,7 +741,7 @@ export default function AdminPage() {
                 <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
                   <div className="min-w-0">
                     <p className="font-number text-sm font-bold text-amber-400">
-                      {d.amount} INSP
+                      {d.amount} USD
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
                         {d.methodLabel} · uid {d.uid.slice(0, 8)}…
                       </span>
@@ -798,7 +800,7 @@ export default function AdminPage() {
                 <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
                   <div className="min-w-0">
                     <p className="font-number text-sm font-bold text-amber-400">
-                      {w.amount} INSP
+                      {w.amount} USD
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
                         {w.methodLabel} · uid {w.uid.slice(0, 8)}…
                       </span>
@@ -838,5 +840,58 @@ export default function AdminPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/**
+ * P74 — level reward requests queue (GET ?action=reward-pending, POST
+ * ?action=reward-review). Mirrors the server flow: request → pending_review →
+ * approved/rejected/delivered. Nothing is paid out automatically — the owner
+ * arranges delivery after approving.
+ */
+function RewardRequestsCard() {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const { data, refetch } = useQuery({
+    queryKey: ["adminRewardRequests"],
+    queryFn: async () => authedFetch("/api/admin?action=reward-pending") as Promise<{ ok?: boolean; requests?: any[] }>,
+    refetchInterval: 30000,
+  });
+  const review = useMutation({
+    mutationFn: async (p: { requestId: string; decision: string }) =>
+      authedFetch("/api/admin?action=reward-review", p) as Promise<any>,
+    onSuccess: (res: any) => {
+      void refetch();
+      toast({ title: t("rewardStatusApproved"), description: String(res?.decision || "") });
+    },
+    onError: (e: any) => toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" }),
+  });
+  const rows = data?.requests || [];
+  const rewardLabel = (id: string) => t(id === "prop5000" ? "rewardProp5000" : id?.startsWith("prop_weekly") ? "rewardPropWeekly" : id);
+  return (
+    <Card className="glass-panel border-emerald-500/30 lg:col-span-2">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <Zap className="h-5 w-5 text-emerald-400" />{t("rewardsRoadmapTitle")} — {t("rewardStatusPending")}
+          <Button size="sm" variant="ghost" className="ml-auto h-7 rounded-lg px-2" onClick={() => void refetch()}><RefreshCw className="h-3.5 w-3.5" /></Button>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {rows.length === 0 && <p className="text-xs text-muted-foreground">{t("rewardQueueEmpty")}</p>}
+        {rows.map((r: any) => (
+          <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/40 px-3 py-2 text-xs">
+            <span className="min-w-0 truncate">
+              <span className="font-semibold">{r.username || String(r.uid || "").slice(0, 8)}</span>
+              <span className="text-muted-foreground"> · {rewardLabel(String(r.rewardId))} · Lv {r.levelAtRequest}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={review.isPending} onClick={() => review.mutate({ requestId: r.id, decision: "approved" })}>{t("rewardStatusApproved")}</Button>
+              <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={review.isPending} onClick={() => review.mutate({ requestId: r.id, decision: "rejected" })}>{t("rewardStatusRejected")}</Button>
+              <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={review.isPending} onClick={() => review.mutate({ requestId: r.id, decision: "delivered" })}>{t("statusDelivered")}</Button>
+            </span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

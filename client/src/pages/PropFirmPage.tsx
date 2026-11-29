@@ -15,6 +15,7 @@ import {
 } from "@/lib/trading-api";
 import { useLanguage } from "@/lib/language-context";
 import { CustomAccountBuilder } from "@/components/prop/CustomAccountBuilder";
+import { PropPurchaseDialog } from "@/components/prop/PropPurchaseDialog";
 import { cn } from "@/lib/utils";
 
 type Phase6Type = {
@@ -309,7 +310,7 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
   );
 }
 
-function TypeCard({ item, onDetails }: { item: Phase6Type; onDetails: () => void }) {
+function TypeCard({ item, onDetails, onBuy }: { item: Phase6Type; onDetails: () => void; onBuy?: () => void }) {
   return (
     <Card className="group border-border/60 bg-background/60 transition-colors hover:border-primary/40">
       <CardContent className="p-4">
@@ -326,8 +327,12 @@ function TypeCard({ item, onDetails }: { item: Phase6Type; onDetails: () => void
         </div>
         <div className="mt-4 flex gap-2">
           <Button variant="outline" className="flex-1 border-border" onClick={onDetails}>Rules <ArrowRight className="h-4 w-4" /></Button>
-          {item.demo && (
-            <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" disabled title="Purchases are not available yet">
+          {onBuy ? (
+            <Button className="flex-1 bg-emerald-500 font-semibold text-black hover:bg-emerald-400" onClick={onBuy}>
+              Buy
+            </Button>
+          ) : (
+            <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" disabled title={item.demo ? "Sign in to purchase" : "Purchases are not available yet"}>
               <LockKeyhole className="h-4 w-4" />Soon
             </Button>
           )}
@@ -379,6 +384,8 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   const { t } = useLanguage();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
+  // P75 — the unified purchase dialog (wallet balance / 402pay + burn option)
+  const [purchaseItem, setPurchaseItem] = useState<Phase6Type | null>(null);
   const [tab, setTab] = useState<"rankings" | "marketplace" | "custom" | "accounts">("marketplace");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // evaluated account ids — evaluate is idempotent but we run it once per mount
@@ -443,6 +450,24 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
     ...(user ? [{ id: "accounts" as const, label: t("pfTabMine") }] : []),
   ];
 
+  const purchaseSpec = purchaseItem ? {
+    challengeTypeId: purchaseItem.demo ? null : purchaseItem.id,
+    label: purchaseItem.name,
+    size: purchaseItem.size,
+    kind: "2step" as const,
+    rules: purchaseItem.demo ? null : {
+      profitTargetPct: purchaseItem.target,
+      dailyLossLimitPct: purchaseItem.dailyDd,
+      maxDrawdownPct: purchaseItem.maxDd,
+      minTradingDays: purchaseItem.minDays,
+      maxTradingDays: purchaseItem.maxDays,
+      maxLotsPerOrder: purchaseItem.maxLotsPerOrder,
+      maxLotsTotal: purchaseItem.maxLotsTotal,
+      maxOpenPositions: purchaseItem.maxOpenPositions,
+    },
+    leverage: purchaseItem.leverage,
+  } : null;
+
   return (
     <main className="bg-background text-foreground">
       <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
@@ -466,8 +491,8 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
 
         {tab === "marketplace" && (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {types.map((item) => <TypeCard key={item.id} item={item} onDetails={() => navigate(`/prop-firm/${item.id}`)} />)}
-            {types.length === 0 && <div className="rounded-xl border border-border/60 p-8 text-center text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">No challenges match.</div>}
+            {types.map((item) => <TypeCard key={item.id} item={item} onDetails={() => navigate(`/prop-firm/${item.id}`)} onBuy={isDemo || item.demo ? undefined : () => setPurchaseItem(item)} />)}
+            {types.length === 0 && <div className="rounded-xl border border-border/60 p-8 text-center text-sm text-muted-foreground sm:col-span-2 lg:grid-cols-3">No challenges match.</div>}
           </div>
         )}
 
@@ -520,6 +545,9 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
           )
         )}
       </div>
+      {purchaseSpec && (
+        <PropPurchaseDialog spec={purchaseSpec} onClose={() => setPurchaseItem(null)} />
+      )}
     </main>
   );
 }
