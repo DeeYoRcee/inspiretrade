@@ -281,7 +281,9 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
         )}
 
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-          <Button onClick={onClose} className="h-11 flex-1 rounded-xl font-semibold" style={{ backgroundColor: style.color }}>
+          {/* P81 §9 — the inline level-color background left the label unreadable
+              on light fills (white-on-white). Theme classes guarantee contrast. */}
+          <Button onClick={onClose} className="h-11 flex-1 rounded-xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90">
             Continue
           </Button>
           <Button onClick={onClose} variant="outline" className="h-11 rounded-xl">

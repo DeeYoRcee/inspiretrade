@@ -3,8 +3,10 @@ import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, ArrowRight, BarChart3, ChevronDown, LockKeyhole, Wallet, RefreshCw,
-  CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale,
+  CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale, Settings2, Trophy,
 } from "lucide-react";
+import { LEVERAGE_STOPS } from "@shared/wallet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -53,8 +55,145 @@ const DEMO_TYPES: Phase6Type[] = [5000, 10000, 25000, 50000, 100000, 200000].map
   demo: true,
 }));
 
+/** P81 §10 — the verified profit leaderboard. The rows come straight from
+ *  /api/trading?action=leaderboard (server-computed, admin can disable the
+ *  feed). Two sorts: USD profit (default — "eng ko'p foyda qilganlar") and
+ *  the percentage return; only real closed trades are counted. */
+function PropLeaderboard({ t }: { t: (k: string) => string }) {
+  const [sort, setSort] = useState<"usd" | "pct">("usd");
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["propLeaderboard"],
+    queryFn: () => propApi.getLeaderboard("all"),
+    staleTime: 60_000,
+  });
+  const rows = useMemo(() => {
+    const list = [...(data?.rows || [])];
+    list.sort((a, b) => (sort === "usd" ? b.profitUsd - a.profitUsd : b.profitPct - a.profitPct));
+    return list;
+  }, [data, sort]);
+
+  if (isLoading) {
+    return <Card className="border-border/60 bg-card/50"><CardContent className="p-8 text-center text-sm text-muted-foreground">…</CardContent></Card>;
+  }
+  if (isError || !data) {
+    return <Card className="border-border/60 bg-card/50"><CardContent className="p-8 text-center text-sm text-muted-foreground">{t("serverError")}</CardContent></Card>;
+  }
+  if (!data.enabled || rows.length === 0) {
+    return <Card className="border-border/60 bg-card/50"><CardContent className="p-8 text-center text-sm text-muted-foreground">{t("pfLeaderboardEmpty")}</CardContent></Card>;
+  }
+  return (
+    <Card className="border-border/60 bg-card/50">
+      <CardContent className="p-0 sm:p-2">
+        <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2 sm:px-4">
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5 text-primary" />{t("pfLeaderboardTitle")}</h2>
+          <div className="flex gap-1 rounded-full border border-border/60 p-0.5">
+            {(["usd", "pct"] as const).map((s) => (
+              <button
+                key={s} onClick={() => setSort(s)} aria-pressed={sort === s}
+                className={cn("rounded-full px-3 py-1 text-xs font-medium", sort === s ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}
+              >{s === "usd" ? "USD" : "%"}</button>
+            ))}
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-2 font-medium">#</th>
+                <th className="px-4 py-2 font-medium">{t("pfLeaderboardTrader")}</th>
+                <th className="px-4 py-2 font-medium">{t("pfLeaderboardProfit")}</th>
+                <th className="px-4 py-2 font-medium">%</th>
+                <th className="px-4 py-2 font-medium">{t("pfTotalTrades")}</th>
+                <th className="px-4 py-2 font-medium">{t("pfStatus")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.name}-${i}`} className="border-t border-border/40">
+                  <td className="px-4 py-2.5 font-number font-bold text-muted-foreground">{i + 1}</td>
+                  <td className="px-4 py-2.5 font-semibold">{r.name}</td>
+                  <td className={cn("px-4 py-2.5 font-number font-bold", r.profitUsd >= 0 ? "text-emerald-400" : "text-red-400")}>
+                    {r.profitUsd >= 0 ? "+" : "−"}{money2(Math.abs(r.profitUsd))}
+                  </td>
+                  <td className="px-4 py-2.5 font-number">{r.profitPct >= 0 ? "+" : "−"}{Math.abs(r.profitPct)}%</td>
+                  <td className="px-4 py-2.5 font-number text-muted-foreground">{r.trades}</td>
+                  <td className="px-4 py-2.5 text-xs text-muted-foreground">{r.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-4 pb-3 pt-1 text-[10px] text-muted-foreground">{t("pfLeaderboardNote")}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 const money = (v: number) => `$${Math.round(v).toLocaleString("en-US")}`;
 const money2 = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** P81 §1 — post-purchase leverage editor: the same slider the builder used
+ *  at checkout, now available on the account dashboard. The server keeps the
+ *  authority (whitelist + no-open-positions guard) — the chip just submits. */
+function LeverageChip({ account, t }: { account: ServerAccount; t: (k: string) => string }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<number>(account.leverage);
+  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: () => tradingApi.setLeverage(account.id, value),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+      setOpen(false);
+      setError(null);
+    },
+    onError: (e: any) => setError(String(e?.message || "Failed")),
+  });
+  const editable = account.status === "active";
+  return (
+    <>
+      <button
+        type="button"
+        disabled={!editable}
+        title={editable ? t("pfLeverageEditHint") : t("pfLeverageLockedHint")}
+        onClick={() => { setValue(account.leverage); setError(null); setOpen(true); }}
+        className="group inline-flex min-w-0 items-baseline gap-1.5 rounded-lg border border-border/50 bg-card/60 px-2 py-1 text-xs transition-colors hover:border-primary/50 disabled:opacity-60"
+      >
+        <span className="truncate text-muted-foreground">{t("pfLeverage")}</span>
+        <span className="font-semibold text-foreground">1:{account.leverage}</span>
+        {editable && <Settings2 className="h-3 w-3 shrink-0 self-center text-muted-foreground group-hover:text-primary" />}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-sm glass-panel border-border/60">
+          <DialogHeader>
+            <DialogTitle className="text-base">{t("pfLeverageEditTitle")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm text-muted-foreground">{account.label}</span>
+              <span className="font-number text-2xl font-bold">1:{value}</span>
+            </div>
+            <input
+              type="range" min={0} max={LEVERAGE_STOPS.length - 1} step={1}
+              value={Math.max(0, LEVERAGE_STOPS.indexOf(value as any))}
+              aria-label="Leverage"
+              onChange={(e) => setValue(LEVERAGE_STOPS[Number(e.target.value)])}
+              className="w-full accent-primary"
+            />
+            <div className="flex justify-between font-number text-[10px] text-muted-foreground">
+              {LEVERAGE_STOPS.map((l) => <span key={l}>{l}</span>)}
+            </div>
+            <p className="text-[11px] leading-snug text-muted-foreground">{t("pfLeverageEditNote")}</p>
+            {error && <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-400">{error}</p>}
+            <Button className="w-full rounded-xl" disabled={save.isPending || value === account.leverage} onClick={() => save.mutate()}>
+              {save.isPending ? "…" : t("pfSaveLeverage")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 function StatChip({ label, value }: { label: string; value: string }) {
   return (
@@ -224,7 +363,7 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
         <StatChip label={t("pfTradingDays")} value={`${account.tradingDays}${rules?.minTradingDays ? ` / ${rules.minTradingDays}` : ""}`} />
         <StatChip label={t("pfTotalTrades")} value={String(stats.totalTrades)} />
         <StatChip label={t("pfWinRate")} value={winRate != null ? `${winRate}%` : "—"} />
-        <StatChip label={t("pfLeverage")} value={`1:${account.leverage}`} />
+        <LeverageChip account={account} t={t} />
         {rules?.maxLotsPerOrder != null && <StatChip label={t("pfMaxLot")} value={String(rules.maxLotsPerOrder)} />}
         {rules?.maxLotsTotal != null && <StatChip label={t("pfMaxLots")} value={String(rules.maxLotsTotal)} />}
         {rules?.maxOpenPositions != null && <StatChip label={t("pfMaxPos")} value={String(rules.maxOpenPositions)} />}
@@ -385,7 +524,7 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   const [, navigate] = useLocation();
   // P75 — the unified purchase dialog was retired with the Challenges
   // (marketplace) tab in P77: Custom is the only purchase path.
-  const [tab, setTab] = useState<"custom" | "accounts">("custom");
+  const [tab, setTab] = useState<"custom" | "accounts" | "leaderboard">("custom");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // evaluated account ids — evaluate is idempotent but we run it once per mount
   const evaluatedRef = useRef<Set<string>>(new Set());
@@ -450,6 +589,9 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
     // Phase 35 — the custom-account builder (raw label: the page chrome is English)
     { id: "custom" as const, label: "Custom" },
     ...(user ? [{ id: "accounts" as const, label: t("pfTabMine") }] : []),
+    // P81 §10 — the verified profit leaderboard is back by owner request:
+    // server-computed rankings (leaderboardLog), sorted by USD profit.
+    { id: "leaderboard" as const, label: t("pfTabRankings") },
   ];
 
   return (
@@ -480,6 +622,13 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
         {/* Phase 35 — Create Your Custom Account builder */}
         {tab === "custom" && (
           <CustomAccountBuilder onCreated={(accountId) => { setSelectedId(accountId); setTab("accounts"); }} />
+        )}
+
+        {/* P81 §10 — verified profit leaderboard: server-computed from the
+            closed-challenge feed (leaderboardLog), never client-submitted.
+            Sorted by USD profit ("eng ko'p foyda qilganlar"), % toggle. */}
+        {tab === "leaderboard" && (
+          <PropLeaderboard t={t} />
         )}
 
         {tab === "accounts" && user && (

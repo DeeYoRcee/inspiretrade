@@ -15,6 +15,7 @@
  * the owner-review flow.
  */
 import { levelForXp, XP_RULES, rewardsForLevel, propXpForSize, REWARD_SCHEDULE_MAX_LEVEL, type XpSource } from "../../../shared/xp";
+import { logLedger } from "./firebase";
 
 type Rtdb = { ref: (p: string) => any };
 
@@ -111,7 +112,40 @@ export async function grantXpOnce(
   if (out.granted && log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {});
   }
+  // P81 §8 — reaching Level 30 grants ONE free $5,000 2-Step challenge
+  // (standard ruleset, burn after payout). Idempotent: the xpGrants marker
+  // is written before anything else so a crash can never double-grant.
+  if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
+    await grantFreePropLevel(db, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
+  }
   return out;
+}
+
+/** P81 §8 — the Level-30 reward account (idempotent via economy xpGrants). */
+const FREE_PROP_LEVEL = 30;
+
+async function grantFreePropLevel(db: any, uid: string, now: number) {
+  const markerRef = db.ref(`economy/${uid}/xpGrants/freeProp30`);
+  const existing = await markerRef.get();
+  if (existing.exists()) return;
+  await markerRef.set({ at: now, pending: true });
+  const { createAccount } = await import("../trading/store");
+  const account = await createAccount(uid, "Level 30 Reward", 5000, {
+    rules: {
+      profitTargetPct: 10,
+      maxDrawdownPct: 6,
+      dailyLossLimitPct: 3,
+      minTradingDays: null,
+      maxLotsTotal: null,
+      maxLotsPerOrder: null,
+      maxOpenPositions: null,
+      maxTradingDays: null,
+    } as any,
+    challengeName: "Level 30 reward — free 2-Step",
+    burnAfterPayout: true,
+  });
+  await markerRef.set({ at: now, accountId: account.id });
+  await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL }).catch(() => {});
 }
 
 /** Prop-purchase XP: standard sizes grant per the P76 table, unlisted sizes 0. */

@@ -157,6 +157,12 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     json(res, 200, await store.closeAll(user.uid, String(body.accountId)));
   },
+  async "set-leverage"(_req, res, user, body) {
+    // P81 §1 — post-purchase leverage edit (ownership re-checked inside)
+    rlGuard(user, "modify");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await store.setLeverage(user.uid, String(body.accountId), Number(body.leverage)));
+  },
   async modify(_req, res, user, body) {
     rlGuard(user, "modify");
     await requireAccountAccess(user, user.uid, requireAccountId(body));

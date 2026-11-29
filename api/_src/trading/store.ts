@@ -653,6 +653,37 @@ export async function createAccount(uid: string, label?: string, startingBalance
   return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
 }
 
+/** P81 §1 — post-purchase leverage change. The owner wants the leverage a
+ *  user picked at checkout to stay adjustable afterwards. Rules:
+ *   · the account must belong to the caller (routes enforce, we re-check
+ *     by uid-scoped collection) and still be ACTIVE (closed/burned = frozen);
+ *   · no OPEN positions or PENDING ORDERS — the engine prices margin from
+ *     this value on every tick, so changing it mid-trade would silently
+ *     rewrite the risk of open positions (an honest limitation, reported);
+ *   · the value must be one of the server-allowed stops (the same whitelist
+ *     createAccount uses) — the engine then genuinely enforces it. */
+export async function setLeverage(uid: string, aid: string, leverageRaw: number) {
+  const accRef = accountsCol(uid).doc(aid);
+  const accSnap = await accRef.get();
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const account = accSnap.data() as AccountDoc;
+  if (account.status !== "active") {
+    throw new HttpError(409, "ACCOUNT_NOT_ACTIVE", "Leverage can only be changed on an active account");
+  }
+  const [posSnap, ordSnap] = await Promise.all([posCol(uid, aid).get(), ordCol(uid, aid).get()]);
+  if (posSnap.size || ordSnap.size) {
+    throw new HttpError(409, "ACCOUNT_BUSY", "Close all positions and pending orders before changing leverage");
+  }
+  const settings = await getPlatformSettings();
+  const allowed = settings.allowedLeverages?.length ? settings.allowedLeverages : ALLOWED_LEVERAGES;
+  const leverage = Math.floor(Number(leverageRaw));
+  if (!allowed.includes(leverage)) {
+    throw new HttpError(400, "BAD_LEVERAGE", `Leverage must be one of: ${allowed.join(", ")}`);
+  }
+  await accRef.update({ leverage, updatedAt: Date.now() });
+  return { id: aid, leverage };
+}
+
 export async function resetAccount(uid: string, aid: string) {
   const dbRef = db();
   const accRef = accountsCol(uid).doc(aid);

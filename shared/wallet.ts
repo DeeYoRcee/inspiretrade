@@ -28,23 +28,26 @@ export const PROP_BASE_PRICE_USD: Record<number, number> = {
 };
 
 /**
- * P80 §3 — per-kind price tables (the owner's exact numbers). 2-Step keeps
- * the Phase 78 table; 1-Step gets its own; Instant is pinned ONLY where the
- * owner specified it ($100,000 = $3,000) — the remaining Instant sizes have
- * no agreed price anywhere in the project specifications, so they stay null
- * and both the builder and the server REFUSE to price them (no guessing).
+ * P81 §2 — per-kind price tables (the owner's exact numbers). 2-Step keeps
+ * the Phase 78 table; 1-Step keeps its own; Instant gets the owner's P81
+ * table (supersedes the earlier $100,000=$3,000 pin). All bases still move
+ * with the P79 custom-rule factors and the Burn/Keep +25% surcharge.
  */
 export const PROP_PRICE_TABLES: Record<PropKind, Record<number, number | null>> = {
   "2step": { 5000: 20, 10000: 40, 25000: 100, 50000: 189, 100000: 350, 200000: 650 },
   "1step": { 5000: 40, 10000: 75, 25000: 180, 50000: 300, 100000: 550, 200000: 1000 },
-  instant: { 5000: null, 10000: null, 25000: null, 50000: null, 100000: 3000, 200000: null },
+  instant: { 5000: 109, 10000: 199, 25000: 439, 50000: 859, 100000: 1489, 200000: 2899 },
 };
 
 /** Keeping the account alive after a payout = +25% of the base price. */
 export const BURN_SURCHARGE_PCT = 25;
 
-/** Withdrawal/deposit limits (USD — coins are 1:1). */
-export const MIN_WITHDRAW_USD = 5;
+/** P81 §1 — the leverage stops the SERVER enforces (ALLOWED_LEVERAGES in
+ *  trading/store.ts mirrors this list; admin settings may narrow it). */
+export const LEVERAGE_STOPS = [10, 20, 30, 50, 100, 200, 500] as const;
+
+/** Withdrawal/deposit limits (USD — coins are 1:1). P81 §3: withdraw min $10. */
+export const MIN_WITHDRAW_USD = 10;
 export const MIN_DEPOSIT_USD = 10;
 export const MAX_DEPOSIT_USD = 100000;
 

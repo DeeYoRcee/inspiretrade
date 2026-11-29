@@ -1752,6 +1752,27 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
   const ref = await accountsCol(uid).add(doc);
   return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
 }
+async function setLeverage(uid, aid, leverageRaw) {
+  const accRef = accountsCol(uid).doc(aid);
+  const accSnap = await accRef.get();
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const account = accSnap.data();
+  if (account.status !== "active") {
+    throw new HttpError(409, "ACCOUNT_NOT_ACTIVE", "Leverage can only be changed on an active account");
+  }
+  const [posSnap, ordSnap] = await Promise.all([posCol(uid, aid).get(), ordCol(uid, aid).get()]);
+  if (posSnap.size || ordSnap.size) {
+    throw new HttpError(409, "ACCOUNT_BUSY", "Close all positions and pending orders before changing leverage");
+  }
+  const settings = await getPlatformSettings();
+  const allowed = settings.allowedLeverages?.length ? settings.allowedLeverages : ALLOWED_LEVERAGES;
+  const leverage = Math.floor(Number(leverageRaw));
+  if (!allowed.includes(leverage)) {
+    throw new HttpError(400, "BAD_LEVERAGE", `Leverage must be one of: ${allowed.join(", ")}`);
+  }
+  await accRef.update({ leverage, updatedAt: Date.now() });
+  return { id: aid, leverage };
+}
 async function resetAccount(uid, aid) {
   const dbRef = db();
   const accRef = accountsCol(uid).doc(aid);
@@ -2877,6 +2898,11 @@ var routes = {
     rlGuard(user, "closeAll");
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     json(res, 200, await closeAll(user.uid, String(body.accountId)));
+  },
+  async "set-leverage"(_req, res, user, body) {
+    rlGuard(user, "modify");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await setLeverage(user.uid, String(body.accountId), Number(body.leverage)));
   },
   async modify(_req, res, user, body) {
     rlGuard(user, "modify");

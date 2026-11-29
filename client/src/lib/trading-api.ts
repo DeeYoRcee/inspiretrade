@@ -151,6 +151,13 @@ export const tradingApi = {
       "/api/trading?action=close-all", { accountId },
     ),
 
+  /** P81 §1 — post-purchase leverage edit (server re-validates the whitelist
+      and refuses when the account has open positions/orders). */
+  setLeverage: (accountId: string, leverage: number) =>
+    authedFetch<{ id: string; leverage: number }>(
+      "/api/trading?action=set-leverage", { accountId, leverage },
+    ),
+
   modifyPosition: (accountId: string, positionId: string, patch: { sl?: number | null; tp?: number | null; tsPct?: number }) =>
     authedFetch<{ ok: boolean }>("/api/trading?action=modify", { accountId, positionId, ...patch }),
 

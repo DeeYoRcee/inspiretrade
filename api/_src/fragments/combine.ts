@@ -59,19 +59,43 @@ export default handle(async (req, res) => {
   }
 
   const reference = makeReference(set === "gold" ? "GLD" : set === "trading" ? "TRD" : "INSP");
+
+  // P81 §4 — the assembled account is granted IMMEDIATELY (no review queue
+  // any more): a 2-Step challenge with the STANDARD ruleset — 10% profit
+  // target, 6% max drawdown, 3% max daily loss, 80% profit split — and the
+  // Burn option ON (the account terminates after its payout).
+  const { createAccount } = await import("../trading/store");
+  const account = await createAccount(user.uid, `${caseDef.name} 2-Step`, caseDef.accountSize, {
+    rules: {
+      profitTargetPct: 10,
+      maxDrawdownPct: 6,
+      dailyLossLimitPct: 3,
+      minTradingDays: null,
+      maxLotsTotal: null,
+      maxLotsPerOrder: null,
+      maxOpenPositions: null,
+      maxTradingDays: null,
+    } as any,
+    challengeName: `${caseDef.name} 2-Step (fragment assembly)`,
+    burnAfterPayout: true,
+  });
+
   const claimRef = db.ref(`claims/${user.uid}`).push();
   const claim = {
     id: claimRef.key,
     createdAt: now,
     reference,
-    status: "pending",
+    status: "granted",
     set,
     accountSize: caseDef.accountSize,
+    accountId: account.id,
+    rules: { profitTargetPct: 10, maxDrawdownPct: 6, dailyLossLimitPct: 3, profitSplitPct: 80 },
+    burnAfterPayout: true,
     fragments: Object.fromEntries(fragmentList.map((f) => [f.id, true])),
   };
   await claimRef.set(claim);
 
-  await logLedger({ type: "combine", uid: user.uid, claimId: claimRef.key, reference, set });
+  await logLedger({ type: "combine", uid: user.uid, claimId: claimRef.key, reference, set, accountId: account.id });
 
   // P76 — assembling a prop account from 9 fragments awards the SAME XP as a
   // direct purchase of that size (once, audited; unlisted sizes grant 0).

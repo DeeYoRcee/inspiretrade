@@ -155,11 +155,10 @@ test("pricing: a higher profit target makes the challenge cheaper (10% → 20%)"
 });
 
 test("pricing: instant ignores the profit target (no evaluation to price)", () => {
-  // P80 — checked on the PINNED Instant size ($100,000 = $3,000); the other
-  // Instant sizes are unpinned (TBA) and have no price to move at all
+  // P81 — checked on the $100,000 Instant size ($1,489)
   const p = computePropPriceUsd({ size: 100000, kind: "instant", ...BASELINE_RULES, profitTargetPct: 5, burnAfterPayout: true });
   assert.equal(p.factor, 1);
-  assert.equal(p.priceUsd, 3000);
+  assert.equal(p.priceUsd, 1489);
   assert.ok(!p.modifiers.some((m) => m.includes("Profit Target")));
 });
 
@@ -186,12 +185,11 @@ test("pricing: P80 1-Step table — the owner's exact six prices", () => {
   }
 });
 
-test("pricing: P80 Instant — $100,000 is $3,000; the other five sizes stay unpinned", () => {
-  const pinned = computePropPriceUsd({ size: 100000, kind: "instant", ...BASELINE_RULES, burnAfterPayout: true });
-  assert.equal(pinned.priceUsd, 3000);
-  for (const size of [5000, 10000, 25000, 50000, 200000]) {
+test("pricing: P81 Instant table — the owner's exact six prices", () => {
+  for (const [size, px] of [[5000, 109], [10000, 199], [25000, 439], [50000, 859], [100000, 1489], [200000, 2899]] as const) {
     const p = computePropPriceUsd({ size, kind: "instant", ...BASELINE_RULES, burnAfterPayout: true });
-    assert.equal(p.priceUsd, 0, `instant $${size} has no agreed price — must not silently guess`);
+    assert.equal(p.priceUsd, px, `instant $${size} must price $${px}`);
+    assert.equal(p.modifiers.length, 0);
   }
 });
 
@@ -216,7 +214,7 @@ test("pricing: an admin-pinned challengeTypePriceUsd replaces the base", () => {
 
 test("pricing: burn surcharge is applied to the effective base price", () => {
   const p = computePropPriceUsd({ size: 100000, kind: "instant", ...BASELINE_RULES, burnAfterPayout: false });
-  assert.equal(p.priceUsd, 3750); // 3000 + 25%
+  assert.equal(p.priceUsd, 1861.25); // 1489 + 25%
 });
 
 test("pricing: the Burn/Keep choice is REQUIRED (fail-closed validation)", () => {

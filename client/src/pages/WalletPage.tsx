@@ -1,26 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert,
+  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert, Award, FileDown,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
 import { auth } from "@/lib/firebase";
 import { useEconomy } from "@/hooks/use-economy";
+import { useUserProfile } from "@/hooks/use-premium";
 import { ReferralCard } from "@/components/wallet/ReferralCard";
 import { ReferralMilestones } from "@/components/wallet/ReferralMilestones";
 import { ref, get } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
-const MIN_WITHDRAW = 5;
+const MIN_WITHDRAW = 10; // P81 §3 — the owner raised the withdrawal floor
 
 interface WithdrawRequest {
   id: string;
@@ -98,7 +100,31 @@ export default function WalletPage() {
     return () => window.removeEventListener("hashchange", go);
   }, []);
   const { data: economy } = useEconomy();
+  const { data: profile } = useUserProfile();
   const coins = economy?.coins ?? 0;
+
+  // P81 §3 — withdrawal certificate state: which PAID withdrawal is shown
+  const [certFor, setCertFor] = useState<WithdrawRequest | null>(null);
+  const certRef = useRef<HTMLDivElement>(null);
+  const [certBusy, setCertBusy] = useState(false);
+  const name = profile?.username || profile?.displayName || auth.currentUser?.displayName || "Trader";
+  const downloadCertificate = async () => {
+    if (!certRef.current) return;
+    setCertBusy(true);
+    try {
+      const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
+      const dataUrl = await toPng(certRef.current, { pixelRatio: 2, backgroundColor: "#09090b" });
+      const pdf = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+      const w = pdf.internal.pageSize.getWidth();
+      const h = pdf.internal.pageSize.getHeight();
+      pdf.addImage(dataUrl, "PNG", 0, 0, w, h);
+      pdf.save(`inspiretrade-withdrawal-${certFor?.id ?? "certificate"}.pdf`);
+    } catch {
+      /* capture failure stays silent — the dialog stays open for a retry */
+    } finally {
+      setCertBusy(false);
+    }
+  };
 
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("crypto");
@@ -239,12 +265,12 @@ export default function WalletPage() {
           <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
             <div className="flex items-center gap-4">
               {/* P80 — plain USD: the old INSP coin glyph is a DollarSign now */}
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/25 via-amber-500/10 to-transparent">
-                <DollarSign className="h-8 w-8 text-amber-400" />
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/25 via-primary/10 to-transparent">
+                <DollarSign className="h-8 w-8 text-primary" />
               </div>
               <div>
                 <p className="text-xs uppercase tracking-widest text-muted-foreground">{t("walletBalance")}</p>
-                <p className="font-number text-4xl font-black text-amber-400">{formatUsdAmount(coins)}</p>
+                <p className="font-number text-4xl font-black text-primary">{formatUsdAmount(coins)}</p>
                 <p className="text-[11px] text-muted-foreground">USD account balance</p>
               </div>
             </div>
@@ -307,7 +333,7 @@ export default function WalletPage() {
                   {deposits.slice(0, 5).map((request) => (
                     <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/50 px-3 py-2">
                       <div>
-                        <p className="font-number text-sm font-bold text-amber-400">{formatUsdAmount(request.amount)}</p>
+                        <p className="font-number text-sm font-bold text-primary">{formatUsdAmount(request.amount)}</p>
                         <p className="text-[11px] text-muted-foreground">
                           {request.methodLabel} · {new Date(request.at).toLocaleDateString()}
                         </p>
@@ -323,9 +349,9 @@ export default function WalletPage() {
           </Card>
         </motion.div>
 
-        {/* Withdraw — instant self-service (P80: no approval request — the
-            balance is deducted atomically right away and the payout goes
-            straight into the operator's queue) */}
+        {/* Withdraw — request flow with THREE payout rails (P81 §3): the
+            amount is reserved atomically, the owner approves from the admin
+            panel, and a PAID withdrawal unlocks a downloadable certificate */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">
@@ -346,25 +372,30 @@ export default function WalletPage() {
                   className="h-11 rounded-xl"
                 />
               </div>
-              {/* P80 — crypto-only payout (the Telegram-gifts / "other" options
-                  are gone); the payout network is fixed and shown plainly */}
-              <div className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-3 py-2.5 text-sm">
-                <span className="text-muted-foreground">{t("withdrawMethod")}</span>
-                <span className="font-semibold">Crypto (USDT TRC20)</span>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">{t("withdrawMethod")}</label>
+                <Select value={method} onValueChange={setMethod}>
+                  <SelectTrigger className="h-11 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectContent className="glass-panel border-border/60">
+                    <SelectItem value="crypto">{t("withdrawMethodCrypto")}</SelectItem>
+                    <SelectItem value="crypto_bep20">{t("withdrawMethodBep20")}</SelectItem>
+                    <SelectItem value="card">{t("withdrawMethodCard")}</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">{t("withdrawDetails")}</label>
                 <Input
                   value={details}
                   onChange={(e) => setDetails(e.target.value)}
-                  placeholder={t("withdrawDetailsPlaceholder")}
+                  placeholder={method === "card" ? "0000 0000 0000 0000" : "T… wallet address"}
                   maxLength={200}
                   className="h-11 rounded-xl"
                 />
               </div>
               <Button
                 size="lg"
-                className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
+                className="w-full rounded-xl font-semibold"
                 disabled={
                   withdrawMutation.isPending ||
                   !Number(amount) ||
@@ -374,9 +405,9 @@ export default function WalletPage() {
                 }
                 onClick={() => withdrawMutation.mutate()}
               >
-                {withdrawMutation.isPending ? t("withdrawing") : t("withdrawNowButton")}
+                {withdrawMutation.isPending ? t("withdrawing") : t("withdrawRequestButton")}
               </Button>
-              <p className="text-center text-[11px] text-muted-foreground">{t("withdrawInstantNote")}</p>
+              <p className="text-center text-[11px] text-muted-foreground">{t("withdrawPendingNote")}</p>
               </fieldset>
             </CardContent>
           </Card>
@@ -420,14 +451,22 @@ export default function WalletPage() {
             {history?.map((request) => (
               <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
                 <div>
-                  <p className="font-number text-sm font-bold text-amber-400">{formatUsdAmount(request.amount)}</p>
+                  <p className="font-number text-sm font-bold text-primary">{formatUsdAmount(request.amount)}</p>
                   <p className="text-[11px] text-muted-foreground">
                     {request.methodLabel} · {new Date(request.at).toLocaleDateString()}
                   </p>
                 </div>
-                <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[request.status])}>
-                  {t(`status${request.status.charAt(0).toUpperCase()}${request.status.slice(1)}`)}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  {/* P81 §3 — a settled withdrawal earns a downloadable certificate */}
+                  {request.status === "paid" && (
+                    <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-full px-2.5 text-[10px]" onClick={() => setCertFor(request)}>
+                      <Award className="h-3 w-3 text-primary" />{t("withdrawCertificate")}
+                    </Button>
+                  )}
+                  <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[request.status])}>
+                    {t(`status${request.status.charAt(0).toUpperCase()}${request.status.slice(1)}`)}
+                  </Badge>
+                </div>
               </div>
             ))}
           </CardContent>
@@ -472,6 +511,45 @@ export default function WalletPage() {
           ))}
         </CardContent>
       </Card>
+
+      {/* P81 §3 — the withdrawal certificate (A4 landscape, PDF download) */}
+      <Dialog open={!!certFor} onOpenChange={(o) => !o && setCertFor(null)}>
+        <DialogContent className="max-w-2xl glass-panel border-border/60">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base"><Award className="h-4 w-4 text-primary" />{t("withdrawCertTitle")}</DialogTitle>
+          </DialogHeader>
+          <div ref={certRef} className="rounded-xl border border-border/60 bg-card p-6 text-center" style={{ background: "linear-gradient(135deg, hsl(var(--card)) 0%, hsl(var(--primary) / 0.06) 100%)" }}>
+            <div className="mb-1 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.3em] text-primary">
+              <Award className="h-5 w-5" /> InspireTrade
+            </div>
+            <p className="text-lg font-bold">{t("withdrawCertTitle")}</p>
+            <p className="mx-auto mt-2 max-w-md text-[11px] leading-snug text-muted-foreground">{t("withdrawCertBody")}</p>
+            <p className="font-number mt-4 text-4xl font-black text-primary">{certFor ? formatUsdAmount(certFor.amount) : ""}</p>
+            <div className="mx-auto mt-4 grid max-w-sm grid-cols-2 gap-2 text-left text-[11px]">
+              <div className="rounded-lg border border-border/50 bg-background/40 px-3 py-2">
+                <p className="text-muted-foreground">Trader</p>
+                <p className="font-semibold">{name}</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-background/40 px-3 py-2">
+                <p className="text-muted-foreground">Method</p>
+                <p className="font-semibold">{certFor?.methodLabel}</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-background/40 px-3 py-2">
+                <p className="text-muted-foreground">Date</p>
+                <p className="font-semibold">{certFor ? new Date(certFor.at).toLocaleDateString() : ""}</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-background/40 px-3 py-2">
+                <p className="text-muted-foreground">Reference</p>
+                <p className="font-number truncate font-semibold">WT-{certFor?.id?.slice(-8)?.toUpperCase()}</p>
+              </div>
+            </div>
+            <p className="mt-4 text-[9px] uppercase tracking-[0.25em] text-muted-foreground">inspiretrade.site · verified payout record</p>
+          </div>
+          <Button className="w-full rounded-xl" disabled={certBusy} onClick={downloadCertificate}>
+            <FileDown className="mr-2 h-4 w-4" />{certBusy ? "…" : t("withdrawCertDownload")}
+          </Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

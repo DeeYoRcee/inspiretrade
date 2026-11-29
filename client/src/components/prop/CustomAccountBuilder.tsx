@@ -23,15 +23,15 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { PropRules } from "@shared/trading-engine";
-import { computePropPriceUsd } from "@shared/wallet";
+import { computePropPriceUsd, LEVERAGE_STOPS } from "@shared/wallet";
 import { cn } from "@/lib/utils";
 import { CHALLENGES_ENABLED } from "@shared/roles";
 
 /** Server clamps startingBalance to 5,000…5,000,000 (store.createAccount). */
 const SIZE_STOPS = [5000, 10000, 25000, 50000, 100000, 200000];
 
-/** Server-allowed leverages (ALLOWED_LEVERAGES in trading/store.ts). */
-const LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+/** Server-allowed leverage stops (shared source — see LEVERAGE_STOPS). */
+const LEVERAGES: number[] = [...LEVERAGE_STOPS];
 
 type Kind = "2step" | "1step" | "instant";
 

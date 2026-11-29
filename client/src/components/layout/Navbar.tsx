@@ -68,7 +68,7 @@ export function Navbar() {
                     header pill wider on every claim; icon + compact number
                     (full value in the tooltip / wallet page) keeps it fixed.
                     P75 — the account balance is displayed in USD. */}
-                <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-amber-400 transition-colors hover:bg-amber-400/10" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
+                <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
                   {/* P80 — plain USD: the old INSP coin glyph is a DollarSign now */}
                   <DollarSign className="h-3.5 w-3.5 shrink-0" />
                   <span className="font-number whitespace-nowrap tabular-nums">{formatUsdAmount(economy.coins, { compact: true })}</span>
