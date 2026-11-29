@@ -53,14 +53,21 @@ async function resolveChallenge(body: any): Promise<ResolvedChallenge> {
     throw new HttpError(403, "CUSTOM_ONLY", "Standard challenges are not purchasable — build your challenge in the Custom builder");
   }
   // custom challenge — the spec is untrusted input, validated + priced here
-  const spec = validatePropSpec(body);
+  // P79 — the profit target and the DAILY drawdown are priced rules now;
+  // they ride top-level or inside the rules object (the builder sends both).
+  const rules = body.rules && typeof body.rules === "object" ? body.rules : null;
+  const spec = validatePropSpec({
+    ...body,
+    profitTargetPct: body.profitTargetPct ?? rules?.profitTargetPct ?? null,
+    dailyDrawdownPct: body.dailyDrawdownPct ?? rules?.dailyLossLimitPct ?? null,
+  });
   if (!spec.ok) throw new HttpError(400, spec.error, "Invalid challenge configuration");
   const kindLabel = spec.value.kind === "instant" ? "Instant" : spec.value.kind === "1step" ? "1-Step" : "2-Step";
   return {
     label: `${kindLabel} $${spec.value.size.toLocaleString("en-US")}`,
     size: spec.value.size,
     leverage: Number(body.leverage) || null,
-    rules: body.rules && typeof body.rules === "object" ? body.rules : null,
+    rules,
     challengeTypeId: null,
     challengeName: null,
     priceSpec: spec.value,

@@ -67,7 +67,7 @@ export default handle(async (req, res) => {
     normalizedPrice < MIN_LISTING_PRICE ||
     normalizedPrice > MAX_LISTING_PRICE
   ) {
-    throw new HttpError(400, "BAD_PRICE", `Price must be between ${MIN_LISTING_PRICE} and ${MAX_LISTING_PRICE} INSP (up to 2 decimals)`);
+    throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
   }
 
   const db = rtdb();

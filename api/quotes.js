@@ -1422,19 +1422,19 @@ async function fetchAlgoSpecialBars(symbol, tf, fromIso, toIso, offsetSec) {
   try {
     const res = await fetch(u, { signal: controller.signal, headers: { "User-Agent": "InspireTrade/1.0 (backfill)" } });
     clearTimeout(abortTimer);
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const json = await res.json().catch(() => null);
-    if (!json) return [];
+    if (!json) return null;
     return parseAlgoSpecialBars(json, offsetSec);
   } catch {
     clearTimeout(abortTimer);
-    return [];
+    return null;
   }
 }
 async function algoSpecialGapFill(symbol, tf, emptyDays, referenceBars, force, deadlineAt, maxRequests = 2) {
   const weekdays = emptyDays.filter((d) => !isWeekendDay(d));
   if (!weekdays.length || !ALGO_SYMBOLS[symbol] || !ALGO_TF_MAP[tf]) {
-    return { written: 0, skipped: 0, rejected: 0, requests: 0, note: "" };
+    return { written: 0, skipped: 0, rejected: 0, requests: 0, failed: 0, note: "" };
   }
   let offsetSec = null;
   if (referenceBars.length) {
@@ -1444,19 +1444,23 @@ async function algoSpecialGapFill(symbol, tf, emptyDays, referenceBars, force, d
     const toIso = refDay;
     const probePseudo = await fetchAlgoSpecialBars(symbol, "1m", fromIso, toIso, 0);
     const detected = detectOffsetByOverlap(
-      probePseudo.map((b) => b.time),
+      (probePseudo ?? []).map((b) => b.time),
       referenceBars.slice(-800).map((b) => b.time)
     );
     if (detected != null) offsetSec = detected;
   }
   if (offsetSec == null) offsetSec = usDstOffsetSec(Date.now() / 1e3);
   const windows = algoRequestWindows(weekdays).slice(0, maxRequests);
-  let written = 0, skipped = 0, rejected = 0, requests = 0;
+  let written = 0, skipped = 0, rejected = 0, requests = 0, failed = 0;
   for (const w of windows) {
     if (Date.now() > deadlineAt) break;
     if (requests > 0) await new Promise((r) => setTimeout(r, 1100));
     const bars = await fetchAlgoSpecialBars(symbol, tf, w.from, w.to, offsetSec);
     requests++;
+    if (bars === null) {
+      failed++;
+      continue;
+    }
     if (!bars.length) continue;
     const sh = await writeShards(symbol, tf, bars, "algospecial", { force });
     written += sh.written;
@@ -1470,7 +1474,8 @@ async function algoSpecialGapFill(symbol, tf, emptyDays, referenceBars, force, d
     } catch {
     }
   }
-  return { written, skipped, rejected, requests, note: written > 0 ? ` \xB7 algospecial gap-fill +${written} (${requests} req)` : "" };
+  const failNote = failed > 0 && written === 0 ? ` \xB7 algospecial UNREACHABLE (${failed}/${requests} requests failed)` : "";
+  return { written, skipped, rejected, requests, failed, note: written > 0 ? ` \xB7 algospecial gap-fill +${written} (${requests} req)` : failNote };
 }
 async function runBackfillStep(req) {
   const { symbol, tf } = req;
@@ -1495,15 +1500,32 @@ async function runBackfillStep(req) {
         const storedDaysM = new Set(Object.keys(metaDaysM.val() || {}).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
         const recentTopM = now - 2 * 86400;
         void top;
-        const walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysM);
+        const cdnFailsPrev = Number(state.cdnFails || 0);
+        const cdnCooldownUntil = Number(state.cdnCooldownUntil || 0);
+        const cdnSkipped = Date.now() < cdnCooldownUntil;
+        let walk = { bars: [], files: 0, oldest: null, timedOut: false, emptyDays: [] };
+        if (cdnSkipped) {
+          const unstored = [];
+          for (let t = covered; t <= recentTopM; t += 86400) {
+            const iso = new Date(t * 1e3).toISOString().slice(0, 10);
+            if (!storedDaysM.has(iso)) unstored.push(iso);
+          }
+          walk.emptyDays = unstored;
+        } else {
+          walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysM);
+        }
+        const cdnFails = !cdnSkipped && walk.files === 0 ? cdnFailsPrev + 1 : walk.files > 0 ? 0 : cdnFailsPrev;
+        const cdnCooldownUntilNew = cdnFails >= 2 ? Date.now() + 10 * 6e4 : cdnCooldownUntil;
         const sh2 = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         let algoNote = "";
         let algoWritten = 0;
+        let algoFailed = 0;
         try {
           const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + 5e3);
           algoWritten = gap.written;
           algoNote = gap.note;
+          algoFailed = gap.failed ?? 0;
         } catch {
         }
         let foldedNote = "";
@@ -1530,13 +1552,23 @@ async function runBackfillStep(req) {
           written: (state.written ?? 0) + sh2.written,
           rejected: (state.rejected ?? 0) + sh2.rejected,
           updatedAt: Date.now(),
-          error: null
+          error: null,
+          // P79 — CDN health tracking (drives the 10-minute cooldown)
+          cdnFails,
+          cdnCooldownUntil: cdnCooldownUntilNew
         });
         if (sh2.written > 0 || done) {
-          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh2.written + algoWritten, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " \xB7 wall-clock budget reached \u2014 resume to continue" : ""}${foldedNote}` };
+          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh2.written + algoWritten, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${cdnSkipped ? "Dukascopy cooldown \u2014 AlgoSpecial-only step \xB7 " : ""}${walk.files} day files${walk.timedOut ? " \xB7 wall-clock budget reached \u2014 resume to continue" : ""}${foldedNote}` };
         }
         if (walk.files === 0) {
-          return { ...base, ok: false, provider: "dukascopy-bid", error: "CDN_UNREACHABLE", note: "Dukascopy returned 0 day files (429/503 rate-limit or network block) \u2014 depth resumes when the CDN answers; TwelveData fallback needs a stored key" };
+          return {
+            ...base,
+            ok: false,
+            provider: algoWritten > 0 ? "algospecial" : "dukascopy-bid",
+            written: algoWritten,
+            error: "CDN_UNREACHABLE",
+            note: `Dukascopy returned 0 day files (429/503 rate-limit or network block)${cdnFails >= 2 ? " \u2014 CDN walk paused for 10 minutes (AlgoSpecial repair continues)" : ""}; ${algoFailed > 0 && algoWritten === 0 ? `AlgoSpecial is ALSO unreachable (${algoFailed} failed requests) \u2014 historical repair is fully blocked until a free provider answers` : algoWritten > 0 ? `AlgoSpecial repaired +${algoWritten} candles this step` : "AlgoSpecial answered no data for the gap windows"}`
+          };
         }
         return { ...base, provider: "dukascopy-bid", written: 0, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files fetched, ${sh2.skipped} already stored \u2014 no new days in this window (resume walks deeper)${foldedNote}` };
       }

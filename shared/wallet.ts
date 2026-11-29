@@ -42,21 +42,84 @@ export interface PropOrderSpec {
   /** simulated account size in USD (5,000…200,000) */
   size: number;
   kind: PropKind;
+  /** profit target % (5–20; instant has no evaluation and ignores it) */
+  profitTargetPct?: number | null;
+  /** max drawdown % (4–10) */
+  maxDrawdownPct?: number | null;
+  /** max DAILY loss % (2–6) */
+  dailyDrawdownPct?: number | null;
   /** profit split % (default 80) */
   profitSplitPct?: number | null;
-  /** max drawdown % (default 10) */
-  maxDrawdownPct?: number | null;
   /** an admin-defined challenge type may pin its own price */
   challengeTypePriceUsd?: number | null;
   /** Phase 75 — NO (keep account after payout) adds the +25% surcharge */
   burnAfterPayout: boolean;
 }
 
-/** Mirrors CustomAccountBuilder.buildPrice exactly, then applies the burn modifier. */
 /**
- * Phase 78 — the owner's fixed USD table IS the price: base by account size
- * only, plus the burn/keep modifier. No rule or format factors — any other
- * pricing is rejected. The pinned admin price remains for display presets.
+ * P79 — Custom-account rule pricing. The builder's DEFAULT rule set is the
+ * "standard custom configuration" and prices exactly at the fixed USD table.
+ * Every rule that deviates makes the challenge easier or harder for the firm
+ * to support and moves the price by a transparent, linear, capped factor:
+ *   · wider Max/Daily drawdown = more loss the firm underwrites → pricier;
+ *   · lower profit target = payout reached sooner → pricier, higher = cheaper;
+ *   · higher profit split = the trader keeps more of every payout → pricier.
+ * Instant accounts have no evaluation — the profit target is not a payout
+ * gate there and is never priced.
+ */
+export const CUSTOM_RULE_BASELINE = {
+  profitTargetPct: 10,
+  maxDrawdownPct: 6,
+  dailyDrawdownPct: 3,
+  profitSplitPct: 80,
+} as const;
+
+/** per-point price sensitivity (share of the base price per 1% of rule change) */
+const RULE_SENSITIVITY = {
+  maxDrawdownPct: 0.025, // ±2.5% price per ±1% Max DD (range 4–10 → ±10%)
+  dailyDrawdownPct: 0.04, // ±4% price per ±1% Daily DD (range 2–6 → ±12%)
+  profitTargetPct: 0.015, // ∓1.5% price per ±1% target (easier = pricier)
+  profitSplitPct: 0.0075, // ±0.75% price per ±1% split (range 70–95 → ±11%)
+} as const;
+
+const RULE_FACTOR_CLAMP = {
+  maxDrawdownPct: [0.85, 1.3] as const,
+  dailyDrawdownPct: [0.82, 1.3] as const,
+  profitTargetPct: [0.85, 1.2] as const,
+  profitSplitPct: [0.9, 1.15] as const,
+};
+const TOTAL_FACTOR_CLAMP: [number, number] = [0.7, 1.6];
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** one rule's price factor + its human-readable modifier line (null = baseline) */
+function ruleFactor(
+  value: number | null | undefined,
+  baseline: number,
+  sensitivity: number,
+  clampRange: readonly [number, number],
+  label: string,
+  /** instant: the rule is not priced at all */
+  skip: boolean,
+  /** target-style inverted rules: BELOW baseline costs more */
+  inverted: boolean,
+): { factor: number; modifier: string | null } {
+  const v = Number(value);
+  if (skip || !Number.isFinite(v) || v === baseline) return { factor: 1, modifier: null };
+  const delta = v - baseline;
+  const raw = 1 + (inverted ? -1 : 1) * delta * sensitivity;
+  const factor = clamp(raw, clampRange[0], clampRange[1]);
+  const pct = Math.round((factor - 1) * 1000) / 10; // one decimal
+  const sign = factor >= 1 ? "+" : "";
+  return { factor, modifier: `${label} ${v}% (baseline ${baseline}%) ${sign}${pct}%` };
+}
+
+/**
+ * P79 — the fixed USD table remains the price of the STANDARD custom
+ * configuration; every deviating custom rule moves the price through
+ * transparent capped factors. Server-authoritative: the server recomputes
+ * this on every order — client values are display-only.
  */
 export function computePropPriceUsd(spec: PropOrderSpec): {
   baseUsd: number;
@@ -70,14 +133,29 @@ export function computePropPriceUsd(spec: PropOrderSpec): {
   // An admin-defined challenge type may pin its own base price.
   const pinned = Number(spec.challengeTypePriceUsd);
   const effectiveBase = Number.isFinite(pinned) && pinned > 0 ? pinned : base;
+
+  const isInstant = spec.kind === "instant";
+  const parts = [
+    ruleFactor(spec.maxDrawdownPct, CUSTOM_RULE_BASELINE.maxDrawdownPct, RULE_SENSITIVITY.maxDrawdownPct, RULE_FACTOR_CLAMP.maxDrawdownPct, "Max. Drawdown", false, false),
+    ruleFactor(spec.dailyDrawdownPct, CUSTOM_RULE_BASELINE.dailyDrawdownPct, RULE_SENSITIVITY.dailyDrawdownPct, RULE_FACTOR_CLAMP.dailyDrawdownPct, "Daily Drawdown", false, false),
+    ruleFactor(spec.profitTargetPct, CUSTOM_RULE_BASELINE.profitTargetPct, RULE_SENSITIVITY.profitTargetPct, RULE_FACTOR_CLAMP.profitTargetPct, "Profit Target", isInstant, true),
+    ruleFactor(spec.profitSplitPct, CUSTOM_RULE_BASELINE.profitSplitPct, RULE_SENSITIVITY.profitSplitPct, RULE_FACTOR_CLAMP.profitSplitPct, "Profit Split", false, false),
+  ];
+  const rawFactor = parts.reduce((acc, p) => acc * p.factor, 1);
+  // 4-dp factor keeps the documented per-point sensitivities exact (the
+  // final price still rounds to cents below)
+  const factor = clamp(Math.round(rawFactor * 10000) / 10000, TOTAL_FACTOR_CLAMP[0], TOTAL_FACTOR_CLAMP[1]);
+  const modifiers = parts.map((p) => p.modifier).filter((m): m is string => m != null);
+  if (factor !== 1) modifiers.unshift(`Custom rules ×${factor.toFixed(2)}`);
+
+  const ruledBase = round2(effectiveBase * factor);
   // Phase 75/78 — burn-after-payout: YES = burn (base price); NO = keep
-  // alive (+25% of the base price). The server recomputes this on every
+  // alive (+25% of the ruled base). The server recomputes this on every
   // order — the client value is display-only.
-  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : Math.round(effectiveBase * (BURN_SURCHARGE_PCT / 100) * 100) / 100;
-  const priceUsd = Math.round((effectiveBase + burnSurchargeUsd) * 100) / 100;
-  const modifiers: string[] = [];
+  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : round2(ruledBase * (BURN_SURCHARGE_PCT / 100));
+  const priceUsd = Math.max(5, round2(ruledBase + burnSurchargeUsd));
   if (burnSurchargeUsd > 0) modifiers.push(`Keep after payout +${BURN_SURCHARGE_PCT}%`);
-  return { baseUsd: effectiveBase, factor: 1, modifiers, priceUsd, burnSurchargeUsd };
+  return { baseUsd: effectiveBase, factor, modifiers, priceUsd, burnSurchargeUsd };
 }
 
 /** Validates a purchase spec (server-authoritative; inputs untrusted). */
@@ -89,16 +167,25 @@ export function validatePropSpec(spec: any): { ok: true; value: PropOrderSpec } 
   // Phase 78 — the burn/keep choice is REQUIRED and explicit: an order
   // without a strict boolean can never be priced (fail-closed).
   if (typeof spec?.burnAfterPayout !== "boolean") return { ok: false, error: "BAD_BURN_CHOICE" };
-  const split = spec?.profitSplitPct == null ? null : Math.min(95, Math.max(50, Number(spec.profitSplitPct)));
-  const dd = spec?.maxDrawdownPct == null ? null : Math.min(50, Math.max(3, Number(spec.maxDrawdownPct)));
+  // P79 — the custom rule sliders' ranges, enforced server-side (the builder
+  // UI mirrors them; anything outside is rejected, never silently clamped
+  // into a price).
+  const clampRule = (v: any, lo: number, hi: number) =>
+    v == null ? null : Math.min(hi, Math.max(lo, Number(v)));
+  const split = clampRule(spec?.profitSplitPct, 70, 95);
+  const dd = clampRule(spec?.maxDrawdownPct, 4, 10);
+  const dailyDd = clampRule(spec?.dailyDrawdownPct, 2, 6);
+  const target = clampRule(spec?.profitTargetPct, 5, 20);
   const pinned = spec?.challengeTypePriceUsd == null ? null : Math.min(100000, Math.max(0, Number(spec.challengeTypePriceUsd)));
   return {
     ok: true,
     value: {
       size,
       kind: kind as PropKind,
-      profitSplitPct: split,
+      profitTargetPct: target,
       maxDrawdownPct: dd,
+      dailyDrawdownPct: dailyDd,
+      profitSplitPct: split,
       challengeTypePriceUsd: pinned,
       burnAfterPayout: spec.burnAfterPayout,
     },

@@ -100,35 +100,90 @@ test("pricing: base table mirrors the owner's Phase 78 price list", () => {
   assert.equal(PROP_BASE_PRICE_USD[200000], 650);
 });
 
-test("pricing: plain 2-Step = base price, burn YES adds nothing", () => {
-  const p = computePropPriceUsd({ size: 10000, kind: "2step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: true });
+// P79 — the builder's DEFAULT rule set is the "standard custom
+// configuration": it prices exactly at the fixed USD table.
+const BASELINE_RULES = { profitTargetPct: 10, maxDrawdownPct: 6, dailyDrawdownPct: 3, profitSplitPct: 80 };
+
+test("pricing: baseline custom rules = bare table price, burn YES adds nothing", () => {
+  const p = computePropPriceUsd({ size: 10000, kind: "2step", ...BASELINE_RULES, burnAfterPayout: true });
   assert.equal(p.priceUsd, 40);
   assert.equal(p.burnSurchargeUsd, 0);
+  assert.equal(p.factor, 1);
 });
 
-test("pricing: burn NO (keep after payout) adds exactly +25%", () => {
-  const p = computePropPriceUsd({ size: 10000, kind: "2step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: false });
+test("pricing: legacy spec (no rule fields) still prices at the table", () => {
+  const p = computePropPriceUsd({ size: 10000, kind: "2step", burnAfterPayout: true });
+  assert.equal(p.priceUsd, 40);
+});
+
+test("pricing: burn NO (keep after payout) adds exactly +25% of the ruled base", () => {
+  const p = computePropPriceUsd({ size: 10000, kind: "2step", ...BASELINE_RULES, burnAfterPayout: false });
   assert.equal(p.priceUsd, Math.round(40 * (1 + BURN_SURCHARGE_PCT / 100) * 100) / 100);
   assert.equal(p.priceUsd, 50);
 });
 
-test("pricing: no rule/kind modifiers — every kind and rule combo prices identically", () => {
+test("pricing: Max Drawdown 6% → 10% raises the price +10% ($20 → $22)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "2step", ...BASELINE_RULES, maxDrawdownPct: 10, burnAfterPayout: true });
+  assert.equal(p.priceUsd, 22);
+  assert.equal(p.factor, 1.1);
+  assert.ok(p.modifiers.some((m) => m.includes("Max. Drawdown")));
+});
+
+test("pricing: Daily Drawdown 3% → 6% raises the price +12% ($20 → $22.40)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "2step", ...BASELINE_RULES, dailyDrawdownPct: 6, burnAfterPayout: true });
+  assert.equal(p.priceUsd, 22.4);
+  assert.equal(p.factor, 1.12);
+  assert.ok(p.modifiers.some((m) => m.includes("Daily Drawdown")));
+});
+
+test("pricing: Profit Target 10% → 5% raises the price +7.5% ($20 → $21.50)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "2step", ...BASELINE_RULES, profitTargetPct: 5, burnAfterPayout: true });
+  assert.equal(p.priceUsd, 21.5);
+  assert.ok(p.modifiers.some((m) => m.includes("Profit Target")));
+});
+
+test("pricing: Profit Split 80% → 95% raises the price +11.25% ($20 → $22.25)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "2step", ...BASELINE_RULES, profitSplitPct: 95, burnAfterPayout: true });
+  assert.equal(p.priceUsd, 22.25);
+  assert.ok(p.modifiers.some((m) => m.includes("Profit Split")));
+});
+
+test("pricing: a higher profit target makes the challenge cheaper (10% → 20%)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "2step", ...BASELINE_RULES, profitTargetPct: 20, burnAfterPayout: true });
+  assert.equal(p.priceUsd, 17); // 20 × (1 − 10 × 0.015) = 20 × 0.85
+  assert.ok(p.factor < 1);
+});
+
+test("pricing: instant ignores the profit target (no evaluation to price)", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "instant", ...BASELINE_RULES, profitTargetPct: 5, burnAfterPayout: true });
+  assert.equal(p.factor, 1);
+  assert.equal(p.priceUsd, 20);
+});
+
+test("pricing: combined rule deviations multiply and stay inside the total clamp", () => {
+  const p = computePropPriceUsd({ size: 5000, kind: "2step", profitTargetPct: 5, maxDrawdownPct: 10, dailyDrawdownPct: 6, profitSplitPct: 95, burnAfterPayout: true });
+  // 1.075 × 1.10 × 1.12 × 1.1125 = 1.473395 → factor 1.4734 → ×$20 = $29.47
+  assert.equal(p.priceUsd, 29.47);
+  assert.ok(p.modifiers.length >= 5); // 4 rule lines + the combined line
+});
+
+test("pricing: every kind prices the same at the baseline rule set", () => {
   for (const kind of ["2step", "1step", "instant"] as const) {
-    const p = computePropPriceUsd({ size: 5000, kind, profitSplitPct: 95, maxDrawdownPct: 4, burnAfterPayout: true });
-    assert.equal(p.priceUsd, 20, `kind ${kind} must price at the bare table value`);
+    const p = computePropPriceUsd({ size: 5000, kind, ...BASELINE_RULES, profitTargetPct: kind === "instant" ? null : 10, burnAfterPayout: true });
+    assert.equal(p.priceUsd, 20, `kind ${kind} must price at the bare table value at baseline`);
     assert.equal(p.modifiers.length, 0);
   }
 });
 
 test("pricing: an admin-pinned challengeTypePriceUsd replaces the base", () => {
-  const p = computePropPriceUsd({ size: 10000, kind: "2step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: true, challengeTypePriceUsd: 99 });
+  const p = computePropPriceUsd({ size: 10000, kind: "2step", ...BASELINE_RULES, burnAfterPayout: true, challengeTypePriceUsd: 99 });
   assert.equal(p.priceUsd, 99);
-  const p2 = computePropPriceUsd({ size: 10000, kind: "2step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: false, challengeTypePriceUsd: 99 });
+  const p2 = computePropPriceUsd({ size: 10000, kind: "2step", ...BASELINE_RULES, burnAfterPayout: false, challengeTypePriceUsd: 99 });
   assert.equal(p2.priceUsd, 123.75);
 });
 
 test("pricing: burn surcharge is applied to the effective base price", () => {
-  const p = computePropPriceUsd({ size: 25000, kind: "instant", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: false });
+  const p = computePropPriceUsd({ size: 25000, kind: "instant", ...BASELINE_RULES, burnAfterPayout: false });
   assert.equal(p.priceUsd, 125); // 100 + 25%
 });
 
@@ -143,14 +198,16 @@ test("pricing: the Burn/Keep choice is REQUIRED (fail-closed validation)", () =>
 // spec validation + guards
 // ---------------------------------------------------------------------------
 
-test("validatePropSpec: rejects bad size/kind, clamps split/DD, keeps burn flag", () => {
+test("validatePropSpec: rejects bad size/kind, clamps every rule range, keeps burn flag", () => {
   assert.equal(validatePropSpec({ size: 7000, kind: "2step", burnAfterPayout: true }).ok, false);
   assert.equal(validatePropSpec({ size: 10000, kind: "5step", burnAfterPayout: true }).ok, false);
-  const ok = validatePropSpec({ size: 50000, kind: "instant", profitSplitPct: 120, maxDrawdownPct: 1, burnAfterPayout: false });
+  const ok = validatePropSpec({ size: 50000, kind: "instant", profitSplitPct: 120, maxDrawdownPct: 1, dailyDrawdownPct: 9, profitTargetPct: 55, burnAfterPayout: false });
   assert.equal(ok.ok, true);
   if (ok.ok) {
     assert.equal(ok.value.profitSplitPct, 95); // clamped from 120
-    assert.equal(ok.value.maxDrawdownPct, 3); // clamped from 1
+    assert.equal(ok.value.maxDrawdownPct, 4); // clamped from 1
+    assert.equal(ok.value.dailyDrawdownPct, 6); // clamped from 9
+    assert.equal(ok.value.profitTargetPct, 20); // clamped from 55
     assert.equal(ok.value.burnAfterPayout, false);
   }
   assert.equal(validatePropSpec({ burnAfterPayout: true }).ok, false);

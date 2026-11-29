@@ -138,13 +138,13 @@ var withdraw_default = handle(async (req, res) => {
     throw new HttpError(400, "INVALID_METHOD", "Choose a withdrawal method");
   }
   if (amount < MIN_WITHDRAW) {
-    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is ${MIN_WITHDRAW} INSP`);
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is $${MIN_WITHDRAW} (USD)`);
   }
   if (!details) {
     throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (address / contact)");
   }
   const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
-  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough INSP on the balance"));
+  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough USD on the balance"));
   const requestRef = rtdb().ref(`withdrawals/${user.uid}`).push();
   const request = {
     id: requestRef.key,
@@ -170,7 +170,7 @@ function safeParse(raw) {
 
 // api/_src/wallet/deposit.ts
 var METHODS2 = {
-  crypto: "Crypto (USDT / INSP)",
+  crypto: "Crypto (USDT / USD)",
   other: "Other (card / manual)"
 };
 var MIN_DEPOSIT = 10;
@@ -190,8 +190,8 @@ var deposit_default = handle(async (req, res) => {
   const method = String(body.method || "");
   const details = String(body.details || "").trim().slice(0, 300);
   if (!METHODS2[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a deposit method");
-  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is ${MIN_DEPOSIT} INSP`);
-  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is ${MAX_DEPOSIT} INSP`);
+  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT} (USD)`);
+  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT} (USD)`);
   if (details.length < 4) throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
   const requestRef = rtdb().ref(`depositRequests/${user.uid}`).push();
   const request = {
@@ -637,16 +637,62 @@ var PROP_BASE_PRICE_USD = {
 var BURN_SURCHARGE_PCT = 25;
 var MIN_DEPOSIT_USD = 10;
 var MAX_DEPOSIT_USD = 1e5;
+var CUSTOM_RULE_BASELINE = {
+  profitTargetPct: 10,
+  maxDrawdownPct: 6,
+  dailyDrawdownPct: 3,
+  profitSplitPct: 80
+};
+var RULE_SENSITIVITY = {
+  maxDrawdownPct: 0.025,
+  // ±2.5% price per ±1% Max DD (range 4–10 → ±10%)
+  dailyDrawdownPct: 0.04,
+  // ±4% price per ±1% Daily DD (range 2–6 → ±12%)
+  profitTargetPct: 0.015,
+  // ∓1.5% price per ±1% target (easier = pricier)
+  profitSplitPct: 75e-4
+  // ±0.75% price per ±1% split (range 70–95 → ±11%)
+};
+var RULE_FACTOR_CLAMP = {
+  maxDrawdownPct: [0.85, 1.3],
+  dailyDrawdownPct: [0.82, 1.3],
+  profitTargetPct: [0.85, 1.2],
+  profitSplitPct: [0.9, 1.15]
+};
+var TOTAL_FACTOR_CLAMP = [0.7, 1.6];
+var round2 = (v) => Math.round(v * 100) / 100;
+var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function ruleFactor(value, baseline, sensitivity, clampRange, label, skip, inverted) {
+  const v = Number(value);
+  if (skip || !Number.isFinite(v) || v === baseline) return { factor: 1, modifier: null };
+  const delta = v - baseline;
+  const raw = 1 + (inverted ? -1 : 1) * delta * sensitivity;
+  const factor = clamp(raw, clampRange[0], clampRange[1]);
+  const pct = Math.round((factor - 1) * 1e3) / 10;
+  const sign = factor >= 1 ? "+" : "";
+  return { factor, modifier: `${label} ${v}% (baseline ${baseline}%) ${sign}${pct}%` };
+}
 function computePropPriceUsd(spec) {
   const size = Math.round(Number(spec.size) || 0);
   const base = PROP_BASE_PRICE_USD[size] ?? 0;
   const pinned = Number(spec.challengeTypePriceUsd);
   const effectiveBase = Number.isFinite(pinned) && pinned > 0 ? pinned : base;
-  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : Math.round(effectiveBase * (BURN_SURCHARGE_PCT / 100) * 100) / 100;
-  const priceUsd = Math.round((effectiveBase + burnSurchargeUsd) * 100) / 100;
-  const modifiers = [];
+  const isInstant = spec.kind === "instant";
+  const parts = [
+    ruleFactor(spec.maxDrawdownPct, CUSTOM_RULE_BASELINE.maxDrawdownPct, RULE_SENSITIVITY.maxDrawdownPct, RULE_FACTOR_CLAMP.maxDrawdownPct, "Max. Drawdown", false, false),
+    ruleFactor(spec.dailyDrawdownPct, CUSTOM_RULE_BASELINE.dailyDrawdownPct, RULE_SENSITIVITY.dailyDrawdownPct, RULE_FACTOR_CLAMP.dailyDrawdownPct, "Daily Drawdown", false, false),
+    ruleFactor(spec.profitTargetPct, CUSTOM_RULE_BASELINE.profitTargetPct, RULE_SENSITIVITY.profitTargetPct, RULE_FACTOR_CLAMP.profitTargetPct, "Profit Target", isInstant, true),
+    ruleFactor(spec.profitSplitPct, CUSTOM_RULE_BASELINE.profitSplitPct, RULE_SENSITIVITY.profitSplitPct, RULE_FACTOR_CLAMP.profitSplitPct, "Profit Split", false, false)
+  ];
+  const rawFactor = parts.reduce((acc, p) => acc * p.factor, 1);
+  const factor = clamp(Math.round(rawFactor * 1e4) / 1e4, TOTAL_FACTOR_CLAMP[0], TOTAL_FACTOR_CLAMP[1]);
+  const modifiers = parts.map((p) => p.modifier).filter((m) => m != null);
+  if (factor !== 1) modifiers.unshift(`Custom rules \xD7${factor.toFixed(2)}`);
+  const ruledBase = round2(effectiveBase * factor);
+  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : round2(ruledBase * (BURN_SURCHARGE_PCT / 100));
+  const priceUsd = Math.max(5, round2(ruledBase + burnSurchargeUsd));
   if (burnSurchargeUsd > 0) modifiers.push(`Keep after payout +${BURN_SURCHARGE_PCT}%`);
-  return { baseUsd: effectiveBase, factor: 1, modifiers, priceUsd, burnSurchargeUsd };
+  return { baseUsd: effectiveBase, factor, modifiers, priceUsd, burnSurchargeUsd };
 }
 function validatePropSpec(spec) {
   const size = Math.round(Number(spec?.size));
@@ -654,16 +700,21 @@ function validatePropSpec(spec) {
   const kind = String(spec?.kind || "");
   if (!["2step", "1step", "instant"].includes(kind)) return { ok: false, error: "BAD_KIND" };
   if (typeof spec?.burnAfterPayout !== "boolean") return { ok: false, error: "BAD_BURN_CHOICE" };
-  const split = spec?.profitSplitPct == null ? null : Math.min(95, Math.max(50, Number(spec.profitSplitPct)));
-  const dd = spec?.maxDrawdownPct == null ? null : Math.min(50, Math.max(3, Number(spec.maxDrawdownPct)));
+  const clampRule = (v, lo, hi) => v == null ? null : Math.min(hi, Math.max(lo, Number(v)));
+  const split = clampRule(spec?.profitSplitPct, 70, 95);
+  const dd = clampRule(spec?.maxDrawdownPct, 4, 10);
+  const dailyDd = clampRule(spec?.dailyDrawdownPct, 2, 6);
+  const target = clampRule(spec?.profitTargetPct, 5, 20);
   const pinned = spec?.challengeTypePriceUsd == null ? null : Math.min(1e5, Math.max(0, Number(spec.challengeTypePriceUsd)));
   return {
     ok: true,
     value: {
       size,
       kind,
-      profitSplitPct: split,
+      profitTargetPct: target,
       maxDrawdownPct: dd,
+      dailyDrawdownPct: dailyDd,
+      profitSplitPct: split,
       challengeTypePriceUsd: pinned,
       burnAfterPayout: spec.burnAfterPayout
     }
@@ -792,14 +843,19 @@ async function resolveChallenge(body) {
   if (typeId) {
     throw new HttpError(403, "CUSTOM_ONLY", "Standard challenges are not purchasable \u2014 build your challenge in the Custom builder");
   }
-  const spec = validatePropSpec(body);
+  const rules = body.rules && typeof body.rules === "object" ? body.rules : null;
+  const spec = validatePropSpec({
+    ...body,
+    profitTargetPct: body.profitTargetPct ?? rules?.profitTargetPct ?? null,
+    dailyDrawdownPct: body.dailyDrawdownPct ?? rules?.dailyLossLimitPct ?? null
+  });
   if (!spec.ok) throw new HttpError(400, spec.error, "Invalid challenge configuration");
   const kindLabel = spec.value.kind === "instant" ? "Instant" : spec.value.kind === "1step" ? "1-Step" : "2-Step";
   return {
     label: `${kindLabel} $${spec.value.size.toLocaleString("en-US")}`,
     size: spec.value.size,
     leverage: Number(body.leverage) || null,
-    rules: body.rules && typeof body.rules === "object" ? body.rules : null,
+    rules,
     challengeTypeId: null,
     challengeName: null,
     priceSpec: spec.value

@@ -803,7 +803,7 @@ var username_market_default = handle(async (req, res) => {
   const priceCents = Math.round(rawPrice * 100);
   const price = priceCents / 100;
   if (!Number.isFinite(rawPrice) || Math.abs(rawPrice - price) > 1e-9 || price < MIN_LISTING_PRICE || price > MAX_LISTING_PRICE) {
-    throw new HttpError(400, "BAD_PRICE", `Price must be between ${MIN_LISTING_PRICE} and ${MAX_LISTING_PRICE} INSP (up to 2 decimals)`);
+    throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
   }
   const ownerUid = (await db3.ref(`usernames/${key}`).get()).val() || null;
   if (ownerUid && ownerUid !== admin2.uid) {

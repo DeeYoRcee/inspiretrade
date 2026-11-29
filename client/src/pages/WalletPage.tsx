@@ -31,10 +31,12 @@ interface WithdrawRequest {
   at: number;
 }
 
+// P79 — USD 1:1 quick amounts: what the user pays IS what gets credited
+// (the old "$45 → 50 coins" bundles contradicted the 1:1 USD wallet).
 const DEPOSIT_PACKS = [
-  { coins: 10, price: "$10", popular: false },
-  { coins: 50, price: "$45", popular: true },
-  { coins: 100, price: "$85", popular: false },
+  { usd: 10, popular: false },
+  { usd: 50, popular: true },
+  { usd: 100, popular: false },
 ];
 
 const STATUS_STYLES: Record<string, string> = {
@@ -241,6 +243,9 @@ export default function WalletPage() {
       {t("walletSoon")}
     </div>
   );
+  // P79 — the flows are live: the "coming soon" banner only shows when the
+  // hard gate (WALLET_SOON) is actually on.
+  void soonBanner;
 
   return (
     <div className="container mx-auto max-w-5xl space-y-6 p-4 sm:px-6">
@@ -307,17 +312,17 @@ export default function WalletPage() {
                 </div>
                 <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
               </div>
-              {soonBanner}
+              {WALLET_SOON && soonBanner}
               <fieldset disabled={WALLET_SOON} className="space-y-4">
               <p className="text-xs text-muted-foreground">{t("depositInAppNote")}</p>
               <div className="grid grid-cols-3 gap-2">
                 {DEPOSIT_PACKS.map((pack) => (
                   <button
-                    key={pack.coins}
-                    onClick={() => setDepAmount(String(pack.coins))}
+                    key={pack.usd}
+                    onClick={() => setDepAmount(String(pack.usd))}
                     className={cn(
                       "relative flex flex-col items-center gap-1 rounded-xl border px-3 py-4 text-center transition-all hover:border-primary/50 hover:bg-primary/5",
-                      depAmount === String(pack.coins) || (pack.popular && !depAmount)
+                      depAmount === String(pack.usd) || (pack.popular && !depAmount)
                         ? "border-primary/50 bg-primary/10"
                         : "border-border/60 bg-card/50",
                     )}
@@ -327,9 +332,10 @@ export default function WalletPage() {
                         BEST
                       </span>
                     )}
-                    <Coins className="h-5 w-5 text-amber-400" />
-                    <span className="font-number text-lg font-bold">{pack.coins}</span>
-                    <span className="text-[11px] text-muted-foreground">{pack.price}</span>
+                    {/* P79 — plain USD: the old INSP coin glyph is gone and the
+                        credited amount equals the paid amount (1:1) */}
+                    <span className="font-number text-lg font-bold">${pack.usd}</span>
+                    <span className="text-[11px] text-muted-foreground">USD</span>
                   </button>
                 ))}
               </div>
@@ -413,7 +419,7 @@ export default function WalletPage() {
               <CardTitle className="flex items-center gap-2 text-lg"><ArrowUpFromLine className="h-5 w-5 text-primary" />{t("withdrawTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {soonBanner}
+              {WALLET_SOON && soonBanner}
               <fieldset disabled={WALLET_SOON} className="space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-muted-foreground">{t("withdrawAmount")} (min ${MIN_WITHDRAW})</label>

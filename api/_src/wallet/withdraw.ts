@@ -1,13 +1,13 @@
 /**
  * POST /api/wallet?action=withdraw
  * Body: { amount: number, method: "crypto"|"telegram"|"other", details: string }
- * Atomically reserves INSP from the user's balance and stores a pending
- * withdrawal request. The owner processes it manually and marks it paid or
- * rejected (rejected = coins refunded) via /api/admin?action=withdrawals.
+  * Atomically reserves USD from the user's balance and stores a pending
+  * withdrawal request. The owner processes it manually and marks it paid or
+  * rejected (rejected = funds refunded) via /api/admin?action=withdrawals.
  */
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementAmount } from "../lib/firebase";
 
-const MIN_WITHDRAW = 5; // INSP
+const MIN_WITHDRAW = 5; // USD
 
 const METHODS: Record<string, string> = {
   crypto: "Crypto (USDT TRC20)",
@@ -27,7 +27,7 @@ export default handle(async (req, res) => {
     throw new HttpError(400, "INVALID_METHOD", "Choose a withdrawal method");
   }
   if (amount < MIN_WITHDRAW) {
-    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is ${MIN_WITHDRAW} INSP`);
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is $${MIN_WITHDRAW} (USD)`);
   }
   if (!details) {
     throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (address / contact)");
@@ -37,7 +37,7 @@ export default handle(async (req, res) => {
   // reserve let a 5-coin balance request 100k INSP and get it minted back by
   // the reject-refund; see decrementAmount). Insufficient balance = no-op + throw.
   const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
-  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough INSP on the balance"));
+  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough USD on the balance"));
 
   const requestRef = rtdb().ref(`withdrawals/${user.uid}`).push();
   const request = {

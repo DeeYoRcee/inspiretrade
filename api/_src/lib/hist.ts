@@ -354,7 +354,7 @@ export async function dukaWalkM1(code: string, fromSec: number, toSec: number, m
 
 const ALGO_ENDPOINT = "https://www.algospecial.com/api/ohlc.php";
 
-async function fetchAlgoSpecialBars(symbol: string, tf: string, fromIso: string, toIso: string, offsetSec: number): Promise<RawBar[]> {
+async function fetchAlgoSpecialBars(symbol: string, tf: string, fromIso: string, toIso: string, offsetSec: number): Promise<RawBar[] | null> {
   const algoTf = ALGO_TF_MAP[tf];
   if (!algoTf || !ALGO_SYMBOLS[symbol]) return [];
   const u = `${ALGO_ENDPOINT}?symbol=${encodeURIComponent(ALGO_SYMBOLS[symbol])}&tf=${algoTf}&from=${fromIso}&to=${toIso}&format=json`;
@@ -363,13 +363,16 @@ async function fetchAlgoSpecialBars(symbol: string, tf: string, fromIso: string,
   try {
     const res = await fetch(u, { signal: controller.signal, headers: { "User-Agent": "InspireTrade/1.0 (backfill)" } });
     clearTimeout(abortTimer);
-    if (!res.ok) return [];
+    // P79 — null = transport/HTTP failure (UNREACHABLE), [] = the provider
+    // genuinely answered "no data for this window". The distinction feeds the
+    // honest diagnostics: a silent [] used to hide a dead provider.
+    if (!res.ok) return null;
     const json: unknown = await res.json().catch(() => null);
-    if (!json) return [];
+    if (!json) return null;
     return parseAlgoSpecialBars(json, offsetSec);
   } catch {
     clearTimeout(abortTimer);
-    return [];
+    return null;
   }
 }
 
@@ -384,10 +387,10 @@ async function fetchAlgoSpecialBars(symbol: string, tf: string, fromIso: string,
 async function algoSpecialGapFill(
   symbol: string, tf: string, emptyDays: string[], referenceBars: RawBar[],
   force: boolean | undefined, deadlineAt: number, maxRequests = 2,
-): Promise<{ written: number; skipped: number; rejected: number; requests: number; note: string }> {
+): Promise<{ written: number; skipped: number; rejected: number; requests: number; failed: number; note: string }> {
   const weekdays = emptyDays.filter((d) => !isWeekendDay(d));
   if (!weekdays.length || !ALGO_SYMBOLS[symbol] || !ALGO_TF_MAP[tf]) {
-    return { written: 0, skipped: 0, rejected: 0, requests: 0, note: "" };
+    return { written: 0, skipped: 0, rejected: 0, requests: 0, failed: 0, note: "" };
   }
   // offset detection: overlap-count the newest duka reference day's M1 bars
   // against the algo pseudo-times (offset 0 parse keeps the naive stamps) —
@@ -400,7 +403,7 @@ async function algoSpecialGapFill(
     const toIso = refDay;
     const probePseudo = await fetchAlgoSpecialBars(symbol, "1m", fromIso, toIso, 0); // offset 0 = keep pseudo stamps
     const detected = detectOffsetByOverlap(
-      probePseudo.map((b) => b.time),
+      (probePseudo ?? []).map((b) => b.time),
       referenceBars.slice(-800).map((b) => b.time),
     );
     if (detected != null) offsetSec = detected;
@@ -408,12 +411,15 @@ async function algoSpecialGapFill(
   if (offsetSec == null) offsetSec = usDstOffsetSec(Date.now() / 1000);
 
   const windows = algoRequestWindows(weekdays).slice(0, maxRequests);
-  let written = 0, skipped = 0, rejected = 0, requests = 0;
+  let written = 0, skipped = 0, rejected = 0, requests = 0, failed = 0;
   for (const w of windows) {
     if (Date.now() > deadlineAt) break;
     if (requests > 0) await new Promise((r) => setTimeout(r, 1100)); // per-IP pacing
     const bars = await fetchAlgoSpecialBars(symbol, tf, w.from, w.to, offsetSec);
     requests++;
+    // P79 — a transport failure is NOT "no data": count it and surface it so
+    // the admin report shows the provider is dead instead of silently clean.
+    if (bars === null) { failed++; continue; }
     if (!bars.length) continue;
     const sh = await writeShards(symbol, tf, bars, "algospecial", { force });
     written += sh.written; skipped += sh.skipped; rejected += sh.rejected;
@@ -424,7 +430,8 @@ async function algoSpecialGapFill(
       await writeShards(symbol, "1d", dayBars, "algospecial-fold", { force });
     } catch { /* fold is best-effort — 1m shards stay the source of truth */ }
   }
-  return { written, skipped, rejected, requests, note: written > 0 ? ` · algospecial gap-fill +${written} (${requests} req)` : "" };
+  const failNote = failed > 0 && written === 0 ? ` · algospecial UNREACHABLE (${failed}/${requests} requests failed)` : "";
+  return { written, skipped, rejected, requests, failed, note: written > 0 ? ` · algospecial gap-fill +${written} (${requests} req)` : failNote };
 }
 
 // ---- backfill orchestration ------------------------------------------------
@@ -511,7 +518,30 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
         const storedDaysM = new Set(Object.keys(metaDaysM.val() || {}).filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
         const recentTopM = now - 2 * 86400;
         void top;
-        const walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000, storedDaysM);
+        // P79 — CDN cooldown: a blocked CDN (429/503) used to burn every
+        // batch's whole wall-clock budget on failing fetches. After 2
+        // consecutive all-fail steps the Dukascopy walk is skipped for 10
+        // minutes and the step runs as AlgoSpecial-repair-only (free source,
+        // honest diagnostics). The cooldown auto-expires — the CDN resumes
+        // the moment it answers again.
+        const cdnFailsPrev = Number(state.cdnFails || 0);
+        const cdnCooldownUntil = Number(state.cdnCooldownUntil || 0);
+        const cdnSkipped = Date.now() < cdnCooldownUntil;
+        let walk: Awaited<ReturnType<typeof dukaWalkM1>> = { bars: [], files: 0, oldest: null, timedOut: false, emptyDays: [] };
+        if (cdnSkipped) {
+          // repair-only step: the known unstored weekdays (the Mar-11-class
+          // holes) become the gap-fill's target window
+          const unstored: string[] = [];
+          for (let t = covered; t <= recentTopM; t += 86400) {
+            const iso = new Date(t * 1000).toISOString().slice(0, 10);
+            if (!storedDaysM.has(iso)) unstored.push(iso);
+          }
+          walk.emptyDays = unstored;
+        } else {
+          walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000, storedDaysM);
+        }
+        const cdnFails = !cdnSkipped && walk.files === 0 ? cdnFailsPrev + 1 : walk.files > 0 ? 0 : cdnFailsPrev;
+        const cdnCooldownUntilNew = cdnFails >= 2 ? Date.now() + 10 * 60000 : cdnCooldownUntil;
         const sh = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         // P78 — AlgoSpecial gap fill: weekdays the Dukascopy CDN left empty
@@ -521,6 +551,7 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
         // per step keeps the per-IP free limits comfortable.
         let algoNote = "";
         let algoWritten = 0;
+        let algoFailed = 0;
         try {
           // P78b — the gap fill gets its OWN 5 s budget (not the walk's
           // deadline): after a bounded 7 s walk the shared deadline would
@@ -528,6 +559,7 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
           const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + 5000);
           algoWritten = gap.written;
           algoNote = gap.note;
+          algoFailed = (gap as { failed?: number }).failed ?? 0;
         } catch { /* the gap fill is best-effort — the primary walk result stands */ }
         // Phase 30: fold the step's own minute bars into 1h/1d shards NOW —
         // deep hourly/daily chart layers then serve from shards without any
@@ -550,13 +582,23 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
           cursor: newOldest, targetFrom: wantFrom, done,
           files: (state.files ?? 0) + walk.files, written: (state.written ?? 0) + sh.written,
           rejected: (state.rejected ?? 0) + sh.rejected, updatedAt: Date.now(), error: null,
+          // P79 — CDN health tracking (drives the 10-minute cooldown)
+          cdnFails, cdnCooldownUntil: cdnCooldownUntilNew,
         });
         if (sh.written > 0 || done) {
-          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh.written + algoWritten, skipped: sh.skipped, rejected: sh.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " · wall-clock budget reached — resume to continue" : ""}${foldedNote}` };
+          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh.written + algoWritten, skipped: sh.skipped, rejected: sh.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${cdnSkipped ? "Dukascopy cooldown — AlgoSpecial-only step · " : ""}${walk.files} day files${walk.timedOut ? " · wall-clock budget reached — resume to continue" : ""}${foldedNote}` };
         }
         if (walk.files === 0) {
-          // honest surfacing: depth will not grow while the CDN is unreachable
-          return { ...base, ok: false, provider: "dukascopy-bid", error: "CDN_UNREACHABLE", note: "Dukascopy returned 0 day files (429/503 rate-limit or network block) — depth resumes when the CDN answers; TwelveData fallback needs a stored key" };
+          // honest surfacing: depth will not grow while the CDN is unreachable;
+          // the note now also states whether the free AlgoSpecial repair worked
+          return {
+            ...base,
+            ok: false,
+            provider: algoWritten > 0 ? "algospecial" : "dukascopy-bid",
+            written: algoWritten,
+            error: "CDN_UNREACHABLE",
+            note: `Dukascopy returned 0 day files (429/503 rate-limit or network block)${cdnFails >= 2 ? " — CDN walk paused for 10 minutes (AlgoSpecial repair continues)" : ""}; ${algoFailed > 0 && algoWritten === 0 ? `AlgoSpecial is ALSO unreachable (${algoFailed} failed requests) — historical repair is fully blocked until a free provider answers` : algoWritten > 0 ? `AlgoSpecial repaired +${algoWritten} candles this step` : "AlgoSpecial answered no data for the gap windows"}`,
+          };
         }
         // Phase 30b FALL-THROUGH FIX: files>0 but written==0 (the fetched
         // window is already stored / produced no new days) must NOT fall

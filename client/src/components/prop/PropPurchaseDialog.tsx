@@ -32,6 +32,9 @@ export interface PropPurchaseSpec {
   leverage?: number | null;
   profitSplitPct?: number | null;
   maxDrawdownPct?: number | null;
+  /** P79 — priced custom rules (server re-validates the ranges) */
+  dailyDrawdownPct?: number | null;
+  profitTargetPct?: number | null;
   /** Phase 78 — REQUIRED Burn/Keep choice, made in the builder's Optional
    *  Rules; the dialog displays it read-only and sends it with the order. */
   burnAfterPayout: boolean;
@@ -49,12 +52,15 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   const [payWith, setPayWith] = useState<"wallet" | "card">("wallet");
 
   // same math the server runs — the client price is DISPLAY ONLY
+  // P79 — custom rules ride the spec and move the price (see shared/wallet)
   const price = useMemo(() => spec
     ? computePropPriceUsd({
         size: spec.size,
         kind: spec.kind,
+        profitTargetPct: spec.profitTargetPct ?? null,
         profitSplitPct: spec.profitSplitPct ?? 80,
-        maxDrawdownPct: spec.maxDrawdownPct ?? 10,
+        maxDrawdownPct: spec.maxDrawdownPct ?? 6,
+        dailyDrawdownPct: spec.dailyDrawdownPct ?? 3,
         burnAfterPayout,
       })
     : null, [spec, burnAfterPayout]);
@@ -115,6 +121,14 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               </div>
               <p className="font-number shrink-0 text-xl font-black text-amber-400">{formatUsdAmount(priceUsd)}</p>
             </div>
+            {/* P79 — the rule pricing breakdown: why the price is what it is */}
+            {price.modifiers.length > 0 && (
+              <div className="rounded-xl border border-border/50 bg-card/50 px-3 py-2">
+                {price.modifiers.map((m, i) => (
+                  <p key={i} className="text-[10px] leading-relaxed text-muted-foreground">{m}</p>
+                ))}
+              </div>
+            )}
 
             {/* PART 7 — burn after payout (Phase 78: read-only summary of the
                 choice made in the builder's Optional Rules) */}

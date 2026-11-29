@@ -245,7 +245,7 @@ var list_default = handle(async (req, res) => {
   const priceCents = Math.round(rawPrice * 100);
   const normalizedPrice = priceCents / 100;
   if (!Number.isFinite(rawPrice) || Math.abs(rawPrice - normalizedPrice) > 1e-9 || normalizedPrice < MIN_LISTING_PRICE || normalizedPrice > MAX_LISTING_PRICE) {
-    throw new HttpError(400, "BAD_PRICE", `Price must be between ${MIN_LISTING_PRICE} and ${MAX_LISTING_PRICE} INSP (up to 2 decimals)`);
+    throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
   }
   const db = rtdb();
   const now = Date.now();
@@ -356,7 +356,7 @@ var buy_default = handle(async (req, res) => {
   const coinsAfter = payTx?.snapshot?.val?.() ?? 0;
   if (!payTx?.committed || coinsAfter >= before) {
     await revertListing();
-    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough INSP coins");
+    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough USD on the balance");
   }
   const priceCents = Math.round(totalDue * 100);
   const feeCents = Math.round(priceCents * MARKET_FEE_PERCENT / 100);

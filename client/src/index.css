@@ -674,8 +674,10 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
    The root causes of sideways drift (fixed min-w tables, fixed dialog px
    widths) are fixed at the component level; `overflow-x: clip` on small
    viewports is the final safety net — unlike `hidden` it does NOT create a
-   scroll container, so sticky/fixed children keep working. */
-@media (max-width: 640px) {
+   scroll container, so sticky/fixed children keep working. P79: raised to
+   1024px so a phone browser stuck in "Desktop site" mode (~980px layout
+   viewport — the squeezed-content-with-dead-space report) is covered too. */
+@media (max-width: 1024px) {
   body { overflow-x: clip; }
 }
 /* safe-area helpers (viewport-fit=cover devices — iPhone notch / gesture bar) */

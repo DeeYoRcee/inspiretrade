@@ -104,13 +104,17 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
   const tier = tierFor(size);
   // the EXACT function the server prices with — display-only here; while the
   // choice is unset (null) the base price is shown and the purchase is locked
+  // P79 — custom rules now MOVE the price (baseline = this builder's default
+  // rule set prices at the fixed table; deviations apply transparent factors)
   const price = useMemo(() => computePropPriceUsd({
     size,
     kind,
+    profitTargetPct: kind === "instant" ? null : target,
     profitSplitPct: split,
     maxDrawdownPct: maxDd,
+    dailyDrawdownPct: dailyLoss,
     burnAfterPayout: burnChoice !== false,
-  }), [size, kind, split, maxDd, burnChoice]);
+  }), [size, kind, target, split, maxDd, dailyLoss, burnChoice]);
   const priceKnown = burnChoice !== null;
   const kindLabel = KINDS.find((k) => k.id === kind)!.label;
 
@@ -150,6 +154,8 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
       leverage,
       profitSplitPct: split,
       maxDrawdownPct: maxDd,
+      dailyDrawdownPct: dailyLoss,
+      profitTargetPct: kind === "instant" ? null : target,
       burnAfterPayout: burnChoice,
     });
   };
@@ -202,12 +208,12 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
             <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {kind === "instant" ? "Instant Account Risk Rules" : "Optional Rules"}
             </p>
-            {/* P78 — the owner's fixed USD table is the ONLY price driver, so
-                these sliders shape the RULES of the challenge, never the
-                price. The note below prevents the "why doesn't the price
-                change?" confusion. */}
+            {/* P79 — custom rules MOVE the price: the builder's default rule
+                set prices at the fixed USD table; every deviating rule applies
+                a transparent factor (wider drawdowns and a higher split cost
+                more, a higher profit target costs less). */}
             <p className="mb-3 text-[10px] leading-snug text-muted-foreground">
-              These rules define your challenge — the price follows the account size table and the Burn/Keep choice below.
+              Rules shape your price: the default set prices at the standard table — wider drawdowns, a lower profit target or a higher split each adjust it.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {kind !== "instant" && (
