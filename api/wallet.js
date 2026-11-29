@@ -627,52 +627,33 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
 // shared/wallet.ts
 var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5];
 var PROP_BASE_PRICE_USD = {
-  5e3: 29,
-  1e4: 49,
-  25e3: 89,
-  5e4: 149,
-  1e5: 249,
-  2e5: 449
+  5e3: 20,
+  1e4: 40,
+  25e3: 100,
+  5e4: 189,
+  1e5: 350,
+  2e5: 650
 };
 var BURN_SURCHARGE_PCT = 25;
 var MIN_DEPOSIT_USD = 10;
 var MAX_DEPOSIT_USD = 1e5;
 function computePropPriceUsd(spec) {
   const size = Math.round(Number(spec.size) || 0);
-  const base = PROP_BASE_PRICE_USD[size] ?? 29;
-  const split = Number(spec.profitSplitPct ?? 80);
-  const maxDd = Number(spec.maxDrawdownPct ?? 10);
-  let factor = 1;
-  const modifiers = [];
-  if (split > 80) {
-    factor += 0.02 * (split - 80);
-    modifiers.push(`Profit ${split}%`);
-  }
-  if (maxDd < 6) {
-    factor += 0.03 * (6 - maxDd);
-    modifiers.push(`Tight DD ${maxDd}%`);
-  }
-  if (spec.kind === "instant") {
-    factor += 0.25;
-    modifiers.push("Instant");
-  }
-  if (spec.kind === "1step") {
-    factor -= 0.1;
-    modifiers.push("1-Step \u221210%");
-  }
+  const base = PROP_BASE_PRICE_USD[size] ?? 0;
   const pinned = Number(spec.challengeTypePriceUsd);
   const effectiveBase = Number.isFinite(pinned) && pinned > 0 ? pinned : base;
-  const evalPrice = Math.max(1, Math.round(effectiveBase * factor * 100) / 100);
-  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : Math.round(evalPrice * (BURN_SURCHARGE_PCT / 100) * 100) / 100;
-  const priceUsd = Math.round((evalPrice + burnSurchargeUsd) * 100) / 100;
+  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : Math.round(effectiveBase * (BURN_SURCHARGE_PCT / 100) * 100) / 100;
+  const priceUsd = Math.round((effectiveBase + burnSurchargeUsd) * 100) / 100;
+  const modifiers = [];
   if (burnSurchargeUsd > 0) modifiers.push(`Keep after payout +${BURN_SURCHARGE_PCT}%`);
-  return { baseUsd: effectiveBase, factor, modifiers, priceUsd, burnSurchargeUsd };
+  return { baseUsd: effectiveBase, factor: 1, modifiers, priceUsd, burnSurchargeUsd };
 }
 function validatePropSpec(spec) {
   const size = Math.round(Number(spec?.size));
   if (!PROP_SIZES.includes(size)) return { ok: false, error: "BAD_SIZE" };
   const kind = String(spec?.kind || "");
   if (!["2step", "1step", "instant"].includes(kind)) return { ok: false, error: "BAD_KIND" };
+  if (typeof spec?.burnAfterPayout !== "boolean") return { ok: false, error: "BAD_BURN_CHOICE" };
   const split = spec?.profitSplitPct == null ? null : Math.min(95, Math.max(50, Number(spec.profitSplitPct)));
   const dd = spec?.maxDrawdownPct == null ? null : Math.min(50, Math.max(3, Number(spec.maxDrawdownPct)));
   const pinned = spec?.challengeTypePriceUsd == null ? null : Math.min(1e5, Math.max(0, Number(spec.challengeTypePriceUsd)));
@@ -684,7 +665,7 @@ function validatePropSpec(spec) {
       profitSplitPct: split,
       maxDrawdownPct: dd,
       challengeTypePriceUsd: pinned,
-      burnAfterPayout: !!spec?.burnAfterPayout
+      burnAfterPayout: spec.burnAfterPayout
     }
   };
 }

@@ -931,6 +931,101 @@ init_spot_recorder_core();
 init_firebase();
 init_terminal();
 
+// shared/algospecial-core.ts
+var ALGO_TF_MAP = {
+  "1m": "M1",
+  "5m": "M5",
+  "15m": "M15",
+  "30m": "M30",
+  "1h": "H1",
+  "4h": "H4",
+  "1d": "D1",
+  "1W": "W1",
+  "1M": "MN1"
+};
+var ALGO_SYMBOLS = {
+  XAUUSD: "XAUUSD"
+};
+function parseAlgoSpecialTimestamp(ts) {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})[ \-](\d{2}):(\d{2}):(\d{2})$/.exec(String(ts || "").trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s] = m.map(Number);
+  const sec = Date.UTC(y, mo - 1, d, h, mi, s) / 1e3;
+  return Number.isFinite(sec) ? sec : null;
+}
+function usDstOffsetSec(unixSec) {
+  const d = new Date(unixSec * 1e3);
+  const year = d.getUTCFullYear();
+  const nthSundayUtc = (month, n) => {
+    const first = new Date(Date.UTC(year, month, 1, 7, 0, 0));
+    return Date.UTC(year, month, 1 + (7 - first.getUTCDay()) % 7 + (n - 1) * 7, 7);
+  };
+  const dstStart = nthSundayUtc(2, 2);
+  const dstEnd = nthSundayUtc(10, 1);
+  const inDst = unixSec * 1e3 >= dstStart && unixSec * 1e3 < dstEnd;
+  return inDst ? 3 * 3600 : 2 * 3600;
+}
+function detectOffsetByOverlap(algoPseudoTimes, realUtcTimes) {
+  const real = new Set(realUtcTimes);
+  let best = null;
+  let bestCount = 0;
+  for (let h = -1; h <= 14; h++) {
+    let count = 0;
+    for (const t of algoPseudoTimes) if (real.has(t - h * 3600)) count++;
+    if (count > bestCount) {
+      bestCount = count;
+      best = h * 3600;
+    }
+  }
+  return bestCount >= 3 ? best : null;
+}
+function parseAlgoSpecialBars(payload, offsetSec, maxBars = 2e5) {
+  const rows = Array.isArray(payload) ? payload : payload && typeof payload === "object" && Array.isArray(payload.data) ? payload.data : [];
+  const out = [];
+  for (const r of rows) {
+    if (!r || typeof r !== "object") continue;
+    const pseudo = parseAlgoSpecialTimestamp(String(r.Timestamp ?? ""));
+    if (pseudo == null) continue;
+    const o = Number(r.Open), h = Number(r.High), l = Number(r.Low), c = Number(r.Close);
+    if (![o, h, l, c].every(Number.isFinite)) continue;
+    if (o <= 0 || c <= 0) continue;
+    if (h < Math.max(o, c) || l > Math.min(o, c)) continue;
+    if (l <= 0) continue;
+    const t = pseudo - offsetSec;
+    if (!Number.isFinite(t) || t <= 0) continue;
+    const v = Number(r.TickVolume ?? r.Volume ?? 0);
+    out.push({ time: t, open: o, high: h, low: l, close: c, volume: Number.isFinite(v) && v > 0 ? v : 0 });
+    if (out.length >= maxBars) break;
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+function algoRequestWindows(days) {
+  const sorted = [...new Set(days)].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const windows = [];
+  let start = null;
+  let prev = null;
+  const dayDiff = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+  for (const d of sorted) {
+    if (start == null) {
+      start = d;
+      prev = d;
+      continue;
+    }
+    if (dayDiff(prev, d) > 1 || dayDiff(start, d) >= 366) {
+      windows.push({ from: start, to: prev });
+      start = d;
+    }
+    prev = d;
+  }
+  if (start != null && prev != null) windows.push({ from: start, to: prev });
+  return windows;
+}
+function isWeekendDay(dayIso) {
+  const dow = (/* @__PURE__ */ new Date(`${dayIso}T00:00:00Z`)).getUTCDay();
+  return dow === 0 || dow === 6;
+}
+
 // api/_src/lib/hist-sessions.ts
 function inMarketHours(tSec, assetClass) {
   const d = new Date(tSec * 1e3);
@@ -1289,6 +1384,7 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
     if (skip && skip.has(new Date(day * 1e3).toISOString().slice(0, 10))) continue;
     days.push(new Date(day * 1e3));
   }
+  const emptyDays = [];
   for (let i = 0; i < days.length && fileUsed + files < fileBudget; i += 5) {
     if (Date.now() - startedAt > deadlineMs) {
       timedOut = true;
@@ -1299,9 +1395,13 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
     if (oldest == null && files === 0 && bufs.every((b) => b == null) && i >= 5) break;
     for (let k = 0; k < chunk.length; k++) {
       const buf = bufs[k];
-      if (!buf) continue;
+      if (!buf) {
+        emptyDays.push(chunk[k].toISOString().slice(0, 10));
+        continue;
+      }
       files++;
       const decoded = await decodeDukaDay(buf, code, chunk[k]);
+      if (!decoded.length) emptyDays.push(chunk[k].toISOString().slice(0, 10));
       for (const b of decoded) {
         if (b.t < fromSec || b.t > toSec) continue;
         bars.push({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
@@ -1310,7 +1410,67 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
     }
   }
   bars.sort((a, b) => a.time - b.time);
-  return { bars, files, oldest, timedOut };
+  return { bars, files, oldest, timedOut, emptyDays };
+}
+var ALGO_ENDPOINT = "https://www.algospecial.com/api/ohlc.php";
+async function fetchAlgoSpecialBars(symbol, tf, fromIso, toIso, offsetSec) {
+  const algoTf = ALGO_TF_MAP[tf];
+  if (!algoTf || !ALGO_SYMBOLS[symbol]) return [];
+  const u = `${ALGO_ENDPOINT}?symbol=${encodeURIComponent(ALGO_SYMBOLS[symbol])}&tf=${algoTf}&from=${fromIso}&to=${toIso}&format=json`;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 14e3);
+  try {
+    const res = await fetch(u, { signal: controller.signal, headers: { "User-Agent": "InspireTrade/1.0 (backfill)" } });
+    clearTimeout(abortTimer);
+    if (!res.ok) return [];
+    const json = await res.json().catch(() => null);
+    if (!json) return [];
+    return parseAlgoSpecialBars(json, offsetSec);
+  } catch {
+    clearTimeout(abortTimer);
+    return [];
+  }
+}
+async function algoSpecialGapFill(symbol, tf, emptyDays, referenceBars, force, deadlineAt, maxRequests = 2) {
+  const weekdays = emptyDays.filter((d) => !isWeekendDay(d));
+  if (!weekdays.length || !ALGO_SYMBOLS[symbol] || !ALGO_TF_MAP[tf]) {
+    return { written: 0, skipped: 0, rejected: 0, requests: 0, note: "" };
+  }
+  let offsetSec = null;
+  if (referenceBars.length) {
+    const lastRef = referenceBars[referenceBars.length - 1];
+    const refDay = new Date(lastRef.time * 1e3).toISOString().slice(0, 10);
+    const fromIso = new Date((/* @__PURE__ */ new Date(`${refDay}T00:00:00Z`)).getTime() - 2 * 864e5).toISOString().slice(0, 10);
+    const toIso = refDay;
+    const probePseudo = await fetchAlgoSpecialBars(symbol, "1m", fromIso, toIso, 0);
+    const detected = detectOffsetByOverlap(
+      probePseudo.map((b) => b.time),
+      referenceBars.slice(-800).map((b) => b.time)
+    );
+    if (detected != null) offsetSec = detected;
+  }
+  if (offsetSec == null) offsetSec = usDstOffsetSec(Date.now() / 1e3);
+  const windows = algoRequestWindows(weekdays).slice(0, maxRequests);
+  let written = 0, skipped = 0, rejected = 0, requests = 0;
+  for (const w of windows) {
+    if (Date.now() > deadlineAt) break;
+    if (requests > 0) await new Promise((r) => setTimeout(r, 1100));
+    const bars = await fetchAlgoSpecialBars(symbol, tf, w.from, w.to, offsetSec);
+    requests++;
+    if (!bars.length) continue;
+    const sh = await writeShards(symbol, tf, bars, "algospecial", { force });
+    written += sh.written;
+    skipped += sh.skipped;
+    rejected += sh.rejected;
+    try {
+      const hourBars = aggregateBars(bars, 60);
+      const dayBars = aggregateBars(bars, 1440);
+      await writeShards(symbol, "1h", hourBars, "algospecial-fold", { force });
+      await writeShards(symbol, "1d", dayBars, "algospecial-fold", { force });
+    } catch {
+    }
+  }
+  return { written, skipped, rejected, requests, note: written > 0 ? ` \xB7 algospecial gap-fill +${written} (${requests} req)` : "" };
 }
 async function runBackfillStep(req) {
   const { symbol, tf } = req;
@@ -1338,14 +1498,22 @@ async function runBackfillStep(req) {
         const walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysM);
         const sh2 = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
+        let algoNote = "";
+        let algoWritten = 0;
+        try {
+          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + (req.deadlineMs ?? 18e3));
+          algoWritten = gap.written;
+          algoNote = gap.note;
+        } catch {
+        }
         let foldedNote = "";
         try {
-          if (walk.bars.length) {
+          if (walk.bars.length || algoWritten) {
             const hourBars = aggregateBars(walk.bars, 60);
             const dayBars = aggregateBars(walk.bars, 1440);
             const hs = await writeShards(symbol, "1h", hourBars, "dukascopy-bid-fold", { force: req.force });
             const ds = await writeShards(symbol, "1d", dayBars, "dukascopy-bid-fold", { force: req.force });
-            foldedNote = ` \xB7 folds 1h+${hs.written}/1d+${ds.written}`;
+            foldedNote = ` \xB7 folds 1h+${hs.written}/1d+${ds.written}${algoNote}`;
           }
         } catch {
         }
@@ -1365,7 +1533,7 @@ async function runBackfillStep(req) {
           error: null
         });
         if (sh2.written > 0 || done) {
-          return { ...base, provider: "dukascopy-bid", written: sh2.written, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " \xB7 wall-clock budget reached \u2014 resume to continue" : ""}${foldedNote}` };
+          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh2.written + algoWritten, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " \xB7 wall-clock budget reached \u2014 resume to continue" : ""}${foldedNote}` };
         }
         if (walk.files === 0) {
           return { ...base, ok: false, provider: "dukascopy-bid", error: "CDN_UNREACHABLE", note: "Dukascopy returned 0 day files (429/503 rate-limit or network block) \u2014 depth resumes when the CDN answers; TwelveData fallback needs a stored key" };
@@ -2409,6 +2577,47 @@ var quotes_default = handle(async (req, res) => {
       // Phase 28: deeper per step
     });
     return res.json(step);
+  }
+  if (action === "feed-probe" && req.method === "POST") {
+    const adminUser = await requireAdmin(req);
+    if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
+    const probe = async (url2) => {
+      const t0 = Date.now();
+      try {
+        const r = await fetch(url2, { signal: AbortSignal.timeout(9e3), headers: { "User-Agent": "InspireTrade/1.0 (feed-probe)" } });
+        const ms = Date.now() - t0;
+        if (!r.ok) return { ok: false, status: r.status, ms };
+        return { ok: true, ms, json: await r.json() };
+      } catch (err) {
+        return { ok: false, error: String(err?.message || err).slice(0, 120), ms: Date.now() - t0 };
+      }
+    };
+    const [gold, biq, algo] = await Promise.all([
+      probe("https://api.gold-api.com/price/XAU"),
+      probe("https://biquote.io/api/XAUUSD"),
+      probe("https://www.algospecial.com/api/ohlc.php?symbol=XAUUSD&tf=D1&from=2026-11-20&to=2026-11-29&format=json")
+    ]);
+    const goldPrice = gold.ok ? Math.round(Number(gold.json?.price) * 100) / 100 : null;
+    const goldAt = gold.ok ? Date.parse(gold.json?.updatedAt || "") || null : null;
+    const biqMid = biq.ok ? Math.round(Number(biq.json?.mid) * 100) / 100 : null;
+    const biqAt = biq.ok ? Date.parse(biq.json?.timestamp || "") || null : null;
+    const algoRows = algo.ok && Array.isArray(algo.json?.data) ? algo.json.data : [];
+    const algoLast = algoRows.length ? algoRows[algoRows.length - 1] : null;
+    const out = {
+      ok: true,
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      marketOpen: marketHours("XAUUSD").open,
+      "gold-api": gold.ok ? { priceUsd: goldPrice, updatedAt: gold.json?.updatedAt ?? null, ageSec: goldAt ? Math.round((Date.now() - goldAt) / 1e3) : null, ms: gold.ms } : { ...gold },
+      biquote: biq.ok ? { bid: biq.json?.bid ?? null, ask: biq.json?.ask ?? null, mid: biqMid, timestamp: biq.json?.timestamp ?? null, ageSec: biqAt ? Math.round((Date.now() - biqAt) / 1e3) : null, marketState: biq.json?.marketState ?? null, stale: biq.json?.stale ?? null, ms: biq.ms } : { ...biq },
+      "algospecial-D1": algo.ok ? { lastBar: algoLast ? { timestamp: algoLast.Timestamp, close: Number(algoLast.Close) } : null, rows: algoRows.length, ms: algo.ms } : { ...algo }
+    };
+    if (goldPrice != null && biqMid != null) {
+      out.deltas = {
+        "biquote-minus-goldapi-usd": Math.round((biqMid - goldPrice) * 100) / 100,
+        "biquote-minus-goldapi-pct": Math.round((biqMid - goldPrice) / goldPrice * 1e5) / 1e3
+      };
+    }
+    return res.json(out);
   }
   if (action === "backfill-deep" && req.method === "POST") {
     const user = await requireUser(req);

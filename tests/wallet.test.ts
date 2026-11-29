@@ -86,36 +86,38 @@ test("webhook: overpaid amount is surfaced without changing the paid verdict", (
 });
 
 // ---------------------------------------------------------------------------
-// prop pricing — the burn-after-payout +25% surcharge is server-authoritative
+// prop pricing — Phase 78: the owner's fixed USD table is the ONLY price
+// driver (no rule/kind modifiers); the burn-after-payout +25% surcharge is
+// server-authoritative and the choice itself is REQUIRED
 // ---------------------------------------------------------------------------
 
-test("pricing: base table mirrors the confirmed price list", () => {
-  assert.equal(PROP_BASE_PRICE_USD[5000], 29);
-  assert.equal(PROP_BASE_PRICE_USD[25000], 89);
-  assert.equal(PROP_BASE_PRICE_USD[200000], 449);
+test("pricing: base table mirrors the owner's Phase 78 price list", () => {
+  assert.equal(PROP_BASE_PRICE_USD[5000], 20);
+  assert.equal(PROP_BASE_PRICE_USD[10000], 40);
+  assert.equal(PROP_BASE_PRICE_USD[25000], 100);
+  assert.equal(PROP_BASE_PRICE_USD[50000], 189);
+  assert.equal(PROP_BASE_PRICE_USD[100000], 350);
+  assert.equal(PROP_BASE_PRICE_USD[200000], 650);
 });
 
 test("pricing: plain 2-Step = base price, burn YES adds nothing", () => {
   const p = computePropPriceUsd({ size: 10000, kind: "2step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: true });
-  assert.equal(p.priceUsd, 49);
+  assert.equal(p.priceUsd, 40);
   assert.equal(p.burnSurchargeUsd, 0);
 });
 
 test("pricing: burn NO (keep after payout) adds exactly +25%", () => {
   const p = computePropPriceUsd({ size: 10000, kind: "2step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: false });
-  assert.equal(p.priceUsd, Math.round(49 * (1 + BURN_SURCHARGE_PCT / 100) * 100) / 100);
-  assert.equal(p.priceUsd, 61.25);
+  assert.equal(p.priceUsd, Math.round(40 * (1 + BURN_SURCHARGE_PCT / 100) * 100) / 100);
+  assert.equal(p.priceUsd, 50);
 });
 
-test("pricing: Instant +25%, 1-Step −10%, tight DD and profit-split modifiers", () => {
-  const instant = computePropPriceUsd({ size: 5000, kind: "instant", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: true });
-  assert.equal(instant.priceUsd, Math.round(29 * 1.25 * 100) / 100);
-  const oneStep = computePropPriceUsd({ size: 5000, kind: "1step", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: true });
-  assert.equal(oneStep.priceUsd, Math.round(29 * 0.9 * 100) / 100);
-  const tight = computePropPriceUsd({ size: 5000, kind: "2step", profitSplitPct: 90, maxDrawdownPct: 4, burnAfterPayout: true });
-  // 29 × (1 + 0.02×10 + 0.03×2) = 29 × 1.26 = 36.54
-  assert.equal(tight.priceUsd, 36.54);
-  assert.ok(tight.modifiers.length >= 2);
+test("pricing: no rule/kind modifiers — every kind and rule combo prices identically", () => {
+  for (const kind of ["2step", "1step", "instant"] as const) {
+    const p = computePropPriceUsd({ size: 5000, kind, profitSplitPct: 95, maxDrawdownPct: 4, burnAfterPayout: true });
+    assert.equal(p.priceUsd, 20, `kind ${kind} must price at the bare table value`);
+    assert.equal(p.modifiers.length, 0);
+  }
 });
 
 test("pricing: an admin-pinned challengeTypePriceUsd replaces the base", () => {
@@ -125,10 +127,16 @@ test("pricing: an admin-pinned challengeTypePriceUsd replaces the base", () => {
   assert.equal(p2.priceUsd, 123.75);
 });
 
-test("pricing: burn surcharge is applied to the EVALUATED price, not just base", () => {
+test("pricing: burn surcharge is applied to the effective base price", () => {
   const p = computePropPriceUsd({ size: 25000, kind: "instant", profitSplitPct: 80, maxDrawdownPct: 10, burnAfterPayout: false });
-  const evaluated = Math.round(89 * 1.25 * 100) / 100; // 111.25
-  assert.equal(p.priceUsd, Math.round(evaluated * 1.25 * 100) / 100);
+  assert.equal(p.priceUsd, 125); // 100 + 25%
+});
+
+test("pricing: the Burn/Keep choice is REQUIRED (fail-closed validation)", () => {
+  assert.equal(validatePropSpec({ size: 10000, kind: "2step" }).ok, false);          // missing
+  assert.equal(validatePropSpec({ size: 10000, kind: "2step", burnAfterPayout: "yes" }).ok, false); // not boolean
+  assert.equal((validatePropSpec({ size: 10000, kind: "2step", burnAfterPayout: true }) as any).value.burnAfterPayout, true);
+  assert.equal((validatePropSpec({ size: 10000, kind: "2step", burnAfterPayout: false }) as any).value.burnAfterPayout, false);
 });
 
 // ---------------------------------------------------------------------------

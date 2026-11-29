@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight } from "lucide-react";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 /**
@@ -52,6 +52,19 @@ const LANDING_FAQ = [
     q: "Is InspireTrade useful for prop firm traders?",
     a: "Yes. The trade journal and prop firm tools are built to help you track challenges, measure win rate and P&L, and keep a consistent trading routine.",
   },
+];
+
+/** P78 — the eight real platform surfaces, one compact card each. Every card
+    maps to a shipped feature; nothing invented. */
+const FEATURES = [
+  { icon: TerminalSquare, title: "Professional Trading Terminal", desc: "Multi-chart workspaces, drawing tools, indicators and order execution." },
+  { icon: BookOpen, title: "Free Trade Journal", desc: "Log trades, track win rate, P&L and streaks automatically." },
+  { icon: Briefcase, title: "Custom Prop Challenges", desc: "Build your own challenge — size, rules and payout split." },
+  { icon: CalendarDays, title: "Economic Calendar", desc: "Live macro events with impact filters for your sessions." },
+  { icon: Newspaper, title: "Live Market News", desc: "Market headlines inside the terminal workspace." },
+  { icon: Gift, title: "Trader Levels & Rewards", desc: "Earn XP, unlock titles, frames and case rewards." },
+  { icon: UserRound, title: "Public Trading Profile", desc: "A shareable profile of your stats and achievements." },
+  { icon: Wallet, title: "Wallet & Payments", desc: "USD balance with deposits, withdrawals and prop checkout." },
 ];
 
 /** Official four-color Google G — inline SVG, no extra dependency. */
@@ -224,6 +237,18 @@ export default function AuthPage() {
       <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
         Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
       </p>
+      {/* P78 — the two primary landing CTAs sit right in the hero */}
+      <div className="mt-7 flex flex-wrap items-center gap-3">
+        <Button size="lg" className="h-12 rounded-xl px-6 font-semibold hover-glow" onClick={() => setMode("signup")}>
+          Get Started Free <ArrowRight className="ml-1 h-4 w-4" />
+        </Button>
+        <Button
+          size="lg" variant="outline" className="h-12 rounded-xl px-6 font-semibold"
+          onClick={() => document.getElementById("features")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })}
+        >
+          Explore Platform
+        </Button>
+      </div>
     </>
   );
 
@@ -475,11 +500,12 @@ export default function AuthPage() {
         </motion.div>
       </div>
 
-      {/* ================= P73 — genuine indexable landing content ==========
-          Real product copy below the auth fold: what InspireTrade is, for
-          people (and Googlebot) arriving from search. Every claim maps to an
-          existing feature; no invented statistics or ratings. */}
-      <section className="lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-12">
+      {/* ================= P78 — compact landing body =======================
+          The Phase-73 long-copy paragraphs are GONE: the landing body is now
+          an icon feature grid, a real-UI preview strip, one final CTA and a
+          compact FAQ accordion. The FAQPage JSON-LD below still carries the
+          full answers for search engines — visible copy stays short. */}
+      <section className="lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-14">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -494,35 +520,100 @@ export default function AuthPage() {
             }),
           }}
         />
-        <div className="mx-auto max-w-3xl space-y-10">
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">A professional trading terminal in your browser</h2>
-            <p className="mt-3 text-sm lg:text-base leading-relaxed text-muted-foreground">
-              InspireTrade brings a professional trading terminal to the web: multi-chart workspaces, advanced drawing and position-sizing tools, an economic calendar and live market news for forex and crypto. Nothing to download — open it in a browser on any device, or install it as an app.
+
+        <div className="mx-auto max-w-5xl">
+          {/* ---- 1. feature grid — eight compact cards, one line each ---- */}
+          <div id="features" className="scroll-mt-24">
+            <h2 className="text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">One platform, every tool</h2>
+            <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
+              Free to start. Everything below ships with your account today.
             </p>
-          </div>
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">A free trade journal for forex and prop firm traders</h2>
-            <p className="mt-3 text-sm lg:text-base leading-relaxed text-muted-foreground">
-              Log every trade and let the journal do the math: win rate, net P&amp;L, streaks and per-instrument stats. Whether you trade a personal account or you are working through a prop firm challenge, the journal keeps your performance and your rules in one place — free to start.
-            </p>
-          </div>
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">Prop firm tools, rewards and a trader community</h2>
-            <p className="mt-3 text-sm lg:text-base leading-relaxed text-muted-foreground">
-              Track prop firm challenges, earn rewards, collect titles and share a public trading profile. InspireTrade turns trading analysis into a routine you can actually keep.
-            </p>
-          </div>
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
-            <dl className="mt-4 space-y-4">
-              {LANDING_FAQ.map((f) => (
-                <div key={f.q}>
-                  <dt className="font-medium text-foreground">{f.q}</dt>
-                  <dd className="mt-1 text-sm leading-relaxed text-muted-foreground">{f.a}</dd>
+            <div className="mt-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              {FEATURES.map(({ icon: Icon, title, desc }) => (
+                <div
+                  key={title}
+                  className="group rounded-2xl border border-border/50 bg-card/40 p-4 transition-colors hover:border-primary/40 hover:bg-card/70"
+                >
+                  <Icon className="h-5 w-5 text-primary/80 transition-colors group-hover:text-primary" />
+                  <p className="mt-2.5 text-sm font-semibold leading-tight">{title}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{desc}</p>
                 </div>
               ))}
-            </dl>
+            </div>
+          </div>
+
+          {/* ---- 2. platform preview — the real terminal look, styled ---- */}
+          <div id="preview" className="mt-16 scroll-mt-24">
+            <div className="relative overflow-hidden rounded-3xl border border-border/50 bg-card/40 p-6 sm:p-10">
+              <Particles reduced={reduced} />
+              <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">Platform preview</p>
+                  <h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">A serious terminal — right in your browser</h3>
+                  <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
+                    {[
+                      "Multi-chart workspaces with drawing tools and indicators",
+                      "Live forex, gold and crypto spot data",
+                      "Journal, economic calendar and market news in one shell",
+                    ].map((line) => (
+                      <li key={line} className="flex items-start gap-2">
+                        <LineChart className="mt-0.5 h-4 w-4 shrink-0 text-primary/70" />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="relative">
+                  <CandleScene reduced={reduced} />
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {SYMBOLS.map((s) => (
+                      <span key={s.name} className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
+                        <span className="text-[10px] font-bold tracking-wide">{s.name}</span>
+                        <span className="font-number text-[10px] text-muted-foreground">{s.price}</span>
+                        <span className={`text-[10px] font-medium ${s.up ? "text-success" : "text-destructive"}`}>{s.delta}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ---- 3. final CTA ---- */}
+          <div className="mt-16 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-10 text-center sm:px-10">
+            <h3 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Start your trading journey today</h3>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              Create a free account — journal, terminal and rewards included.
+            </p>
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button size="lg" className="h-12 w-full rounded-xl px-8 font-semibold hover-glow sm:w-auto" onClick={() => setMode("signup")}>
+                Create Free Account
+              </Button>
+              <Button
+                size="lg" variant="ghost" className="h-12 rounded-xl px-6 font-medium text-muted-foreground"
+                onClick={() => { setMode("signin"); window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); }}
+              >
+                I already have an account
+              </Button>
+            </div>
+          </div>
+
+          {/* ---- 4. FAQ — compact accordion near the footer ---- */}
+          <div id="faq" className="mt-14 scroll-mt-24">
+            <h2 className="text-center font-display text-xl font-semibold tracking-tight">Frequently asked questions</h2>
+            <div className="mx-auto mt-6 max-w-2xl space-y-2">
+              {LANDING_FAQ.map((f) => (
+                <details key={f.q} className="group rounded-xl border border-border/50 bg-card/40 px-4 py-3 open:bg-card/70">
+                  <summary className="cursor-pointer list-none text-sm font-medium text-foreground marker:hidden [&::-webkit-details-marker]:hidden">
+                    <span className="flex items-center justify-between gap-3">
+                      {f.q}
+                      <span className="text-muted-foreground transition-transform duration-200 group-open:rotate-45">+</span>
+                    </span>
+                  </summary>
+                  <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">{f.a}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </div>
       </section>

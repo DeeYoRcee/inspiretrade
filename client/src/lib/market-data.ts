@@ -1199,6 +1199,76 @@ function spotTickerOn(code: string, key: string, handler: SpotHandler): () => vo
   };
 }
 
+/**
+ * PHASE 78 — biquote.io primary tick source (free, no key, CORS open).
+ * `GET /api/{symbol}` returns bid/ask/mid + an ISO-UTC `timestamp`, a
+ * `marketState` flag and a `stale` marker. The MID is the single price the
+ * docs recommend for FX/metals. Any failure (network, 429, parse, bad price)
+ * returns null so spotPoll falls back to gold-api — the proven Phase 16/67
+ * source stays the safety net and nothing new can starve the chart.
+ */
+async function fetchBiquoteSpot(code: string): Promise<{ price: number; providerAt: number } | null> {
+  const symbol = code === "XAG" ? "XAGUSD" : code === "XAU" ? "XAUUSD" : code;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(`https://biquote.io/api/${encodeURIComponent(symbol)}`, { signal: controller.signal });
+    clearTimeout(abortTimer);
+    if (!res.ok) return null;
+    const d: any = await res.json();
+    const tick = code === "XAG" ? 0.001 : 0.01;
+    // mid is the honest single price for FX/metals (last/volume are always 0 there)
+    const price = Math.round(Number(d?.mid) / tick) * tick;
+    const providerAt = Date.parse(d?.timestamp || "") || 0;
+    if (!Number.isFinite(price) || price <= 0 || !providerAt) return null;
+    // a stale-flagged quote still rides its own timestamp — the shared
+    // providerDelaySec gate (>600s) turns it into the frozen-market path,
+    // so a weekend quote can never be painted as a fresh update
+    if (d?.stale === true) return { price, providerAt };
+    if (Number(d?.quoteAgeSeconds) > 300 && !d?.stale) return { price, providerAt };
+    return { price, providerAt };
+  } catch {
+    clearTimeout(abortTimer);
+    return null;
+  }
+}
+
+/** Shared downstream of both spot sources: latency math, recorder fold,
+ *  handler dispatch. Extracted verbatim from the old gold-api-only poll. */
+function applySpotTick(
+  e: { lastPrice: number; lastChangeAt: number; intervals: number[]; fails: number; handlers: Map<string, SpotHandler> },
+  code: string,
+  price: number,
+  providerAt: number,
+): boolean {
+  const providerDelaySec = providerAt ? Math.max(0, Math.round((Date.now() - providerAt) / 1000)) : null;
+  if (providerDelaySec != null && providerDelaySec > 600) {
+    // the provider stamp is minutes/hours old — the market is CLOSED
+    // (weekend FX/metals). The feed is reachable, so the badge state is
+    // "live" with the honest delay (the chart appends "MARKET CLOSED"),
+    // but this is NOT a market update: nothing is recorded, no candle and
+    // no handler sees the frozen price again.
+    e.fails = 0;
+    setSpotState({ state: "live", lastTickAt: getSpotState().lastTickAt, providerDelaySec, health: healthFromDelay(providerDelaySec, e.fails) });
+    return false;
+  }
+  const now = Date.now();
+  if (e.lastPrice && price !== e.lastPrice && e.lastChangeAt) {
+    e.intervals.push(now - e.lastChangeAt);
+    if (e.intervals.length > 24) e.intervals.shift();
+  }
+  if (price !== e.lastPrice) { e.lastPrice = price; e.lastChangeAt = now; }
+  // record the observed price into the self-built candle set (every
+  // timeframe benefits — the recorder is timeframe-independent)
+  // PHASE 67 §6: the PROVIDER stamp rides along — the minute bucket comes
+  // from the provider's own clock, not the user's (see recordSpot).
+  recordSpot(code, price, providerAt ? Math.floor(providerAt / 1000) : null);
+  e.fails = 0;
+  setSpotState({ state: "live", lastTickAt: now, providerDelaySec, health: healthFromDelay(providerDelaySec, 0) });
+  for (const h of e.handlers.values()) h(price, providerAt);
+  return true;
+}
+
 async function spotPoll(code: string): Promise<void> {
   const e = spotTicker.get(code);
   if (!e || e.inflight) return;
@@ -1212,6 +1282,13 @@ async function spotPoll(code: string): Promise<void> {
   }
   e.inflight = true;
   try {
+    // P78 — biquote.io is the PRIMARY live tick: bid/ask/mid + provider stamp.
+    // Gold-api below remains the production fallback (unchanged logic).
+    const bi = await fetchBiquoteSpot(code);
+    if (bi) {
+      applySpotTick(e, code, bi.price, bi.providerAt);
+      return;
+    }
     const controller = new AbortController();
     const abortTimer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`https://api.gold-api.com/price/${code}`, { signal: controller.signal });
@@ -1226,34 +1303,7 @@ async function spotPoll(code: string): Promise<void> {
     // number the badge reports (not our poll round-trip)
     const providerAt = Date.parse(data?.updatedAt || "") || 0;
     if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
-    const providerDelaySec = providerAt ? Math.max(0, Math.round((Date.now() - providerAt) / 1000)) : null;
-    if (providerDelaySec != null && providerDelaySec > 600) {
-      // Phase 27 §4: the provider stamp is minutes/hours old — the market is
-      // CLOSED (weekend FX/metals). The feed is reachable, so the badge state
-      // is "live" with the honest delay (the chart appends "MARKET CLOSED"),
-      // but this is NOT a market update: nothing is recorded, no candle and
-      // no handler sees the frozen price again.
-      e.fails = 0;
-      // keep lastTickAt UNCHANGED: the price did not update — the badge must
-      // keep displaying the last genuine observation ("Upd HH:MM:SS · Ns ago"
-      // honestly grows) instead of re-stamping a frozen quote every second
-      setSpotState({ state: "live", lastTickAt: getSpotState().lastTickAt, providerDelaySec, health: healthFromDelay(providerDelaySec, e.fails) });
-      return;
-    }
-    const now = Date.now();
-    if (e.lastPrice && price !== e.lastPrice && e.lastChangeAt) {
-      e.intervals.push(now - e.lastChangeAt);
-      if (e.intervals.length > 24) e.intervals.shift();
-    }
-    if (price !== e.lastPrice) { e.lastPrice = price; e.lastChangeAt = now; }
-    // record the observed price into the self-built candle set (every
-    // timeframe benefits — the recorder is timeframe-independent)
-    // PHASE 67 §6: the PROVIDER stamp rides along — the minute bucket comes
-    // from gold-api's own clock, not the user's (see recordSpot).
-    recordSpot(code, price, providerAt ? Math.floor(providerAt / 1000) : null);
-    e.fails = 0;
-    setSpotState({ state: "live", lastTickAt: now, providerDelaySec, health: healthFromDelay(providerDelaySec, 0) });
-    for (const h of e.handlers.values()) h(price, providerAt);
+    applySpotTick(e, code, price, providerAt);
   } catch {
     e.fails += 1;
     e.lastFailAt = Date.now(); // Phase 59: backoff clock starts at the failure

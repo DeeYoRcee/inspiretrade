@@ -15,7 +15,6 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
@@ -33,6 +32,9 @@ export interface PropPurchaseSpec {
   leverage?: number | null;
   profitSplitPct?: number | null;
   maxDrawdownPct?: number | null;
+  /** Phase 78 — REQUIRED Burn/Keep choice, made in the builder's Optional
+   *  Rules; the dialog displays it read-only and sends it with the order. */
+  burnAfterPayout: boolean;
 }
 
 export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec | null; onClose: () => void }) {
@@ -41,7 +43,9 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   const queryClient = useQueryClient();
   const { data: economy } = useEconomy();
   const balance = Number((economy as any)?.coins) || 0;
-  const [burnAfterPayout, setBurnAfterPayout] = useState(true);
+  // Phase 78 — the choice is locked to what the buyer picked in Optional
+  // Rules; the server independently re-prices the order either way.
+  const burnAfterPayout = spec?.burnAfterPayout ?? true;
   const [payWith, setPayWith] = useState<"wallet" | "card">("wallet");
 
   // same math the server runs — the client price is DISPLAY ONLY
@@ -112,11 +116,17 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               <p className="font-number shrink-0 text-xl font-black text-amber-400">{formatUsdAmount(priceUsd)}</p>
             </div>
 
-            {/* PART 7 — burn after payout */}
-            <div className="space-y-2 rounded-xl border border-border/50 bg-card/50 p-3">
+            {/* PART 7 — burn after payout (Phase 78: read-only summary of the
+                choice made in the builder's Optional Rules) */}
+            <div className="space-y-1.5 rounded-xl border border-border/50 bg-card/50 p-3">
               <div className="flex items-center justify-between gap-3">
                 <p className="flex min-w-0 items-center gap-2 text-xs font-bold uppercase tracking-wide"><Flame className="h-4 w-4 shrink-0 text-orange-400" />{t("burnAfterPayoutTitle")}</p>
-                <Switch checked={burnAfterPayout} onCheckedChange={setBurnAfterPayout} aria-label={t("burnAfterPayoutTitle")} />
+                <span className={cn(
+                  "shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wider",
+                  burnAfterPayout ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400",
+                )}>
+                  {burnAfterPayout ? "YES — Burn" : "NO — Keep +25%"}
+                </span>
               </div>
               <p className="text-[11px] leading-snug text-muted-foreground">
                 {burnAfterPayout ? t("burnYesNote") : t("burnNoNote").replace("{pct}", "25")}

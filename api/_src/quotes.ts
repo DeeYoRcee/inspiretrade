@@ -903,6 +903,53 @@ export default handle(async (req, res) => {
     return res.json(step as BackfillResult);
   }
 
+  // ---- P78 — three-provider feed probe (admin) ----------------------------
+  // The honest same-instant comparison the owner asked for: gold-api (the
+  // production live source + fallback), biquote.io (the new primary tick
+  // source) and AlgoSpecial (the historical OHLC source, latest D1 bars).
+  // All three are fetched server-side (Vercel egress — the dev sandbox
+  // cannot reach biquote/algospecial) and returned with per-provider
+  // latency, the timestamp age and the pairwise mid-price delta in USD.
+  if (action === "feed-probe" && req.method === "POST") {
+    const adminUser = await requireAdmin(req);
+    if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
+    const probe = async (url: string) => {
+      const t0 = Date.now();
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(9000), headers: { "User-Agent": "InspireTrade/1.0 (feed-probe)" } });
+        const ms = Date.now() - t0;
+        if (!r.ok) return { ok: false as const, status: r.status, ms };
+        return { ok: true as const, ms, json: await r.json() as any };
+      } catch (err: any) {
+        return { ok: false as const, error: String(err?.message || err).slice(0, 120), ms: Date.now() - t0 };
+      }
+    };
+    const [gold, biq, algo] = await Promise.all([
+      probe("https://api.gold-api.com/price/XAU"),
+      probe("https://biquote.io/api/XAUUSD"),
+      probe("https://www.algospecial.com/api/ohlc.php?symbol=XAUUSD&tf=D1&from=2026-11-20&to=2026-11-29&format=json"),
+    ]);
+    const goldPrice = gold.ok ? Math.round(Number(gold.json?.price) * 100) / 100 : null;
+    const goldAt = gold.ok ? Date.parse(gold.json?.updatedAt || "") || null : null;
+    const biqMid = biq.ok ? Math.round(Number(biq.json?.mid) * 100) / 100 : null;
+    const biqAt = biq.ok ? Date.parse(biq.json?.timestamp || "") || null : null;
+    const algoRows: any[] = algo.ok && Array.isArray(algo.json?.data) ? algo.json.data : [];
+    const algoLast = algoRows.length ? algoRows[algoRows.length - 1] : null;
+    const out: Record<string, unknown> = {
+      ok: true, at: new Date().toISOString(), marketOpen: marketHours("XAUUSD").open,
+      "gold-api": gold.ok ? { priceUsd: goldPrice, updatedAt: gold.json?.updatedAt ?? null, ageSec: goldAt ? Math.round((Date.now() - goldAt) / 1000) : null, ms: gold.ms } : { ...gold },
+      biquote: biq.ok ? { bid: biq.json?.bid ?? null, ask: biq.json?.ask ?? null, mid: biqMid, timestamp: biq.json?.timestamp ?? null, ageSec: biqAt ? Math.round((Date.now() - biqAt) / 1000) : null, marketState: biq.json?.marketState ?? null, stale: biq.json?.stale ?? null, ms: biq.ms } : { ...biq },
+      "algospecial-D1": algo.ok ? { lastBar: algoLast ? { timestamp: algoLast.Timestamp, close: Number(algoLast.Close) } : null, rows: algoRows.length, ms: algo.ms } : { ...algo },
+    };
+    if (goldPrice != null && biqMid != null) {
+      (out as any).deltas = {
+        "biquote-minus-goldapi-usd": Math.round((biqMid - goldPrice) * 100) / 100,
+        "biquote-minus-goldapi-pct": Math.round(((biqMid - goldPrice) / goldPrice) * 100000) / 1000,
+      };
+    }
+    return res.json(out);
+  }
+
   // ---- Phase 31: user-level DEEP backfill for the three Phase 31 symbols --
   // hist-backfill is admin-only (ADMIN_EMAILS / admins/{uid}) and the forex
   // deep store was EMPTY (live-verified: EURUSD/GBPUSD count=0 on every tf),

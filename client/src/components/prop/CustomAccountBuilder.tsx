@@ -4,34 +4,31 @@
  * slider, 2-Step / 1-Step / Instant format, optional rule sliders and a live
  * "Your Build" summary with a one-time payment line.
  *
- * Buy Now creates a REAL server-enforced CHALLENGE account via
- * /api/trading?action=create — the same endpoint the terminal's
- * NewAccountDialog uses (rules validated by store.sanitizeRules).
+ * Buy Now opens the unified purchase flow (wallet balance / 402pay) — the
+ * server re-prices everything independently.
  *
- * PLACEHOLDER PRICING: BASE_PRICE and the modifier factors below are temporary
- * numbers chosen for the demo (owner request 2026-11-21 — real prices will be
- * provided later). Nothing is charged today: there is no payment rail for
- * challenges yet, so Buy Now creates the account directly.
+ * PHASE 78 PRICING: the owner's fixed USD table in shared/wallet.ts is the
+ * ONLY price driver (base by account size — no rule/kind factors). The
+ * Optional Rules section carries the REQUIRED Burn/Keep choice: YES = base
+ * price, NO = keep after payout (+25%). The exact same shared function the
+ * server prices with is used here for display, so client and server can
+ * never drift.
  */
 import { useMemo, useState } from "react";
 import { PropPurchaseDialog, type PropPurchaseSpec } from "@/components/prop/PropPurchaseDialog";
-import { Rocket } from "lucide-react";
+import { Flame, Rocket } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useTrading } from "@/hooks/use-trading";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { PropRules } from "@shared/trading-engine";
+import { computePropPriceUsd } from "@shared/wallet";
 import { cn } from "@/lib/utils";
 import { CHALLENGES_ENABLED } from "@shared/roles";
 
 /** Server clamps startingBalance to 5,000…5,000,000 (store.createAccount). */
 const SIZE_STOPS = [5000, 10000, 25000, 50000, 100000, 200000];
-
-/** PLACEHOLDER — replace with the owner's real price list. */
-const BASE_PRICE: Record<number, number> = {
-  5000: 29, 10000: 49, 25000: 89, 50000: 149, 100000: 249, 200000: 449,
-};
 
 /** Server-allowed leverages (ALLOWED_LEVERAGES in trading/store.ts). */
 const LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
@@ -55,18 +52,6 @@ function tierFor(size: number): { label: string; cls: string } {
   if (size >= 10000) return { label: "GOLD", cls: "from-amber-300 to-yellow-500" };
   if (size >= 5000) return { label: "SILVER", cls: "from-zinc-300 to-zinc-400" };
   return { label: "BRONZE", cls: "from-orange-300 to-amber-500" };
-}
-
-/** PLACEHOLDER price model — base + rule modifiers, one decimal place. */
-function buildPrice(size: number, kind: Kind, split: number, maxDd: number) {
-  const base = BASE_PRICE[size] ?? 29;
-  let factor = 1;
-  const mods: string[] = [];
-  if (split > 80) { factor += 0.02 * (split - 80); mods.push(`Profit ${split}%`); }
-  if (maxDd < 6) { factor += 0.03 * (6 - maxDd); mods.push(`Tight DD ${maxDd}%`); }
-  if (kind === "instant") { factor += 0.25; mods.push("Instant"); }
-  if (kind === "1step") { factor -= 0.10; mods.push("1-Step −10%"); }
-  return { base, final: Math.max(1, Math.round(base * factor * 100) / 100), mods };
 }
 
 function SummaryRow({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
@@ -111,10 +96,22 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
   const [dailyLoss, setDailyLoss] = useState(3);
   const [split, setSplit] = useState(80);
   const [leverage, setLeverage] = useState(100);
+  // Phase 78 — REQUIRED Burn/Keep choice: null until the buyer explicitly
+  // picks one of the two cards in Optional Rules (Buy stays disabled).
+  const [burnChoice, setBurnChoice] = useState<boolean | null>(null);
 
   const size = SIZE_STOPS[sizeIdx];
   const tier = tierFor(size);
-  const price = buildPrice(size, kind, split, maxDd);
+  // the EXACT function the server prices with — display-only here; while the
+  // choice is unset (null) the base price is shown and the purchase is locked
+  const price = useMemo(() => computePropPriceUsd({
+    size,
+    kind,
+    profitSplitPct: split,
+    maxDrawdownPct: maxDd,
+    burnAfterPayout: burnChoice !== false,
+  }), [size, kind, split, maxDd, burnChoice]);
+  const priceKnown = burnChoice !== null;
   const kindLabel = KINDS.find((k) => k.id === kind)!.label;
 
   // Instant = no evaluation: the engine only "passes" at the unreachable
@@ -130,13 +127,18 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
     maxTradingDays: kind === "instant" ? 365 : null,
   }), [kind, target, maxDd, dailyLoss]);
 
-  // P75 — Buy Now opens the unified PURCHASE flow (wallet balance / 402pay +
-  // burn-after-payout). Direct account creation was a free path and is closed
-  // server-side; the server re-prices everything it displays here.
+  // P75 — Buy Now opens the unified PURCHASE flow (wallet balance / 402pay).
+  // Direct account creation was a free path and is closed server-side; the
+  // server re-prices everything it displays here. Phase 78 — the required
+  // Burn/Keep choice rides in the spec (server rejects orders without it).
   const [purchaseSpec, setPurchaseSpec] = useState<PropPurchaseSpec | null>(null);
   const submit = () => {
     if (!user) {
       toast({ title: "Sign in required", description: "Sign in to purchase your custom challenge account." });
+      return;
+    }
+    if (burnChoice === null) {
+      toast({ title: "Burn account after payout?", description: "Choose YES (terminate after payout) or NO (keep the account, +25%) before buying.", variant: "destructive" });
       return;
     }
     setPurchaseSpec({
@@ -148,6 +150,7 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
       leverage,
       profitSplitPct: split,
       maxDrawdownPct: maxDd,
+      burnAfterPayout: burnChoice,
     });
   };
 
@@ -221,6 +224,43 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
                 ))}
               </div>
             </div>
+
+            {/* Phase 78 — REQUIRED Burn/Keep choice: two explicit cards, never
+                a hidden checkbox. YES = base price · NO = +25% surcharge. */}
+            <div className="mt-5">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <Flame className="h-3.5 w-3.5 text-orange-400" />Burn account after payout?
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button" onClick={() => setBurnChoice(true)} aria-pressed={burnChoice === true}
+                  className={cn(
+                    "rounded-xl border p-3 text-left transition-colors sm:p-3.5",
+                    burnChoice === true ? "border-emerald-500/60 bg-emerald-500/10" : "border-border/60 bg-card/40 hover:border-emerald-500/40",
+                  )}
+                >
+                  <span className="block text-xs font-bold uppercase tracking-wide text-emerald-400">YES — Burn</span>
+                  <span className="mt-1 block text-[11px] leading-snug text-muted-foreground">
+                    The account is terminated right after the first payout. You pay the base price.
+                  </span>
+                </button>
+                <button
+                  type="button" onClick={() => setBurnChoice(false)} aria-pressed={burnChoice === false}
+                  className={cn(
+                    "rounded-xl border p-3 text-left transition-colors sm:p-3.5",
+                    burnChoice === false ? "border-amber-500/60 bg-amber-500/10" : "border-border/60 bg-card/40 hover:border-amber-500/40",
+                  )}
+                >
+                  <span className="block text-xs font-bold uppercase tracking-wide text-amber-400">NO — Keep</span>
+                  <span className="mt-1 block text-[11px] leading-snug text-muted-foreground">
+                    The account stays active after payouts for continued trading — adds <b className="text-amber-300">+25%</b> to the price.
+                  </span>
+                </button>
+              </div>
+              {burnChoice === null && (
+                <p className="mt-2 text-[10px] font-medium text-amber-400/90">Choose YES or NO to unlock the purchase.</p>
+              )}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -255,30 +295,35 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
             <SummaryRow k="Leverage" v={`1:${leverage}`} />
           </dl>
 
-          {price.mods.length > 0 && (
+          {price.modifiers.length > 0 && (
             <div>
               <p className="mb-1.5 text-[10px] font-medium text-muted-foreground">Cost modifiers</p>
               <div className="flex flex-wrap gap-1.5">
-                {price.mods.map((m) => (
-                  <span key={m} className="rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-400">
+                {price.modifiers.map((m: string) => (
+                  <span key={m} className="rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-400">
                     {m}
                   </span>
                 ))}
               </div>
             </div>
           )}
+          <SummaryRow k="After payout" v={burnChoice === null ? "Choose YES or NO" : burnChoice ? "Burn (base price)" : "Keep (+25%)"} />
 
           <div className="rounded-xl border border-border/50 bg-card/60 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground">One-Time Payment</span>
               <span className="text-right">
-                {price.final !== price.base && (
-                  <span className="mr-2 font-number text-xs text-muted-foreground line-through">{money2(price.base)}</span>
+                {priceKnown && price.burnSurchargeUsd > 0 && (
+                  <span className="mr-2 font-number text-xs text-muted-foreground line-through">{money2(price.baseUsd)}</span>
                 )}
-                <span className="font-number text-2xl font-bold">{money2(price.final)}</span>
+                <span className="font-number text-2xl font-bold">{money2(priceKnown ? price.priceUsd : price.baseUsd)}</span>
               </span>
             </div>
-            <p className="mt-1 text-[10px] text-muted-foreground">Final price confirmed server-side at checkout (keep-after-payout adds +25%).</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {priceKnown
+                ? "Final price confirmed server-side at checkout (keep-after-payout adds +25%)."
+                : "Choose the Burn/Keep option in Optional Rules to see the final price."}
+            </p>
           </div>
 
           {!CHALLENGES_ENABLED && (
@@ -289,10 +334,10 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
 
           <Button
             className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
-            disabled={!CHALLENGES_ENABLED}
+            disabled={!CHALLENGES_ENABLED || !priceKnown}
             onClick={submit}
           >
-            {<><Rocket className="mr-2 h-4 w-4" />Buy Now · {money2(price.final)}</>}
+            {<><Rocket className="mr-2 h-4 w-4" />{priceKnown ? <>Buy Now · {money2(price.priceUsd)}</> : "Choose Burn / Keep to continue"}</>}
           </Button>
           {!user && <p className="text-center text-[10px] text-muted-foreground">Sign in to purchase the account.</p>}
 

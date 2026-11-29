@@ -3379,15 +3379,18 @@ export function PriceChart({
       {/* bottom bar: timeframe shortcuts + scale mode (TV-style). The old
           1D/5D/5Y/All range buttons were replaced by the user's request with
           direct timeframe switching — same one-click row, real TF change.
-          pl-11 clears the left rail so the first TF button is never covered. */}
-      <div className="flex h-7 shrink-0 items-center gap-0.5 border-t border-slate-800 bg-slate-900/80 pl-11 pr-2">
+          pl-11 clears the left rail so the first TF button is never covered.
+          P78 — phones: the row is one hidden-scrollbar swipe strip so the
+          right-side Now/Auto/Log/% cluster stays reachable instead of being
+          clipped by the viewport. */}
+      <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-slate-800 bg-slate-900/80 pl-11 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(["1m", "5m", "15m", "1h", "4h", "1d", "1W"] as Timeframe[]).map((tf) => (
           <button
             key={tf}
             onClick={() => onTimeframeChange(tf)}
             title={`Switch the chart to the ${tf === "1W" ? "1 week" : tf} timeframe`}
             className={cn(
-              "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
+              "shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
               timeframe === tf
                 ? "bg-sky-600 text-white"
                 : "text-slate-400 hover:bg-slate-800 hover:text-slate-100",
@@ -3396,7 +3399,7 @@ export function PriceChart({
             {tf.toLowerCase()}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <button
             onClick={() => chartRef.current?.timeScale().scrollToRealTime()}
             title="Jump to the latest candle"

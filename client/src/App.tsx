@@ -11,6 +11,7 @@ import { LanguageProvider, useLanguage } from "@/lib/language-context";
 import { clearWhopPending } from "@/lib/whop";
 import { Navbar } from "@/components/layout/Navbar";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
+import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
@@ -234,6 +235,8 @@ function AppLayout({ children }: { children: ReactNode }) {
       <MobileTabBar />
       <PremiumSuccessHandler />
       <GlobalChat />
+      {/* P78 — server-confirmed level-up celebration, mounted once app-wide */}
+      <LevelUpWatcher />
     </div>
   );
 }

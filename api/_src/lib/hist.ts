@@ -37,6 +37,10 @@ import { rtdb } from "./firebase";
 import { validateBars, alignAndDedupe, repairOutlierExtremes, parseShardRow, type RawBar } from "../../../shared/feed-validation";
 import { aggregateBars } from "../../../shared/terminal";
 import { fetchDukaDay, decodeDukaDay, DUKA_MAP, DUKA_METALS } from "./duka";
+import {
+  ALGO_TF_MAP, ALGO_SYMBOLS, parseAlgoSpecialBars, detectOffsetByOverlap,
+  algoRequestWindows, isWeekendDay, usDstOffsetSec,
+} from "../../../shared/algospecial-core";
 import { inMarketHours, missingIntervals, HIST_MONTHS_CAP, clampBackfillMonths, backfillWindowFrom, READ_AGG_CHAIN, MAX_1M_FOLD_WINDOW_SEC, isIntradayTf, dropClosedAnchors, foldWeekComplete, assetClassOf, type AssetClass } from "./hist-sessions";
 import { bucketStart } from "../../../shared/feed-validation";
 import { normalizeDailyAnchors } from "../../../shared/terminal";
@@ -297,7 +301,7 @@ export async function tdWalkM1(apiKey: string, tdSym: string, startSec: number, 
  * 20s×2 retry timeouts on flaky days previously allowed a single call to
  * run for many minutes and risk the serverless execution limit; a deadline
  * overrun simply ends the step early and the cursor resumes next call. */
-export async function dukaWalkM1(code: string, fromSec: number, toSec: number, maxDays: number, fileBudget: number, fileUsed: number, deadlineMs = 45000, skip: Set<string> | null = null): Promise<{ bars: RawBar[]; files: number; oldest: number | null; timedOut: boolean }> {
+export async function dukaWalkM1(code: string, fromSec: number, toSec: number, maxDays: number, fileBudget: number, fileUsed: number, deadlineMs = 45000, skip: Set<string> | null = null): Promise<{ bars: RawBar[]; files: number; oldest: number | null; timedOut: boolean; emptyDays: string[] }> {
   const dukaSym = DUKA_MAP[code] ?? DUKA_METALS[code];
   if (!dukaSym) throw new Error("NOT_ON_DUKA");
   const startedAt = Date.now();
@@ -316,6 +320,9 @@ export async function dukaWalkM1(code: string, fromSec: number, toSec: number, m
     if (skip && skip.has(new Date(day * 1000).toISOString().slice(0, 10))) continue;
     days.push(new Date(day * 1000));
   }
+  // P78 — weekdays the CDN answered with NO bars (publication gaps like the
+  // Mar-11 hole). The AlgoSpecial gap fill only spends requests on these.
+  const emptyDays: string[] = [];
   for (let i = 0; i < days.length && fileUsed + files < fileBudget; i += 5) {
     if (Date.now() - startedAt > deadlineMs) { timedOut = true; break; }
     const chunk = days.slice(i, i + 5);
@@ -323,9 +330,10 @@ export async function dukaWalkM1(code: string, fromSec: number, toSec: number, m
     if (oldest == null && files === 0 && bufs.every((b) => b == null) && i >= 5) break; // CDN unreachable
     for (let k = 0; k < chunk.length; k++) {
       const buf = bufs[k];
-      if (!buf) continue; // no file (weekend/publication lag) — honest gap
+      if (!buf) { emptyDays.push(chunk[k].toISOString().slice(0, 10)); continue; } // no file (weekend/publication lag) — honest gap
       files++;
       const decoded = await decodeDukaDay(buf, code, chunk[k]);
+      if (!decoded.length) emptyDays.push(chunk[k].toISOString().slice(0, 10));
       for (const b of decoded) {
         if (b.t < fromSec || b.t > toSec) continue;
         bars.push({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
@@ -334,7 +342,89 @@ export async function dukaWalkM1(code: string, fromSec: number, toSec: number, m
     }
   }
   bars.sort((a, b) => a.time - b.time);
-  return { bars, files, oldest, timedOut };
+  return { bars, files, oldest, timedOut, emptyDays };
+}
+
+// ---- P78 — AlgoSpecial gap fill (free keyless historical OHLC) -------------
+// biquote/AlgoSpecial/Gold-API architecture: AlgoSpecial is the HISTORICAL
+// OHLC source that repairs windows the Dukascopy CDN leaves empty (the
+// Mar-11-class publication gaps). Days it fills are tagged provider
+// "algospecial" in histMeta — the per-day provenance stays honest and no
+// provider mixing ever happens inside one day (writeShards first-wins).
+
+const ALGO_ENDPOINT = "https://www.algospecial.com/api/ohlc.php";
+
+async function fetchAlgoSpecialBars(symbol: string, tf: string, fromIso: string, toIso: string, offsetSec: number): Promise<RawBar[]> {
+  const algoTf = ALGO_TF_MAP[tf];
+  if (!algoTf || !ALGO_SYMBOLS[symbol]) return [];
+  const u = `${ALGO_ENDPOINT}?symbol=${encodeURIComponent(ALGO_SYMBOLS[symbol])}&tf=${algoTf}&from=${fromIso}&to=${toIso}&format=json`;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const res = await fetch(u, { signal: controller.signal, headers: { "User-Agent": "InspireTrade/1.0 (backfill)" } });
+    clearTimeout(abortTimer);
+    if (!res.ok) return [];
+    const json: unknown = await res.json().catch(() => null);
+    if (!json) return [];
+    return parseAlgoSpecialBars(json, offsetSec);
+  } catch {
+    clearTimeout(abortTimer);
+    return [];
+  }
+}
+
+/**
+ * Fill the Dukascopy-empty weekdays from AlgoSpecial. The broker-time offset
+ * is DETECTED against the newest Dukascopy bar of the same trading day
+ * (walking back ≤7 days from the gap window); the US-DST rule is the
+ * fallback when the walk produced no reference bars at all. Budget: at most
+ * `maxRequests` ohlc.php calls per step (per-IP free limits, ~1.1s pacing)
+ * and it honors the same wall-clock deadline the walk used.
+ */
+async function algoSpecialGapFill(
+  symbol: string, tf: string, emptyDays: string[], referenceBars: RawBar[],
+  force: boolean | undefined, deadlineAt: number, maxRequests = 2,
+): Promise<{ written: number; skipped: number; rejected: number; requests: number; note: string }> {
+  const weekdays = emptyDays.filter((d) => !isWeekendDay(d));
+  if (!weekdays.length || !ALGO_SYMBOLS[symbol] || !ALGO_TF_MAP[tf]) {
+    return { written: 0, skipped: 0, rejected: 0, requests: 0, note: "" };
+  }
+  // offset detection: overlap-count the newest duka reference day's M1 bars
+  // against the algo pseudo-times (offset 0 parse keeps the naive stamps) —
+  // falls back to the US-DST rule when the walk produced no reference bars
+  let offsetSec: number | null = null;
+  if (referenceBars.length) {
+    const lastRef = referenceBars[referenceBars.length - 1];
+    const refDay = new Date(lastRef.time * 1000).toISOString().slice(0, 10);
+    const fromIso = new Date(new Date(`${refDay}T00:00:00Z`).getTime() - 2 * 86400000).toISOString().slice(0, 10);
+    const toIso = refDay;
+    const probePseudo = await fetchAlgoSpecialBars(symbol, "1m", fromIso, toIso, 0); // offset 0 = keep pseudo stamps
+    const detected = detectOffsetByOverlap(
+      probePseudo.map((b) => b.time),
+      referenceBars.slice(-800).map((b) => b.time),
+    );
+    if (detected != null) offsetSec = detected;
+  }
+  if (offsetSec == null) offsetSec = usDstOffsetSec(Date.now() / 1000);
+
+  const windows = algoRequestWindows(weekdays).slice(0, maxRequests);
+  let written = 0, skipped = 0, rejected = 0, requests = 0;
+  for (const w of windows) {
+    if (Date.now() > deadlineAt) break;
+    if (requests > 0) await new Promise((r) => setTimeout(r, 1100)); // per-IP pacing
+    const bars = await fetchAlgoSpecialBars(symbol, tf, w.from, w.to, offsetSec);
+    requests++;
+    if (!bars.length) continue;
+    const sh = await writeShards(symbol, tf, bars, "algospecial", { force });
+    written += sh.written; skipped += sh.skipped; rejected += sh.rejected;
+    try {
+      const hourBars = aggregateBars(bars, 60) as RawBar[];
+      const dayBars = aggregateBars(bars, 1440) as RawBar[];
+      await writeShards(symbol, "1h", hourBars, "algospecial-fold", { force });
+      await writeShards(symbol, "1d", dayBars, "algospecial-fold", { force });
+    } catch { /* fold is best-effort — 1m shards stay the source of truth */ }
+  }
+  return { written, skipped, rejected, requests, note: written > 0 ? ` · algospecial gap-fill +${written} (${requests} req)` : "" };
 }
 
 // ---- backfill orchestration ------------------------------------------------
@@ -424,18 +514,30 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
         const walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000, storedDaysM);
         const sh = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
+        // P78 — AlgoSpecial gap fill: weekdays the Dukascopy CDN left empty
+        // (the Mar-11-class publication holes) are repaired from the free
+        // keyless AlgoSpecial catalog, tagged "algospecial" per day and
+        // folded into the 1h/1d layers like the primary pass. ≤2 requests
+        // per step keeps the per-IP free limits comfortable.
+        let algoNote = "";
+        let algoWritten = 0;
+        try {
+          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + (req.deadlineMs ?? 18000));
+          algoWritten = gap.written;
+          algoNote = gap.note;
+        } catch { /* the gap fill is best-effort — the primary walk result stands */ }
         // Phase 30: fold the step's own minute bars into 1h/1d shards NOW —
         // deep hourly/daily chart layers then serve from shards without any
         // giant read-time 1m fold (MAX_1M_FOLD_WINDOW_SEC used to skip those
         // windows entirely, so H4/1D showed nothing old even WITH deep 1m).
         let foldedNote = "";
         try {
-          if (walk.bars.length) {
+          if (walk.bars.length || algoWritten) {
             const hourBars = aggregateBars(walk.bars, 60) as RawBar[];
             const dayBars = aggregateBars(walk.bars, 1440) as RawBar[];
             const hs = await writeShards(symbol, "1h", hourBars, "dukascopy-bid-fold", { force: req.force });
             const ds = await writeShards(symbol, "1d", dayBars, "dukascopy-bid-fold", { force: req.force });
-            foldedNote = ` · folds 1h+${hs.written}/1d+${ds.written}`;
+            foldedNote = ` · folds 1h+${hs.written}/1d+${ds.written}${algoNote}`;
           }
         } catch { /* fold is best-effort — the 1m shards are the source of truth */ }
         const newOldest = walk.oldest ?? state.oldest ?? null;
@@ -447,7 +549,7 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
           rejected: (state.rejected ?? 0) + sh.rejected, updatedAt: Date.now(), error: null,
         });
         if (sh.written > 0 || done) {
-          return { ...base, provider: "dukascopy-bid", written: sh.written, skipped: sh.skipped, rejected: sh.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " · wall-clock budget reached — resume to continue" : ""}${foldedNote}` };
+          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh.written + algoWritten, skipped: sh.skipped, rejected: sh.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " · wall-clock budget reached — resume to continue" : ""}${foldedNote}` };
         }
         if (walk.files === 0) {
           // honest surfacing: depth will not grow while the CDN is unreachable
