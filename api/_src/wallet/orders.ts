@@ -19,7 +19,8 @@
  */
 import { rtdb, logLedger, decrementAmount, HttpError } from "../lib/firebase";
 import { createAccount, type CreateAccountOptions } from "../trading/store";
-import { listChallengeTypes } from "../trading/admin";
+import { grantXpOnce } from "../lib/xp-server";
+import { propXpForSize } from "../../../shared/xp";
 import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd,
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
@@ -40,44 +41,16 @@ interface ResolvedChallenge {
 }
 
 /**
- * Resolve what the user is buying. A challengeTypeId pins the rules/size to
- * the admin template (and may pin its own price); otherwise the body carries
- * a custom spec — re-validated and re-priced SERVER-SIDE.
+ * PHASE 76 — Custom-only purchases. Standard challenge templates are display
+ * presets now: a purchase order MUST be a custom spec (size/kind/rules built
+ * by the Custom builder). Template orders are rejected server-side so the
+ * API cannot bypass the Custom-only restriction. Existing purchased accounts
+ * and their admin management are untouched.
  */
 async function resolveChallenge(body: any): Promise<ResolvedChallenge> {
   const typeId = String(body.challengeTypeId || "").trim();
   if (typeId) {
-    const types = await listChallengeTypes(false);
-    const type = types.find((t) => t.id === typeId);
-    if (!type || type.active === false) throw new HttpError(404, "CHALLENGE_NOT_FOUND", "This challenge is not available");
-    const rules = {
-      profitTargetPct: type.profitTargetPct,
-      dailyLossLimitPct: type.dailyLossLimitPct,
-      maxDrawdownPct: type.maxDrawdownPct,
-      minTradingDays: type.minTradingDays,
-      maxTradingDays: type.maxTradingDays,
-      maxLotsPerOrder: type.maxLotsPerOrder,
-      maxLotsTotal: type.maxLotsTotal,
-      maxOpenPositions: type.maxOpenPositions,
-    };
-    const kindRaw = String(body.kind || "");
-    const kind = ["1step", "2step", "instant"].includes(kindRaw) ? (kindRaw as "1step" | "2step" | "instant") : "2step";
-    return {
-      label: type.name,
-      size: type.size,
-      leverage: type.leverage,
-      rules,
-      challengeTypeId: type.id,
-      challengeName: type.name,
-      priceSpec: {
-        size: type.size,
-        kind,
-        profitSplitPct: Number(body.profitSplitPct ?? 80),
-        maxDrawdownPct: Number(body.maxDrawdownPct ?? type.maxDrawdownPct ?? 10),
-        challengeTypePriceUsd: type.priceUsd ?? null,
-        burnAfterPayout: !!body.burnAfterPayout,
-      },
-    };
+    throw new HttpError(403, "CUSTOM_ONLY", "Standard challenges are not purchasable — build your challenge in the Custom builder");
   }
   // custom challenge — the spec is untrusted input, validated + priced here
   const spec = validatePropSpec(body);
@@ -155,6 +128,14 @@ export async function createPropOrderWallet(uid: string, body: any) {
     type: "prop_order", uid, priceUsd: price.priceUsd, payWith: "wallet",
     accountId: account.id, size: challenge.size, burnAfterPayout: order.burnAfterPayout,
   });
+  // P76 — purchase XP by account size (30/50/80/150/250/400), once per order,
+  // identical for wallet and 402pay purchases; unlisted sizes grant 0 + audit
+  const purchaseXp = propXpForSize(challenge.size);
+  if (purchaseXp > 0) {
+    await grantXpOnce(rtdb(), uid, "prop_purchase", order.id as string, purchaseXp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
+  } else {
+    await logLedger({ type: "prop_xp_unlisted", uid, orderId: order.id, size: challenge.size }).catch(() => {});
+  }
   return { ok: true, order, account, checkoutUrl: null };
 }
 
@@ -197,7 +178,8 @@ export async function createPropCheckout(uid: string, body: any) {
     amountUsd: price.priceUsd,
     reference,
     description: `InspireTrade ${challenge.label} challenge`,
-    redirectUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
     metadata: { uid, paymentId },
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
@@ -253,7 +235,8 @@ export async function createDepositCheckout(uid: string, body: any) {
     amountUsd: amount,
     reference,
     description: "InspireTrade wallet deposit",
-    redirectUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
     metadata: { uid, paymentId },
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
@@ -291,12 +274,21 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
 
   // amount guard: a mismatch parks the payment for manual review
   const expected = Number(payment.amountUsd);
+  if (event.currency != null && event.currency !== "USD") {
+    await payRef.child("status").set("mismatch");
+    await payRef.child("webhookCurrency").set(event.currency);
+    await payRef.child("webhookAt").set(Date.now());
+    await setIndexStatus("mismatch", { webhookCurrency: event.currency });
+    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider: "402pay" });
+    return { ok: true, action: "currency-mismatch-parked" };
+  }
   if (event.amountUsd != null && !amountsMatchUsd(event.amountUsd, expected)) {
     await payRef.child("status").set("mismatch");
     await payRef.child("webhookAmountUsd").set(event.amountUsd);
     await payRef.child("webhookAt").set(Date.now());
+    if (event.overpaidUsd != null) await payRef.child("webhookOverpaidUsd").set(event.overpaidUsd);
     await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
-    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, provider: "402pay" });
+    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? undefined, provider: "402pay" });
     return { ok: true, action: "mismatch-parked" };
   }
 
@@ -335,6 +327,13 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     }
     await setIndexStatus("paid", { accountId: account.id, providerPaymentId: event.paymentId || null });
     await logLedger({ type: "prop_order", uid: payment.uid, priceUsd: payment.amountUsd, payWith: "402pay", accountId: account.id, size: payment.size, burnAfterPayout: !!payment.burnAfterPayout });
+    // P76 — 402pay purchases award the SAME purchase XP (idempotent by paymentId)
+    const settleXp = propXpForSize(payment.size);
+    if (settleXp > 0) {
+      await grantXpOnce(db, payment.uid, "prop_purchase", refRow.paymentId, settleXp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
+    } else {
+      await logLedger({ type: "prop_xp_unlisted", uid: payment.uid, paymentId: refRow.paymentId, size: payment.size }).catch(() => {});
+    }
     return { ok: true, action: "prop-created" };
   }
   return { ok: true, action: "ignored:unknown-kind" };

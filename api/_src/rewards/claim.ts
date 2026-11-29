@@ -21,7 +21,7 @@ import { handle, requireUser, assertPost, rtdb, HttpError, localDate, previousDa
 import { REWARD_CYCLE_DAYS, cycleDayOf, caseTypeForCycleDay, CASES } from "../lib/fragments";
 import { isVipActive } from "../lib/vip";
 import {
-  XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelRewardById, BADGE_REWARDS,
+  XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelRewardById, levelTitleById,
 } from "../../../shared/xp";
 
 /** XP response block shared by both actions. */
@@ -38,15 +38,6 @@ function xpBlock(totalXp: number, gained: number, levelUp: boolean) {
     xpForNext: xpForNextLevel(level),
     levelStartXp: totalXpForLevel(level),
   };
-}
-
-/** P74 — cosmetic badge auto-grants when the level crosses a badge reward. */
-function newBadgeGrants(prevLevel: number, newLevel: number, now: number): Record<string, { at: number; level: number }> {
-  const out: Record<string, { at: number; level: number }> = {};
-  for (const b of BADGE_REWARDS) {
-    if (b.level > prevLevel && b.level <= newLevel) out[b.id] = { at: now, level: newLevel };
-  }
-  return out;
 }
 
 /** Source → the client-writable node the referenced activity must exist in. */
@@ -124,12 +115,10 @@ async function grantActivityXp(uid: string, body: any, now: number, res: any) {
     const gained = rule.xp;
     const prevLevel = levelForXp(Number(e.xp) || 0);
     const xp = (Number(e.xp) || 0) + gained;
-    const badgeGrants = newBadgeGrants(prevLevel, levelForXp(xp), now);
     return {
       ...e,
       xp,
       level: levelForXp(xp),
-      ...(Object.keys(badgeGrants).length ? { badges: { ...(e.badges || {}), ...badgeGrants } } : {}),
       xpGrants: { ...(e.xpGrants || {}), [source]: { ...(e.xpGrants?.[source] || {}), [refId]: { xp: gained, at: now, day: today } } },
       xpMeta: { ...(e.xpMeta || {}), [today]: { ...meta, [source]: Number(meta[source]) + 1 } },
       updatedAt: now,
@@ -160,7 +149,7 @@ async function requestPropReward(uid: string, body: any, now: number, res: any) 
   const db = rtdb();
   const rewardId = String(body?.rewardId || "");
   const def = levelRewardById(rewardId);
-  if (!def || def.kind === "badge") throw new HttpError(400, "BAD_REWARD", "Unknown reward");
+  if (!def) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
   const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 86400000)));
   const weekId = `w-${[...last7].sort()[0]}`;
   const scopedId = def.kind === "weekly_prop_eligibility" ? `${rewardId}:${weekId}` : rewardId;
@@ -207,6 +196,26 @@ export default handle(async (req, res) => {
   if (action === "prop-reward") {
     const user = await requireUser(req);
     return requestPropReward(user.uid, body, Date.now(), res);
+  }
+
+  if (action === "title-equip") {
+    // P76 — level titles replace badges. Equipping is SERVER-VALIDATED: the
+    // title unlocks only at its level (server-authoritative economy.xp), and
+    // the matching frame is written to the server-owned frames/{uid} node the
+    // profile renderer consumes.
+    const user = await requireUser(req);
+    const titleId = String(body?.titleId || "");
+    const title = levelTitleById(titleId);
+    if (!title) throw new HttpError(400, "BAD_TITLE", "Unknown title");
+    const eco = (await rtdb().ref(`economy/${user.uid}`).get()).val() || {};
+    const level = levelForXp(Number(eco.xp) || 0);
+    if (level < title.level) {
+      throw new HttpError(403, "TITLE_LOCKED", `This title unlocks at level ${title.level}`);
+    }
+    await rtdb().ref(`economy/${user.uid}/equippedTitle`).set(titleId);
+    await rtdb().ref(`frames/${user.uid}`).set({ frame: title.frame, at: Date.now() });
+    await logLedger({ type: "title_equip", uid: user.uid, titleId, frame: title.frame, level });
+    return res.status(200).json({ ok: true, titleId, frame: title.frame, level });
   }
 
   // ---------- action=claim (unchanged daily reward flow + XP hook) ----------
@@ -262,7 +271,6 @@ export default handle(async (req, res) => {
       const prevLevel = levelForXp(prevXp);
       const gainedXp = XP_RULES.dailyClaim.xp;
       const newXp = prevXp + gainedXp;
-      const badgeGrants = newBadgeGrants(prevLevel, levelForXp(newXp), now);
 
       // spread eco — a transaction return REPLACES the node, so a bare object
       // would wipe fields written elsewhere (customCases from opened custom
@@ -277,7 +285,6 @@ export default handle(async (req, res) => {
         totalClaimed: (eco.totalClaimed || 0) + 1,
         xp: newXp,
         level: levelForXp(newXp),
-        ...(Object.keys(badgeGrants).length ? { badges: { ...(eco.badges || {}), ...badgeGrants } } : {}),
         xpGrants: { ...(eco.xpGrants || {}), daily: { ...(eco.xpGrants?.daily || {}), [today]: { xp: gainedXp, at: now, day: today } } },
         xpMeta: { ...(eco.xpMeta || {}), [today]: { ...(eco.xpMeta?.[today] || {}), daily: Number(eco.xpMeta?.[today]?.daily) + 1 } },
         updatedAt: now,

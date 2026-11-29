@@ -1,0 +1,121 @@
+/**
+ * PHASE 76 — server-authoritative XP grant engine (shared by every source:
+ * daily claim, case openings, first VIP purchase, referrals, prop purchases,
+ * fragment assembly). Clients can never write XP (`economy` is server-only
+ * in database.rules.json).
+ *
+ * Idempotency: every grant carries a source + a reference key; the marker is
+ * stored in `economy/{uid}/xpGrants/{source}/{refKey}` and checked inside the
+ * SAME atomic transaction, so a replayed request can never grant twice.
+ *
+ * Level rewards: when a grant crosses one or more levels, each newly reached
+ * level 1..REWARD_SCHEDULE_MAX_LEVEL credits its case bundle ONCE (marker
+ * `xpGrants/levelRewards/{level}`) per shared/xp.ts rewardsForLevel().
+ * Request-based rewards (prop eligibility) are NOT touched here — they follow
+ * the owner-review flow.
+ */
+import { levelForXp, XP_RULES, rewardsForLevel, propXpForSize, REWARD_SCHEDULE_MAX_LEVEL, type XpSource } from "../../../shared/xp";
+
+type Rtdb = { ref: (p: string) => any };
+
+export interface XpGrantResult {
+  granted: boolean;
+  gained: number;
+  xp: number;
+  level: number;
+  levelUp: boolean;
+  levelRewards: { level: number; inspire: number; gold: number; trading: number }[];
+  reason?: string;
+}
+
+/** XP for a successful case opening (P76 table; unknown type → 0, audited). */
+export function caseXpForType(caseType: string): number {
+  const table = XP_RULES.caseOpen as Record<string, number>;
+  const xp = table[caseType];
+  return Number.isFinite(xp) ? xp : 0;
+}
+
+/**
+ * Idempotent XP grant. `refKey` must uniquely identify the real-world action
+ * (order id, claim id, referred uid, day id, payment reference...).
+ */
+export async function grantXpOnce(
+  db: Rtdb,
+  uid: string,
+  source: XpSource,
+  refKey: string,
+  xp: number,
+  now: number,
+  log?: (entry: Record<string, unknown>) => Promise<void>,
+): Promise<XpGrantResult> {
+  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  const ref = db.ref(`economy/${uid}`);
+  const result = await ref.transaction((eco: any) => {
+    const e = eco || {};
+    const grants = e.xpGrants || {};
+    if (gained > 0 && grants[source]?.[refKey]) return e; // authoritative re-check — never twice
+    const prevLevel = levelForXp(Number(e.xp) || 0);
+    const newXp = (Number(e.xp) || 0) + gained;
+    const newLevel = levelForXp(newXp);
+
+    // credit case bundles for every newly reached level (1..29)
+    const levelRewards: { level: number; inspire: number; gold: number; trading: number }[] = [];
+    let cases = Number(e.cases) || 0;
+    let goldCases = Number(e.goldCases) || 0;
+    let tradingCases = Number(e.tradingCases) || 0;
+    const levelRewardMarkers: Record<string, unknown> = { ...(grants.levelRewards || {}) };
+    for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) {
+      if (levelRewardMarkers[L]) continue;
+      const bundle = rewardsForLevel(L);
+      if (!bundle) continue;
+      cases += bundle.inspire;
+      goldCases += bundle.gold;
+      tradingCases += bundle.trading;
+      levelRewardMarkers[L] = { at: now };
+      levelRewards.push({ level: L, ...bundle });
+    }
+
+    const nextGrants = { ...grants };
+    if (gained > 0) nextGrants[source] = { ...(nextGrants[source] || {}), [refKey]: { xp: gained, at: now } };
+    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
+
+    return {
+      ...e,
+      coins: e.coins || 0,
+      cases,
+      goldCases,
+      tradingCases,
+      xp: newXp,
+      level: newLevel,
+      xpGrants: nextGrants,
+      updatedAt: now,
+      __xpGained: gained,
+      __levelUp: newLevel > prevLevel,
+    } as any;
+  });
+  if (!result?.committed) {
+    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
+  }
+  const raw = result.snapshot.val() || {};
+  const gainedActual = Number(raw.__xpGained) || 0;
+  const out: XpGrantResult = {
+    granted: gainedActual > 0,
+    gained: gainedActual,
+    xp: Number(raw.xp) || 0,
+    level: levelForXp(Number(raw.xp) || 0),
+    levelUp: raw.__levelUp === true,
+    levelRewards: [],
+    reason: gainedActual === 0 ? "already_granted" : undefined,
+  };
+  // audit trail — the ledger entry lists crossed levels implicitly via level
+  if (out.granted && log) {
+    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {});
+  }
+  return out;
+}
+
+/** Prop-purchase XP: standard sizes grant per the P76 table, unlisted sizes 0. */
+export function propPurchaseXp(size: number): { xp: number; listed: boolean } {
+  const xp = propXpForSize(size);
+  return { xp, listed: xp > 0 };
+}

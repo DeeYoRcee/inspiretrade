@@ -16,6 +16,7 @@ import { useMutation } from "@tanstack/react-query";
 import {
   Zap, BadgeCheck, Lock, Clock, Check, XCircle, PackageCheck,
   BookOpen, Repeat, Gift, CalendarDays, FlaskConical, Trophy,
+  Crown, Users, Layers,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,9 +28,11 @@ import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
 import { authedFetch } from "@/lib/api";
 import {
   levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel,
-  LEVEL_REWARDS, BADGE_REWARDS, MAX_LEVEL, XP_RULES,
+  LEVEL_REWARDS, MAX_LEVEL, XP_RULES, rewardsForLevel, REWARD_SCHEDULE_MAX_LEVEL,
+  LEVEL_TITLES,
   type RewardStatus,
 } from "@shared/xp";
+import { CASES } from "@shared/fragments";
 import { cn } from "@/lib/utils";
 
 const STATUS_META: Record<RewardStatus, { labelKey: string; cls: string; icon: typeof Lock }> = {
@@ -58,7 +61,8 @@ export default function LevelsPage() {
   const remaining = Math.max(0, levelNeed - into);
 
   const claims = (ecoAny?.rewardClaims || {}) as Record<string, { status?: string; requestedAt?: number }>;
-  const badges = (ecoAny?.badges || {}) as Record<string, { at?: number }>;
+  // P76 — level titles replace badges: an owner-set equipped title id
+  const equippedTitle = (ecoAny?.equippedTitle || "") as string;
 
   const statusFor = (rewardId: string, rewardLevel: number): RewardStatus => {
     const st = claims[rewardId]?.status;
@@ -84,6 +88,20 @@ export default function LevelsPage() {
     },
   });
 
+  // P76 — equip an unlocked level title (server-validated against the
+  // authoritative level; writes the matching server-owned frame)
+  const equipMutation = useMutation({
+    mutationFn: async (titleId: string) =>
+      authedFetch("/api/rewards/claim", { action: "title-equip", titleId }) as Promise<any>,
+    onSuccess: () => {
+      invalidate();
+      toast({ title: t("titleEquipped") });
+    },
+    onError: (error: any) => {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    },
+  });
+
   // milestone window — a few achieved levels + the next ones
   const milestones = useMemo(() => {
     const rows: { level: number; xp: number; done: boolean }[] = [];
@@ -94,11 +112,16 @@ export default function LevelsPage() {
   }, [level]);
 
   const xpSources = [
+    { icon: CalendarDays, label: t("xpSourceDaily"), value: `+${XP_RULES.dailyClaim.xp} XP` },
+    { icon: Gift, label: t("xpSourceCaseInspire"), value: `+${XP_RULES.caseOpen.inspire} XP` },
+    { icon: Gift, label: t("xpSourceCaseGold"), value: `+${XP_RULES.caseOpen.gold} XP` },
+    { icon: Gift, label: t("xpSourceCaseTrading"), value: `+${XP_RULES.caseOpen.trading} XP` },
+    { icon: Crown, label: t("xpSourceVip"), value: `+${XP_RULES.vipFirst.xp} XP` },
+    { icon: Users, label: t("xpSourceReferral"), value: `+${XP_RULES.referral.xp} XP` },
     { icon: BookOpen, label: t("xpSourceJournal"), value: `+${XP_RULES.journal.xp} XP` },
     { icon: Repeat, label: t("xpSourceReplay"), value: `+${XP_RULES.replay.xp} XP` },
-    { icon: Gift, label: t("xpSourceDaily"), value: `+${XP_RULES.dailyClaim.xp} XP` },
-    { icon: CalendarDays, label: t("xpSourceWeekly"), value: `+${XP_RULES.weeklyBonus.xp} XP` },
     { icon: FlaskConical, label: t("xpSourceBacktest"), value: `+${XP_RULES.backtest.xp} XP` },
+    { icon: Trophy, label: t("xpSourceProp"), value: `$5K…$200K` },
   ];
 
   return (
@@ -146,7 +169,43 @@ export default function LevelsPage() {
         </CardContent>
       </Card>
 
-      {/* Reward roadmap with per-reward claim status */}
+      {/* P76 — FULL per-level reward schedule (every level 1–29, vertically
+          scrollable; future levels are shown as TBA, never invented). Case
+          bundles are credited automatically on level-up by the server. */}
+      <Card className="glass-panel border-border/50">
+        <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><Layers className="h-5 w-5 text-primary" />{t("rewardsScheduleTitle")}</CardTitle></CardHeader>
+        <CardContent>
+          <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+            {Array.from({ length: REWARD_SCHEDULE_MAX_LEVEL }, (_, i) => i + 1).map((L) => {
+              const bundle = rewardsForLevel(L);
+              const reached = level >= L;
+              const parts = bundle
+                ? [
+                    bundle.inspire ? `${bundle.inspire}× ${CASES.inspire.name}` : "",
+                    bundle.gold ? `${bundle.gold}× ${CASES.gold.name}` : "",
+                    bundle.trading ? `${bundle.trading}× ${CASES.trading.name}` : "",
+                  ].filter(Boolean).join(" + ")
+                : t("rewardTba");
+              return (
+                <div key={L} className={cn("flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs", reached ? "border-emerald-500/40 bg-emerald-500/5" : "border-border/50 bg-card/30")}>
+                  <span className="flex shrink-0 items-center gap-2 font-semibold">
+                    {reached ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
+                    {t("levelReached").replace("{n}", String(L))}
+                  </span>
+                  <span className={cn("truncate text-[11px]", reached ? "text-foreground" : "text-muted-foreground")}>{parts}</span>
+                </div>
+              );
+            })}
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-card/20 px-3 py-2 text-xs opacity-70">
+              <span className="shrink-0 font-semibold">{t("levelReached").replace("{n}", "30+")}</span>
+              <span className="text-[11px] text-muted-foreground">{t("rewardTba")}</span>
+            </div>
+          </div>
+          <p className="pt-2 text-[11px] text-muted-foreground">{t("rewardsScheduleNote")}</p>
+        </CardContent>
+      </Card>
+
+      {/* Request-based rewards (prop eligibility — owner review, never auto payouts) */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><Trophy className="h-5 w-5 text-primary" />{t("rewardsRoadmapTitle")}</CardTitle></CardHeader>
         <CardContent className="space-y-2">
@@ -154,7 +213,7 @@ export default function LevelsPage() {
             const st = statusFor(r.id, r.level);
             const meta = STATUS_META[st];
             const MetaIcon = meta.icon;
-            const canRequest = r.kind !== "badge" && (st === "eligible" || st === "rejected");
+            const canRequest = st === "eligible" || st === "rejected";
             return (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/40 px-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -181,17 +240,27 @@ export default function LevelsPage() {
         </CardContent>
       </Card>
 
-      {/* Earned badges (level history where supported) */}
+      {/* P76 — level TITLES (the badge system is removed). Titles unlock at
+          levels 10 / 20 / 30; equipping is server-validated. */}
       <Card className="glass-panel border-border/50">
-        <CardHeader className="pb-3"><CardTitle className="text-lg">{t("badgesTitle")}</CardTitle></CardHeader>
-        <CardContent className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {BADGE_REWARDS.map((b) => {
-            const earned = !!badges[b.id];
+        <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><BadgeCheck className="h-5 w-5 text-primary" />{t("titlesTitle")}</CardTitle></CardHeader>
+        <CardContent className="grid gap-2 sm:grid-cols-3">
+          {LEVEL_TITLES.map((title) => {
+            const unlocked = level >= title.level;
+            const equipped = equippedTitle === title.id;
             return (
-              <div key={b.id} className={cn("flex flex-col items-center gap-1.5 rounded-xl border px-3 py-4 text-center", earned ? "border-amber-500/50 bg-amber-500/10" : "border-border/50 bg-card/30 opacity-50")}>
-                <BadgeCheck className={cn("h-6 w-6", earned ? "text-amber-400" : "text-muted-foreground")} />
-                <span className="text-[11px] font-semibold leading-tight">{t(b.labelKey)}</span>
-                <span className="text-[10px] text-muted-foreground">{t("levelReached").replace("{n}", String(b.level))}</span>
+              <div key={title.id} className={cn("flex flex-col items-center gap-1.5 rounded-xl border px-3 py-4 text-center", unlocked ? "border-primary/50 bg-primary/5" : "border-border/50 bg-card/30 opacity-60")}>
+                <span className={cn("font-number text-2xl font-black", unlocked ? "text-primary" : "text-muted-foreground")}>{title.level}</span>
+                <span className="text-sm font-bold leading-tight">{title.name}</span>
+                <span className="text-[10px] text-muted-foreground">{t("titleFrame")}: {title.frame}</span>
+                <Badge variant="outline" className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold uppercase", equipped ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300" : unlocked ? "border-sky-500/60 text-sky-300" : "border-border/60 text-muted-foreground")}>
+                  {equipped ? t("titleEquipped") : unlocked ? t("titleUnlockable") : t("statusLocked")}
+                </Badge>
+                {unlocked && !equipped && (
+                  <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={equipMutation.isPending} onClick={() => equipMutation.mutate(title.id)}>
+                    {t("titleEquip")}
+                  </Button>
+                )}
               </div>
             );
           })}
@@ -203,14 +272,17 @@ export default function LevelsPage() {
         <CardHeader className="pb-3"><CardTitle className="text-lg">{t("milestonesTitle")}</CardTitle></CardHeader>
         <CardContent className="space-y-1.5">
           {milestones.map((m) => {
-            const rewardAt = LEVEL_REWARDS.find((r) => r.level === m.level);
+            const bundle = rewardsForLevel(m.level);
+            const rewardText = bundle
+              ? `${bundle.inspire}× ${CASES.inspire.name}${bundle.gold ? ` + ${bundle.gold}× ${CASES.gold.name}` : ""}${bundle.trading ? ` + ${bundle.trading}× ${CASES.trading.name}` : ""}`
+              : "";
             return (
               <div key={m.level} className={cn("flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs", m.done ? "border-emerald-500/40 bg-emerald-500/5" : "border-border/50 bg-card/30")}>
                 <span className="flex items-center gap-2 font-semibold">
                   {m.done ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                   {t("levelReached").replace("{n}", String(m.level))}
                 </span>
-                <span className="truncate text-[11px] text-muted-foreground">{rewardAt ? t(rewardAt.labelKey) : ""}</span>
+                <span className="truncate text-[11px] text-muted-foreground">{rewardText}</span>
                 <span className="font-number shrink-0 font-bold text-muted-foreground">{m.xp.toLocaleString()} XP</span>
               </div>
             );

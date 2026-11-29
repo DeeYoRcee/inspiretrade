@@ -195,31 +195,32 @@ function isVipActive(p) {
 var MAX_LEVEL = 1e3;
 var STEP_CAP = 5e4;
 var ANCHOR_CUM = {
-  2: 100,
-  3: 220,
-  4: 360,
-  10: 1620,
-  27: 13280,
-  30: 17420
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
 };
 function buildCumTable() {
   const cum = new Array(MAX_LEVEL + 1).fill(0);
-  for (let L = 2; L <= 10; L++) cum[L] = 10 * (L - 1) * (L + 8);
-  const aA = (ANCHOR_CUM[27] - ANCHOR_CUM[10] - 260 * 17) / (17 * 17);
-  for (let L = 11; L <= 26; L++) {
-    const d = L - 10;
-    cum[L] = Math.round(ANCHOR_CUM[10] + 260 * d + aA * d * d);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
   }
-  cum[27] = ANCHOR_CUM[27];
-  const s26 = ANCHOR_CUM[27] - cum[26];
-  const aB = (ANCHOR_CUM[30] - ANCHOR_CUM[27] - 3 * s26) / (1 + 2 + 3);
-  for (let L = 28; L <= 29; L++) {
-    const d = L - 27;
-    cum[L] = Math.round(ANCHOR_CUM[27] + s26 * d + aB * d * d);
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
   }
-  cum[30] = ANCHOR_CUM[30];
-  let s = cum[30] - cum[29];
-  for (let L = 31; L <= MAX_LEVEL; L++) {
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
     s = Math.min(STEP_CAP, s + 2 * aB);
     cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
   }
@@ -227,16 +228,16 @@ function buildCumTable() {
 }
 var CUM_TABLE = buildCumTable();
 function xpForNextLevel(level) {
-  const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   return l >= MAX_LEVEL ? 0 : CUM_TABLE[l + 1] - CUM_TABLE[l];
 }
 function totalXpForLevel(level) {
-  const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   return CUM_TABLE[l];
 }
 function levelForXp(xp) {
   const x = Math.max(0, Math.floor(xp));
-  let lo = 1;
+  let lo = 0;
   let hi = MAX_LEVEL;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi + 1) / 2);
@@ -246,15 +247,15 @@ function levelForXp(xp) {
   return lo;
 }
 var LEVEL_STYLES = [
-  { id: "white", name: "Rookie", color: "#e2e8f0", minLevel: 1 },
-  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 10 },
-  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 25 },
+  { id: "white", name: "Rookie", color: "#e2e8f0", minLevel: 0 },
+  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 9 },
+  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24 },
   { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
   { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100 },
   { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500 }
 ];
 function levelStyleFor(level) {
-  const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   let style = LEVEL_STYLES[0];
   for (const s of LEVEL_STYLES) if (l >= s.minLevel) style = s;
   return style;
@@ -266,23 +267,31 @@ var XP_RULES = {
   // per finished replay session
   backtest: { xp: 20, dailyCap: 5 },
   // per saved backtest
-  dailyClaim: { xp: 25 },
-  // granted with the daily reward claim (idempotent per day)
+  dailyClaim: { xp: 10 },
+  // daily login claim — +10 XP once per calendar day
+  caseOpen: { inspire: 15, gold: 25, trading: 40 },
+  // per successful case opening
+  vipFirst: { xp: 500 },
+  // FIRST successful VIP purchase in the lifetime
+  referral: { xp: 20 },
+  // per valid completed referral (once per referred user)
   weeklyBonus: { xp: 100, minDays: 5 }
   // ≥5 distinct days with journal XP this week
 };
 var LEVEL_REWARDS = [
-  { id: "badge_rookie", level: 3, kind: "badge", labelKey: "rewardBadgeRookie", autoGrant: true },
-  { id: "badge_consistent", level: 7, kind: "badge", labelKey: "rewardBadgeConsistent", autoGrant: true },
-  { id: "prop5000", level: 20, kind: "prop_eligibility", labelKey: "rewardProp5000", autoGrant: false },
-  { id: "badge_veteran", level: 40, kind: "badge", labelKey: "rewardBadgeVeteran", autoGrant: true },
-  { id: "badge_elite", level: 75, kind: "badge", labelKey: "rewardBadgeElite", autoGrant: true },
-  { id: "prop_weekly", level: 100, kind: "weekly_prop_eligibility", labelKey: "rewardPropWeekly", autoGrant: false }
+  { id: "prop5000", level: 20, kind: "prop_eligibility", labelKey: "rewardProp5000" },
+  { id: "prop_weekly", level: 100, kind: "weekly_prop_eligibility", labelKey: "rewardPropWeekly" }
 ];
-var BADGE_REWARDS = LEVEL_REWARDS.filter((r) => r.kind === "badge");
-var PROP_REWARDS = LEVEL_REWARDS.filter((r) => r.kind !== "badge");
 function levelRewardById(id) {
   return LEVEL_REWARDS.find((r) => r.id === id);
+}
+var LEVEL_TITLES = [
+  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
+  { id: "contender", level: 20, name: "Contender", frame: "contender" },
+  { id: "apex", level: 30, name: "Apex", frame: "apex" }
+];
+function levelTitleById(id) {
+  return LEVEL_TITLES.find((t) => t.id === id);
 }
 
 // api/_src/rewards/claim.ts
@@ -299,13 +308,6 @@ function xpBlock(totalXp, gained, levelUp) {
     xpForNext: xpForNextLevel(level),
     levelStartXp: totalXpForLevel(level)
   };
-}
-function newBadgeGrants(prevLevel, newLevel, now) {
-  const out = {};
-  for (const b of BADGE_REWARDS) {
-    if (b.level > prevLevel && b.level <= newLevel) out[b.id] = { at: now, level: newLevel };
-  }
-  return out;
 }
 var XP_SOURCE_NODE = {
   journal: "trades",
@@ -370,12 +372,10 @@ async function grantActivityXp(uid, body, now, res) {
     const gained = rule.xp;
     const prevLevel = levelForXp(Number(e.xp) || 0);
     const xp = (Number(e.xp) || 0) + gained;
-    const badgeGrants = newBadgeGrants(prevLevel, levelForXp(xp), now);
     return {
       ...e,
       xp,
       level: levelForXp(xp),
-      ...Object.keys(badgeGrants).length ? { badges: { ...e.badges || {}, ...badgeGrants } } : {},
       xpGrants: { ...e.xpGrants || {}, [source]: { ...e.xpGrants?.[source] || {}, [refId]: { xp: gained, at: now, day: today } } },
       xpMeta: { ...e.xpMeta || {}, [today]: { ...meta, [source]: Number(meta[source]) + 1 } },
       updatedAt: now,
@@ -395,7 +395,7 @@ async function requestPropReward(uid, body, now, res) {
   const db = rtdb();
   const rewardId = String(body?.rewardId || "");
   const def = levelRewardById(rewardId);
-  if (!def || def.kind === "badge") throw new HttpError(400, "BAD_REWARD", "Unknown reward");
+  if (!def) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
   const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 864e5)));
   const weekId = `w-${[...last7].sort()[0]}`;
   const scopedId = def.kind === "weekly_prop_eligibility" ? `${rewardId}:${weekId}` : rewardId;
@@ -445,6 +445,21 @@ var claim_default = handle(async (req, res) => {
     const user2 = await requireUser(req);
     return requestPropReward(user2.uid, body, Date.now(), res);
   }
+  if (action === "title-equip") {
+    const user2 = await requireUser(req);
+    const titleId = String(body?.titleId || "");
+    const title = levelTitleById(titleId);
+    if (!title) throw new HttpError(400, "BAD_TITLE", "Unknown title");
+    const eco = (await rtdb().ref(`economy/${user2.uid}`).get()).val() || {};
+    const level = levelForXp(Number(eco.xp) || 0);
+    if (level < title.level) {
+      throw new HttpError(403, "TITLE_LOCKED", `This title unlocks at level ${title.level}`);
+    }
+    await rtdb().ref(`economy/${user2.uid}/equippedTitle`).set(titleId);
+    await rtdb().ref(`frames/${user2.uid}`).set({ frame: title.frame, at: Date.now() });
+    await logLedger({ type: "title_equip", uid: user2.uid, titleId, frame: title.frame, level });
+    return res.status(200).json({ ok: true, titleId, frame: title.frame, level });
+  }
   const user = await requireUser(req);
   const now = Date.now();
   const today = localDate();
@@ -479,7 +494,6 @@ var claim_default = handle(async (req, res) => {
     const prevLevel = levelForXp(prevXp);
     const gainedXp = XP_RULES.dailyClaim.xp;
     const newXp = prevXp + gainedXp;
-    const badgeGrants = newBadgeGrants(prevLevel, levelForXp(newXp), now);
     return {
       ...eco,
       coins: eco.coins || 0,
@@ -490,7 +504,6 @@ var claim_default = handle(async (req, res) => {
       totalClaimed: (eco.totalClaimed || 0) + 1,
       xp: newXp,
       level: levelForXp(newXp),
-      ...Object.keys(badgeGrants).length ? { badges: { ...eco.badges || {}, ...badgeGrants } } : {},
       xpGrants: { ...eco.xpGrants || {}, daily: { ...eco.xpGrants?.daily || {}, [today]: { xp: gainedXp, at: now, day: today } } },
       xpMeta: { ...eco.xpMeta || {}, [today]: { ...eco.xpMeta?.[today] || {}, daily: Number(eco.xpMeta?.[today]?.daily) + 1 } },
       updatedAt: now,

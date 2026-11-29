@@ -489,13 +489,139 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
   return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
 }
 
-// api/_src/trading/admin.ts
-var challengeTypesCol = () => firestore().collection("challengeTypes");
-async function listChallengeTypes(activeOnly = false) {
-  const snap = await challengeTypesCol().get();
-  const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  rows.sort((a, b) => a.size - b.size || a.name.localeCompare(b.name));
-  return activeOnly ? rows.filter((r) => r.active !== false) : rows;
+// shared/xp.ts
+var MAX_LEVEL = 1e3;
+var STEP_CAP = 5e4;
+var ANCHOR_CUM = {
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
+};
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+var CUM_TABLE = buildCumTable();
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+var PROP_PURCHASE_XP = {
+  5e3: 30,
+  1e4: 50,
+  25e3: 80,
+  5e4: 150,
+  1e5: 250,
+  2e5: 400
+};
+function propXpForSize(size) {
+  const xp = PROP_PURCHASE_XP[Math.round(Number(size) || 0)];
+  return Number.isFinite(xp) ? xp : 0;
+}
+function rewardsForLevel(level) {
+  const l = Math.floor(Number(level) || 0);
+  if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
+  if (l >= 5 && l <= 9) return { inspire: 1, gold: 1, trading: 0 };
+  if (l >= 10 && l <= 14) return { inspire: 1, gold: 1, trading: 1 };
+  if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
+  if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
+  if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  return null;
+}
+var REWARD_SCHEDULE_MAX_LEVEL = 29;
+
+// api/_src/lib/xp-server.ts
+async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
+  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  const ref = db2.ref(`economy/${uid}`);
+  const result = await ref.transaction((eco) => {
+    const e = eco || {};
+    const grants = e.xpGrants || {};
+    if (gained > 0 && grants[source]?.[refKey]) return e;
+    const prevLevel = levelForXp(Number(e.xp) || 0);
+    const newXp = (Number(e.xp) || 0) + gained;
+    const newLevel = levelForXp(newXp);
+    const levelRewards = [];
+    let cases = Number(e.cases) || 0;
+    let goldCases = Number(e.goldCases) || 0;
+    let tradingCases = Number(e.tradingCases) || 0;
+    const levelRewardMarkers = { ...grants.levelRewards || {} };
+    for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) {
+      if (levelRewardMarkers[L]) continue;
+      const bundle = rewardsForLevel(L);
+      if (!bundle) continue;
+      cases += bundle.inspire;
+      goldCases += bundle.gold;
+      tradingCases += bundle.trading;
+      levelRewardMarkers[L] = { at: now };
+      levelRewards.push({ level: L, ...bundle });
+    }
+    const nextGrants = { ...grants };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
+    return {
+      ...e,
+      coins: e.coins || 0,
+      cases,
+      goldCases,
+      tradingCases,
+      xp: newXp,
+      level: newLevel,
+      xpGrants: nextGrants,
+      updatedAt: now,
+      __xpGained: gained,
+      __levelUp: newLevel > prevLevel
+    };
+  });
+  if (!result?.committed) {
+    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
+  }
+  const raw = result.snapshot.val() || {};
+  const gainedActual = Number(raw.__xpGained) || 0;
+  const out = {
+    granted: gainedActual > 0,
+    gained: gainedActual,
+    xp: Number(raw.xp) || 0,
+    level: levelForXp(Number(raw.xp) || 0),
+    levelUp: raw.__levelUp === true,
+    levelRewards: [],
+    reason: gainedActual === 0 ? "already_granted" : void 0
+  };
+  if (out.granted && log) {
+    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
+    });
+  }
+  return out;
 }
 
 // shared/wallet.ts
@@ -568,56 +694,68 @@ function amountsMatchUsd(a, b, toleranceUsd = 0.01) {
 
 // api/_src/wallet/pay402-core.ts
 import crypto from "crypto";
+var PAY402_API_BASE = "https://api.402pay.co/api/v1";
 function readPay402Config(env = process.env) {
-  const apiKey = String(env.PAY402_API_KEY || "");
-  const apiUrl = String(env.PAY402_API_URL || "").replace(/\/+$/, "");
+  const apiKey = String(env.PAY402_SECRET_KEY || env.PAY402_API_KEY || "");
+  const apiUrl = String(env.PAY402_API_URL || PAY402_API_BASE).replace(/\/+$/, "");
   const webhookSecret = String(env.PAY402_WEBHOOK_SECRET || "");
-  if (!apiKey || !apiUrl || !webhookSecret) return null;
+  if (!apiKey || !webhookSecret) return null;
   return { apiKey, apiUrl, webhookSecret };
 }
-function verifyWebhookSignature(rawBody, signatureHeader, secret) {
-  if (!rawBody || !signatureHeader || !secret) return false;
-  const expected = crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  const provided = String(signatureHeader).toLowerCase();
-  for (const candidate of provided.split(",")) {
-    const hex = candidate.trim().replace(/^sha256=/, "");
-    if (!/^[a-f0-9]{64}$/.test(hex)) continue;
-    const a = Buffer.from(hex, "hex");
-    const b = Buffer.from(expected, "hex");
+function verifyWebhookSignature(rawBody, signatureHeader, secret, webhookId, webhookTimestamp) {
+  if (!rawBody || !signatureHeader || !secret || !webhookId || !webhookTimestamp) return false;
+  const signedContent = `${webhookId}.${webhookTimestamp}.${rawBody}`;
+  const expected = crypto.createHmac("sha256", secret).update(signedContent, "utf8").digest("base64");
+  const provided = String(signatureHeader);
+  for (const candidate of provided.split(/[,\s]+/)) {
+    const sig = candidate.trim().replace(/^v1,/, "");
+    if (!sig) continue;
+    const a = Buffer.from(sig, "utf8");
+    const b = Buffer.from(expected, "utf8");
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
   }
   return false;
 }
-var PAID_STATUSES = /* @__PURE__ */ new Set(["paid", "success", "succeeded", "completed", "confirmed", "settled"]);
-var FAILED_STATUSES = /* @__PURE__ */ new Set(["failed", "expired", "canceled", "cancelled", "rejected", "declined"]);
+var PAID_TYPES = /* @__PURE__ */ new Set(["payment.succeeded"]);
+var FAILED_TYPES = /* @__PURE__ */ new Set(["payment.canceled", "payment.cancelled", "payment.expired", "payment.failed"]);
 function normalizeWebhookEvent(body) {
   const b = body && typeof body === "object" ? body : {};
-  const data = b.data && typeof b.data === "object" ? b.data : b;
-  const statusRaw = String(b.status || b.event || data.status || "").toLowerCase().trim();
-  const statusLeaf = statusRaw.includes(".") ? statusRaw.split(".").pop() : statusRaw;
-  let status = "failed";
-  if (PAID_STATUSES.has(statusLeaf)) status = "paid";
-  else if (FAILED_STATUSES.has(statusLeaf)) status = "failed";
-  else if (["pending", "processing", "created", "waiting"].includes(statusLeaf)) status = "pending";
-  const reference = String(data.reference || data.orderReference || data.order_reference || b.reference || data.orderId || b.order_id || "");
-  const paymentId = String(data.paymentId || data.payment_id || data.transactionId || data.txId || data.id || "");
-  const amountRaw = data.amountUsd ?? data.amount_usd ?? data.amount ?? data.total;
-  const amountUsd = Number.isFinite(Number(amountRaw)) ? Number(amountRaw) : null;
-  return { status, reference, paymentId, amountUsd, raw: body };
+  const data = b.data && typeof b.data === "object" ? b.data : {};
+  const type = String(b.type || "").toLowerCase().trim();
+  let status = "pending";
+  if (PAID_TYPES.has(type)) status = "paid";
+  else if (FAILED_TYPES.has(type)) status = "failed";
+  const statusField = String(data.status || "").toLowerCase();
+  if (statusField === "succeeded") status = "paid";
+  else if (["canceled", "cancelled", "expired", "failed"].includes(statusField)) status = "failed";
+  const overpaidRaw = data.method?.overpaid_amount ?? data.overpaid_amount;
+  const overpaidNum = Number(overpaidRaw);
+  return {
+    status,
+    reference: String(data.reference || ""),
+    paymentId: String(data.id || ""),
+    amountUsd: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
+    currency: String(data.currency || "").toUpperCase() || null,
+    overpaidUsd: Number.isFinite(overpaidNum) && overpaidNum > 0 ? overpaidNum : null,
+    eventId: String(b.id || ""),
+    raw: body
+  };
 }
 function buildCheckoutRequest(cfg, args) {
+  const amount = (Math.round(args.amountUsd * 100) / 100).toFixed(2);
   return {
-    url: `${cfg.apiUrl}/checkout`,
+    url: `${cfg.apiUrl}/payments`,
     headers: {
       Authorization: `Bearer ${cfg.apiKey}`,
       "Content-Type": "application/json"
     },
     body: {
-      amount: Math.round(args.amountUsd * 100) / 100,
+      amount,
       currency: "USD",
-      reference: args.reference,
-      description: String(args.description).slice(0, 200),
-      redirectUrl: args.redirectUrl,
+      reference: String(args.reference).slice(0, 64),
+      description: String(args.description).slice(0, 300),
+      success_url: args.successUrl,
+      ...args.cancelUrl ? { cancel_url: args.cancelUrl } : {},
       metadata: args.metadata
     }
   };
@@ -625,10 +763,10 @@ function buildCheckoutRequest(cfg, args) {
 function parseCheckoutResponse(data) {
   const d = data && typeof data === "object" ? data : {};
   const inner = d.data && typeof d.data === "object" ? d.data : d;
-  const checkoutUrl = inner.checkoutUrl || inner.checkout_url || inner.url || inner.paymentUrl || inner.payment_url || null;
-  const paymentId = inner.paymentId || inner.payment_id || inner.id || inner.transactionId || null;
+  const url = inner.url || inner.checkoutUrl || inner.paymentUrl || null;
+  const paymentId = inner.id || inner.paymentId || null;
   return {
-    checkoutUrl: typeof checkoutUrl === "string" && /^https?:\/\//i.test(checkoutUrl) ? checkoutUrl : null,
+    checkoutUrl: typeof url === "string" && /^https:\/\//i.test(url) ? url : null,
     paymentId: paymentId == null ? null : String(paymentId)
   };
 }
@@ -671,37 +809,7 @@ var APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 async function resolveChallenge(body) {
   const typeId = String(body.challengeTypeId || "").trim();
   if (typeId) {
-    const types = await listChallengeTypes(false);
-    const type = types.find((t) => t.id === typeId);
-    if (!type || type.active === false) throw new HttpError(404, "CHALLENGE_NOT_FOUND", "This challenge is not available");
-    const rules = {
-      profitTargetPct: type.profitTargetPct,
-      dailyLossLimitPct: type.dailyLossLimitPct,
-      maxDrawdownPct: type.maxDrawdownPct,
-      minTradingDays: type.minTradingDays,
-      maxTradingDays: type.maxTradingDays,
-      maxLotsPerOrder: type.maxLotsPerOrder,
-      maxLotsTotal: type.maxLotsTotal,
-      maxOpenPositions: type.maxOpenPositions
-    };
-    const kindRaw = String(body.kind || "");
-    const kind = ["1step", "2step", "instant"].includes(kindRaw) ? kindRaw : "2step";
-    return {
-      label: type.name,
-      size: type.size,
-      leverage: type.leverage,
-      rules,
-      challengeTypeId: type.id,
-      challengeName: type.name,
-      priceSpec: {
-        size: type.size,
-        kind,
-        profitSplitPct: Number(body.profitSplitPct ?? 80),
-        maxDrawdownPct: Number(body.maxDrawdownPct ?? type.maxDrawdownPct ?? 10),
-        challengeTypePriceUsd: type.priceUsd ?? null,
-        burnAfterPayout: !!body.burnAfterPayout
-      }
-    };
+    throw new HttpError(403, "CUSTOM_ONLY", "Standard challenges are not purchasable \u2014 build your challenge in the Custom builder");
   }
   const spec = validatePropSpec(body);
   if (!spec.ok) throw new HttpError(400, spec.error, "Invalid challenge configuration");
@@ -782,6 +890,14 @@ async function createPropOrderWallet(uid, body) {
     size: challenge.size,
     burnAfterPayout: order.burnAfterPayout
   });
+  const purchaseXp = propXpForSize(challenge.size);
+  if (purchaseXp > 0) {
+    await grantXpOnce(rtdb(), uid, "prop_purchase", order.id, purchaseXp, Date.now(), (e) => logLedger(e)).catch(() => {
+    });
+  } else {
+    await logLedger({ type: "prop_xp_unlisted", uid, orderId: order.id, size: challenge.size }).catch(() => {
+    });
+  }
   return { ok: true, order, account, checkoutUrl: null };
 }
 async function createPropCheckout(uid, body) {
@@ -826,7 +942,8 @@ async function createPropCheckout(uid, body) {
     amountUsd: price.priceUsd,
     reference,
     description: `InspireTrade ${challenge.label} challenge`,
-    redirectUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
     metadata: { uid, paymentId }
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
@@ -890,7 +1007,8 @@ async function createDepositCheckout(uid, body) {
     amountUsd: amount,
     reference,
     description: "InspireTrade wallet deposit",
-    redirectUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
     metadata: { uid, paymentId }
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
@@ -919,12 +1037,21 @@ async function settle402Event(event) {
   }
   if (event.status !== "paid") return { ok: true, action: "ignored:pending" };
   const expected = Number(payment.amountUsd);
+  if (event.currency != null && event.currency !== "USD") {
+    await payRef.child("status").set("mismatch");
+    await payRef.child("webhookCurrency").set(event.currency);
+    await payRef.child("webhookAt").set(Date.now());
+    await setIndexStatus("mismatch", { webhookCurrency: event.currency });
+    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider: "402pay" });
+    return { ok: true, action: "currency-mismatch-parked" };
+  }
   if (event.amountUsd != null && !amountsMatchUsd(event.amountUsd, expected)) {
     await payRef.child("status").set("mismatch");
     await payRef.child("webhookAmountUsd").set(event.amountUsd);
     await payRef.child("webhookAt").set(Date.now());
+    if (event.overpaidUsd != null) await payRef.child("webhookOverpaidUsd").set(event.overpaidUsd);
     await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
-    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, provider: "402pay" });
+    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? void 0, provider: "402pay" });
     return { ok: true, action: "mismatch-parked" };
   }
   if (payment.kind === "deposit") {
@@ -959,6 +1086,14 @@ async function settle402Event(event) {
     }
     await setIndexStatus("paid", { accountId: account.id, providerPaymentId: event.paymentId || null });
     await logLedger({ type: "prop_order", uid: payment.uid, priceUsd: payment.amountUsd, payWith: "402pay", accountId: account.id, size: payment.size, burnAfterPayout: !!payment.burnAfterPayout });
+    const settleXp = propXpForSize(payment.size);
+    if (settleXp > 0) {
+      await grantXpOnce(db2, payment.uid, "prop_purchase", refRow.paymentId, settleXp, Date.now(), (e) => logLedger(e)).catch(() => {
+      });
+    } else {
+      await logLedger({ type: "prop_xp_unlisted", uid: payment.uid, paymentId: refRow.paymentId, size: payment.size }).catch(() => {
+      });
+    }
     return { ok: true, action: "prop-created" };
   }
   return { ok: true, action: "ignored:unknown-kind" };
@@ -1006,12 +1141,21 @@ async function handlePayWebhook(req, res) {
     const s = JSON.stringify(req.body);
     if (s && !candidates.includes(s)) candidates.push(s);
   }
-  const header = String(req.headers?.["x-402pay-signature"] || req.headers?.["x-signature"] || "");
-  const verified = candidates.some((c) => verifyWebhookSignature(c, header, cfg.webhookSecret));
+  const webhookId = String(req.headers?.["webhook-id"] || "");
+  const webhookTs = String(req.headers?.["webhook-timestamp"] || "");
+  const sigHeader = String(req.headers?.["webhook-signature"] || "");
+  const verified = candidates.some((c) => verifyWebhookSignature(c, sigHeader, cfg.webhookSecret, webhookId, webhookTs));
   if (!verified) {
     return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
   }
   const event = normalizeWebhookEvent(safeParse3(raw || JSON.stringify(req.body || {})));
+  if (event.eventId) {
+    const evRef = rtdb().ref(`payEvents/${event.eventId}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {
+    });
+  }
   const result = await settle402Event(event);
   return res.status(200).json({ ok: true, action: result.action });
 }

@@ -717,12 +717,17 @@ class QuotesProvider {
           return;
         }
         if (tf !== "1d") {
-          // bridging fill-forward is capped at 5 buckets for recorded data:
-          // beyond that the missing minutes stay an honest gap on the axis.
+          // bridging fill-forward cap for recorded data: beyond it the missing
+          // minutes stay an honest gap on the axis. P76 — raised 5 → 30: the
+          // 5-bucket cap made EVERY tick a rejection after a throttled
+          // background tab or device sleep, so recovery waited on the 30s
+          // resync and the tail sat minutes behind (the documented
+          // "~3-minute delay" recurrence). 30 buckets ≈ 30 minutes of
+          // catch-up while keeping multi-minute holes honest gaps.
           // PHASE 67 §6: the live bucket aligns to the PROVIDER stamp (gold-api
           // updatedAt) — a user clock minutes off can no longer misalign the
           // tail grid; no stamp → the local clock (unchanged behavior).
-          const merged = mergeSpotTail(bars, price, sec, 5, providerAt ? providerAt / 1000 : undefined);
+          const merged = mergeSpotTail(bars, price, sec, 30, providerAt ? providerAt / 1000 : undefined);
           if (merged) {
             this.history.set(key, merged);
             statsState.delaySec = getSpotState().providerDelaySec;

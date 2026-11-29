@@ -87,11 +87,12 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
   useEffect(() => {
     return bindTrimLoop(heroVideoRef.current, heroTrimStart, heroTrimEnd);
   }, [heroTrimStart, heroTrimEnd, videoSrc]);
-  // P74 — trader level badge math (snapshot carries the publish-time level)
+  // P76 — trader level badge math (snapshot carries the publish-time level);
+  // level 0 is a valid state now (0–99 XP) — no 1-floor clamp
   const lvl = profile.traderLevel ?? 0;
-  const lvlStyle = levelStyleFor(Math.max(1, lvl));
-  const lvlNeed = xpForNextLevel(Math.max(1, lvl)) || 1;
-  const lvlInto = Math.max(0, (profile.traderXp ?? 0) - totalXpForLevel(Math.max(1, lvl)));
+  const lvlStyle = levelStyleFor(lvl);
+  const lvlNeed = xpForNextLevel(lvl) || 1;
+  const lvlInto = Math.max(0, (profile.traderXp ?? 0) - totalXpForLevel(lvl));
 
   return (
     // P77 user request — the equipped frame wraps the WHOLE hero card in the

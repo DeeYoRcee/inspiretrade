@@ -1,8 +1,10 @@
 /**
- * P75 — 402pay thin adapter (fetch + firebase HttpError only). Fail-closed:
- * without PAY402_API_KEY / PAY402_API_URL / PAY402_WEBHOOK_SECRET every call
- * throws PAYMENT_UNAVAILABLE and the manual-request paths keep working.
- * All contract-specific shapes live in pay402-core.ts.
+ * P76 — 402pay thin adapter (fetch + firebase HttpError only), verified
+ * against the official docs: POST {api}/payments with a Bearer secret key,
+ * decimal-string amount, success_url redirect; settlement exclusively via the
+ * Standard-Webhooks signed webhook. Fail-closed: without PAY402_SECRET_KEY
+ * (or the P75 alias PAY402_API_KEY) + PAY402_WEBHOOK_SECRET every call throws
+ * PAYMENT_UNAVAILABLE and the manual-request paths keep working.
  */
 import { HttpError } from "../lib/firebase";
 import {
@@ -14,15 +16,18 @@ export function pay402Configured(): boolean {
 }
 
 /**
- * Create a hosted checkout for `amountUsd` with our unique `reference`.
+ * Create a 402pay payment for `amountUsd` with our unique `reference`.
  * Returns { checkoutUrl, providerPaymentId } — the CLIENT is never trusted:
- * settlement happens exclusively through the verified webhook.
+ * settlement happens exclusively through the verified webhook. 402pay's own
+ * reference idempotency additionally guarantees a retried create never makes
+ * a second live payment for the same reference.
  */
 export async function createCheckout(args: {
   amountUsd: number;
   reference: string;
   description: string;
-  redirectUrl: string;
+  successUrl: string;
+  cancelUrl?: string;
   metadata: Record<string, string>;
 }): Promise<{ checkoutUrl: string; providerPaymentId: string | null }> {
   const cfg = readPay402Config();

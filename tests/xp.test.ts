@@ -1,33 +1,46 @@
 /**
- * P74 — Trader Level & XP progression tests. Exercises the SHARED pure math
- * (shared/xp.ts) used by BOTH the client (progress display) and the rewards
- * dispatcher (server-authoritative level computation): spec anchor
- * thresholds, table inversion, band styles, gates and the reward roadmap.
- * Run: node --test tests/  (picked up by npm test)
+ * P76 — Trader Level & XP progression tests. Exercises the SHARED pure math
+ * (shared/xp.ts) used by BOTH the client (progress display) and the server
+ * dispatchers (server-authoritative grants). PHASE 76 semantics: the system
+ * STARTS at LEVEL 0 (0–99 XP stays L0, 100 XP becomes L1) and the spec
+ * anchors are preserved verbatim: L1=100, L2=220, L3=360, L9=1620,
+ * L26=13280, L29=17420. Run: node --test tests/
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_LEVEL, xpForNextLevel, totalXpForLevel, levelForXp, levelStyleFor,
   LEVEL_STYLES, PROP_REWARD_LEVEL, WEEKLY_PROP_LEVEL, XP_RULES,
-  LEVEL_REWARDS, levelRewardById,
+  LEVEL_REWARDS, levelRewardById, rewardsForLevel, REWARD_SCHEDULE_MAX_LEVEL,
+  LEVEL_TITLES, unlockedTitleForLevel, levelTitleById,
+  PROP_PURCHASE_XP, propXpForSize,
 } from "../shared/xp.ts";
 
-test("spec anchor thresholds are preserved exactly", () => {
-  // "Level N = X XP" = X lifetime XP at which level N completes (advance N → N+1)
-  assert.equal(xpForNextLevel(1), 100);
-  assert.equal(totalXpForLevel(3), 220);   // level 2 completes at 220
-  assert.equal(totalXpForLevel(4), 360);   // level 3 completes at 360
-  assert.equal(totalXpForLevel(10), 1620); // level 9 completes at 1620 → L10 (red)
-  assert.equal(totalXpForLevel(27), 13280); // level 26 completes at 13280
-  assert.equal(totalXpForLevel(30), 17420); // level 29 completes at 17420
-  // you start at level 1 with 0 XP
-  assert.equal(totalXpForLevel(1), 0);
+test("PHASE 76 spec anchor thresholds are preserved exactly (Level 0 base)", () => {
+  // cumulative XP at which each level is REACHED (verbatim anchors)
+  assert.equal(totalXpForLevel(1), 100);
+  assert.equal(totalXpForLevel(2), 220);
+  assert.equal(totalXpForLevel(3), 360);
+  assert.equal(totalXpForLevel(9), 1620);
+  assert.equal(totalXpForLevel(26), 13280);
+  assert.equal(totalXpForLevel(29), 17420);
+  // Level 0 starts at 0 XP; 0–99 XP stays Level 0
+  assert.equal(totalXpForLevel(0), 0);
+  assert.equal(xpForNextLevel(0), 100);
+});
+
+test("PHASE 76: a new user starts at Level 0 and 0 XP; 99 XP stays L0; 100 XP → L1", () => {
+  assert.equal(levelForXp(0), 0);
+  assert.equal(levelForXp(-5), 0);
+  assert.equal(levelForXp(99), 0);
+  assert.equal(levelForXp(100), 1);
+  assert.equal(levelForXp(219), 1);
+  assert.equal(levelForXp(220), 2);
 });
 
 test("cumulative table is strictly increasing across all 1000 levels", () => {
   let prev = 0;
-  for (let L = 2; L <= MAX_LEVEL; L++) {
+  for (let L = 1; L <= MAX_LEVEL; L++) {
     const c = totalXpForLevel(L);
     assert.ok(c > prev, `cumulative XP must increase at level ${L}`);
     prev = c;
@@ -35,56 +48,93 @@ test("cumulative table is strictly increasing across all 1000 levels", () => {
 });
 
 test("levelForXp inverts the threshold table exactly", () => {
-  assert.equal(levelForXp(0), 1);
-  assert.equal(levelForXp(-5), 1);
-  for (let L = 1; L <= MAX_LEVEL; L++) {
+  assert.equal(levelForXp(Number.MAX_SAFE_INTEGER), MAX_LEVEL);
+  for (let L = 0; L < MAX_LEVEL; L++) {
     const start = totalXpForLevel(L);
     assert.equal(levelForXp(start), L, `boundary start of level ${L}`);
-    if (L < MAX_LEVEL) {
-      assert.equal(levelForXp(start + xpForNextLevel(L) - 1), L, `last XP of level ${L}`);
-      assert.equal(levelForXp(start + xpForNextLevel(L)), L + 1, `first XP of level ${L + 1}`);
-    }
+    const next = xpForNextLevel(L);
+    assert.equal(levelForXp(start + next - 1), L, `last XP of level ${L}`);
+    assert.equal(levelForXp(start + next), L + 1, `first XP of level ${L + 1}`);
   }
-  assert.equal(levelForXp(Number.MAX_SAFE_INTEGER), MAX_LEVEL);
 });
 
-test("level styles: white 1-9, red from 10 (at the 1620 anchor), planned escalation", () => {
-  assert.equal(levelStyleFor(1).id, "white");
-  assert.equal(levelStyleFor(9).id, "white");
-  assert.equal(levelForXp(1619), 9);
-  assert.equal(levelForXp(1620), 10);
-  assert.equal(levelStyleFor(10).id, "red");
-  assert.equal(levelStyleFor(24).id, "red");
-  assert.equal(levelStyleFor(25).id, "amber");
+test("PHASE 76 level styles: Rookie band starts at L0; red from 9 (the 1620 anchor)", () => {
+  assert.equal(levelStyleFor(0).id, "white");
+  assert.equal(levelStyleFor(8).id, "white");
+  assert.equal(levelForXp(1619), 8);
+  assert.equal(levelForXp(1620), 9);
+  assert.equal(levelStyleFor(9).id, "red");
   const mins = LEVEL_STYLES.map((s) => s.minLevel);
   for (let i = 1; i < mins.length; i++) assert.ok(mins[i] > mins[i - 1], "bands must ascend");
-  assert.equal(LEVEL_STYLES[0].minLevel, 1);
+  assert.equal(LEVEL_STYLES[0].minLevel, 0);
 });
 
-test("reward gates and anti-farm rules", () => {
-  assert.equal(PROP_REWARD_LEVEL, 20);
-  assert.equal(WEEKLY_PROP_LEVEL, 100);
-  // daily caps must exist for every farmable activity
+test("PHASE 76 XP rules: exact amounts for every listed activity", () => {
+  assert.equal(XP_RULES.dailyClaim.xp, 10);
+  assert.equal(XP_RULES.caseOpen.inspire, 15);
+  assert.equal(XP_RULES.caseOpen.gold, 25);
+  assert.equal(XP_RULES.caseOpen.trading, 40);
+  assert.equal(XP_RULES.vipFirst.xp, 500);
+  assert.equal(XP_RULES.referral.xp, 20);
+  assert.deepEqual(PROP_PURCHASE_XP, { 5000: 30, 10000: 50, 25000: 80, 50000: 150, 100000: 250, 200000: 400 });
+  // prop XP helper: exact per size, 0 for unlisted sizes (never invented)
+  for (const [size, xp] of Object.entries(PROP_PURCHASE_XP)) {
+    assert.equal(propXpForSize(Number(size)), xp);
+  }
+  assert.equal(propXpForSize(7500), 0);
+  assert.equal(propXpForSize(0), 0);
+  // anti-farm caps must exist for farmable activities
   assert.ok(XP_RULES.journal.dailyCap > 0 && XP_RULES.replay.dailyCap > 0 && XP_RULES.backtest.dailyCap > 0);
-  // weekly bonus requires 5 distinct active days
   assert.equal(XP_RULES.weeklyBonus.minDays, 5);
 });
 
-test("reward roadmap integrity", () => {
-  const ids = LEVEL_REWARDS.map((r) => r.id);
-  assert.equal(new Set(ids).size, ids.length, "reward ids must be unique");
-  for (let i = 1; i < LEVEL_REWARDS.length; i++) {
-    assert.ok(LEVEL_REWARDS[i].level >= LEVEL_REWARDS[i - 1].level, "reward levels must ascend");
+test("PHASE 76 reward schedule is correct at EVERY level 1–29 and TBA beyond", () => {
+  const expect: Record<number, [number, number, number]> = {
+    1: [1, 0, 0], 2: [1, 0, 0], 3: [1, 0, 0], 4: [1, 0, 0],
+    5: [1, 1, 0], 6: [1, 1, 0], 7: [1, 1, 0], 8: [1, 1, 0], 9: [1, 1, 0],
+    10: [1, 1, 1], 11: [1, 1, 1], 12: [1, 1, 1], 13: [1, 1, 1], 14: [1, 1, 1],
+    15: [2, 1, 1], 16: [2, 1, 1], 17: [2, 1, 1], 18: [2, 1, 1], 19: [2, 1, 1],
+    20: [2, 2, 1], 21: [2, 2, 1], 22: [2, 2, 1], 23: [2, 2, 1], 24: [2, 2, 1],
+    25: [2, 2, 2], 26: [2, 2, 2], 27: [2, 2, 2], 28: [2, 2, 2], 29: [2, 2, 2],
+  };
+  for (let L = 1; L <= REWARD_SCHEDULE_MAX_LEVEL; L++) {
+    const b = rewardsForLevel(L);
+    assert.ok(b, `level ${L} must have a bundle`);
+    const [i, g, t] = expect[L];
+    assert.deepEqual(b, { inspire: i, gold: g, trading: t }, `level ${L} bundle`);
   }
-  // prop gates match the documented roadmap
+  // future levels: defined but TBA — never invented
+  assert.equal(rewardsForLevel(30), null);
+  assert.equal(rewardsForLevel(100), null);
+});
+
+test("PHASE 76 prop reward gates + no auto payout + badges removed", () => {
+  assert.equal(PROP_REWARD_LEVEL, 20);
+  assert.equal(WEEKLY_PROP_LEVEL, 100);
   const prop5k = levelRewardById("prop5000");
   const weekly = levelRewardById("prop_weekly");
   assert.equal(prop5k?.level, PROP_REWARD_LEVEL);
   assert.equal(weekly?.level, WEEKLY_PROP_LEVEL);
-  // prop rewards NEVER auto-grant — they need owner review
-  assert.equal(prop5k?.autoGrant, false);
-  assert.equal(weekly?.autoGrant, false);
+  // the reward roadmap carries ONLY request-based rewards now
   for (const r of LEVEL_REWARDS) {
-    if (r.kind === "badge") assert.equal(r.autoGrant, true, "badges are cosmetic and auto-granted");
+    assert.notEqual(r.kind, "badge");
+    assert.equal((r as any).autoGrant, undefined, "auto-grant flag removed with the badge system");
   }
+});
+
+test("PHASE 76 titles unlock at levels 10, 20 and 30 with server frames", () => {
+  assert.deepEqual(LEVEL_TITLES.map((t) => [t.level, t.name, t.frame]), [
+    [10, "Rookie", "rookie"],
+    [20, "Contender", "contender"],
+    [30, "Apex", "apex"],
+  ]);
+  assert.equal(unlockedTitleForLevel(9), null);
+  assert.equal(unlockedTitleForLevel(10)?.id, "rookie");
+  assert.equal(unlockedTitleForLevel(19)?.id, "rookie");
+  assert.equal(unlockedTitleForLevel(20)?.id, "contender");
+  assert.equal(unlockedTitleForLevel(29)?.id, "contender");
+  assert.equal(unlockedTitleForLevel(30)?.id, "apex");
+  assert.equal(unlockedTitleForLevel(1000)?.id, "apex");
+  assert.equal(levelTitleById("rookie")?.level, 10);
+  assert.equal(levelTitleById("nope"), undefined);
 });

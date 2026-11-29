@@ -8,6 +8,8 @@
 import crypto from "crypto";
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { CASES, type CaseType } from "../lib/fragments";
+import { grantXpOnce } from "../lib/xp-server";
+import { propXpForSize } from "../../../shared/xp";
 
 function makeReference(prefix: string): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -70,6 +72,15 @@ export default handle(async (req, res) => {
   await claimRef.set(claim);
 
   await logLedger({ type: "combine", uid: user.uid, claimId: claimRef.key, reference, set });
+
+  // P76 — assembling a prop account from 9 fragments awards the SAME XP as a
+  // direct purchase of that size (once, audited; unlisted sizes grant 0).
+  const fragXp = propXpForSize(claim.accountSize);
+  if (fragXp > 0) {
+    await grantXpOnce(db, user.uid, "fragment_assembly", claimRef.key as string, fragXp, now, (e) => logLedger(e as any)).catch(() => {});
+  } else {
+    await logLedger({ type: "prop_xp_unlisted", uid: user.uid, claimId: claimRef.key, size: claim.accountSize }).catch(() => {});
+  }
 
   res.status(200).json({ ok: true, claim });
 });

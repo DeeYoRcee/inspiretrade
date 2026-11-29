@@ -23,7 +23,7 @@ import withdraw from "./withdraw";
 import deposit from "./deposit";
 import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event } from "./orders";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent } from "./pay402-core";
-import { requireUser, assertPost } from "../lib/firebase";
+import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
 function safeParse(raw: string): any {
   try {
@@ -72,12 +72,23 @@ async function handlePayWebhook(req: any, res: any) {
     const s = JSON.stringify(req.body);
     if (s && !candidates.includes(s)) candidates.push(s);
   }
-  const header = String(req.headers?.["x-402pay-signature"] || req.headers?.["x-signature"] || "");
-  const verified = candidates.some((c) => verifyWebhookSignature(c, header, cfg.webhookSecret));
+  // Standard Webhooks headers (the documented 402pay scheme)
+  const webhookId = String(req.headers?.["webhook-id"] || "");
+  const webhookTs = String(req.headers?.["webhook-timestamp"] || "");
+  const sigHeader = String(req.headers?.["webhook-signature"] || "");
+  const verified = candidates.some((c) => verifyWebhookSignature(c, sigHeader, cfg.webhookSecret, webhookId, webhookTs));
   if (!verified) {
     return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
   }
   const event = normalizeWebhookEvent(safeParse(raw || JSON.stringify(req.body || {})));
+  // P76 — event-id dedupe (deliveries retry ~28h). Settlement itself is
+  // already idempotent by the payment status; this marker avoids rework.
+  if (event.eventId) {
+    const evRef = rtdb().ref(`payEvents/${event.eventId}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {});
+  }
   const result = await settle402Event(event);
   return res.status(200).json({ ok: true, action: result.action });
 }

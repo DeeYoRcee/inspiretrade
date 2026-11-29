@@ -8,6 +8,7 @@
  */
 import crypto from "crypto";
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementCounter } from "../lib/firebase";
+import { grantXpOnce, caseXpForType } from "../lib/xp-server";
 import { CASES, TOTAL_DROP_WEIGHT, TOTAL_DROP_WEIGHT_GOLD, BLACK_DROP_PERCENT, expandCasePool, type FragmentDef } from "../lib/fragments";
 
 export function rollFragment(list: FragmentDef[], totalWeight: number) {
@@ -117,6 +118,9 @@ export default handle(async (req, res) => {
     };
     await claimRef.set(claim);
     await logLedger({ type: "case_open_black", uid: user.uid, caseType, caseName, claimId: claimRef.key, accountSize: blackDef.accountSize });
+    // P76 — a black drop is a successful opening: it grants the case XP too
+    // (idempotent via the same key as the open itself)
+    await grantXpOnce(db, user.uid, "case", `open:${idemKey || `blk${claimRef.key}`}`, caseXpForType(caseType), now, (e) => logLedger(e as any));
     const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
     if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
     return res.status(200).json(blackPayload);
@@ -132,9 +136,18 @@ export default handle(async (req, res) => {
 
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
 
+  // P76 — successful opening grants XP (+15 Inspire / +25 Gold / +40 Trading);
+  // the grant rides the SAME idempotency key as the open (replays never award
+  // twice; a failed/consumed open never awards anything).
+  const xpGrant = await grantXpOnce(
+    db, user.uid, "case",
+    `open:${idemKey || `${caseType}:${now}:${crypto.randomBytes(4).toString("hex")}`}`,
+    caseXpForType(caseType), now, (e) => logLedger(e as any),
+  );
+
   // P75 — `remaining` lets the client keep its counter exact without a
   // refetch; the whole payload is replayed verbatim on an idempotent retry.
-  const payload = { ok: true, caseType, caseName, fragment, remaining: after };
+  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant.gained, level: xpGrant.level, levelUp: xpGrant.levelUp } };
   if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
   res.status(200).json(payload);
 });

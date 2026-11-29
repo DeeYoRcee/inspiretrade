@@ -118,6 +118,152 @@ async function logLedger(entry) {
   }
 }
 
+// shared/xp.ts
+var MAX_LEVEL = 1e3;
+var STEP_CAP = 5e4;
+var ANCHOR_CUM = {
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
+};
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+var CUM_TABLE = buildCumTable();
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+var XP_RULES = {
+  journal: { xp: 15, dailyCap: 10 },
+  // per journal entry (trade documented)
+  replay: { xp: 20, dailyCap: 5 },
+  // per finished replay session
+  backtest: { xp: 20, dailyCap: 5 },
+  // per saved backtest
+  dailyClaim: { xp: 10 },
+  // daily login claim — +10 XP once per calendar day
+  caseOpen: { inspire: 15, gold: 25, trading: 40 },
+  // per successful case opening
+  vipFirst: { xp: 500 },
+  // FIRST successful VIP purchase in the lifetime
+  referral: { xp: 20 },
+  // per valid completed referral (once per referred user)
+  weeklyBonus: { xp: 100, minDays: 5 }
+  // ≥5 distinct days with journal XP this week
+};
+function rewardsForLevel(level) {
+  const l = Math.floor(Number(level) || 0);
+  if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
+  if (l >= 5 && l <= 9) return { inspire: 1, gold: 1, trading: 0 };
+  if (l >= 10 && l <= 14) return { inspire: 1, gold: 1, trading: 1 };
+  if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
+  if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
+  if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  return null;
+}
+var REWARD_SCHEDULE_MAX_LEVEL = 29;
+
+// api/_src/lib/xp-server.ts
+function caseXpForType(caseType) {
+  const table = XP_RULES.caseOpen;
+  const xp = table[caseType];
+  return Number.isFinite(xp) ? xp : 0;
+}
+async function grantXpOnce(db, uid, source, refKey, xp, now, log) {
+  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  const ref = db.ref(`economy/${uid}`);
+  const result = await ref.transaction((eco) => {
+    const e = eco || {};
+    const grants = e.xpGrants || {};
+    if (gained > 0 && grants[source]?.[refKey]) return e;
+    const prevLevel = levelForXp(Number(e.xp) || 0);
+    const newXp = (Number(e.xp) || 0) + gained;
+    const newLevel = levelForXp(newXp);
+    const levelRewards = [];
+    let cases = Number(e.cases) || 0;
+    let goldCases = Number(e.goldCases) || 0;
+    let tradingCases = Number(e.tradingCases) || 0;
+    const levelRewardMarkers = { ...grants.levelRewards || {} };
+    for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) {
+      if (levelRewardMarkers[L]) continue;
+      const bundle = rewardsForLevel(L);
+      if (!bundle) continue;
+      cases += bundle.inspire;
+      goldCases += bundle.gold;
+      tradingCases += bundle.trading;
+      levelRewardMarkers[L] = { at: now };
+      levelRewards.push({ level: L, ...bundle });
+    }
+    const nextGrants = { ...grants };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
+    return {
+      ...e,
+      coins: e.coins || 0,
+      cases,
+      goldCases,
+      tradingCases,
+      xp: newXp,
+      level: newLevel,
+      xpGrants: nextGrants,
+      updatedAt: now,
+      __xpGained: gained,
+      __levelUp: newLevel > prevLevel
+    };
+  });
+  if (!result?.committed) {
+    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
+  }
+  const raw = result.snapshot.val() || {};
+  const gainedActual = Number(raw.__xpGained) || 0;
+  const out = {
+    granted: gainedActual > 0,
+    gained: gainedActual,
+    xp: Number(raw.xp) || 0,
+    level: levelForXp(Number(raw.xp) || 0),
+    levelUp: raw.__levelUp === true,
+    levelRewards: [],
+    reason: gainedActual === 0 ? "already_granted" : void 0
+  };
+  if (out.granted && log) {
+    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
+    });
+  }
+  return out;
+}
+
 // shared/fragments.ts
 var FRAGMENTS = [
   { id: "discipline", name: "5k$ 1", icon: "ShieldCheck", rarity: "common", dropPercent: 35 },
@@ -265,6 +411,7 @@ var open_default = handle(async (req, res) => {
     };
     await claimRef.set(claim);
     await logLedger({ type: "case_open_black", uid: user.uid, caseType, caseName, claimId: claimRef.key, accountSize: blackDef.accountSize });
+    await grantXpOnce(db, user.uid, "case", `open:${idemKey || `blk${claimRef.key}`}`, caseXpForType(caseType), now, (e) => logLedger(e));
     const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
     if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
     return res.status(200).json(blackPayload);
@@ -274,7 +421,16 @@ var open_default = handle(async (req, res) => {
   await db.ref(`inventory/${user.uid}/${fragment.id}/count`).transaction((current) => (current || 0) + 1);
   await db.ref(`inventory/${user.uid}/${fragment.id}/updatedAt`).set(now);
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
-  const payload = { ok: true, caseType, caseName, fragment, remaining: after };
+  const xpGrant = await grantXpOnce(
+    db,
+    user.uid,
+    "case",
+    `open:${idemKey || `${caseType}:${now}:${crypto.randomBytes(4).toString("hex")}`}`,
+    caseXpForType(caseType),
+    now,
+    (e) => logLedger(e)
+  );
+  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant.gained, level: xpGrant.level, levelUp: xpGrant.levelUp } };
   if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
   res.status(200).json(payload);
 });

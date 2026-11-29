@@ -491,8 +491,21 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
 
         {tab === "marketplace" && (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {types.map((item) => <TypeCard key={item.id} item={item} onDetails={() => navigate(`/prop-firm/${item.id}`)} onBuy={isDemo || item.demo ? undefined : () => setPurchaseItem(item)} />)}
-            {types.length === 0 && <div className="rounded-xl border border-border/60 p-8 text-center text-sm text-muted-foreground sm:col-span-2 lg:grid-cols-3">No challenges match.</div>}
+            {/* P76 — Custom-only purchasing: standard challenge purchase cards
+                are REMOVED from the UI (the server also rejects template
+                orders). Existing purchased accounts keep their rules/history. */}
+            <button
+              type="button"
+              onClick={() => setTab("custom")}
+              className="col-span-full flex flex-col items-start gap-2 rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-transparent p-5 text-left transition-colors hover:border-emerald-400/60"
+            >
+              <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">P76 · Custom-only</span>
+              <span className="text-lg font-bold tracking-tight">Build your Custom Challenge</span>
+              <span className="text-sm text-muted-foreground">
+                Standard 1-Step / 2-Step / Instant purchase options are retired. Choose size, format, drawdown and profit split in the builder — pay with the wallet balance or by card.
+              </span>
+              <span className="text-xs font-semibold text-emerald-300">Open the Custom builder →</span>
+            </button>
           </div>
         )}
 

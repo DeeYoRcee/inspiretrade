@@ -1,30 +1,23 @@
 /**
  * InspireTrade Trader Level & XP progression — single source of truth.
- * Imported by the client (display) AND by the api/_src rewards dispatcher
+ * Imported by the client (display) AND by the api/_src dispatchers
  * (server-authoritative grants). No dependencies — safe to bundle anywhere.
  *
- * Progression design (P74 — anchor thresholds preserved verbatim from the
- * product spec; user XP data is untouched, only the curve is corrected):
- *   "Level N = X XP" means X lifetime XP are required to COMPLETE level N
- *   and advance to N+1. New traders start at level 1 with 0 XP.
- *
- *   Preserved spec anchors (cumulative XP at which each level completes):
+ * PHASE 76 progression design (user decision):
+ *   A brand-new user starts at LEVEL 0 with 0 XP. 0–99 XP stays Level 0;
+ *   at 100 XP the user becomes Level 1. The spec anchors are preserved
+ *   verbatim as cumulative-XP thresholds:
  *     L1 = 100, L2 = 220, L3 = 360, L9 = 1620, L26 = 13280, L29 = 17420.
- *   → you become Level 2 at 100 XP, Level 3 at 220, Level 4 at 360, and
- *     Level 10 (the first RED style) exactly at the 1620 anchor.
+ *   (The Phase 74 table indexed these one level higher; Phase 76 shifts the
+ *   index so level numbering matches the spec exactly — existing XP balances
+ *   are untouched, only the level labels move by one.)
  *
- *   Levels 1–9 complete on the spec-implied quadratic
- *     CUM(L) = 10·(L-1)·(L+8)  →  100, 220, 360, 520, 700, 900, 1120, 1360, 1620
- *   (per-level steps 100, 120, 140, …, 260). Between the later anchors the
+ *   Levels 1–9 complete on the quadratic CUM(L) = 10·L·(L+9)
+ *     → 100, 220, 360, 520, 700, 900, 1120, 1360, 1620
+ *   (per-level steps 100, 120, 140, …, 280). Between the later anchors the
  *   cumulative curve is a quadratic through the anchors with CONTINUOUS
- *   steps, so progression never jumps; beyond L30 the per-level step keeps
- *   growing at the L27→L30 rate, saturating at STEP_CAP to keep level 1000
- *   a long-horizon goal rather than a farm target.
- *
- * Planned reward eligibility (displayed as unlocks; no automatic payouts —
- * prop rewards require an owner review before anything is delivered):
- *   level 20  → $5,000 prop challenge reward eligibility
- *   level 100 → weekly free prop challenge rewards eligibility
+ *   steps; beyond L29 the per-level step keeps growing at the L26→L29 rate,
+ *   saturating at STEP_CAP to keep level 1000 a long-horizon goal.
  */
 
 export const MAX_LEVEL = 1000;
@@ -32,60 +25,63 @@ export const MAX_LEVEL = 1000;
 /** XP step saturation — keeps L1000 a long-horizon goal (~tens of millions). */
 const STEP_CAP = 50_000;
 
-/** Spec anchors: cumulative XP at which each level completes (verbatim). */
+/** Spec anchors: cumulative XP at which each level is REACHED (verbatim). */
 const ANCHOR_CUM: Record<number, number> = {
-  2: 100, 3: 220, 4: 360, 10: 1620, 27: 13280, 30: 17420,
+  1: 100, 2: 220, 3: 360, 9: 1620, 26: 13280, 29: 17420,
 };
 
-/** One-time build of the cumulative-XP table (index = level; index 1 = 0). */
+/**
+ * One-time build of the cumulative-XP table (index = level; index 0 = 0 XP).
+ * L1..9: the spec-implied quadratic 10·L·(L+9) — reproduces 100/220/360/…/1620.
+ */
 function buildCumTable(): number[] {
   const cum = new Array<number>(MAX_LEVEL + 1).fill(0);
-  // L1..10: the spec-implied quadratic — reproduces 100/220/360/…/1620 exactly
-  for (let L = 2; L <= 10; L++) cum[L] = 10 * (L - 1) * (L + 8);
-  // L11..26: quadratic through CUM(10)=1620 with the step CONTINUING at 260
-  const aA = (ANCHOR_CUM[27] - ANCHOR_CUM[10] - 260 * 17) / (17 * 17);
-  for (let L = 11; L <= 26; L++) {
-    const d = L - 10;
-    cum[L] = Math.round(ANCHOR_CUM[10] + 260 * d + aA * d * d);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9]; // exact anchor
+  // L10..26: quadratic through CUM(9)=1620 with the step CONTINUING at 280
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
   }
-  cum[27] = ANCHOR_CUM[27]; // exact anchor
-  // L28..29: quadratic with the step continuing from the L26→27 advance
-  const s26 = ANCHOR_CUM[27] - cum[26];
-  const aB = (ANCHOR_CUM[30] - ANCHOR_CUM[27] - 3 * s26) / (1 + 2 + 3);
-  for (let L = 28; L <= 29; L++) {
-    const d = L - 27;
-    cum[L] = Math.round(ANCHOR_CUM[27] + s26 * d + aB * d * d);
+  cum[26] = ANCHOR_CUM[26]; // exact anchor
+  // L27..29: quadratic with the step continuing from the L25→26 advance
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
   }
-  cum[30] = ANCHOR_CUM[30]; // exact anchor
-  // L31..1000: the per-level step keeps growing at the L27→L30 rate (2·aB),
+  cum[29] = ANCHOR_CUM[29]; // exact anchor
+  // L30..1000: the per-level step keeps growing at the L26→L29 rate (2·aB),
   // saturating at STEP_CAP
-  let s = cum[30] - cum[29];
-  for (let L = 31; L <= MAX_LEVEL; L++) {
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
     s = Math.min(STEP_CAP, s + 2 * aB);
     cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
   }
   return cum;
 }
 
-/** Cumulative XP required to REACH level L (CUM[1] = 0 — everyone starts at level 1). */
+/** Cumulative XP required to REACH level L (CUM[0] = 0 — everyone starts at level 0). */
 const CUM_TABLE = buildCumTable();
 
-/** XP required to advance FROM level `level` TO level+1 (level 1..MAX_LEVEL-1). */
+/** XP required to advance FROM level `level` TO level+1 (level 0..MAX_LEVEL-1). */
 export function xpForNextLevel(level: number): number {
-  const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   return l >= MAX_LEVEL ? 0 : CUM_TABLE[l + 1] - CUM_TABLE[l];
 }
 
-/** Cumulative XP needed to REACH `level` from the start (levelForXp(0) === 1). */
+/** Cumulative XP needed to REACH `level` from the start (levelForXp(0) === 0). */
 export function totalXpForLevel(level: number): number {
-  const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   return CUM_TABLE[l];
 }
 
-/** Authoritative level for a lifetime XP total. */
+/** Authoritative level for a lifetime XP total (0 XP → level 0). */
 export function levelForXp(xp: number): number {
   const x = Math.max(0, Math.floor(xp));
-  let lo = 1;
+  let lo = 0;
   let hi = MAX_LEVEL;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi + 1) / 2);
@@ -96,8 +92,8 @@ export function levelForXp(xp: number): number {
 }
 
 /**
- * Visual progression bands. Levels 1–9 use the white/basic style; level 10
- * introduces the red style (exactly at the spec's 1620 XP anchor); higher
+ * Visual progression bands. Level 0 uses the white/basic Rookie style; level
+ * 9 introduces the red style (exactly at the spec's 1620 XP anchor); higher
  * tiers keep the planned escalation.
  */
 export interface LevelStyle {
@@ -109,16 +105,16 @@ export interface LevelStyle {
 }
 
 export const LEVEL_STYLES: LevelStyle[] = [
-  { id: "white", name: "Rookie", color: "#e2e8f0", minLevel: 1 },
-  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 10 },
-  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 25 },
+  { id: "white", name: "Rookie", color: "#e2e8f0", minLevel: 0 },
+  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 9 },
+  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24 },
   { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
   { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100 },
   { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500 },
 ];
 
 export function levelStyleFor(level: number): LevelStyle {
-  const l = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   let style = LEVEL_STYLES[0];
   for (const s of LEVEL_STYLES) if (l >= s.minLevel) style = s;
   return style;
@@ -129,24 +125,81 @@ export const PROP_REWARD_LEVEL = 20; // $5,000 prop account reward eligibility
 export const WEEKLY_PROP_LEVEL = 100; // weekly free prop rewards eligibility
 
 /**
- * Server-side XP rules (enforced in api/_src/rewards — clients cannot write
- * XP: `economy` is server-only in database.rules.json). Daily caps prevent
- * farming; per-activity reference ids prevent duplicate claims. Journal XP
- * rewards DOCUMENTING trades, never trade volume — no overtrading incentive.
+ * PHASE 76 — server-side XP rules (enforced in api/_src — clients cannot
+ * write XP: `economy` is server-only in database.rules.json). Per-activity
+ * reference ids prevent duplicate grants; retries are idempotent.
  */
 export const XP_RULES = {
   journal: { xp: 15, dailyCap: 10 }, // per journal entry (trade documented)
   replay: { xp: 20, dailyCap: 5 }, // per finished replay session
   backtest: { xp: 20, dailyCap: 5 }, // per saved backtest
-  dailyClaim: { xp: 25 }, // granted with the daily reward claim (idempotent per day)
+  dailyClaim: { xp: 10 }, // daily login claim — +10 XP once per calendar day
+  caseOpen: { inspire: 15, gold: 25, trading: 40 }, // per successful case opening
+  vipFirst: { xp: 500 }, // FIRST successful VIP purchase in the lifetime
+  referral: { xp: 20 }, // per valid completed referral (once per referred user)
   weeklyBonus: { xp: 100, minDays: 5 }, // ≥5 distinct days with journal XP this week
 } as const;
 
-export type XpSource = "journal" | "replay" | "backtest" | "daily" | "weekly";
+/** Prop-purchase XP by standard account size (P76 table; all challenge types). */
+export const PROP_PURCHASE_XP: Record<number, number> = {
+  5000: 30,
+  10000: 50,
+  25000: 80,
+  50000: 150,
+  100000: 250,
+  200000: 400,
+};
+
+/**
+ * XP for a prop account size. Sizes outside the table get 0 — the amount is
+ * never invented; the grant is audited with source "prop_xp_unlisted" so the
+ * owner can define it later (documented safe fallback requiring approval).
+ */
+export function propXpForSize(size: number): number {
+  const xp = PROP_PURCHASE_XP[Math.round(Number(size) || 0)];
+  return Number.isFinite(xp) ? xp : 0;
+}
+
+export type XpSource =
+  | "journal"
+  | "replay"
+  | "backtest"
+  | "daily"
+  | "weekly"
+  | "case"
+  | "vip_first"
+  | "referral"
+  | "prop_purchase"
+  | "fragment_assembly";
 
 // ---------------------------------------------------------------------------
-// Level rewards roadmap (P74)
+// Level reward schedule (PHASE 76 — every level 1..29 grants cases once)
 // ---------------------------------------------------------------------------
+
+export interface LevelRewardBuckets {
+  inspire: number;
+  gold: number;
+  trading: number;
+}
+
+/**
+ * Reward for EACH level in the range, granted ONCE when that level is
+ * reached (server-authoritative, idempotent per level). Levels beyond 29
+ * return null — future schedules are announced by the owner, never invented.
+ */
+export function rewardsForLevel(level: number): LevelRewardBuckets | null {
+  const l = Math.floor(Number(level) || 0);
+  if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
+  if (l >= 5 && l <= 9) return { inspire: 1, gold: 1, trading: 0 };
+  if (l >= 10 && l <= 14) return { inspire: 1, gold: 1, trading: 1 };
+  if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
+  if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
+  if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  return null;
+}
+
+/** Highest level with a defined case reward (the scrollable list's end). */
+export const REWARD_SCHEDULE_MAX_LEVEL = 29;
 
 export type RewardStatus =
   | "locked" // level below the requirement
@@ -159,35 +212,57 @@ export type RewardStatus =
 export interface LevelRewardDef {
   id: string;
   level: number;
-  kind: "badge" | "prop_eligibility" | "weekly_prop_eligibility";
+  kind: "prop_eligibility" | "weekly_prop_eligibility";
   /** i18n key of the human-readable label */
   labelKey: string;
-  /** cosmetic badges are granted automatically on level-up; prop rewards need owner review */
-  autoGrant: boolean;
 }
 
 /**
- * The reward roadmap. Cosmetic badges are auto-granted by the server inside
- * the XP transaction. Prop rewards NEVER pay out automatically — the user
- * REQUESTS them once eligible, the request lands in `rewardRequests/{id}`
- * (audit trail) with status "pending_review", and only the owner's admin
- * review moves it to approved/rejected/delivered.
+ * Request-based rewards (PHASE 76 — the old cosmetic badges are REMOVED from
+ * the UI; case rewards are auto-granted per the schedule above). Prop rewards
+ * NEVER pay out automatically — the user REQUESTS them once eligible, the
+ * request lands in `rewardRequests/{id}` (audit trail) with status
+ * "pending_review", and only the owner's admin review moves it forward.
  */
 export const LEVEL_REWARDS: LevelRewardDef[] = [
-  { id: "badge_rookie", level: 3, kind: "badge", labelKey: "rewardBadgeRookie", autoGrant: true },
-  { id: "badge_consistent", level: 7, kind: "badge", labelKey: "rewardBadgeConsistent", autoGrant: true },
-  { id: "prop5000", level: 20, kind: "prop_eligibility", labelKey: "rewardProp5000", autoGrant: false },
-  { id: "badge_veteran", level: 40, kind: "badge", labelKey: "rewardBadgeVeteran", autoGrant: true },
-  { id: "badge_elite", level: 75, kind: "badge", labelKey: "rewardBadgeElite", autoGrant: true },
-  { id: "prop_weekly", level: 100, kind: "weekly_prop_eligibility", labelKey: "rewardPropWeekly", autoGrant: false },
+  { id: "prop5000", level: 20, kind: "prop_eligibility", labelKey: "rewardProp5000" },
+  { id: "prop_weekly", level: 100, kind: "weekly_prop_eligibility", labelKey: "rewardPropWeekly" },
 ];
 
-/** Badge-type rewards (auto-granted, cosmetic). */
-export const BADGE_REWARDS = LEVEL_REWARDS.filter((r) => r.kind === "badge");
-
 /** Prop-type rewards (request → owner review → delivered). */
-export const PROP_REWARDS = LEVEL_REWARDS.filter((r) => r.kind !== "badge");
+export const PROP_REWARDS = LEVEL_REWARDS;
 
 export function levelRewardById(id: string): LevelRewardDef | undefined {
   return LEVEL_REWARDS.find((r) => r.id === id);
+}
+
+// ---------------------------------------------------------------------------
+// Level titles + frames (PHASE 76 — replaces the badge system)
+// ---------------------------------------------------------------------------
+
+export interface LevelTitleDef {
+  id: string;
+  level: number;
+  /** display name shown in the Titles section and on profiles */
+  name: string;
+  /** frame id equipped together with the title (ProfileFrame variant) */
+  frame: string;
+}
+
+/** The three initial title milestones — one progression family. */
+export const LEVEL_TITLES: LevelTitleDef[] = [
+  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
+  { id: "contender", level: 20, name: "Contender", frame: "contender" },
+  { id: "apex", level: 30, name: "Apex", frame: "apex" },
+];
+
+export function levelTitleById(id: string): LevelTitleDef | undefined {
+  return LEVEL_TITLES.find((t) => t.id === id);
+}
+
+/** The highest title the given level has unlocked (null below level 10). */
+export function unlockedTitleForLevel(level: number): LevelTitleDef | null {
+  let found: LevelTitleDef | null = null;
+  for (const t of LEVEL_TITLES) if (level >= t.level) found = t;
+  return found;
 }
