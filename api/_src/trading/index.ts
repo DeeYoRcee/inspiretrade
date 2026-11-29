@@ -120,12 +120,14 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
   },
   async create(_req, res, user, body) {
     rlGuard(user, "create");
-    // P38 — challenge purchases are temporarily switched off (pre-launch).
-    // Only CHALLENGE creation is blocked: DEMO onboarding (rules === null)
-    // keeps working, and admin-gifted challenges call store.createAccount
-    // directly (propAdmin) so they are unaffected.
-    if (!CHALLENGES_ENABLED && body.rules != null) {
-      throw new HttpError(503, "CHALLENGES_DISABLED", "Challenge purchases are temporarily unavailable — they will open at launch.");
+    // P75 — challenge purchases run through the PAID-ORDER flow
+    // (/api/wallet?action=order-prop with wallet balance, or order-checkout +
+    // webhook settlement). The free creation path is closed for CHALLENGE
+    // accounts: DEMO onboarding (rules === null) keeps working, and
+    // admin-gifted challenges + order settlement call store.createAccount
+    // directly so they are unaffected.
+    if (body.rules != null) {
+      throw new HttpError(403, "CHALLENGE_ORDER_REQUIRED", "Challenges are purchased — open the Prop Firm page or Wallet to buy one.");
     }
     json(res, 200, { account: await store.createAccount(user.uid, body.label, body.startingBalance, {
       leverage: body.leverage != null ? Number(body.leverage) : null,
@@ -224,6 +226,7 @@ const ADMIN_MIN_ACTION: Record<string, string> = {
   "admin-challenge-types": "settings.read",
   "admin-challenge-type-save": "challenge.write",
   "admin-challenge-type-delete": "challenge.write",
+  "admin-payout-settled": "challenge.write",
   "admin-accounts": "analytics.read",
   "admin-account-detail": "users.read",
   "admin-assign": "account.assign",
@@ -255,6 +258,9 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
   },
   async "admin-assign"(_req, res, admin, body) {
     json(res, 200, await propAdmin.assignChallengeAccount(admin, body));
+  },
+  async "admin-payout-settled"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutSettle(admin, body));
   },
   async "admin-account-action"(_req, res, admin, body) {
     json(res, 200, await propAdmin.setAccountState(admin, body));

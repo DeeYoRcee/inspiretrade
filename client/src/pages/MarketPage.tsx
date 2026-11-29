@@ -17,7 +17,7 @@ import { useIsAdmin } from "@/hooks/use-admin";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
 import { ALL_FRAGMENTS, getFragment, CASES, MARKET_FEE_PERCENT, MIN_LISTING_PRICE, MAX_LISTING_PRICE, sellerReceives, type FragmentDef } from "@shared/fragments";
 import { cn } from "@/lib/utils";
-import { formatINSP } from "@/lib/number-format";
+import { formatUsdAmount } from "@shared/wallet";
 
 export default function MarketPage() {
   const { t } = useLanguage();
@@ -140,7 +140,7 @@ export default function MarketPage() {
 
   const myListings = (listings || []).filter((listing) => listing.isOwn && listing.kind !== "username");
 
-  // Prices are decimal INSP with up to 2 decimals (e.g. 0.03).
+  // Prices are USD amounts with up to 2 decimals (e.g. 0.03).
   const rawPrice = Number(sellPrice);
   const parsedPrice = Math.round(rawPrice * 100) / 100;
   const priceValid =
@@ -166,9 +166,9 @@ export default function MarketPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
-            <Coins className="h-4 w-4" /> {formatINSP(coins)} INSP
+            <Coins className="h-4 w-4" /> {formatUsdAmount(coins)}
           </Badge>
-          <span className="text-xs text-muted-foreground">1 INSP = $1</span>
+          <span className="text-xs text-muted-foreground">USD account balance</span>
         </div>
       </div>
 
@@ -197,7 +197,7 @@ export default function MarketPage() {
                       <div className="mt-3 w-full space-y-2 text-left">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
                           <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                          <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} INSP</span>
+                          <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                         </div>
                         <ListingAction
                           listing={listing}
@@ -215,7 +215,7 @@ export default function MarketPage() {
                         <div className="mt-3 w-full space-y-2 text-left">
                           <div className="flex items-center justify-between text-xs text-muted-foreground">
                             <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                            <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} INSP</span>
+                            <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                           </div>
                           <ListingAction
                             listing={listing}
@@ -260,7 +260,7 @@ export default function MarketPage() {
                     <div className="mt-2 w-full space-y-2 text-left">
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                        <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} INSP</span>
+                        <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                       </div>
                       {isAdmin ? (
                         <Button
@@ -383,7 +383,7 @@ export default function MarketPage() {
                   </div>
                   <div className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-4 py-2.5 text-sm">
                     <span className="flex items-center gap-1.5 text-muted-foreground"><Info className="h-4 w-4" />{t("youReceive")}</span>
-                    <span className="font-number font-bold text-amber-400">{receive || "—"} INSP</span>
+                    <span className="font-number font-bold text-amber-400">{receive || "—"} </span>
                   </div>
                   <p className="text-xs text-muted-foreground">{t("marketFeeNote").replace("{fee}", String(MARKET_FEE_PERCENT))}</p>
                   <Button
@@ -415,7 +415,7 @@ export default function MarketPage() {
                     <div key={listing.id} className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-4 py-2.5">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{label}</p>
-                        <p className="font-number text-xs text-amber-400">{listing.price} INSP</p>
+                        <p className="font-number text-xs text-amber-400">{listing.price} USD</p>
                       </div>
                       <Button
                         variant="outline"
@@ -515,7 +515,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
             className="h-8 w-20 rounded-lg text-xs"
             aria-label="quantity"
           />
-          <span className="text-[11px] text-muted-foreground">× {listing.price} INSP = <b className="text-amber-400">{total}</b></span>
+          <span className="text-[11px] text-muted-foreground">× {listing.price} USD = <b className="text-amber-400">{total}</b></span>
         </div>
       )}
       <Button

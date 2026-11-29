@@ -3,24 +3,36 @@
  * Click a profile photo or avatar video → it opens over a blurred dark
  * backdrop, centered, with the name captioned; click anywhere, the ✕ button
  * or Escape closes it. Body scroll is locked while open.
+ * P78 — trimmed videos play only their [trimStart, trimEnd] segment; optional
+ * prev/next callbacks turn the viewer into a gallery pager.
  */
-import { useEffect, useCallback } from "react";
-import { X } from "lucide-react";
+import { useEffect, useCallback, useRef } from "react";
+import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import { bindTrimLoop } from "@/lib/profile-media";
 
 export interface MediaLightboxProps {
   src: string | null;
   /** "video" when the source is a looping avatar/profile video */
   kind?: "image" | "video";
   caption?: string;
+  /** P78 — trim window (seconds) for video items */
+  trimStart?: number;
+  trimEnd?: number;
+  /** P78 — gallery pager (arrows render only when provided) */
+  onPrev?: () => void;
+  onNext?: () => void;
   onClose: () => void;
 }
 
-export function MediaLightbox({ src, kind = "image", caption, onClose }: MediaLightboxProps) {
+export function MediaLightbox({ src, kind = "image", caption, trimStart, trimEnd, onPrev, onNext, onClose }: MediaLightboxProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const onKey = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft" && onPrev) onPrev();
+      if (e.key === "ArrowRight" && onNext) onNext();
     },
-    [onClose],
+    [onClose, onPrev, onNext],
   );
 
   useEffect(() => {
@@ -33,6 +45,12 @@ export function MediaLightbox({ src, kind = "image", caption, onClose }: MediaLi
       document.body.style.overflow = prev;
     };
   }, [src, onKey]);
+
+  // P78 — keep the video looping inside its trim window
+  useEffect(() => {
+    if (kind !== "video") return;
+    return bindTrimLoop(videoRef.current, trimStart, trimEnd);
+  }, [src, kind, trimStart, trimEnd]);
 
   if (!src) return null;
 
@@ -51,8 +69,27 @@ export function MediaLightbox({ src, kind = "image", caption, onClose }: MediaLi
       >
         <X className="h-5 w-5" />
       </button>
+      {onPrev && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onPrev(); }}
+          aria-label="Previous"
+          className="absolute left-4 top-1/2 z-10 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white/90 transition hover:bg-white/20"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+      )}
+      {onNext && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onNext(); }}
+          aria-label="Next"
+          className="absolute right-4 top-1/2 z-10 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white/90 transition hover:bg-white/20"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      )}
       {kind === "video" ? (
         <video
+          ref={videoRef}
           src={src}
           autoPlay
           loop

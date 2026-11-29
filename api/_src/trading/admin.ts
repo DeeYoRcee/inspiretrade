@@ -25,6 +25,8 @@ export interface ChallengeTypeInfo {
   id: string;
   name: string;
   size: number;
+  /** P75 — purchase price in USD (null = use the shared base price table) */
+  priceUsd: number | null;
   profitTargetPct: number | null;
   dailyLossLimitPct: number | null;
   maxDrawdownPct: number | null;
@@ -69,6 +71,10 @@ export function sanitizeChallengeType(raw: any): Omit<ChallengeTypeInfo, "id" | 
       ? null
       : Math.min(30, Math.max(1, Math.floor(Number(raw.maxOpenPositions) || 1))),
     leverage: ALLOWED_LEVERAGES.includes(leverageRaw) ? leverageRaw : 100,
+    // P75 — admin-pinned price (USD); null falls back to the shared price table
+    priceUsd: raw.priceUsd == null || raw.priceUsd === ""
+      ? null
+      : Math.min(100000, Math.max(1, Math.round(Number(raw.priceUsd) * 100) / 100)),
     active: raw.active === undefined ? true : !!raw.active,
     description: String(raw.description || "").slice(0, 400),
   };
@@ -377,4 +383,35 @@ export async function getLeaderboardEnabled(): Promise<boolean> {
   } catch {
     return true;
   }
+}
+
+/**
+ * P75 PART 7 — payout settlement (manual, owner-reviewed; nothing pays out
+ * automatically). If the account was purchased with burn-after-payout YES the
+ * account is PERMANENTLY terminated (status payout_burned — records, audit
+ * and history are kept, never deleted); with NO it stays active under the
+ * same rules and limits.
+ */
+export async function payoutSettle(
+  admin: { uid: string; email?: string },
+  body: { uid?: string; aid?: string; note?: string },
+) {
+  const uid = String(body.uid || "").trim();
+  const aid = String(body.aid || "").trim();
+  if (!uid || !aid) throw new HttpError(400, "BAD_TARGET", "uid and aid are required");
+  const accRef = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
+  const snap = await accRef.get();
+  if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = snap.data() || {};
+  if (acc.payoutSettled) throw new HttpError(409, "ALREADY_SETTLED", "This payout was already settled");
+  const burn = !!acc.burnAfterPayout;
+  await accRef.update({
+    payoutSettled: true,
+    payoutSettledAt: Date.now(),
+    payoutSettledBy: admin.email || admin.uid,
+    payoutNote: String(body.note || "").slice(0, 300) || null,
+    ...(burn ? { status: "payout_burned" as const, burnedAt: Date.now() } : {}),
+  });
+  await writeAudit(admin, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
+  return { ok: true, burn, status: burn ? "payout_burned" : "active" };
 }

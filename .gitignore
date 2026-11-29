@@ -17,5 +17,6 @@ scripts/phase30-cursor-*.json
 .env.local
 upload/
 *.env
+.secrets/
 .git-credentials
 .netrc

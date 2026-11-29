@@ -92,6 +92,31 @@ const FRAMES_LIST: FrameDef[] = [
     glow: "rgba(250, 204, 21, 0.30)",
     exclusive: true,
   },
+  // --- P76 level-title frames: one progression family (Rookie → Contender → Apex) ---
+  {
+    id: "rookie",
+    name: "Rookie",
+    desc: "Level 10 title frame — a soft, friendly slate-blue ring for new traders.",
+    ring: "linear-gradient(135deg, #93c5fd 0%, #64748b 55%, #cbd5e1 100%)",
+    edge: "#1e293b",
+    glow: "",
+  },
+  {
+    id: "contender",
+    name: "Contender",
+    desc: "Level 20 title frame — warm bronze-and-amber metalwork, clearly a step up.",
+    ring: "conic-gradient(from 30deg, #fbbf24 0%, #92400e 25%, #fcd34d 50%, #92400e 75%, #fbbf24 100%)",
+    edge: "#2b1a05",
+    glow: "rgba(251, 191, 36, 0.22)",
+  },
+  {
+    id: "apex",
+    name: "Apex",
+    desc: "Level 30 title frame — violet plasma sweep over deep indigo, the top of the family.",
+    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 22%, #f0abfc 46%, #4c1d95 70%, #c084fc 100%)",
+    edge: "#1e1035",
+    glow: "rgba(192, 132, 252, 0.28)",
+  },
 ];
 
 /** Catalog order is also the gallery order. */

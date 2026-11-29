@@ -84,3 +84,10 @@ export async function authedFetch<T = any>(path: string, body?: unknown, opts?: 
   }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
+
+/**
+ * P77 — claimActivityXp (journal/replay/backtest activity XP) was RETIRED:
+ * the server answers `action=xp` with 400 XP_DISABLED and no client flow
+ * claims activity XP anymore. XP now comes from the daily claim, cases,
+ * VIP, referrals and prop purchases only.
+ */

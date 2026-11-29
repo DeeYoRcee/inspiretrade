@@ -191,9 +191,184 @@ function isVipActive(p) {
   return until === 0 || until > Date.now();
 }
 
+// shared/xp.ts
+var MAX_LEVEL = 1e3;
+var STEP_CAP = 5e4;
+var ANCHOR_CUM = {
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
+};
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+var CUM_TABLE = buildCumTable();
+function xpForNextLevel(level) {
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  return l >= MAX_LEVEL ? 0 : CUM_TABLE[l + 1] - CUM_TABLE[l];
+}
+function totalXpForLevel(level) {
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  return CUM_TABLE[l];
+}
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+var LEVEL_STYLES = [
+  { id: "white", name: "Rookie", color: "#e2e8f0", minLevel: 0 },
+  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 9 },
+  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24 },
+  { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
+  { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100 },
+  { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500 }
+];
+function levelStyleFor(level) {
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  let style = LEVEL_STYLES[0];
+  for (const s of LEVEL_STYLES) if (l >= s.minLevel) style = s;
+  return style;
+}
+var XP_RULES = {
+  dailyClaim: { xp: 10 },
+  // daily login claim — +10 XP once per calendar day
+  caseOpen: { inspire: 15, gold: 25, trading: 40 },
+  // per successful case opening
+  vipFirst: { xp: 500 },
+  // FIRST successful VIP purchase in the lifetime
+  referral: { xp: 20 }
+  // per valid completed referral (once per referred user)
+};
+var LEVEL_REWARDS = [
+  { id: "prop5000", level: 20, kind: "prop_eligibility", labelKey: "rewardProp5000" },
+  { id: "prop_weekly", level: 100, kind: "weekly_prop_eligibility", labelKey: "rewardPropWeekly" }
+];
+function levelRewardById(id) {
+  return LEVEL_REWARDS.find((r) => r.id === id);
+}
+var LEVEL_TITLES = [
+  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
+  { id: "contender", level: 20, name: "Contender", frame: "contender" },
+  { id: "apex", level: 30, name: "Apex", frame: "apex" }
+];
+function levelTitleById(id) {
+  return LEVEL_TITLES.find((t) => t.id === id);
+}
+
 // api/_src/rewards/claim.ts
+function xpBlock(totalXp, gained, levelUp) {
+  const level = levelForXp(totalXp);
+  const style = levelStyleFor(level);
+  return {
+    gained,
+    xp: totalXp,
+    level,
+    levelUp,
+    style: { id: style.id, name: style.name, color: style.color },
+    nextLevelXp: totalXpForLevel(level + 1),
+    xpForNext: xpForNextLevel(level),
+    levelStartXp: totalXpForLevel(level)
+  };
+}
+async function requestPropReward(uid, body, now, res) {
+  const db = rtdb();
+  const rewardId = String(body?.rewardId || "");
+  const def = levelRewardById(rewardId);
+  if (!def) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
+  const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 864e5)));
+  const weekId = `w-${[...last7].sort()[0]}`;
+  const scopedId = def.kind === "weekly_prop_eligibility" ? `${rewardId}:${weekId}` : rewardId;
+  const ecoRef = db.ref(`economy/${uid}`);
+  const eco = (await ecoRef.get()).val() || {};
+  const level = levelForXp(Number(eco.xp) || 0);
+  if (level < def.level) {
+    return res.status(200).json({ ok: true, granted: false, reason: "locked", requiredLevel: def.level, level });
+  }
+  const existing = eco.rewardClaims?.[scopedId];
+  if (existing && existing.status !== "rejected") {
+    return res.status(200).json({ ok: true, granted: false, reason: "already", status: existing.status });
+  }
+  const requestId = db.ref("rewardRequests").push().key;
+  const result = await ecoRef.transaction((e) => {
+    const x = e || {};
+    if (x.rewardClaims?.[scopedId] && x.rewardClaims[scopedId].status !== "rejected") return x;
+    return {
+      ...x,
+      rewardClaims: { ...x.rewardClaims || {}, [scopedId]: { status: "pending_review", requestedAt: now, requestId, level } },
+      updatedAt: now
+    };
+  });
+  if (!result.committed) throw new HttpError(409, "REWARD_CONFLICT", "Reward request conflict, retry");
+  await db.ref(`rewardRequests/${requestId}`).set({
+    uid,
+    rewardId,
+    scopedId,
+    status: "pending_review",
+    requestedAt: now,
+    levelAtRequest: level,
+    ...def.kind === "weekly_prop_eligibility" ? { weekId } : {},
+    history: [{ status: "pending_review", at: now }]
+  });
+  await logLedger({ type: "reward_request", uid, rewardId: scopedId, requestId, level });
+  return res.status(200).json({ ok: true, granted: true, status: "pending_review", requestId });
+}
 var claim_default = handle(async (req, res) => {
   assertPost(req);
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const action = String(body.action || req.query?.action || "claim");
+  if (action === "xp") {
+    throw new HttpError(400, "XP_DISABLED", "Activity XP was retired in Phase 77 \u2014 XP now comes from the daily claim, cases, VIP, referrals and prop purchases only.");
+  }
+  if (action === "prop-reward") {
+    const user2 = await requireUser(req);
+    return requestPropReward(user2.uid, body, Date.now(), res);
+  }
+  if (action === "title-equip") {
+    const user2 = await requireUser(req);
+    const titleId = String(body?.titleId || "");
+    const title = levelTitleById(titleId);
+    if (!title) throw new HttpError(400, "BAD_TITLE", "Unknown title");
+    const eco = (await rtdb().ref(`economy/${user2.uid}`).get()).val() || {};
+    const level = levelForXp(Number(eco.xp) || 0);
+    if (level < title.level) {
+      throw new HttpError(403, "TITLE_LOCKED", `This title unlocks at level ${title.level}`);
+    }
+    await rtdb().ref(`economy/${user2.uid}/equippedTitle`).set(titleId);
+    await rtdb().ref(`frames/${user2.uid}`).set({ frame: title.frame, at: Date.now() });
+    await logLedger({ type: "title_equip", uid: user2.uid, titleId, frame: title.frame, level });
+    return res.status(200).json({ ok: true, titleId, frame: title.frame, level });
+  }
   const user = await requireUser(req);
   const now = Date.now();
   const today = localDate();
@@ -210,12 +385,11 @@ var claim_default = handle(async (req, res) => {
     const streak = continued ? Math.floor(Number(eco.streak) || 0) + 1 : 1;
     const cycleDay2 = cycleDayOf(streak);
     const caseType2 = caseTypeForCycleDay(cycleDay2);
-    let vipCycleDay2 = 0;
     let vipCaseType = null;
     if (isVip) {
       const vipContinued = eco.vipLastClaimDate === previousDate(today);
       const vipStreak = vipContinued ? Math.floor(Number(eco.vipStreak) || 0) + 1 : 1;
-      vipCycleDay2 = cycleDayOf(vipStreak);
+      const vipCycleDay2 = cycleDayOf(vipStreak);
       vipCaseType = vipCycleDay2 >= REWARD_CYCLE_DAYS ? "trading" : "gold";
       eco = {
         ...eco,
@@ -225,6 +399,10 @@ var claim_default = handle(async (req, res) => {
         tradingCases: (eco.tradingCases || 0) + (vipCaseType === "trading" ? 1 : 0)
       };
     }
+    const prevXp = Number(eco.xp) || 0;
+    const prevLevel = levelForXp(prevXp);
+    const gainedXp = XP_RULES.dailyClaim.xp;
+    const newXp = prevXp + gainedXp;
     return {
       ...eco,
       coins: eco.coins || 0,
@@ -233,13 +411,34 @@ var claim_default = handle(async (req, res) => {
       streak,
       lastClaimDate: today,
       totalClaimed: (eco.totalClaimed || 0) + 1,
-      updatedAt: now
+      xp: newXp,
+      level: levelForXp(newXp),
+      xpGrants: { ...eco.xpGrants || {}, daily: { ...eco.xpGrants?.daily || {}, [today]: { xp: gainedXp, at: now, day: today } } },
+      xpMeta: { ...eco.xpMeta || {}, [today]: { ...eco.xpMeta?.[today] || {}, daily: Number(eco.xpMeta?.[today]?.daily) + 1 } },
+      updatedAt: now,
+      __xpGained: gainedXp,
+      __levelUp: levelForXp(newXp) > prevLevel
     };
   });
   if (!result.committed) {
-    throw new HttpError(409, "ALREADY_CLAIMED_TODAY", "Daily reward already claimed");
+    const ecoSnap = await rtdb().ref(`economy/${user.uid}`).get();
+    const economyRaw2 = ecoSnap.val() || {};
+    const { __xpGained: _g, __levelUp: _u, ...economy2 } = economyRaw2;
+    const cycleDay2 = cycleDayOf(Number(economy2.streak) || 1);
+    const caseType2 = caseTypeForCycleDay(cycleDay2);
+    const vipCycleDay2 = isVip ? cycleDayOf(Math.floor(Number(economy2.vipStreak) || 1)) : 0;
+    await logLedger({ type: "daily_claim_duplicate", uid: user.uid, day: today, streak: Number(economy2.streak) || 1, vip: isVip });
+    return res.status(200).json({
+      ok: true,
+      already: true,
+      economy: economy2,
+      reward: { cycleDay: cycleDay2, caseType: caseType2, caseName: CASES[caseType2].name },
+      vipReward: isVip ? { cycleDay: vipCycleDay2, caseType: vipCycleDay2 >= REWARD_CYCLE_DAYS ? "trading" : "gold", caseName: vipCycleDay2 >= REWARD_CYCLE_DAYS ? CASES.trading.name : CASES.gold.name } : null,
+      xp: xpBlock(Number(economy2.xp) || 0, 0, false)
+    });
   }
-  const economy = result.snapshot.val();
+  const economyRaw = result.snapshot.val();
+  const { __xpGained, __levelUp, ...economy } = economyRaw;
   const cycleDay = cycleDayOf(economy.streak);
   const caseType = caseTypeForCycleDay(cycleDay);
   const vipCycleDay = isVip ? cycleDayOf(Math.floor(Number(economy.vipStreak) || 1)) : 0;
@@ -252,13 +451,15 @@ var claim_default = handle(async (req, res) => {
     caseType,
     vip: isVip,
     vipCycleDay: vipCycleDay || void 0,
-    vipCaseType: isVip ? vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold" : void 0
+    vipCaseType: isVip ? vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold" : void 0,
+    xpGained: __xpGained
   });
   res.status(200).json({
     ok: true,
     economy,
     reward: { cycleDay, caseType, caseName: CASES[caseType].name },
-    vipReward: isVip ? { cycleDay: vipCycleDay, caseType: vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold", caseName: vipCycleDay >= REWARD_CYCLE_DAYS ? CASES.trading.name : CASES.gold.name } : null
+    vipReward: isVip ? { cycleDay: vipCycleDay, caseType: vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold", caseName: vipCycleDay >= REWARD_CYCLE_DAYS ? CASES.trading.name : CASES.gold.name } : null,
+    xp: xpBlock(Number(economy.xp) || 0, Number(__xpGained) || 0, !!__levelUp)
   });
 });
 export {

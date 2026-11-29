@@ -7,7 +7,7 @@ import { FRAMES, FRAME_IDS, getFrame } from "../shared/frames.ts";
 import { ALL_FRAGMENTS, expandCasePool } from "../shared/fragments.ts";
 
 test("frames: catalog is complete and unique", () => {
-  assert.equal(FRAMES.length, 8);
+  assert.equal(FRAMES.length, 11); // P76: + rookie/contender/apex title frames
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
     assert.ok(f.id.length >= 3 && f.id.length <= 40);
@@ -16,7 +16,7 @@ test("frames: catalog is complete and unique", () => {
     assert.ok(f.desc.length >= 10);
   }
   // the seven regular directions + the exclusive CEO frame
-  for (const id of ["classic", "premium", "elite", "royal", "diamond", "cyber", "legendary", "ceo"]) {
+  for (const id of ["classic", "premium", "elite", "royal", "diamond", "cyber", "legendary", "ceo", "rookie", "contender", "apex"]) {
     assert.ok(FRAME_IDS.includes(id), `missing frame ${id}`);
   }
 });

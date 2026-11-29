@@ -1213,6 +1213,31 @@ var FRAMES_LIST = [
     edge: "#0a0a0c",
     glow: "rgba(250, 204, 21, 0.30)",
     exclusive: true
+  },
+  // --- P76 level-title frames: one progression family (Rookie → Contender → Apex) ---
+  {
+    id: "rookie",
+    name: "Rookie",
+    desc: "Level 10 title frame \u2014 a soft, friendly slate-blue ring for new traders.",
+    ring: "linear-gradient(135deg, #93c5fd 0%, #64748b 55%, #cbd5e1 100%)",
+    edge: "#1e293b",
+    glow: ""
+  },
+  {
+    id: "contender",
+    name: "Contender",
+    desc: "Level 20 title frame \u2014 warm bronze-and-amber metalwork, clearly a step up.",
+    ring: "conic-gradient(from 30deg, #fbbf24 0%, #92400e 25%, #fcd34d 50%, #92400e 75%, #fbbf24 100%)",
+    edge: "#2b1a05",
+    glow: "rgba(251, 191, 36, 0.22)"
+  },
+  {
+    id: "apex",
+    name: "Apex",
+    desc: "Level 30 title frame \u2014 violet plasma sweep over deep indigo, the top of the family.",
+    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 22%, #f0abfc 46%, #4c1d95 70%, #c084fc 100%)",
+    edge: "#1e1035",
+    glow: "rgba(192, 132, 252, 0.28)"
   }
 ];
 var FRAMES = FRAMES_LIST;
@@ -1728,6 +1753,10 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     rules,
     failedReason: null,
     adminSuspended: false,
+    // P75 — burn-after-payout purchase option rides the account document
+    burnAfterPayout: !!opts.burnAfterPayout,
+    payoutSettled: false,
+    orderId: opts.orderId ?? null,
     startedAt: Date.now(),
     peakEquity: balance,
     tradingDays: {},
@@ -2172,6 +2201,47 @@ async function markAlertsRead(admin2, role, body) {
   if (Object.keys(updates).length) await rtdb().ref("adminAlerts").update(Object.fromEntries(Object.keys(updates).map((id) => [`${id}/read`, true])));
   return { ok: true, marked: Object.keys(updates).length };
 }
+async function listRewardRequests(admin2, role, body) {
+  assertRole(role, "users.read");
+  const snap = await rtdb().ref("rewardRequests").limitToLast(200).once("value").catch(() => null);
+  const val = snap?.val() || {};
+  const names = await traderNames();
+  const requests = Object.entries(val).map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null })).sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0));
+  return { ok: true, requests };
+}
+async function reviewReward(admin2, role, body) {
+  assertRole(role, "challenge.write");
+  const requestId = String(body?.requestId || "");
+  const decision = String(body?.decision || "");
+  if (!requestId) throw new HttpError(400, "MISSING_REQUEST", "Missing request id");
+  if (!["approved", "rejected", "delivered"].includes(decision)) throw new HttpError(400, "BAD_DECISION", "Invalid decision");
+  const ref = rtdb().ref(`rewardRequests/${requestId}`);
+  const record = (await ref.once("value")).val();
+  if (!record?.uid || !record?.rewardId) throw new HttpError(404, "NOT_FOUND", "Reward request not found");
+  const now = Date.now();
+  const scopedId = String(record.scopedId || record.rewardId);
+  await rtdb().ref(`economy/${record.uid}/rewardClaims/${scopedId}/status`).set(decision);
+  await ref.child("status").set(decision);
+  await ref.child("history").push({ status: decision, at: now, by: admin2.uid, note: String(body?.note || "") || null });
+  await db2().collection("propAudit").add({
+    kind: "reward-review",
+    adminUid: admin2.uid,
+    at: now,
+    requestId,
+    decision,
+    targetUid: record.uid,
+    rewardId: scopedId
+  });
+  return { ok: true, requestId, decision };
+}
+async function listPaymentOrders(admin2, role, body) {
+  assertRole(role, "users.read");
+  const snap = await rtdb().ref("paymentIndex").limitToLast(200).once("value").catch(() => null);
+  const val = snap?.val() || {};
+  const names = await traderNames();
+  const rows = Object.entries(val).map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return { ok: true, payments: rows };
+}
 async function getSettings(admin2, role) {
   assertRole(role, "settings.read");
   const snap = await db2().collection("platformSettings").doc("global").get();
@@ -2260,7 +2330,12 @@ var PLATFORM_ACTIONS = {
   "admin-account-create": { GET: false, run: (_q, res, a, r, b) => createAccount2(a, r, b).then((x) => res.json(x)) },
   "admin-alerts-read": { GET: false, run: (_q, res, a, r, b) => markAlertsRead(a, r, b).then((x) => res.json(x)) },
   "admin-settings-save": { GET: false, run: (_q, res, a, r, b) => saveSettings(a, r, b).then((x) => res.json(x)) },
-  "admin-roles-set": { GET: false, run: (_q, res, a, r, b) => setRole(a, r, b).then((x) => res.json(x)) }
+  "admin-roles-set": { GET: false, run: (_q, res, a, r, b) => setRole(a, r, b).then((x) => res.json(x)) },
+  // P74 — level reward requests: queue + owner review (approved/rejected/delivered)
+  "reward-pending": { GET: true, run: (_q, res, a, r, b) => listRewardRequests(a, r, b).then((x) => res.json(x)) },
+  "reward-review": { GET: false, run: (_q, res, a, r, b) => reviewReward(a, r, b).then((x) => res.json(x)) },
+  // P75 — deposits + prop purchases (server-written paymentIndex mirror)
+  "payment-orders": { GET: true, run: (_q, res, a, r, b) => listPaymentOrders(a, r, b).then((x) => res.json(x)) }
 };
 async function handler(req, res) {
   const action = getAction3(req);

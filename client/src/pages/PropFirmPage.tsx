@@ -309,7 +309,7 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
   );
 }
 
-function TypeCard({ item, onDetails }: { item: Phase6Type; onDetails: () => void }) {
+function TypeCard({ item, onDetails, onBuy }: { item: Phase6Type; onDetails: () => void; onBuy?: () => void }) {
   return (
     <Card className="group border-border/60 bg-background/60 transition-colors hover:border-primary/40">
       <CardContent className="p-4">
@@ -326,8 +326,12 @@ function TypeCard({ item, onDetails }: { item: Phase6Type; onDetails: () => void
         </div>
         <div className="mt-4 flex gap-2">
           <Button variant="outline" className="flex-1 border-border" onClick={onDetails}>Rules <ArrowRight className="h-4 w-4" /></Button>
-          {item.demo && (
-            <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" disabled title="Purchases are not available yet">
+          {onBuy ? (
+            <Button className="flex-1 bg-emerald-500 font-semibold text-black hover:bg-emerald-400" onClick={onBuy}>
+              Buy
+            </Button>
+          ) : (
+            <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" disabled title={item.demo ? "Sign in to purchase" : "Purchases are not available yet"}>
               <LockKeyhole className="h-4 w-4" />Soon
             </Button>
           )}
@@ -379,7 +383,9 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   const { t } = useLanguage();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
-  const [tab, setTab] = useState<"rankings" | "marketplace" | "custom" | "accounts">("marketplace");
+  // P75 — the unified purchase dialog was retired with the Challenges
+  // (marketplace) tab in P77: Custom is the only purchase path.
+  const [tab, setTab] = useState<"custom" | "accounts">("custom");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // evaluated account ids — evaluate is idempotent but we run it once per mount
   const evaluatedRef = useRef<Set<string>>(new Set());
@@ -437,7 +443,10 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   const tabs = [
     // P38 — Rankings hidden temporarily (owner request); restore the entry
     // below + the render block when it comes back
-    { id: "marketplace" as const, label: t("pfTabMarket") },
+    // P77 — the "Challenges" (marketplace) tab was REMOVED: standard
+    // 1-Step / 2-Step / Instant purchases are retired, Custom is the only
+    // purchase path (the server rejects template orders). "My challenges"
+    // keeps monitoring the accounts users already own.
     // Phase 35 — the custom-account builder (raw label: the page chrome is English)
     { id: "custom" as const, label: "Custom" },
     ...(user ? [{ id: "accounts" as const, label: t("pfTabMine") }] : []),
@@ -464,13 +473,10 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
           ))}
         </div>
 
-        {tab === "marketplace" && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {types.map((item) => <TypeCard key={item.id} item={item} onDetails={() => navigate(`/prop-firm/${item.id}`)} />)}
-            {types.length === 0 && <div className="rounded-xl border border-border/60 p-8 text-center text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">No challenges match.</div>}
-          </div>
-        )}
-
+        {/* P77 — the "Challenges" (marketplace) section is REMOVED. Standard
+            challenge formats are retired: users buy prop accounts ONLY through
+            the Custom builder (server-side gate unchanged). Existing purchased
+            accounts keep their rules/history under "My challenges". */}
         {/* Phase 35 — Create Your Custom Account builder */}
         {tab === "custom" && (
           <CustomAccountBuilder onCreated={(accountId) => { setSelectedId(accountId); setTab("accounts"); }} />
@@ -482,7 +488,7 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
               <Wallet className="mx-auto mb-3 h-9 w-9 text-primary" />
               <h2 className="text-lg font-semibold">{t("pfNoChallenges")}</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("pfNoChallengesHint")}</p>
-              <Button className="mt-5 bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => setTab("marketplace")}>{t("pfTabMarket")}</Button>
+              <Button className="mt-5 bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => setTab("custom")}>Custom</Button>
             </CardContent></Card>
           ) : (
             <div className="space-y-4">

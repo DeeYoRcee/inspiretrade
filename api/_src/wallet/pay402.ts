@@ -1,0 +1,56 @@
+/**
+ * P76 — 402pay thin adapter (fetch + firebase HttpError only), verified
+ * against the official docs: POST {api}/payments with a Bearer secret key,
+ * decimal-string amount, success_url redirect; settlement exclusively via the
+ * Standard-Webhooks signed webhook. Fail-closed: without PAY402_SECRET_KEY
+ * (or the P75 alias PAY402_API_KEY) + PAY402_WEBHOOK_SECRET every call throws
+ * PAYMENT_UNAVAILABLE and the manual-request paths keep working.
+ */
+import { HttpError } from "../lib/firebase";
+import {
+  readPay402Config, buildCheckoutRequest, parseCheckoutResponse,
+} from "./pay402-core";
+
+export function pay402Configured(): boolean {
+  return readPay402Config() != null;
+}
+
+/**
+ * Create a 402pay payment for `amountUsd` with our unique `reference`.
+ * Returns { checkoutUrl, providerPaymentId } — the CLIENT is never trusted:
+ * settlement happens exclusively through the verified webhook. 402pay's own
+ * reference idempotency additionally guarantees a retried create never makes
+ * a second live payment for the same reference.
+ */
+export async function createCheckout(args: {
+  amountUsd: number;
+  reference: string;
+  description: string;
+  successUrl: string;
+  cancelUrl?: string;
+  metadata: Record<string, string>;
+}): Promise<{ checkoutUrl: string; providerPaymentId: string | null }> {
+  const cfg = readPay402Config();
+  if (!cfg) throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet — use the manual request or the wallet balance");
+  const req = buildCheckoutRequest(cfg, args);
+  let res: Response;
+  try {
+    res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body) });
+  } catch {
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider is unreachable, try again shortly");
+  }
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", "Payment provider rejected the request");
+  }
+  const parsed = parseCheckoutResponse(data);
+  if (!parsed.checkoutUrl) {
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
+  }
+  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId };
+}

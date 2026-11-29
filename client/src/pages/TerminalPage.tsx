@@ -573,9 +573,15 @@ function Toolbar({
         </div>
       )}
 
-      {/* P64R user request — 6-layout chart splits live in the toolbar now */}
-      <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
-      <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+      {/* P64R user request — 6-layout chart splits live in the toolbar now.
+          P77 — ONLY in live mode: in calendar/news there is no multi-chart
+          grid to split, and a dead picker read as "layouts don't work". */}
+      {liveOnly && (
+        <>
+          <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
+          <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+        </>
+      )}
 
       <div className="ml-auto flex items-center gap-1.5">
         {liveOnly && (

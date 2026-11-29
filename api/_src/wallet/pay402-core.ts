@@ -1,0 +1,179 @@
+/**
+ * PHASE 76 — 402pay integration CORE, rewritten against the OFFICIAL
+ * documentation (developer.402pay.co — index.md, quickstart.md,
+ * guides/accept-a-payment.md, guides/webhooks.md, api/payments/create.md).
+ * Pure module (node:crypto + plain data — NO firebase imports) so the unit
+ * tests exercise signature verification and payload normalization directly
+ * with mocks; no real payments are ever made.
+ *
+ * VERIFIED CONTRACT (2026-11-29, from the official docs):
+ *  • Create:  POST https://api.402pay.co/api/v1/payments
+ *             Authorization: Bearer $PAY402_SECRET_KEY   (402s_live_…)
+ *             body { amount: "49.00" (decimal STRING, 2dp max — a JSON
+ *             number is a 400 invalid_request), currency: "USD", reference
+ *             (≤64 chars, idempotent owner of one live payment),
+ *             description (≤300), success_url (https), cancel_url,
+ *             metadata (≤20 string pairs) }
+ *             → 201 (or 200 when the reference already names a live payment
+ *             for the same amount+currency — NATIVE idempotent create)
+ *             { data: { url: "https://checkout.402pay.co/…", id: "pmt_…", … } }
+ *  • Webhook: STANDARD WEBHOOKS scheme. Headers `webhook-id`,
+ *             `webhook-timestamp` (unix seconds), `webhook-signature:
+ *             v1,<base64>` (multiple signatures space-separated). Signed
+ *             content = "{webhook-id}.{webhook-timestamp}.{raw body}",
+ *             HMAC-SHA256 with the `whsec_…` endpoint secret, base64 digest.
+ *             Event envelope: { id, type: "payment.succeeded"|…,
+ *             data: { id: "pmt_…", status: "succeeded", amount: "49.00",
+ *             currency: "USD", reference, metadata, failure_code, … } }.
+ *             Deliveries retry ~28 hours → processing must be idempotent.
+ *  • Statuses observed in the docs: succeeded (+ canceled_at / expires_at /
+ *             failure_code fields; event types created, method_selected,
+ *             detected, confirmation, succeeded).
+ *  • NO test mode exists — every payment is real money.
+ */
+import crypto from "crypto";
+
+/** Documented default — the only verified API base (env override allowed). */
+export const PAY402_API_BASE = "https://api.402pay.co/api/v1";
+
+export interface Pay402Config {
+  apiKey: string;
+  apiUrl: string;
+  webhookSecret: string;
+}
+
+/** Fail-closed config: secret + endpoint webhook secret must exist or the rail stays off. */
+export function readPay402Config(env: NodeJS.ProcessEnv = process.env): Pay402Config | null {
+  // PAY402_SECRET_KEY is the documented name; PAY402_API_KEY is the P75 alias
+  const apiKey = String(env.PAY402_SECRET_KEY || env.PAY402_API_KEY || "");
+  const apiUrl = String(env.PAY402_API_URL || PAY402_API_BASE).replace(/\/+$/, "");
+  const webhookSecret = String(env.PAY402_WEBHOOK_SECRET || "");
+  if (!apiKey || !webhookSecret) return null;
+  return { apiKey, apiUrl, webhookSecret };
+}
+
+/**
+ * STANDARD WEBHOOKS signature verification (the scheme 402pay documents and
+ * the same family Whop already uses in this codebase): HMAC-SHA256 over
+ * "{webhook-id}.{webhook-timestamp}.{raw body}", base64 digest, `v1,<sig>`
+ * header form, multiple signatures allowed, constant-time compare.
+ */
+export function verifyWebhookSignature(
+  rawBody: string,
+  signatureHeader: string | undefined,
+  secret: string,
+  webhookId?: string,
+  webhookTimestamp?: string,
+): boolean {
+  if (!rawBody || !signatureHeader || !secret || !webhookId || !webhookTimestamp) return false;
+  const signedContent = `${webhookId}.${webhookTimestamp}.${rawBody}`;
+  const expected = crypto.createHmac("sha256", secret).update(signedContent, "utf8").digest("base64");
+  const provided = String(signatureHeader);
+  for (const candidate of provided.split(/[,\s]+/)) {
+    const sig = candidate.trim().replace(/^v1,/, "");
+    if (!sig) continue;
+    const a = Buffer.from(sig, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  return false;
+}
+
+export interface NormalizedWebhookEvent {
+  status: "paid" | "pending" | "failed";
+  /** our unique reference (sent at checkout creation; echoed back) */
+  reference: string;
+  /** provider's payment id (pmt_…) — settlement audit key */
+  paymentId: string;
+  amountUsd: number | null;
+  currency: string | null;
+  /** e.g. method.overpaid_amount > 0 → record, still succeeded */
+  overpaidUsd: number | null;
+  eventId: string;
+  raw: any;
+}
+
+const PAID_TYPES = new Set(["payment.succeeded"]);
+const FAILED_TYPES = new Set(["payment.canceled", "payment.cancelled", "payment.expired", "payment.failed"]);
+
+/**
+ * Defensive normalization of a verified 402pay event. Unknown event types
+ * normalize with status "pending" (never "paid"), so a contract evolution can
+ * never credit a balance by surprise.
+ */
+export function normalizeWebhookEvent(body: any): NormalizedWebhookEvent {
+  const b = body && typeof body === "object" ? body : {};
+  const data = b.data && typeof b.data === "object" ? b.data : {};
+  const type = String(b.type || "").toLowerCase().trim();
+  let status: NormalizedWebhookEvent["status"] = "pending";
+  if (PAID_TYPES.has(type)) status = "paid";
+  else if (FAILED_TYPES.has(type)) status = "failed";
+  // also honor an explicit payment status field when present
+  const statusField = String(data.status || "").toLowerCase();
+  if (statusField === "succeeded") status = "paid";
+  else if (["canceled", "cancelled", "expired", "failed"].includes(statusField)) status = "failed";
+  const overpaidRaw = data.method?.overpaid_amount ?? data.overpaid_amount;
+  const overpaidNum = Number(overpaidRaw);
+  return {
+    status,
+    reference: String(data.reference || ""),
+    paymentId: String(data.id || ""),
+    amountUsd: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
+    currency: String(data.currency || "").toUpperCase() || null,
+    overpaidUsd: Number.isFinite(overpaidNum) && overpaidNum > 0 ? overpaidNum : null,
+    eventId: String(b.id || ""),
+    raw: body,
+  };
+}
+
+export interface CheckoutRequest {
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+}
+
+/** Server-side payment creation request (caller performs the fetch). */
+export function buildCheckoutRequest(cfg: Pay402Config, args: {
+  amountUsd: number;
+  reference: string;
+  description: string;
+  successUrl: string;
+  cancelUrl?: string;
+  metadata: Record<string, string>;
+}): CheckoutRequest {
+  // documented: amount is a decimal STRING with at most two decimal places
+  const amount = (Math.round(args.amountUsd * 100) / 100).toFixed(2);
+  return {
+    url: `${cfg.apiUrl}/payments`,
+    headers: {
+      Authorization: `Bearer ${cfg.apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: {
+      amount,
+      currency: "USD",
+      reference: String(args.reference).slice(0, 64),
+      description: String(args.description).slice(0, 300),
+      success_url: args.successUrl,
+      ...(args.cancelUrl ? { cancel_url: args.cancelUrl } : {}),
+      metadata: args.metadata,
+    },
+  };
+}
+
+/** Defensive create-payment response parse ({data:{url,id}} per the docs). */
+export function parseCheckoutResponse(data: any): { checkoutUrl: string | null; paymentId: string | null } {
+  const d = data && typeof data === "object" ? data : {};
+  const inner = d.data && typeof d.data === "object" ? d.data : d;
+  const url = inner.url || inner.checkoutUrl || inner.paymentUrl || null;
+  const paymentId = inner.id || inner.paymentId || null;
+  return {
+    checkoutUrl: typeof url === "string" && /^https:\/\//i.test(url) ? url : null,
+    paymentId: paymentId == null ? null : String(paymentId),
+  };
+}
+
+/** Unique settlement reference (≤64 chars, server-generated, auditable). */
+export function makePaymentReference(prefix: "DEP" | "PROP"): string {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+}

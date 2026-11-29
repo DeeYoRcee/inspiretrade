@@ -25,6 +25,8 @@ export interface UserProfile {
   profileVideo?: string | null;
   /** uploaded avatar video (Telegram-style looping profile video) — data URL */
   avatarVideo?: string | null;
+  /** P78 — Telegram-style media gallery (photos + trimmed video clips) */
+  media?: import("@/lib/profile-media").ProfileMediaMap;
   /** social handles shown on the profile + public profile */
   social?: { instagram?: string; telegram?: string; x?: string };
 }

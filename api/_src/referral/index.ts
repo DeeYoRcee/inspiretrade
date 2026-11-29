@@ -16,6 +16,8 @@
  */
 import { handle, requireUser, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { REFERRAL_MILESTONES } from "../lib/fragments";
+import { grantXpOnce } from "../lib/xp-server";
+import { XP_RULES } from "../../../shared/xp";
 
 const BONUS_NEW = 0; // disabled — no INSP for the invited user
 const REFERRAL_CASES = 0; // disabled — no Inspire Cases for the referrer
@@ -184,6 +186,11 @@ export default handle(async (req, res) => {
       bonusNew: BONUS_NEW,
       referralCases: REFERRAL_CASES,
     });
+
+    // P76 — each VALID completed referral grants the referrer +20 XP, once
+    // per referred user (the atomic referredBy claim above already blocked
+    // self-referrals, duplicate accounts and replays; refKey = referred uid).
+    await grantXpOnce(rtdb(), referrerUid, "referral", user.uid, XP_RULES.referral.xp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
 
     return res.status(200).json({ ok: true, bonusNew: BONUS_NEW, referralCases: REFERRAL_CASES });
   }

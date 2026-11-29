@@ -1274,7 +1274,7 @@ async function tdWalkM1(apiKey, tdSym, startSec, endSec, maxPages, spentToday) {
   bars.sort((a, b) => a.time - b.time);
   return { bars, pages, oldest: bars.length ? bars[0].time : null, exhausted };
 }
-async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, deadlineMs = 45e3) {
+async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, deadlineMs = 45e3, skip = null) {
   const dukaSym = DUKA_MAP[code] ?? DUKA_METALS[code];
   if (!dukaSym) throw new Error("NOT_ON_DUKA");
   const startedAt = Date.now();
@@ -1282,8 +1282,13 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
   let files = 0;
   let oldest = null;
   let timedOut = false;
+  const spanDays = Math.ceil((toSec - fromSec) / 86400) + 1;
+  const listCap = skip ? Math.min(Math.max(maxDays, spanDays), 400) : maxDays;
   const days = [];
-  for (let day = Math.floor(toSec / 86400) * 86400; day >= fromSec && days.length < maxDays; day -= 86400) days.push(new Date(day * 1e3));
+  for (let day = Math.floor(toSec / 86400) * 86400; day >= fromSec && days.length < listCap; day -= 86400) {
+    if (skip && skip.has(new Date(day * 1e3).toISOString().slice(0, 10))) continue;
+    days.push(new Date(day * 1e3));
+  }
   for (let i = 0; i < days.length && fileUsed + files < fileBudget; i += 5) {
     if (Date.now() - startedAt > deadlineMs) {
       timedOut = true;
@@ -1326,7 +1331,11 @@ async function runBackfillStep(req) {
         const used = Number((await usageRef.once("value")).val() || 0);
         if (used >= 1200) return { ...base, ok: false, provider: "dukascopy", error: "daily-file-cap" };
         const top = state.oldest != null ? Math.min(state.oldest, now - 2 * 86400) : now - 2 * 86400;
-        const walk = await dukaWalkM1(symbol, covered, top, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3);
+        const metaDaysM = await rtdb().ref(`histMeta/${symbol}/${tf}`).once("value");
+        const storedDaysM = new Set(Object.keys(metaDaysM.val() || {}).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+        const recentTopM = now - 2 * 86400;
+        void top;
+        const walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysM);
         const sh2 = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         let foldedNote = "";
@@ -1392,7 +1401,11 @@ async function runBackfillStep(req) {
         const used = Number((await usageRef.once("value")).val() || 0);
         if (used >= 1200) return { ...base, ok: false, provider: "dukascopy", error: "daily-file-cap" };
         const top = state.oldest != null ? Math.min(state.oldest, now - 2 * 86400) : now - 2 * 86400;
-        const walk = await dukaWalkM1(symbol, covered, top, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3);
+        const metaDaysF = await rtdb().ref(`histMeta/${symbol}/${tf}`).once("value");
+        const storedDaysF = new Set(Object.keys(metaDaysF.val() || {}).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+        const recentTopF = now - 2 * 86400;
+        void top;
+        const walk = await dukaWalkM1(symbol, covered, recentTopF, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysF);
         const sh2 = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         let foldedNote = "";

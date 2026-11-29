@@ -24,6 +24,7 @@ import { FreeTerminalLanding, FreeJournalLanding } from "@/pages/FreeLandingPage
 import PropFirmPage from "@/pages/PropFirmPage";
 import LeaderboardPage from "@/pages/LeaderboardPage";
 import RewardsPage from "@/pages/RewardsPage";
+import LevelsPage from "@/pages/LevelsPage";
 import ProfilePage from "@/pages/ProfilePage";
 import MarketPage from "@/pages/MarketPage";
 import InventoryPage from "@/pages/InventoryPage";
@@ -97,8 +98,16 @@ function SettingsSync() {
           if (localRaw) base = JSON.parse(localRaw) as Record<string, unknown>;
         } catch { /* private mode */ }
         const cfg: Record<string, unknown> = { ...(cloud && typeof cloud === "object" ? cloud : {}) };
-        delete cfg.savedAt;
-        const merged = { ...base, ...cfg };
+        // P77 — NEWER-STAMP WINS. applyChartSettings stamps every local write
+        // with savedAt and the cloud write flushes on page hide; comparing the
+        // stamps here means a stale cloud copy can never resurrect an older
+        // theme over the user's latest local pick (the "theme not saved"
+        // report), while a genuinely newer cloud blob (another device) still
+        // wins. No stamps at all → the local blob wins (it is the device's
+        // last state; the next write stamps it).
+        const localSavedAt = Number(base.savedAt) || 0;
+        const cloudSavedAt = Number(cfg.savedAt) || 0;
+        const merged = cloudSavedAt > localSavedAt ? { ...base, ...cfg } : { ...cfg, ...base };
         if (magnetFlip) { merged.magnet = false; merged.magnetMode = 0; }
         persistMerged(merged);
       });
@@ -307,6 +316,13 @@ function RewardsRoute() {
   return <AppLayout><RewardsPage /></AppLayout>;
 }
 
+function LevelsRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><LevelsPage /></AppLayout>;
+}
+
 function ProfileRoute() {
   const { user, loading } = useAuth();
   if (loading) return <LoadingScreen />;
@@ -406,6 +422,7 @@ function Router() {
         <Route path="/prop-firm" component={PropFirmRoute} />
         <Route path="/leaderboard" component={LeaderboardRoute} />
         <Route path="/rewards" component={RewardsRoute} />
+        <Route path="/levels" component={LevelsRoute} />
         <Route path="/profile" component={ProfileRoute} />
         <Route path="/market" component={MarketRoute} />
         <Route path="/inventory" component={InventoryRoute} />

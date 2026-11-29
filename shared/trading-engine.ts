@@ -422,7 +422,9 @@ export function swapForPosition(
 // trading-day count and a flat book (all positions closed) at the same time.
 // ---------------------------------------------------------------------------
 
-export type AccountStatus = "active" | "passed" | "failed";
+// P75 — "payout_burned": the burn-after-payout option was YES and the owner
+// settled the payout — the account is permanently terminated (records kept).
+export type AccountStatus = "active" | "passed" | "failed" | "payout_burned";
 
 export interface PropRules {
   /** Max equity loss in one UTC day, % of the day-start balance. null = off. */

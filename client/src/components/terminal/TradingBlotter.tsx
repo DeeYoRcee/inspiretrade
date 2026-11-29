@@ -168,7 +168,7 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
   const saveToJournal = async (tr: ServerTrade, silent = false, dedupeKey?: string) => {
     if (!auth.currentUser) return;
     try {
-      await push(ref(db, `trades/${auth.currentUser.uid}`), {
+      const pushed = await push(ref(db, `trades/${auth.currentUser.uid}`), {
         assetName: getInstrument(tr.symbol)?.name ?? tr.symbol,
         entryPrice: tr.entry,
         exitPrice: tr.exit,
@@ -188,6 +188,7 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
         ...(account?.id ? { propAccountId: account.id } : {}),
         propAccountLabel: account?.label ?? "DEMO",
       });
+      // P77 — journal XP was retired; the journal save itself is unchanged
       // manual saves mark the same key so the auto-sync never double-journals
       if (dedupeKey && autoSavedRef.current) {
         autoSavedRef.current.add(dedupeKey);

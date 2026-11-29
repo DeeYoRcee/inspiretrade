@@ -41,7 +41,7 @@ export function ReferralMilestones() {
     mutationFn: async (tier: number) =>
       authedFetch("/api/referral?action=milestone", { tier }),
     onSuccess: () => {
-      toast({ title: "Reward claimed", description: "Cases and INSP were added to your account." });
+      toast({ title: "Reward claimed", description: "Cases and USD were added to your account." });
       queryClient.invalidateQueries({ queryKey: ["referralInfo"] });
       queryClient.invalidateQueries({ queryKey: ["economy"] });
     },
@@ -102,7 +102,7 @@ export function ReferralMilestones() {
                     </span>
                   )}
                   {tier.insp > 0 && (
-                    <span title={`${tier.insp} INSP — added straight to your Inspire balance`} aria-label={`${tier.insp} INSP`} className="inline-flex items-center gap-0.5 rounded-full bg-yellow-500/10 px-1.5 py-0.5 text-[9px] font-bold text-yellow-500">
+                    <span title={`${tier.insp} USD — added straight to your Inspire balance`} aria-label={`${tier.insp} USD`} className="inline-flex items-center gap-0.5 rounded-full bg-yellow-500/10 px-1.5 py-0.5 text-[9px] font-bold text-yellow-500">
                       <Coins className="h-2.5 w-2.5" />{tier.insp}
                     </span>
                   )}

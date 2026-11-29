@@ -586,6 +586,10 @@ export interface CreateAccountOptions {
   challengeTypeId?: string | null;
   /** display name of the challenge template */
   challengeName?: string | null;
+  /** P75 — burn-after-payout purchase option (YES = terminate after payout) */
+  burnAfterPayout?: boolean;
+  /** P75 — the paid order that purchased this challenge (audit trail) */
+  orderId?: string | null;
 }
 
 function sanitizeRules(raw: any): PropRules | null {
@@ -634,6 +638,10 @@ export async function createAccount(uid: string, label?: string, startingBalance
     rules,
     failedReason: null,
     adminSuspended: false,
+    // P75 — burn-after-payout purchase option rides the account document
+    burnAfterPayout: !!opts.burnAfterPayout,
+    payoutSettled: false,
+    orderId: opts.orderId ?? null,
     startedAt: Date.now(),
     peakEquity: balance,
     tradingDays: {},

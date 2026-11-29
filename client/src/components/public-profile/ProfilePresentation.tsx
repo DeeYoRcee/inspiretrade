@@ -1,10 +1,16 @@
-import { Instagram, Send, Twitter, Crown, Activity, Target, TrendingUp, TrendingDown, CalendarDays } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Instagram, Send, Twitter, Crown, Activity, Target, TrendingUp, TrendingDown, CalendarDays, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/lib/language-context";
 import { type PublicProfileSnapshot } from "@/lib/public-profile";
 import { getProfileBackground, BackgroundVideo } from "@/lib/profile-backgrounds";
 import { titlesForProfile, TitleStrip } from "@/pages/TitlesPage";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
+import { MediaLightbox } from "@/components/media-lightbox";
+import {
+  MAX_PROFILE_VIDEO_SECONDS, sortedMediaList, resolveProfileMediaSrc, bindTrimLoop, type ProfileMediaItem,
+} from "@/lib/profile-media";
+import { levelStyleFor, totalXpForLevel, xpForNextLevel } from "@shared/xp";
 
 /**
  * PHASE 62 (user request): the PUBLIC profile must mirror the REAL profile
@@ -56,13 +62,37 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
   const stats = profile.statistics;
   const recent = [...(profile.history || [])].slice(0, 5);
   const background = getProfileBackground(profile.background);
-  // looping avatar video: the uploaded one wins, legacy CEO catalog video as fallback
-  const videoSrc = profile.avatarVideo || (() => {
+  // looping avatar video: the uploaded one wins, legacy CEO catalog video as fallback.
+  // P78 — `media:{hash}` ids resolve to the public media endpoint (they were
+  // previously passed through raw, which broke the public hero video).
+  const videoSrc = profile.avatarVideo ? resolveProfileMediaSrc(profile.avatarVideo) : (() => {
     const v = profile.profileVideo;
     if (!v) return null;
     if (/^https?:\/\//i.test(v)) return v;
     return getProfileBackground(v)?.src || null;
   })();
+  // P78 — Telegram-style media strip + trim playback (mirrors ProfilePage)
+  const mediaItems = sortedMediaList(profile.media);
+  const heroMedia = mediaItems.find((m) => m.kind === "video" && m.src === profile.avatarVideo) || null;
+  // P75 — Telegram-style segment playback: the video plays the POSTED SEGMENT,
+  // never the raw full-length file. Priority: media-item trim → the snapshot's
+  // avatarVideoTrim (derived at publish time) → the 60s platform cap.
+  const heroTrimStart = heroMedia?.trimStart ?? profile.avatarVideoTrim?.trimStart ?? 0;
+  const heroTrimEndRaw = heroMedia?.trimEnd ?? profile.avatarVideoTrim?.trimEnd;
+  const heroTrimEnd = heroTrimEndRaw != null && heroTrimEndRaw > 0
+    ? Math.min(heroTrimEndRaw, MAX_PROFILE_VIDEO_SECONDS)
+    : MAX_PROFILE_VIDEO_SECONDS;
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [stripView, setStripView] = useState<number | null>(null);
+  useEffect(() => {
+    return bindTrimLoop(heroVideoRef.current, heroTrimStart, heroTrimEnd);
+  }, [heroTrimStart, heroTrimEnd, videoSrc]);
+  // P76 — trader level badge math (snapshot carries the publish-time level);
+  // level 0 is a valid state now (0–99 XP) — no 1-floor clamp
+  const lvl = profile.traderLevel ?? 0;
+  const lvlStyle = levelStyleFor(lvl);
+  const lvlNeed = xpForNextLevel(lvl) || 1;
+  const lvlInto = Math.max(0, (profile.traderXp ?? 0) - totalXpForLevel(lvl));
 
   return (
     // P77 user request — the equipped frame wraps the WHOLE hero card in the
@@ -106,6 +136,7 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
           >
             {videoSrc ? (
               <video
+                ref={heroVideoRef}
                 src={videoSrc}
                 autoPlay
                 loop
@@ -122,6 +153,29 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
           </div>
         </div>
 
+        {/* P78 — Telegram-style media strip (public visitors see the same
+            gallery; videos play only their trim window) */}
+        {mediaItems.length > 0 && (
+          <div className="relative mx-auto mt-4 flex max-w-full gap-2 overflow-x-auto pb-1 snap-x [scrollbar-width:thin]">
+            {mediaItems.map((m: ProfileMediaItem & { id: string }, i: number) => (
+              <div
+                key={m.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setStripView(i)}
+                onKeyDown={(e) => e.key === "Enter" && setStripView(i)}
+                className="h-14 w-14 shrink-0 cursor-zoom-in snap-start overflow-hidden rounded-xl border border-emerald-200/20 bg-emerald-100/5 transition hover:border-emerald-200/60"
+              >
+                {m.kind === "video" ? (
+                  <video src={resolveProfileMediaSrc(m.src) || undefined} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                ) : (
+                  <img src={m.src} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Phase 32b: Telegram-style badge inline to the right of the name */}
         <div className="relative mt-3 flex items-center justify-center gap-1.5">
           <h2 className="text-2xl font-bold tracking-tight">{profile.displayName}</h2>
@@ -135,7 +189,26 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
               <Crown className="h-2.5 w-2.5" />VIP
             </span>
           )}
+          {/* P74 — trader level badge, colored by the progression band */}
+          {(profile.traderLevel ?? 0) > 0 && (
+            <span
+              className="inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-bold uppercase tracking-wider"
+              style={{ borderColor: `${lvlStyle.color}66`, color: lvlStyle.color, background: `${lvlStyle.color}1f` }}
+              title={t("traderLevel")}
+            >
+              <Zap className="h-2.5 w-2.5" />Lv {profile.traderLevel}
+            </span>
+          )}
         </div>
+        {/* P74 — mini XP progress under the public name */}
+        {(profile.traderLevel ?? 0) > 0 && (
+          <div className="relative mx-auto mt-2 w-full max-w-[220px]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${Math.min(100, (lvlInto / lvlNeed) * 100)}%`, background: lvlStyle.color }} />
+            </div>
+            <p className="font-number mt-1 text-center text-[10px] text-emerald-50/50">{(profile.traderXp ?? 0).toLocaleString()} XP · {lvlStyle.name}</p>
+          </div>
+        )}
         <p className="relative text-sm text-emerald-50/60">@{profile.username}</p>
         {/* P67 user request: earned titles (CEO / VIP / Collector) render on
             every public profile — computed from the published snapshot. */}
@@ -258,6 +331,17 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
         </section>
       </div>
     </article>
+    {/* P78 — gallery pager (trim-aware videos) */}
+    <MediaLightbox
+      src={stripView != null ? resolveProfileMediaSrc(mediaItems[stripView]?.src) : null}
+      kind={stripView != null ? mediaItems[stripView]?.kind : "image"}
+      caption={profile.displayName}
+      trimStart={stripView != null ? mediaItems[stripView]?.trimStart : undefined}
+      trimEnd={stripView != null ? mediaItems[stripView]?.trimEnd : undefined}
+      onPrev={stripView != null && stripView > 0 ? () => setStripView((i) => (i ?? 1) - 1) : undefined}
+      onNext={stripView != null && stripView < mediaItems.length - 1 ? () => setStripView((i) => (i ?? -1) + 1) : undefined}
+      onClose={() => setStripView(null)}
+    />
     </ProfileFrame>
   );
 }

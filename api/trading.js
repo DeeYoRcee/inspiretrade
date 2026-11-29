@@ -582,7 +582,7 @@ var PLATFORM_SETTINGS_DEFAULTS = {
   updatedAt: null,
   updatedBy: null
 };
-var CHALLENGES_ENABLED = false;
+var CHALLENGES_ENABLED = true;
 var num = (v, lo, hi, fallback) => {
   const n = Number(v);
   if (v == null || v === "" || !Number.isFinite(n)) return fallback;
@@ -1738,6 +1738,10 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     rules,
     failedReason: null,
     adminSuspended: false,
+    // P75 — burn-after-payout purchase option rides the account document
+    burnAfterPayout: !!opts.burnAfterPayout,
+    payoutSettled: false,
+    orderId: opts.orderId ?? null,
     startedAt: Date.now(),
     peakEquity: balance,
     tradingDays: {},
@@ -2418,6 +2422,8 @@ function sanitizeChallengeType(raw) {
     maxLotsTotal: clampPct(raw.maxLotsTotal, 0.01, 100),
     maxOpenPositions: raw.maxOpenPositions == null || raw.maxOpenPositions === "" ? null : Math.min(30, Math.max(1, Math.floor(Number(raw.maxOpenPositions) || 1))),
     leverage: ALLOWED_LEVERAGES2.includes(leverageRaw) ? leverageRaw : 100,
+    // P75 — admin-pinned price (USD); null falls back to the shared price table
+    priceUsd: raw.priceUsd == null || raw.priceUsd === "" ? null : Math.min(1e5, Math.max(1, Math.round(Number(raw.priceUsd) * 100) / 100)),
     active: raw.active === void 0 ? true : !!raw.active,
     description: String(raw.description || "").slice(0, 400)
   };
@@ -2666,6 +2672,26 @@ async function getLeaderboardEnabled() {
     return true;
   }
 }
+async function payoutSettle(admin2, body) {
+  const uid = String(body.uid || "").trim();
+  const aid = String(body.aid || "").trim();
+  if (!uid || !aid) throw new HttpError(400, "BAD_TARGET", "uid and aid are required");
+  const accRef = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
+  const snap = await accRef.get();
+  if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = snap.data() || {};
+  if (acc.payoutSettled) throw new HttpError(409, "ALREADY_SETTLED", "This payout was already settled");
+  const burn = !!acc.burnAfterPayout;
+  await accRef.update({
+    payoutSettled: true,
+    payoutSettledAt: Date.now(),
+    payoutSettledBy: admin2.email || admin2.uid,
+    payoutNote: String(body.note || "").slice(0, 300) || null,
+    ...burn ? { status: "payout_burned", burnedAt: Date.now() } : {}
+  });
+  await writeAudit(admin2, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
+  return { ok: true, burn, status: burn ? "payout_burned" : "active" };
+}
 
 // api/_src/trading/leaderboard.ts
 init_firebase();
@@ -2821,8 +2847,8 @@ var routes = {
   },
   async create(_req, res, user, body) {
     rlGuard(user, "create");
-    if (!CHALLENGES_ENABLED && body.rules != null) {
-      throw new HttpError(503, "CHALLENGES_DISABLED", "Challenge purchases are temporarily unavailable \u2014 they will open at launch.");
+    if (body.rules != null) {
+      throw new HttpError(403, "CHALLENGE_ORDER_REQUIRED", "Challenges are purchased \u2014 open the Prop Firm page or Wallet to buy one.");
     }
     json(res, 200, { account: await createAccount(user.uid, body.label, body.startingBalance, {
       leverage: body.leverage != null ? Number(body.leverage) : null,
@@ -2915,6 +2941,7 @@ var ADMIN_MIN_ACTION = {
   "admin-challenge-types": "settings.read",
   "admin-challenge-type-save": "challenge.write",
   "admin-challenge-type-delete": "challenge.write",
+  "admin-payout-settled": "challenge.write",
   "admin-accounts": "analytics.read",
   "admin-account-detail": "users.read",
   "admin-assign": "account.assign",
@@ -2945,6 +2972,9 @@ var adminRoutes = {
   },
   async "admin-assign"(_req, res, admin2, body) {
     json(res, 200, await assignChallengeAccount(admin2, body));
+  },
+  async "admin-payout-settled"(_req, res, admin2, body) {
+    json(res, 200, await payoutSettle(admin2, body));
   },
   async "admin-account-action"(_req, res, admin2, body) {
     json(res, 200, await setAccountState(admin2, body));

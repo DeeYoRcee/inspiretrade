@@ -6,6 +6,7 @@ import { DailyPnLChart } from "@/components/dashboard/DailyPnLChart";
 import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog";
 import { Leaderboard } from "@/components/dashboard/Leaderboard";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
+import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
 import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
@@ -156,7 +157,16 @@ export default function Dashboard() {
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl" id="dashboard-root">
-      <SessionTracker />
+      {/* P77 — the top row is now 4/5 the forex SessionTracker + 1/5 the
+          Trader Level card (level number, style name, progress, total XP) */}
+      <div className="mb-6 grid gap-4 lg:grid-cols-5 items-stretch">
+        <div className="min-w-0 lg:col-span-4">
+          <SessionTracker />
+        </div>
+        <div className="min-w-0">
+          <TraderLevelCard />
+        </div>
+      </div>
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}

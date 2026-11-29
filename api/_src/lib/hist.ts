@@ -297,7 +297,7 @@ export async function tdWalkM1(apiKey: string, tdSym: string, startSec: number, 
  * 20s×2 retry timeouts on flaky days previously allowed a single call to
  * run for many minutes and risk the serverless execution limit; a deadline
  * overrun simply ends the step early and the cursor resumes next call. */
-export async function dukaWalkM1(code: string, fromSec: number, toSec: number, maxDays: number, fileBudget: number, fileUsed: number, deadlineMs = 45000): Promise<{ bars: RawBar[]; files: number; oldest: number | null; timedOut: boolean }> {
+export async function dukaWalkM1(code: string, fromSec: number, toSec: number, maxDays: number, fileBudget: number, fileUsed: number, deadlineMs = 45000, skip: Set<string> | null = null): Promise<{ bars: RawBar[]; files: number; oldest: number | null; timedOut: boolean }> {
   const dukaSym = DUKA_MAP[code] ?? DUKA_METALS[code];
   if (!dukaSym) throw new Error("NOT_ON_DUKA");
   const startedAt = Date.now();
@@ -305,8 +305,17 @@ export async function dukaWalkM1(code: string, fromSec: number, toSec: number, m
   let files = 0;
   let oldest: number | null = null;
   let timedOut = false;
+  // P76 restore of the P77 fix — with a skip set the walk covers the WHOLE
+  // span (stored days cost nothing: they are not fetched), so the recent gap
+  // between the deep-walk cursor and today finally gets backfilled. Without
+  // a skip set the behavior stays exactly as before (maxDays caps the list).
+  const spanDays = Math.ceil((toSec - fromSec) / 86400) + 1;
+  const listCap = skip ? Math.min(Math.max(maxDays, spanDays), 400) : maxDays;
   const days: Date[] = [];
-  for (let day = Math.floor(toSec / 86400) * 86400; day >= fromSec && days.length < maxDays; day -= 86400) days.push(new Date(day * 1000));
+  for (let day = Math.floor(toSec / 86400) * 86400; day >= fromSec && days.length < listCap; day -= 86400) {
+    if (skip && skip.has(new Date(day * 1000).toISOString().slice(0, 10))) continue;
+    days.push(new Date(day * 1000));
+  }
   for (let i = 0; i < days.length && fileUsed + files < fileBudget; i += 5) {
     if (Date.now() - startedAt > deadlineMs) { timedOut = true; break; }
     const chunk = days.slice(i, i + 5);
@@ -403,7 +412,16 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
         // Phase 30b: deadline 22s — the old 50s walk + shard/fold writes blew
         // past the serverless wall clock (FUNCTION_INVOCATION_TIMEOUT, hkg1),
         // so the step died BEFORE its state write and progress never stuck.
-        const walk = await dukaWalkM1(symbol, covered, top, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000);
+        // P76 restore of the P77 fix — the walk now covers [covered .. now−2d]
+        // with stored-day skipping (histMeta set, zero CDN cost for stored
+        // days): the recent gap ABOVE state.newest (the Mar-11-class hole that
+        // only the live recorder used to touch) is backfilled FIRST
+        // (newest-first), then the deeper past continues below state.oldest.
+        const metaDaysM = await rtdb().ref(`histMeta/${symbol}/${tf}`).once("value");
+        const storedDaysM = new Set(Object.keys(metaDaysM.val() || {}).filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+        const recentTopM = now - 2 * 86400;
+        void top;
+        const walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000, storedDaysM);
         const sh = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         // Phase 30: fold the step's own minute bars into 1h/1d shards NOW —
@@ -474,7 +492,13 @@ export async function runBackfillStep(req: BackfillRequest): Promise<BackfillRes
         // Phase 30b: deadline 22s — the old 50s walk + shard/fold writes blew
         // past the serverless wall clock (FUNCTION_INVOCATION_TIMEOUT, hkg1),
         // so the step died BEFORE its state write and progress never stuck.
-        const walk = await dukaWalkM1(symbol, covered, top, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000);
+        // P76 restore of the P77 fix — same stored-day-skipping coverage as
+        // the metals branch: [covered .. now−2d], recent gap fills first.
+        const metaDaysF = await rtdb().ref(`histMeta/${symbol}/${tf}`).once("value");
+        const storedDaysF = new Set(Object.keys(metaDaysF.val() || {}).filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+        const recentTopF = now - 2 * 86400;
+        void top;
+        const walk = await dukaWalkM1(symbol, covered, recentTopF, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18000, storedDaysF);
         const sh = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         // Phase 30: fold the step's own minute bars into 1h/1d shards NOW —
