@@ -186,10 +186,21 @@ function safeColor(v: string | undefined | null, fallback: string): string {
 // P78 — chart background picks: the static "/backgrounds/{skywalker,knight}.jpg"
 // entries are retired. Old persisted ids remap onto the animated CSS
 // replacements so no user sees a broken-image layer; arbitrary URLs still work.
+/** P83 — fx id → CSS art class (single source for the render site). */
+const CHART_BG_FX: Record<string, string> = {
+  "fx:goldrain": "it-bgfx-goldrain",
+  "fx:solar": "it-bgfx-solar",
+  "fx:ocean": "it-bgfx-ocean",
+  "fx:ember": "it-bgfx-ember",
+  "fx:violet": "it-bgfx-violet",
+};
+
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
-  if (id.includes("skywalker")) return "fx:aurora";
-  if (id.includes("knight")) return "fx:forge";
+  // P83 — the P78 picks are retired; legacy ids land on two of the five new
+  // animated sets (gold rain for skywalker, ember drift for knight)
+  if (id.includes("skywalker")) return "fx:goldrain";
+  if (id.includes("knight")) return "fx:ember";
   return id;
 }
 
@@ -2948,7 +2959,7 @@ export function PriceChart({
           if (!bg) return null;
           const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
           if (bg.startsWith("fx:")) {
-            const fx = bg === "fx:forge" ? "it-bgfx-forge" : bg === "fx:aurora" ? "it-bgfx-aurora" : "";
+            const fx = CHART_BG_FX[bg] || "";
             if (!fx) return null;
             return (
               <div

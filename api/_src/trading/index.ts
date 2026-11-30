@@ -31,7 +31,8 @@
  *                                          reactivate/reset, audit log, leaderboard switch
  *   (no action)                           → health probe
  */
-import { handle, requireUser, json, assertPost, type AuthedUser } from "../lib/firebase";
+import { handle, requireUser, json, assertPost, type AuthedUser, rtdb } from "../lib/firebase";
+import { levelForXp } from "../../../shared/xp";
 import { getAdminRole, getPlatformSettings } from "../lib/platform";
 import { CHALLENGES_ENABLED } from "../../../shared/roles";
 import { HttpError } from "../lib/firebase";
@@ -317,6 +318,34 @@ export default handle(async (req, res) => {
       }
     } catch { /* monitoring read is best-effort */ }
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });
+  }
+
+  // P83 §5 — public level leaderboard: traders ranked by economy.xp/level
+  // (the dashboard card moved from win-rate ranking to levels per the owner).
+  // No new Vercel function — rides the trading dispatcher (Hobby 12/12 limit).
+  if (action === "levels") {
+    const db = rtdb();
+    const snap = await db.ref("economy").orderByChild("xp").limitToLast(50).get();
+    const val = (snap.val() || {}) as Record<string, any>;
+    const rows: Array<{ uid: string; name: string | null; level: number; xp: number }> = [];
+    for (const [uid, eco] of Object.entries(val)) {
+      if (!eco || typeof eco !== "object") continue;
+      const xp = Math.floor(Number(eco.xp) || 0);
+      const level = Math.min(Math.floor(Number(eco.level) || levelForXp(xp)) || 0, 100);
+      if (level < 1 || xp <= 0) continue;
+      rows.push({ uid, name: null, level, xp });
+    }
+    rows.sort((a, b) => b.xp - a.xp || b.level - a.level);
+    const top = rows.slice(0, 50);
+    try {
+      const namesSnap = await db.ref("usernames").once("value");
+      const map = (namesSnap.val() || {}) as Record<string, string>;
+      const byUid: Record<string, string> = {};
+      for (const [name, uid] of Object.entries(map)) if (typeof uid === "string") byUid[uid] = name;
+      for (const r of top) r.name = byUid[r.uid] || null;
+    } catch { /* anonymous rows */ }
+    res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+    return json(res, 200, { rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
   }
 
   // PHASE 62 §3 — server-authoritative trade-lifecycle evaluation entry

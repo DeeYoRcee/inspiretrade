@@ -19,22 +19,19 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   { id: "gold", name: "Gold", src: "/videos/gold.mp4", tint: "linear-gradient(140deg, #0d0703, #7a4a08 55%, #b3730f)" },
   // "ocean" removed per user request (P66) — profiles still carrying the id
   // fall through getProfileBackground() to the plain look
-  // P81 §3b — the two STATIC picks (skywalker / knight jpgs) are gone per the
-  // owner: every gallery entry is animated now, with the two dark picks first.
-  // Profiles already carrying those ids fall through to the plain look.
+  // P83 — the two ORIGINAL picks return by owner request (skywalker as the
+  // static JPG it always was, knight as its animated castle loop), and the
+  // two newest P81 gradient picks (vortex, quantum) retire. Profiles carrying
+  // a retired id fall through to the plain look.
+  { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #04060f, #0d1b3e 55%, #14264f)" },
+  { id: "knight", name: "Knight", src: "/videos/knight.mp4", tint: "linear-gradient(140deg, #0c0a09, #1c140c 55%, #2a1c10)" },
   { id: "void", name: "Void", src: "/videos/void.mp4", tint: "linear-gradient(140deg, #030309, #0a0a1a 55%, #141a33)" },
   { id: "obsidian", name: "Obsidian", src: "/videos/obsidian.mp4", tint: "linear-gradient(140deg, #060606, #1a0f08 55%, #332012)" },
   { id: "nebula", name: "Nebula", src: "/videos/nebula.mp4", tint: "linear-gradient(140deg, #0c0316, #5b1785 55%, #9b2fa8)" },
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },
-  // Phase 29-UI request: a Formula-1 pick for the gallery (the sword pick was
-  // removed per user request — anyone still storing it falls back to none)
   { id: "f1", name: "Formula 1", src: "/videos/f1.mp4", tint: "linear-gradient(140deg, #120404, #7a1414 55%, #b3270f)" },
-  // P81 §3b — five NEW animated picks (ffmpeg-generated looping gradients,
-  // 16–53 KB each). void + obsidian are the two DARK ones the owner asked for.
   { id: "pulse", name: "Pulse", src: "/videos/pulse.mp4", tint: "linear-gradient(140deg, #03130a, #0b3d22 55%, #146b3a)" },
-  { id: "vortex", name: "Vortex", src: "/videos/vortex.mp4", tint: "linear-gradient(140deg, #020b14, #0a2a4a 55%, #1668a8)" },
-  { id: "quantum", name: "Quantum", src: "/videos/quantum.mp4", tint: "linear-gradient(140deg, #0c0316, #4a1060 55%, #9b2fa8)" },
 ];
 
 export function getProfileBackground(id: string | null | undefined): ProfileBackground | null {

@@ -526,6 +526,54 @@ var init_spot_recorder = __esm({
 // api/_src/trading/index.ts
 init_firebase();
 
+// shared/xp.ts
+var MAX_LEVEL = 1e3;
+var STEP_CAP = 5e4;
+var ANCHOR_CUM = {
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
+};
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+var CUM_TABLE = buildCumTable();
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
 // api/_src/lib/platform.ts
 init_firebase();
 
@@ -3069,6 +3117,31 @@ var index_default = handle(async (req, res) => {
     } catch {
     }
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });
+  }
+  if (action === "levels") {
+    const db2 = rtdb();
+    const snap = await db2.ref("economy").orderByChild("xp").limitToLast(50).get();
+    const val = snap.val() || {};
+    const rows = [];
+    for (const [uid, eco] of Object.entries(val)) {
+      if (!eco || typeof eco !== "object") continue;
+      const xp = Math.floor(Number(eco.xp) || 0);
+      const level = Math.min(Math.floor(Number(eco.level) || levelForXp(xp)) || 0, 100);
+      if (level < 1 || xp <= 0) continue;
+      rows.push({ uid, name: null, level, xp });
+    }
+    rows.sort((a, b) => b.xp - a.xp || b.level - a.level);
+    const top = rows.slice(0, 50);
+    try {
+      const namesSnap = await db2.ref("usernames").once("value");
+      const map = namesSnap.val() || {};
+      const byUid = {};
+      for (const [name, uid] of Object.entries(map)) if (typeof uid === "string") byUid[uid] = name;
+      for (const r of top) r.name = byUid[r.uid] || null;
+    } catch {
+    }
+    res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+    return json(res, 200, { rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
   }
   if (action === "cron-evaluate") {
     const secret = process.env.CRON_SECRET;

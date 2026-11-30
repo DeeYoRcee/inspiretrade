@@ -47,7 +47,11 @@ export function MobileTabBar() {
           Account dropdown. */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-[60] grid grid-cols-6 border-t border-border/60 bg-background/95 backdrop-blur-md md:hidden"
+        /* P83 — the bar is a flex ROW of the app shell (see AppLayout), not a
+           fixed overlay: the shell never scrolls and this row sits below the
+           main content viewport, so it cannot move, cannot be pushed away,
+           and content cannot hide behind it. Safe-area padding stays. */
+        className="z-[60] grid shrink-0 grid-cols-6 border-t border-border/60 bg-background md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         {TABS.map((item) => {

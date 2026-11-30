@@ -308,10 +308,12 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {[
                   { id: "", label: "None", fx: "" },
-                  // P78 user request — static skywalker/knight JPGs retired;
-                  // two animated CSS backgrounds (always fit the chart area)
-                  { id: "fx:forge", label: "Knight Forge", fx: "it-bgfx-forge" },
-                  { id: "fx:aurora", label: "Night Aurora", fx: "it-bgfx-aurora" },
+                  // P83 — five animated CSS backgrounds (P78 picks retired)
+                  { id: "fx:goldrain", label: "Gold Rain", fx: "it-bgfx-goldrain" },
+                  { id: "fx:solar", label: "Solar Wind", fx: "it-bgfx-solar" },
+                  { id: "fx:ocean", label: "Deep Ocean", fx: "it-bgfx-ocean" },
+                  { id: "fx:ember", label: "Ember Drift", fx: "it-bgfx-ember" },
+                  { id: "fx:violet", label: "Violet Storm", fx: "it-bgfx-violet" },
                 ].map((o) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (

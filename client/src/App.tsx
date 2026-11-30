@@ -230,13 +230,32 @@ function AppLayout({ children }: { children: ReactNode }) {
   // Phase 32: mandatory email verification — unverified accounts see the
   // verification screen instead of the app (Google accounts are verified).
   const { user } = useAuth();
+  // P83 — the mobile app shell: while the authenticated layout is mounted on
+  // a phone-width viewport, the document never scrolls (html.it-app-shell in
+  // index.css). The main content viewport between the header and the six-tab
+  // bar is the only scrolling surface, so the bottom navigation can never be
+  // dragged by page movement or URL-bar collapse. Removed on unmount so
+  // signed-out public pages keep normal document scrolling.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("it-app-shell");
+    return () => root.classList.remove("it-app-shell");
+  }, []);
   if (user && user.emailVerified === false) return <VerifyEmailScreen />;
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
       <ThemeBackdrop />
       <Navbar />
-      <main className="flex-1 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
-      <AppFooter />
+      {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
+          The tab bar is a flex sibling below it, NOT an overlay: content can
+          never hide behind it and it can never be pushed out of position.
+          The footer rides INSIDE the scroll flow on mobile and stays at the
+          document end on desktop. */}
+      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+        {children}
+        <div className="md:hidden mt-auto"><AppFooter /></div>
+      </main>
+      <div className="hidden md:block"><AppFooter /></div>
       <MobileTabBar />
       <PremiumSuccessHandler />
       <GlobalChat />

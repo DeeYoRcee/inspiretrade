@@ -69,8 +69,8 @@ export function Navbar() {
                     (full value in the tooltip / wallet page) keeps it fixed.
                     P75 — the account balance is displayed in USD. */}
                 <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
-                  {/* P80 — plain USD: the old INSP coin glyph is a DollarSign now */}
-                  <DollarSign className="h-3.5 w-3.5 shrink-0" />
+                  {/* P83 — the small $ glyph is gone: the formatted amount
+                      already carries "$", so the capsule read "$ $0.00" */}
                   <span className="font-number whitespace-nowrap tabular-nums">{formatUsdAmount(economy.coins, { compact: true })}</span>
                 </button>
               </>

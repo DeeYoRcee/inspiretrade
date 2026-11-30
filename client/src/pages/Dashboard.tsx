@@ -600,7 +600,7 @@ export default function Dashboard() {
           <DailyPnLChart category={category} />
         </div>
         <div>
-          <Leaderboard period={statsPeriod} />
+          <Leaderboard />
         </div>
       </div>
 
