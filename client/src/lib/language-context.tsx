@@ -274,6 +274,7 @@ const translations: Record<Language, Record<string, string>> = {
     publicProfilePrint: "Save as PDF",
     publicProfileLoadError: "Could not load this public profile.",
     publicProfileNotFound: "This public profile is not available",
+    publicProfilePublishCta: "Publish your profile",
     publicProfileNotFoundDescription: "The trader may not have published a profile, or this link may no longer be active.",
     publicProfileSharedPage: "Shared trading profile",
     // Rewards & Market (Inspire economy)
@@ -1263,6 +1264,7 @@ alertsBrowser: "Уведомления браузера (пока сайт от�
     publicProfilePrint: "Сохранить в PDF",
     publicProfileLoadError: "Не удалось загрузить этот публичный профиль.",
     publicProfileNotFound: "Этот публичный профиль недоступен",
+    publicProfilePublishCta: "Опубликовать профиль",
     publicProfileNotFoundDescription: "Возможно, трейдер ещё не опубликовал профиль, или ссылка больше не активна.",
     publicProfileSharedPage: "Опубликованный торговый профиль",
     // Phase 6 — prop firm platform
@@ -1377,7 +1379,7 @@ alertsBrowser: "Уведомления браузера (пока сайт от�
     publicProfileNotes: "Ommaviy qayd", publicProfileNotesDescription: "Ommaviy profil uchun alohida qayd yozing.", publicProfileNotesPlaceholder: "Tashrif buyuruvchilar nimani bilishini xohlaysiz?", publicProfilePrivateNotesNotice: "Shaxsiy jurnal qaydlari ko‘chirilmaydi. Faqat shu yerda yozgan matningiz ulashiladi.",
     publicProfileSnapshot: "Natijalar ko‘rinishi", publicProfilePnl: "Sof P&L", publicProfileProfitFactor: "Profit factor", publicProfileDrawdown: "Maksimal drawdown", publicProfileTotalTrades: "Savdolar", publicProfileNoSections: "Hozircha ulashish uchun bo‘lim tanlanmagan.", publicProfileNoTrades: "Ko‘rsatish uchun savdolar yo‘q.",
     publicProfileDisclaimer: "Natijalar treyder tomonidan kiritilgan. Profil funded hisobni tasdiqlamaydi va raqamlarni mustaqil tekshirmaydi.", publicProfileFooterDisclaimer: "O‘tgan natijalar kelajakdagi natijalarni kafolatlamaydi. Raqamlar va savdo tarixi treyder tomonidan taqdim etilgan.",
-    publicProfilePrint: "PDF sifatida saqlash", publicProfileLoadError: "Ommaviy profilni yuklab bo‘lmadi.", publicProfileNotFound: "Bu ommaviy profil mavjud emas", publicProfileNotFoundDescription: "Treyder profilini e’lon qilmagan yoki havola endi faol emas.", publicProfileSharedPage: "Ulashilgan treyder profili",
+    publicProfilePrint: "PDF sifatida saqlash", publicProfileLoadError: "Ommaviy profilni yuklab bo‘lmadi.", publicProfileNotFound: "Bu ommaviy profil mavjud emas", publicProfilePublishCta: "Profilni e‘lon qilish", publicProfileNotFoundDescription: "Treyder profilini e’lon qilmagan yoki havola endi faol emas.", publicProfileSharedPage: "Ulashilgan treyder profili",
     // Rewards & Market (Inspire economy)
     rewards: "Mukofotlar",
     more: "Ko‘proq",
@@ -2348,6 +2350,7 @@ alertsBrowser: "إشعارات المتصفح (أثناء فتح الموقع)",
     publicProfilePrint: "حفظ كـ PDF",
     publicProfileLoadError: "تعذّر تحميل هذا الملف العام.",
     publicProfileNotFound: "هذا الملف العام غير متاح",
+    publicProfilePublishCta: "انشر ملفك",
     publicProfileNotFoundDescription: "ربما لم ينشر المتداول ملفًا، أو أن الرابط لم يعد نشطًا.",
     publicProfileSharedPage: "ملف تداول مشترك",
     // Phase 6 — prop firm platform

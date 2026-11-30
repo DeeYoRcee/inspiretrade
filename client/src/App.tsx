@@ -22,6 +22,11 @@ import PremiumPage from "@/pages/PremiumPage";
 import NewsPage from "@/pages/NewsPage";
 import PublicProfilePage from "@/pages/PublicProfilePage";
 import { FreeTerminalLanding, FreeJournalLanding } from "@/pages/FreeLandingPages";
+import {
+  FreePropAccountLanding, HowToFreePropLanding, TradingRewardsLanding, FreeFundedAccountLanding,
+  FundedTradingAccountLanding, FreeForexTerminalLanding, XauusdChartLanding, ForexJournalLanding,
+  JournalStatsLanding, PropChallengesLanding, TwoStepChallengeLanding, InstantFundingLanding,
+} from "@/pages/SeoLandingPages";
 import PropFirmPage from "@/pages/PropFirmPage";
 import LeaderboardPage from "@/pages/LeaderboardPage";
 import RewardsPage from "@/pages/RewardsPage";
@@ -421,6 +426,18 @@ function Router() {
             registered BEFORE /:handle so the profile catch-all never eats them */}
         <Route path="/free-trading-terminal" component={FreeTerminalLanding} />
         <Route path="/free-trading-journal" component={FreeJournalLanding} />
+        <Route path="/free-prop-account" component={FreePropAccountLanding} />
+        <Route path="/how-to-get-a-free-prop-account" component={HowToFreePropLanding} />
+        <Route path="/trading-rewards" component={TradingRewardsLanding} />
+        <Route path="/free-funded-account" component={FreeFundedAccountLanding} />
+        <Route path="/funded-trading-account" component={FundedTradingAccountLanding} />
+        <Route path="/free-forex-trading-terminal" component={FreeForexTerminalLanding} />
+        <Route path="/xauusd-trading-chart" component={XauusdChartLanding} />
+        <Route path="/forex-trading-journal" component={ForexJournalLanding} />
+        <Route path="/free-trading-journal-stats" component={JournalStatsLanding} />
+        <Route path="/prop-firm-challenges" component={PropChallengesLanding} />
+        <Route path="/two-step-prop-challenge" component={TwoStepChallengeLanding} />
+        <Route path="/instant-funding" component={InstantFundingLanding} />
         <Route path="/prop-firm/:challengeId" component={PropFirmRoute} />
         <Route path="/prop-firm" component={PropFirmRoute} />
         <Route path="/leaderboard" component={LeaderboardRoute} />

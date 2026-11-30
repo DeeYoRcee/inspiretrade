@@ -376,10 +376,17 @@ export function subscribeFavorites(uid: string, cb: (list: string[]) => void): (
   return onValue(
     dbRef(db, `chart/${uid}/favorites`),
     (snap) => {
+      // P82 fix — an EMPTY server node must NOT wipe the local mirror: the
+      // reported bug was favorites disappearing after revisiting the site,
+      // because the first onValue fires with null (node not written yet or
+      // an earlier write raced the subscribe) and the handler then erased
+      // the localStorage mirror the favorites were actually living in.
+      if (!snap.exists()) return;
       const val = snap.val();
       const list = Array.isArray(val)
         ? [...new Set(val.filter((x): x is string => typeof x === "string" && x.length > 0))].slice(0, MAX_FAVORITES)
         : [];
+      if (!list.length && cached.length) return; // server holds garbage/non-array — trust the mirror
       cb(list);
       writeFavoritesLocal(uid, list);
     },

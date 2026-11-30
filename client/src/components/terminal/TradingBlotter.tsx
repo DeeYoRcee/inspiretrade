@@ -133,6 +133,10 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
       }
       const saved = autoSavedRef.current!;
       let dirty = false;
+      // P82 §3c — only PROP (CHALLENGE) accounts auto-journal: the owner wants
+      // demo fills out of the journal (they were flooding real statistics).
+      // Manual "journal" buttons stay available on every account.
+      if (account?.type !== "CHALLENGE") return;
       for (const tr of trades) {
         // server trade id is stable across devices; the derived key only as a
         // fallback for historical records without an id

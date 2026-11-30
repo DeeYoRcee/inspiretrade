@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, ref, update } from "firebase/database";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { levelForXp } from "@shared/xp";
@@ -36,23 +36,50 @@ export function usePublicProfile(username: string) {
 
   return useQuery({
     queryKey: ["publicProfile", usernameKey],
-      queryFn: async (): Promise<PublicProfileSnapshot | null> => {
-        let key = usernameKey;
-        let snapshot = await get(ref(db, `publicProfiles/${key}`));
-        // a moved profile leaves a redirect record at the old handle — follow it
-        for (let hops = 0; hops < 2 && snapshot.exists(); hops++) {
-          const val = snapshot.val() as PublicProfileSnapshot;
-          if (val?.redirect && !val?.uid) {
-            key = val.redirect;
-            snapshot = await get(ref(db, `publicProfiles/${key}`));
-          } else break;
-        }
-        if (!snapshot.exists()) return null;
-
+    queryFn: async (): Promise<PublicProfileSnapshot | null> => {
+      let key = usernameKey;
+      let snapshot = await get(ref(db, `publicProfiles/${key}`));
+      // a moved profile leaves a redirect record at the old handle — follow it
+      for (let hops = 0; hops < 2 && snapshot.exists(); hops++) {
+        const val = snapshot.val() as PublicProfileSnapshot;
+        if (val?.redirect && !val?.uid) {
+          key = val.redirect;
+          snapshot = await get(ref(db, `publicProfiles/${key}`));
+        } else break;
+      }
+      if (snapshot.exists()) {
         const profile = snapshot.val() as PublicProfileSnapshot;
-        if (profile.usernameKey !== key || typeof profile.uid !== "string") return null;
-        return profile;
-      },
+        if (profile.usernameKey === key && typeof profile.uid === "string") return profile;
+      }
+      // P82 — registry fallback: a multi-handle account (owner-style) can hold
+      // a handle WITHOUT the snapshot living under that exact key (the
+      // snapshot moves only from the previous PRIMARY when it exists). Resolve
+      // the uid through the usernames registry, then try every handle the
+      // account holds until a live snapshot matches. Signed-in reads only —
+      // usernames/users nodes require auth, so signed-out visitors keep the
+      // strict snapshot-only behavior.
+      if (auth.currentUser) {
+        const uidSnap = await get(ref(db, `usernames/${usernameKey}`));
+        const uid = uidSnap.val();
+        if (typeof uid === "string") {
+          const profSnap = await get(ref(db, `users/${uid}/profile`));
+          const p = (profSnap.val() || {}) as { username?: unknown; usernames?: Record<string, unknown> };
+          const handles = new Set<string>();
+          if (typeof p.username === "string" && USERNAME_PATTERN.test(p.username)) handles.add(p.username.toLowerCase());
+          for (const h of Object.keys(p.usernames || {})) {
+            if (USERNAME_PATTERN.test(h)) handles.add(h.toLowerCase());
+          }
+          for (const handle of handles) {
+            const s = await get(ref(db, `publicProfiles/${handle}`));
+            if (s.exists()) {
+              const v = s.val() as PublicProfileSnapshot;
+              if (v && typeof v.uid === "string" && v.uid === uid && v.usernameKey === handle) return v;
+            }
+          }
+        }
+      }
+      return null;
+    },
     enabled: validUsername,
     retry: 1,
     staleTime: 30_000,

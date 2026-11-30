@@ -120,6 +120,16 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        try {
+          await rtdb().ref("ledger").push({
+            type: "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: String(err?.message || err).slice(0, 300),
+            stack: String(err?.stack || "").slice(0, 600),
+            at: Date.now()
+          });
+        } catch {
+        }
         res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
@@ -2750,34 +2760,46 @@ async function getLeaderboard(period) {
   if (!enabled) return { enabled: false, period, rows: [] };
   const start = periodStart(period);
   const snap = await firestore().collection("leaderboardLog").where("at", ">=", start).limit(2e3).get();
-  const byAccount = /* @__PURE__ */ new Map();
+  const byTrader = /* @__PURE__ */ new Map();
   for (const doc of snap.docs) {
     const e = doc.data() || {};
+    const uid = String(e.uid || "");
     const aid = String(e.aid || "");
-    if (!aid) continue;
+    if (!uid || !aid) continue;
     const net = Number(e.net) || 0;
-    const cur = byAccount.get(aid) || { uid: String(e.uid || ""), net: 0, trades: 0, wins: 0 };
+    const cur = byTrader.get(uid) || { net: 0, trades: 0, wins: 0, aids: [] };
     cur.net += net;
     cur.trades += 1;
     if (net > 0) cur.wins += 1;
-    byAccount.set(aid, cur);
+    if (!cur.aids.includes(aid)) cur.aids.push(aid);
+    byTrader.set(uid, cur);
   }
-  const accounts = [];
-  const entries = [...byAccount.entries()];
+  const entries = [...byTrader.entries()];
   const db2 = firestore();
-  const accSnaps = await Promise.all(entries.map(([aid, e]) => db2.collection("users").doc(e.uid).collection("accounts").doc(aid).get()));
+  const accSnaps = await Promise.all(
+    entries.map(([uid, agg]) => Promise.all(agg.aids.map((aid) => db2.collection("users").doc(uid).collection("accounts").doc(aid).get().then((s) => s.data() || {}))))
+  );
+  const accounts = [];
   for (let i = 0; i < entries.length; i++) {
-    const data = accSnaps[i].data() || {};
-    if (data.type !== "CHALLENGE") continue;
-    const e = entries[i][1];
+    const [uid, agg] = entries[i];
+    let startingBalance = 0;
+    let challengeName = null;
+    let active = 0;
+    for (const data of accSnaps[i]) {
+      if (data.type !== "CHALLENGE") continue;
+      startingBalance += Number(data.startingBalance) || 0;
+      if (data.challengeName) challengeName = String(data.challengeName);
+      if (data.status === "active") active += 1;
+    }
+    if (startingBalance <= 0) continue;
     accounts.push({
-      uid: e.uid,
-      startingBalance: Number(data.startingBalance) || 0,
-      status: data.status || "active",
-      challengeName: data.challengeName ?? null,
-      net: Math.round(e.net * 100) / 100,
-      trades: e.trades,
-      wins: e.wins
+      uid,
+      startingBalance,
+      status: active > 0 ? "active" : "closed",
+      challengeName,
+      net: Math.round(agg.net * 100) / 100,
+      trades: agg.trades,
+      wins: agg.wins
     });
   }
   const old = await firestore().collection("leaderboardLog").where("at", "<", Date.now() - 90 * 864e5).limit(500).get();
