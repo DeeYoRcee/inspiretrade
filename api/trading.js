@@ -3120,7 +3120,7 @@ var index_default = handle(async (req, res) => {
   }
   if (action === "levels") {
     const db2 = rtdb();
-    const snap = await db2.ref("economy").orderByChild("xp").limitToLast(50).get();
+    const snap = await db2.ref("economy").get();
     const val = snap.val() || {};
     const rows = [];
     for (const [uid, eco] of Object.entries(val)) {

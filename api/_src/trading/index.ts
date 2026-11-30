@@ -325,7 +325,11 @@ export default handle(async (req, res) => {
   // No new Vercel function — rides the trading dispatcher (Hobby 12/12 limit).
   if (action === "levels") {
     const db = rtdb();
-    const snap = await db.ref("economy").orderByChild("xp").limitToLast(50).get();
+    // Whole-node read + in-memory sort: orderByChild("xp") requires a
+    // ".indexOn": "xp" rule deployed in the DB — the 83R hotfix can't reach
+    // the rules console, so the economy node is fetched once and sorted here
+    // (same whole-node pattern the client leaderboard used on siteStats).
+    const snap = await db.ref("economy").get();
     const val = (snap.val() || {}) as Record<string, any>;
     const rows: Array<{ uid: string; name: string | null; level: number; xp: number }> = [];
     for (const [uid, eco] of Object.entries(val)) {
