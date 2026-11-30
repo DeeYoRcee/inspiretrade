@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, ArrowRight, BarChart3, ChevronDown, LockKeyhole, Wallet, RefreshCw,
   CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale, Settings2, Trophy,
+  Loader2,
 } from "lucide-react";
 import { LEVERAGE_STOPS } from "@shared/wallet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -58,9 +60,11 @@ const DEMO_TYPES: Phase6Type[] = [5000, 10000, 25000, 50000, 100000, 200000].map
 /** P81 §10 — the verified profit leaderboard. The rows come straight from
  *  /api/trading?action=leaderboard (server-computed, admin can disable the
  *  feed). Two sorts: USD profit (default — "eng ko'p foyda qilganlar") and
- *  the percentage return; only real closed trades are counted. */
+ *  P90.5: USD-only ranking (the % toggle/column and the per-row status
+ *  badge are removed by owner request); only real closed trades are counted. */
 function PropLeaderboard({ t }: { t: (k: string) => string }) {
-  const [sort, setSort] = useState<"usd" | "pct">("usd");
+  // P90.5 (owner) — USD-only ranking: the % toggle/column are removed
+  const sort = "usd" as const;
   const { data, isLoading, isError } = useQuery({
     queryKey: ["propLeaderboard"],
     queryFn: () => propApi.getLeaderboard("all"),
@@ -86,14 +90,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
       <CardContent className="p-0 sm:p-2">
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2 sm:px-4">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5 text-primary" />{t("pfLeaderboardTitle")}</h2>
-          <div className="flex gap-1 rounded-full border border-border/60 p-0.5">
-            {(["usd", "pct"] as const).map((s) => (
-              <button
-                key={s} onClick={() => setSort(s)} aria-pressed={sort === s}
-                className={cn("rounded-full px-3 py-1 text-xs font-medium", sort === s ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}
-              >{s === "usd" ? "USD" : "%"}</button>
-            ))}
-          </div>
+
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-sm">
@@ -102,9 +99,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
                 <th className="px-4 py-2 font-medium">#</th>
                 <th className="px-4 py-2 font-medium">{t("pfLeaderboardTrader")}</th>
                 <th className="px-4 py-2 font-medium">{t("pfLeaderboardProfit")}</th>
-                <th className="px-4 py-2 font-medium">%</th>
                 <th className="px-4 py-2 font-medium">{t("pfTotalTrades")}</th>
-                <th className="px-4 py-2 font-medium">{t("pfStatus")}</th>
               </tr>
             </thead>
             <tbody>
@@ -115,9 +110,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
                   <td className={cn("px-4 py-2.5 font-number font-bold", r.profitUsd >= 0 ? "text-emerald-400" : "text-red-400")}>
                     {r.profitUsd >= 0 ? "+" : "−"}{money2(Math.abs(r.profitUsd))}
                   </td>
-                  <td className="px-4 py-2.5 font-number">{r.profitPct >= 0 ? "+" : "−"}{Math.abs(r.profitPct)}%</td>
                   <td className="px-4 py-2.5 font-number text-muted-foreground">{r.trades}</td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground">{r.status}</td>
                 </tr>
               ))}
             </tbody>
@@ -246,6 +239,14 @@ function StatusBadge({ account, t }: { account: ServerAccount; t: (k: string) =>
 /** One challenge account — the full monitoring dashboard. */
 function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: string) => string }) {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
+  // P90.5 — payout request on a PASSED account (server validates status,
+  // idempotency and duplicates; the admin panel settles)
+  const payoutReq = useMutation({
+    mutationFn: (aid: string) => propApi.requestPayout(aid),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["pf-accounts"] }); },
+    onError: (e: any) => { toast({ title: t("serverError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" }); },
+  });
   const rules = account.rules;
   const rs = account.ruleState;
   const metrics = account.metrics;
@@ -289,8 +290,25 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
         </div>
       )}
       {account.status === "passed" && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
           <CircleCheck className="h-4 w-4 shrink-0" />{t("pfPassedBanner")}
+          {/* P90.5 — the payout flow: request → admin review → settled */}
+          {account.payoutSettled ? (
+            <span className="ms-auto rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">{t("pfPayoutSettled")}</span>
+          ) : account.payoutRequest?.status === "open" ? (
+            <span className="ms-auto rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-300">
+              {t("pfPayoutPending")}{typeof account.payoutRequest.profit === "number" ? ` · ${money2(account.payoutRequest.profit)}` : ""}
+            </span>
+          ) : (
+            <Button
+              size="sm" className="ms-auto rounded-xl bg-emerald-600 text-white hover:bg-emerald-500"
+              disabled={payoutReq.isPending}
+              onClick={() => payoutReq.mutate(account.id)}
+            >
+              {payoutReq.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wallet className="mr-2 h-4 w-4" />}
+              {t("pfPayoutRequest")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -616,7 +634,7 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
 
         {/* P81 §10 — verified profit leaderboard: server-computed from the
             closed-challenge feed (leaderboardLog), never client-submitted.
-            Sorted by USD profit ("eng ko'p foyda qilganlar"), % toggle. */}
+            Sorted by USD profit ("eng ko'p foyda qilganlar"). */}
         {tab === "leaderboard" && (
           <PropLeaderboard t={t} />
         )}

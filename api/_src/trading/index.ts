@@ -153,6 +153,12 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     );
     json(res, 200, result);
   },
+  async "payout-request"(_req, res, user, body) {
+    // P90.5 — prop profit payout request (see store.requestPayout)
+    rlGuard(user, "create");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await store.requestPayout(user.uid, requireAccountId(body)));
+  },
   async "close-all"(req, res, user, body) {
     rlGuard(user, "closeAll");
     await requireAccountAccess(user, user.uid, requireAccountId(body));

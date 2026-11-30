@@ -519,6 +519,40 @@ async function readState(uid: string, aid: string): Promise<AccountState> {
   };
 }
 
+/**
+ * P90.5 — the user-facing payout request. A PASSED challenge can ask for its
+ * profit payout: the request (amount + timestamp) lands on the account doc
+ * where the admin panel surfaces it for settlement. Idempotent: an open
+ * request blocks re-requesting; settled accounts are rejected outright.
+ */
+export async function requestPayout(uid: string, aid: string) {
+  const ref = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = (snap.data() || {}) as Record<string, any>;
+  if (acc.status !== "passed") {
+    throw new HttpError(409, "NOT_PASSED", "Only a PASSED challenge can request a payout");
+  }
+  if (acc.payoutSettled) {
+    throw new HttpError(409, "ALREADY_SETTLED", "This payout was already settled");
+  }
+  const cur = acc.payoutRequest || null;
+  if (cur?.status === "open") {
+    throw new HttpError(409, "PAYOUT_ALREADY_REQUESTED", "A payout is already pending review");
+  }
+  const balance = Number(acc.balance) || 0;
+  const startingBalance = Number(acc.startingBalance) || 0;
+  const profit = Math.round((balance - startingBalance) * 100) / 100;
+  const payoutRequest = { at: Date.now(), balance, profit, status: "open" as const };
+  await ref.update({ payoutRequest });
+  await writeAdminAlert({
+    type: "account_state",
+    severity: "info",
+    text: `Payout requested — account ${aid} (${uid}), profit $${profit.toLocaleString("en-US")}`,
+  }).catch(() => {});
+  return { ok: true, payoutRequest };
+}
+
 export async function listAccounts(uid: string) {
   const snap = await accountsCol(uid).orderBy("createdAt", "asc").get();
   const today = dayKey();

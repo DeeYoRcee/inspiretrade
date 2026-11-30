@@ -179,7 +179,7 @@ function aggregateBars(bars, factorMinutes, anchorSec) {
   if (cur) out.push(cur);
   return out;
 }
-var INSTRUMENTS, SPOT_PRICE_BANDS;
+var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
 var init_terminal = __esm({
   "shared/terminal.ts"() {
     "use strict";
@@ -191,7 +191,7 @@ var init_terminal = __esm({
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
       { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
       // the chart paints BID to match Dukascopy's BID-side history, execution
       // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -217,6 +217,7 @@ var init_terminal = __esm({
       { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
       { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
     ];
+    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
     SPOT_PRICE_BANDS = {
       XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
       XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]

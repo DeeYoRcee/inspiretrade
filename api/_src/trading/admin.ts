@@ -186,6 +186,9 @@ export interface AdminAccountRow {
   startedAt: number | null;
   createdAt: number;
   traderName: string;
+  /** P90.5 — payout flow surfaced in the admin table */
+  payoutSettled?: boolean;
+  payoutRequest?: { at: number; balance: number; profit: number; status: string } | null;
 }
 
 /** @username map (username → uid), inverted for display names. */
@@ -226,6 +229,8 @@ export async function listAllChallengeAccounts(status?: string): Promise<AdminAc
       stats: a.stats || { totalTrades: 0, wins: 0, losses: 0 },
       tradingDays: Object.keys(a.tradingDays || {}).length,
       startedAt: a.startedAt ?? a.createdAt ?? null,
+      payoutSettled: !!a.payoutSettled,
+      payoutRequest: a.payoutRequest ?? null,
       createdAt: a.createdAt || 0,
       traderName: names[uid] ? `@${names[uid]}` : `trader ${uid.slice(0, 6)}`,
     };

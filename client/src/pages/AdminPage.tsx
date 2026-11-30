@@ -79,7 +79,7 @@ export default function AdminPage() {
   // P78b — resumable deep-fill loop: symbol choice + a stop flag the async
   // loop checks between batches (progress persists server-side, so a stop
   // or a page reload never loses the walk cursor).
-  const [histSymbol, setHistSymbol] = useState<"XAUUSD" | "XAGUSD">("XAUUSD");
+  const [histSymbol, setHistSymbol] = useState<"XAUUSD">("XAUUSD"); // P90.5 — silver removed
   const histStopRef = useRef(false);
 
   // Case factory — create custom cases, grant cases of any type
@@ -517,7 +517,7 @@ export default function AdminPage() {
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex overflow-hidden rounded-lg border border-amber-500/40">
-                    {(["XAUUSD", "XAGUSD"] as const).map((s) => (
+                    {(["XAUUSD"] as const).map((s) => (
                       <button
                         key={s}
                         disabled={histBusy}
@@ -594,7 +594,7 @@ export default function AdminPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex flex-wrap gap-2">
-                  {["XAUUSD", "XAGUSD"].map((sym) => (
+                  {["XAUUSD"].map((sym) => (
                     <Button
                       key={sym}
                       size="sm"

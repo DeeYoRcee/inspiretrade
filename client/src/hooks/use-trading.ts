@@ -142,7 +142,29 @@ export const tradingActions = {
     // PHASE 61 §3 — every submit carries an idempotency key unless the caller
     // supplied one; the server rejects an exact duplicate with 409.
     const requestId = args.requestId ?? (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-    return run(() => tradingApi.placeOrder({ accountId: acc.id, requestId, ...args }));
+    return run(async () => {
+      const out = await tradingApi.placeOrder({ accountId: acc.id, requestId, ...args });
+      // P90.5 (owner: "pozitsiya ozgina kechroq paydo bo'lyapti") — the order
+      // response already carries the created position/order: patch the store
+      // OPTIMISTICALLY so the panel updates after ONE roundtrip instead of
+      // waiting for the full accounts refetch that run() performs next.
+      if (out?.position || out?.order) {
+        const accounts = state.accounts.map((a) => {
+          if (a.id !== acc.id) return a;
+          const positions = [
+            ...asArray<ServerAccount["positions"][number]>(a.positions),
+            ...(out.position ? [out.position] : []),
+          ];
+          const orders = [
+            ...asArray<ServerAccount["orders"][number]>(a.orders),
+            ...(out.order ? [out.order] : []),
+          ];
+          return { ...a, positions, orders };
+        });
+        patch({ accounts });
+      }
+      return out;
+    });
   },
   closePosition(positionId: string, lots?: number) {
     const acc = activeAccount();

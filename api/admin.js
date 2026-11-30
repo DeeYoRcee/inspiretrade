@@ -1273,7 +1273,10 @@ var FRAMES_LIST = [
     desc: "Level 10 title frame \u2014 a soft, friendly slate-blue ring for new traders.",
     ring: "linear-gradient(135deg, #93c5fd 0%, #64748b 55%, #cbd5e1 100%)",
     edge: "#1e293b",
-    glow: ""
+    glow: "",
+    labelText: "#a5c8e8",
+    labelBorder: "rgba(148, 163, 184, 0.55)",
+    corners: ""
   },
   {
     id: "contender",
@@ -1281,24 +1284,33 @@ var FRAMES_LIST = [
     desc: "Level 20 title frame \u2014 warm bronze-and-amber metalwork, clearly a step up.",
     ring: "conic-gradient(from 30deg, #fbbf24 0%, #92400e 25%, #fcd34d 50%, #92400e 75%, #fbbf24 100%)",
     edge: "#2b1a05",
-    glow: "rgba(251, 191, 36, 0.22)"
+    glow: "rgba(251, 191, 36, 0.22)",
+    labelText: "#fcd34d",
+    labelBorder: "rgba(251, 191, 36, 0.55)",
+    corners: ""
   },
   {
     id: "apex",
     name: "Apex",
     desc: "Level 30 title frame \u2014 violet plasma sweep over deep indigo, the top of the family.",
-    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 22%, #f0abfc 46%, #4c1d95 70%, #c084fc 100%)",
+    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 14%, #f0abfc 30%, #6d28d9 46%, #4c1d95 58%, #f0abfc 74%, #4c1d95 86%, #c084fc 100%)",
     edge: "#1e1035",
-    glow: "rgba(192, 132, 252, 0.28)"
+    glow: "rgba(192, 132, 252, 0.28)",
+    labelText: "#d8b4fe",
+    labelBorder: "rgba(192, 132, 252, 0.55)",
+    corners: "#e9d5ff"
   },
   // --- P89 — membership frame: lives only while Premium is active ---
   {
     id: "vip",
     name: "VIP",
     desc: "Premium membership frame \u2014 stays on the profile while Premium is active and is removed automatically when it ends.",
-    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
-    edge: "#2a1e4a",
-    glow: "rgba(167, 139, 250, 0.30)",
+    ring: "linear-gradient(135deg, #fef08a 0%, #f59e0b 45%, #fde047 70%, #b45309 100%)",
+    edge: "#451a03",
+    glow: "rgba(250, 204, 21, 0.32)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.55)",
+    corners: "#fde68a",
     vipOnly: true
   },
   // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
@@ -1306,9 +1318,12 @@ var FRAMES_LIST = [
     id: "ceo",
     name: "CEO",
     desc: "Official InspireTrade CEO frame \u2014 black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
+    ring: "conic-gradient(from 90deg, #facc15 0%, #0b0b0d 12%, #fde68a 26%, #111114 40%, #d4af37 52%, #0b0b0d 64%, #facc15 78%, #111114 90%, #facc15 100%)",
     edge: "#0a0a0c",
     glow: "rgba(250, 204, 21, 0.30)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.55)",
+    corners: "#fde68a",
     exclusive: true
   }
 ];
@@ -1416,7 +1431,7 @@ var INSTRUMENTS = [
   // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
   // deliberately NOT used — they are different financial instruments.
   { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
   // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
   // the chart paints BID to match Dukascopy's BID-side history, execution
   // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -1442,6 +1457,7 @@ var INSTRUMENTS = [
   { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
   { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
 ];
+var VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
 function getInstrument(symbol) {
   return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
 }

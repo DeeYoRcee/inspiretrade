@@ -78,6 +78,9 @@ export interface ServerAccount {
   orders: ServerOrder[];
   metrics: TradingMetrics;
   quotes: Record<string, Quote>;
+  /** P90.5 — payout flow (user request + admin settlement) */
+  payoutSettled?: boolean;
+  payoutRequest?: { at: number; balance: number; profit: number; status: string } | null;
 }
 
 export interface ServerTrade {
@@ -232,6 +235,9 @@ export interface AdminAccountRow {
   startedAt: number | null;
   createdAt: number;
   traderName: string;
+  /** P90.5 — payout flow surfaced in the admin table */
+  payoutSettled?: boolean;
+  payoutRequest?: { at: number; balance: number; profit: number; status: string } | null;
 }
 
 export interface AdminAuditEntry {
@@ -289,6 +295,14 @@ export const propApi = {
     if (filter.aid) q.set("aid", filter.aid);
     return authedFetch<{ entries: AdminAuditEntry[] }>(`/api/trading?action=admin-audit&${q.toString()}`).then((r) => r.entries);
   },
+
+  /** P90.5 — the USER asks for their payout on a PASSED account */
+  requestPayout: (accountId: string) =>
+    authedFetch<{ ok: boolean; payoutRequest: ServerAccount["payoutRequest"] }>("/api/trading?action=payout-request", { accountId }),
+
+  /** P90.5 — the ADMIN settles (or the burn flag fires inside) */
+  adminPayoutSettled: (args: { uid: string; aid: string; note?: string }) =>
+    authedFetch<{ ok: boolean; burn: boolean; status: string }>("/api/trading?action=admin-payout-settled", args),
 
   adminTrades: (uid: string, aid: string, limit = 200) =>
     authedFetch<{ trades: ServerTrade[] }>(

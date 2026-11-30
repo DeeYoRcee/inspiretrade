@@ -14,7 +14,7 @@ import { SlidersHorizontal, Paintbrush, ChartCandlestick, PencilRuler, Coins, Ar
 import { GROUPS, toolDisplayName } from "@/components/terminal/chart/LeftRail";
 import { getToolVisibilitySnapshot, subscribeToolVisibility, isVisibleTool, setToolVisible, setAllToolsVisible } from "@/lib/drawing-visibility";
 import type { DrawingType } from "@/lib/drawings";
-import { INSTRUMENTS, TIMEFRAMES, getInstrument, availableTimeframes } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, getInstrument, availableTimeframes } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_TERMINAL_SETTINGS, useTerminalSettings, updateTerminalSettings,

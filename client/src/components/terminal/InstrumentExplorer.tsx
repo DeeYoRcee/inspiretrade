@@ -8,7 +8,7 @@
  * The currently selected instrument is highlighted.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { INSTRUMENTS, type InstrumentSpec } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS, INSTRUMENTS, type InstrumentSpec } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { useQuotes } from "@/lib/quotes-context";
 import { marketStatus } from "@/lib/market-status";

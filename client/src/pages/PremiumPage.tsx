@@ -24,15 +24,19 @@ import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, wh
 // (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
 // media uploads, whop/welcome.ts welcome bundle) — nothing invented, nothing
 // stale (the removed Skywalker/Knight picks are gone from the copy).
+// P90.5 (owner) — sales copy: short, benefit-first one-liners. Every row
+// STILL maps to a real server-side gate (rewards/claim.ts VIP streak,
+// market/buy.ts username cap, admin/media.ts media uploads, whop/welcome.ts
+// welcome bundle) — punchier wording, nothing invented.
 const FEATURES = [
-  { icon: Gift, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "VIP reward track", desc: "A separate 7-day VIP streak on the Rewards page — Gold Cases on days 1–6 and a $25,000 Trading Case on day 7." },
-  { icon: Package, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "Welcome case bundle", desc: "Inspire, Gold and Trading cases granted once automatically on your first Premium purchase." },
-  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "Usernames — up to 5", desc: "Hold up to 5 collectible usernames at once (standard accounts hold 1)." },
-  { icon: ImageIcon, tint: "text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/25", title: "Custom profile media", desc: "Upload your own background or avatar media to your profile (VIP-only feature)." },
-  { icon: FrameIcon, tint: "text-amber-400 bg-amber-500/10 border-amber-500/25", title: "VIP frame", desc: "The gold VIP frame wrapped around your avatar everywhere." },
-  { icon: BadgeCheck, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "VIP title", desc: "The exclusive VIP title on your profile and public page." },
-  { icon: TrophyIcon, tint: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25", title: "Leaderboard ranking", desc: "Your name on the trader leaderboard and the top-trader rankings." },
-  { icon: Zap, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "All future premium features", desc: "Every premium feature we release later is included while your membership is active." },
+  { icon: Gift, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "7 days — 7 prizes", desc: "The VIP streak: Gold Cases daily, then a $25,000 Trading Case on day 7. Free accounts never see this track." },
+  { icon: Package, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "Instant welcome bundle", desc: "Subscribe and Inspire + Gold + Trading cases land in your account within seconds." },
+  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "5 usernames, not 1", desc: "Collect rare usernames, switch anytime — free accounts are stuck with one." },
+  { icon: ImageIcon, tint: "text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/25", title: "Profile that stands out", desc: "Upload your own background and avatar media — a VIP-only privilege." },
+  { icon: FrameIcon, tint: "text-amber-400 bg-amber-500/10 border-amber-500/25", title: "The gold frame", desc: "A shining VIP frame around your avatar — visible everywhere in the app." },
+  { icon: BadgeCheck, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "VIP title", desc: "The badge everyone sees next to your name — profile and public page." },
+  { icon: TrophyIcon, tint: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25", title: "Leaderboard fame", desc: "Your name on the trader leaderboard and the top-trader rankings." },
+  { icon: Zap, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "Every future drop", desc: "New premium features unlock for you automatically — zero extra cost." },
 ] as const;
 
 type PlanKey = "monthly" | "yearly";

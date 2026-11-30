@@ -205,7 +205,7 @@ var init_firebase = __esm({
 function getInstrument(symbol) {
   return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
 }
-var INSTRUMENTS, SPOT_PRICE_BANDS;
+var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
 var init_terminal = __esm({
   "shared/terminal.ts"() {
     "use strict";
@@ -217,7 +217,7 @@ var init_terminal = __esm({
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
       { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
       // the chart paints BID to match Dukascopy's BID-side history, execution
       // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -243,6 +243,7 @@ var init_terminal = __esm({
       { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
       { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
     ];
+    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
     SPOT_PRICE_BANDS = {
       XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
       XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
@@ -1700,6 +1701,34 @@ async function readState(uid, aid) {
     commissionRate: settings.commissionPerLotUsd || 0
   };
 }
+async function requestPayout(uid, aid) {
+  const ref = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = snap.data() || {};
+  if (acc.status !== "passed") {
+    throw new HttpError(409, "NOT_PASSED", "Only a PASSED challenge can request a payout");
+  }
+  if (acc.payoutSettled) {
+    throw new HttpError(409, "ALREADY_SETTLED", "This payout was already settled");
+  }
+  const cur = acc.payoutRequest || null;
+  if (cur?.status === "open") {
+    throw new HttpError(409, "PAYOUT_ALREADY_REQUESTED", "A payout is already pending review");
+  }
+  const balance = Number(acc.balance) || 0;
+  const startingBalance = Number(acc.startingBalance) || 0;
+  const profit = Math.round((balance - startingBalance) * 100) / 100;
+  const payoutRequest = { at: Date.now(), balance, profit, status: "open" };
+  await ref.update({ payoutRequest });
+  await writeAdminAlert({
+    type: "account_state",
+    severity: "info",
+    text: `Payout requested \u2014 account ${aid} (${uid}), profit $${profit.toLocaleString("en-US")}`
+  }).catch(() => {
+  });
+  return { ok: true, payoutRequest };
+}
 async function listAccounts(uid) {
   const snap = await accountsCol(uid).orderBy("createdAt", "asc").get();
   const today = dayKey();
@@ -2617,6 +2646,8 @@ async function listAllChallengeAccounts(status) {
       stats: a.stats || { totalTrades: 0, wins: 0, losses: 0 },
       tradingDays: Object.keys(a.tradingDays || {}).length,
       startedAt: a.startedAt ?? a.createdAt ?? null,
+      payoutSettled: !!a.payoutSettled,
+      payoutRequest: a.payoutRequest ?? null,
       createdAt: a.createdAt || 0,
       traderName: names[uid] ? `@${names[uid]}` : `trader ${uid.slice(0, 6)}`
     };
@@ -2964,6 +2995,11 @@ var routes = {
       body.lots != null ? Number(body.lots) : null
     );
     json(res, 200, result);
+  },
+  async "payout-request"(_req, res, user, body) {
+    rlGuard(user, "create");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await requestPayout(user.uid, requireAccountId(body)));
   },
   async "close-all"(req, res, user, body) {
     rlGuard(user, "closeAll");

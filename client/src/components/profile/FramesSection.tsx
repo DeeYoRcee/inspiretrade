@@ -146,6 +146,13 @@ export function FramesSection() {
                   {t("frameEquipped")}
                 </span>
               )}
+              {/* P90.5 — the frame NAME under every tile, in the tier's color */}
+              <span
+                className="mt-2.5 block text-center text-[11px] font-black uppercase tracking-[0.22em]"
+                style={{ color: f.labelText, textShadow: `0 0 8px ${f.labelBorder}` }}
+              >
+                {f.name}
+              </span>
             </button>
           );
         })}

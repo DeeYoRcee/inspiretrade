@@ -39,6 +39,9 @@ export interface InstrumentSpec {
   /** sanity envelope for feed identity: a response whose prices fall outside
    *  this band is another instrument's data — the chart refuses to render it */
   priceBand: [number, number];
+  /** P90.5 — hidden from every user-facing picker; getInstrument still
+   *  resolves it so legacy positions/watchlist entries keep working */
+  hidden?: boolean;
   /** minimum price increment (tick size) */
   tickSize: number;
   /** gold-api live-spot code when the provider has a keyless spot feed */
@@ -53,7 +56,7 @@ export const INSTRUMENTS: InstrumentSpec[] = [
   // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
   // deliberately NOT used — they are different financial instruments.
   { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 – Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1000, 20000], feedLabel: "gold-api spot (chart + execution) · history stooq (spot)" },
-  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5000, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 – Fri 21:00 UTC (24/5)", tickSize: 0.001, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) · history stooq (spot)" },
+  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5000, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 – Fri 21:00 UTC (24/5)", tickSize: 0.001, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) · history stooq (spot)" },
   // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
   // the chart paints BID to match Dukascopy's BID-side history, execution
   // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -79,6 +82,9 @@ export const INSTRUMENTS: InstrumentSpec[] = [
   { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon–Fri 08:00–21:00 UTC (Xetra)", tickSize: 1, priceBand: [5000, 50000], feedLabel: "Yahoo index (delayed)" },
   { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon–Fri 08:00–16:30 UTC (LSE)", tickSize: 0.5, priceBand: [3000, 20000], feedLabel: "Yahoo index (delayed)" },
 ];
+
+/** P90.5 — every user-facing picker uses this; XAGUSD is not offered. */
+export const VISIBLE_INSTRUMENTS: InstrumentSpec[] = INSTRUMENTS.filter((i) => !i.hidden);
 
 export function getInstrument(symbol: string): InstrumentSpec | undefined {
   return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());

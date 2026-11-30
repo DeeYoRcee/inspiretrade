@@ -18,7 +18,7 @@
  * Every live mutation hits the server; the client never touches live balances.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
 import { useTrading } from "@/hooks/use-trading";
 import { useReplay } from "@/hooks/use-replay";
 import { PriceChart, type PriceMark } from "@/components/terminal/PriceChart";

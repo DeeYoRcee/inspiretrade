@@ -194,3 +194,26 @@ test("P90 · checkout settings probe tolerates junk payloads", () => {
   const rails = pickCheckoutSettings({ accepted_rails: "card" }); // wrong type
   assert.equal(rails.accepted_rails, null);
 });
+
+test("P90.5 · drawing anchors survive gappy series (time↔logical roundtrip)", async () => {
+  const { timeToLogical, logicalToTime } = await import("../client/src/lib/chart-coords.ts");
+  // bars 0..9 at 60s, then a 660s GAP (weekend shape), then 2 bars — the
+  // metals-M1 store keeps gaps exactly like this
+  const data = Array.from({ length: 10 }, (_, i) => ({ time: i * 60, open: 1, high: 1, low: 1, close: 1 }));
+  data.push({ time: 1200, open: 1, high: 1, low: 1, close: 1 });
+  data.push({ time: 1260, open: 1, high: 1, low: 1, close: 1 });
+  const tf = 60;
+  // 1) a drawing drawn mid-gap anchors to a time that matches NO bar
+  const anchor = logicalToTime(data, tf, 9.5) as number; // visual midpoint of the gap
+  assert.ok(anchor > 540 && anchor < 1200, `anchor ${anchor} inside the gap`);
+  assert.ok(!data.some((b) => b.time === anchor), "anchor time is a no-bar minute");
+  // 2) the anchor maps back to the SAME logical position (old code: 19.5!)
+  const back = timeToLogical(data, tf, anchor) as number;
+  assert.ok(Math.abs(back - 9.5) < 1e-9, `roundtrip ${back} != 9.5`);
+  // 3) exact-bar anchors are unchanged
+  assert.equal(timeToLogical(data, tf, 300), 5);
+  assert.equal(logicalToTime(data, tf, 5), 300);
+  // 4) past-the-end anchors extrapolate along the end slope (never null)
+  assert.ok(Math.abs((timeToLogical(data, tf, 1500) as number) - 15) < 1e-9); // 11 + (1500-1260)/60
+  assert.equal(logicalToTime(data, tf, -2), data[0].time - 2 * 60);
+});

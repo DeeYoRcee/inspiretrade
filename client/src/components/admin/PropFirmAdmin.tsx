@@ -148,6 +148,17 @@ export function PropFirmAdmin() {
     onError: err,
   });
 
+  // P90.5 — settle a requested payout (server flips payoutSettled + optional
+  // burn-after-payout; the row re-reads from the invalidated list)
+  const payoutSettle = useMutation({
+    mutationFn: (v: { uid: string; aid: string }) => propApi.adminPayoutSettled(v),
+    onSuccess: () => {
+      toast({ title: "Payout settled" });
+      invalidate();
+    },
+    onError: err,
+  });
+
   const toggleLeaderboard = useMutation({
     mutationFn: (enabled: boolean) => propApi.adminLeaderboardToggle(enabled),
     onSuccess: () => invalidate(),
@@ -405,6 +416,16 @@ export function PropFirmAdmin() {
                   <Button variant="outline" size="sm" className="h-8 gap-1 rounded-full border-red-500/40 text-red-400" disabled={accountAction.isPending} onClick={() => setConfirmReset(row)}>
                     <RotateCcw className="h-3.5 w-3.5" />{t("adminReset")}
                   </Button>
+                  {/* P90.5 — payout flow: the requested amount is visible here */}
+                  {row.payoutRequest?.status === "open" && !row.payoutSettled && (
+                    <Button size="sm" className="h-8 gap-1 rounded-full bg-amber-500 text-black hover:bg-amber-400" disabled={payoutSettle.isPending} onClick={() => payoutSettle.mutate({ uid: row.uid, aid: row.aid })}>
+                      <CircleCheck className="h-3.5 w-3.5" />
+                      Settle {typeof row.payoutRequest.profit === "number" ? `$${Math.round(row.payoutRequest.profit).toLocaleString("en-US")}` : "payout"}
+                    </Button>
+                  )}
+                  {row.payoutSettled && (
+                    <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300">settled ✓</span>
+                  )}
                 </div>
               </div>
             </div>

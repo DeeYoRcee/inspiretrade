@@ -21,12 +21,16 @@ export function ProfileFrame({
    *  rounded-3xl shape — the user pointed at the hero card edges, the
    *  avatar stays frameless. */
   variant = "ring",
+  /** P90.5 — the card band's metal nameplate; off in the gallery tiles where
+   *  the tier-colored name already sits under the frame */
+  plate = true,
 }: {
   /** catalog frame id; null/undefined renders children unchanged */
   frame?: string | null;
   className?: string;
   children: React.ReactNode;
   variant?: "ring" | "card";
+  plate?: boolean;
 }) {
   const def = getFrame(frame);
   if (!def) return <div className={cn(variant === "card" ? "w-full" : "w-fit", className)}>{children}</div>;
@@ -53,19 +57,31 @@ export function ProfileFrame({
         >
           {children}
         </div>
-        {/* gold nameplate on the bottom band, dead-center (PUBG look) */}
-        <span
-          className="absolute -bottom-[9px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border px-3 py-[2px] text-[11px] font-black uppercase tracking-[0.22em]"
-          style={{
-            color: "#ffd66b",
-            borderColor: "rgba(255,214,107,0.55)",
-            background: "linear-gradient(180deg, rgba(28,22,8,0.96), rgba(10,8,3,0.96))",
-            textShadow: "0 0 8px rgba(255,190,60,0.55)",
-            boxShadow: "0 2px 10px rgba(0,0,0,0.55), 0 0 14px rgba(255,190,60,0.25)",
-          }}
-        >
-          {def.name}
-        </span>
+        {/* P90.5 — PUBG corner brackets: bright L-shaped reinforcements at the
+            four corners of the band (per-frame accent color) */}
+        {(def.corners ? ["-top-[3px] -left-[3px] border-t-2 border-l-2 rounded-tl-md",
+                         "-top-[3px] -right-[3px] border-t-2 border-r-2 rounded-tr-md",
+                         "-bottom-[3px] -left-[3px] border-b-2 border-l-2 rounded-bl-md",
+                         "-bottom-[3px] -right-[3px] border-b-2 border-r-2 rounded-br-md"] : []).map((pos) => (
+          <span key={pos} className={cn("pointer-events-none absolute h-4 w-4", pos)}
+            style={{ borderColor: def.corners, filter: `drop-shadow(0 0 3px ${def.corners})` }} />
+        ))}
+        {/* nameplate on the bottom band, dead-center (PUBG look) — the label
+            speaks the TIER'S color (P90.5): Rookie slate-blue, VIP gold, … */}
+        {plate && (
+          <span
+            className="absolute -bottom-[9px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border px-3 py-[2px] text-[11px] font-black uppercase tracking-[0.22em]"
+            style={{
+              color: def.labelText,
+              borderColor: def.labelBorder,
+              background: "linear-gradient(180deg, rgba(28,22,8,0.96), rgba(10,8,3,0.96))",
+              textShadow: `0 0 8px ${def.labelBorder}`,
+              boxShadow: "0 2px 10px rgba(0,0,0,0.55)",
+            }}
+          >
+            {def.name}
+          </span>
+        )}
       </div>
     );
   }

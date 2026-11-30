@@ -27,6 +27,7 @@ import { spotActiveSource, spotSanityRejects,
   type FeedStatus,
 } from "@/lib/market-data";
 import { getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
+import { findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { loadChartType, saveChartType, type ChartType } from "@/lib/chart-types";
 import { useInstrumentSettings, getInstrumentSettings } from "@/lib/instrument-settings";
@@ -3564,56 +3565,6 @@ function seriesToLineData(data: Bar[], values: Point[], asHistogram = false) {
       : { time: data[i].time as UTCTimestamp, value: v });
   }
   return out;
-}
-
-function findBarIndex(data: Bar[], ts: number): number | null {
-  return findBarIndexOpt(data, ts, false, 0);
-}
-
-/**
- * Binary search: last bar whose time <= ts. `strict` mode (PHASE 65 §1) is
- * for HISTORICAL MARKERS: a trade outside the loaded range (older than the
- * first bar, or newer than one bar past the newest) returns null instead of
- * being clamped to the edge — a clamped marker renders at a FALSE historical
- * position (bar 0 / last bar) and appears to "drift" as new bars arrive or
- * history loads. Strict markers are skipped until the range covers them
- * (applyMarkers re-runs on history growth and on every appended live bar),
- * never mispositioned.
- */
-function findBarIndexOpt(data: Bar[], ts: number, strict: boolean, tfSec: number): number | null {
-  if (!data.length) return null;
-  let lo = 0;
-  let hi = data.length - 1;
-  if (ts < data[0].time) return strict ? null : 0;
-  if (ts >= data[hi].time) {
-    // one bar of tolerance covers a still-open live candle forming "now";
-    // anything beyond that would be a false anchor
-    if (strict && tfSec > 0 && ts > data[hi].time + 1.5 * tfSec) return null;
-    return hi;
-  }
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (data[mid].time === ts) return mid;
-    if (data[mid].time < ts) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return Math.max(0, hi);
-}
-
-function timeToLogical(data: Bar[], tfSec: number, time: number): number | null {
-  if (!data.length || !tfSec) return null;
-  const idx = findBarIndex(data, time);
-  if (idx == null) return null;
-  return idx + (time - data[idx].time) / tfSec;
-}
-
-function logicalToTime(data: Bar[], tfSec: number, logical: number): number | null {
-  if (!data.length || !tfSec) return null;
-  const last = data.length - 1;
-  if (logical < 0) return data[0].time + logical * tfSec;
-  if (logical >= last) return data[last].time + (logical - last) * tfSec;
-  const i = Math.round(logical);
-  return data[i].time + (logical - i) * tfSec;
 }
 
 function upsertLocal(bars: Bar[], bar: Bar): Bar[] {
