@@ -11,6 +11,23 @@ var __export = (target, all) => {
 };
 
 // api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  rtdb: () => rtdb
+});
 import * as adminNamespace from "firebase-admin";
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -74,9 +91,25 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  let flagged = false;
+  try {
+    flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+    throw new HttpError(403, "FORBIDDEN", "Owner access required");
+  }
+  return user;
+}
 function rtdb() {
   ensureApp();
   return admin.database();
+}
+function json(res, status, data) {
+  res.status(status).json(data);
 }
 function handle(fn) {
   return async (req, res) => {
@@ -105,6 +138,18 @@ function handle(fn) {
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
 }
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
 async function decrementAmount(ref, amount, insufficientError) {
   if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
   const before = (await ref.get()).val() || 0;
@@ -118,6 +163,13 @@ async function decrementAmount(ref, amount, insufficientError) {
   }
   return after;
 }
+function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
+  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
+}
+function previousDate(dateStr) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
+  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
+}
 async function logLedger(entry) {
   try {
     await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
@@ -128,6 +180,10 @@ async function logLedger(entry) {
 function firestore() {
   ensureApp();
   return admin.firestore();
+}
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
 }
 var admin, HttpError, app;
 var init_firebase = __esm({
@@ -174,10 +230,11 @@ function sanitizePlatformSettings(raw, current) {
     updatedBy: null
   };
 }
-var PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
+var ADMIN_ROLES, PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
 var init_roles = __esm({
   "shared/roles.ts"() {
     "use strict";
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
     PLATFORM_SETTINGS_DEFAULTS = {
       maintenanceMode: false,
       registrationOpen: true,
@@ -215,6 +272,24 @@ var init_roles = __esm({
 });
 
 // api/_src/lib/platform.ts
+var platform_exports = {};
+__export(platform_exports, {
+  getAdminRole: () => getAdminRole,
+  getPlatformSettings: () => getPlatformSettings,
+  invalidateSettingsCache: () => invalidateSettingsCache,
+  writeAdminAlert: () => writeAdminAlert
+});
+async function getAdminRole(user) {
+  try {
+    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
+    if (typeof role === "string" && ADMIN_ROLES.includes(role)) return role;
+  } catch {
+  }
+  const email = String(user.email || "").toLowerCase();
+  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
+  return null;
+}
 async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
   try {
     if (throttleKey) {
@@ -244,6 +319,9 @@ async function getPlatformSettings(force = false) {
   }
   cache = { at: Date.now(), settings };
   return settings;
+}
+function invalidateSettingsCache() {
+  cache = null;
 }
 var cache, CACHE_MS;
 var init_platform = __esm({
@@ -880,8 +958,8 @@ async function fetchSpot(code) {
 }
 async function fetchYahooMid(yahooSym) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
-  const json = await fetchJson(url, 8e3, { "User-Agent": UA2 });
-  const meta = json?.chart?.result?.[0]?.meta;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
   const price = Number(meta?.regularMarketPrice);
   if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
   return price;
@@ -2425,6 +2503,18 @@ function feeArrangementProblem(f) {
   if (f.feePayer && f.feePayer !== "business") return `payer-echo-${f.feePayer}`;
   return null;
 }
+function pickCheckoutSettings(data) {
+  const s = (data && typeof data === "object" && data.data && typeof data.data === "object" ? data.data : data) || {};
+  return {
+    card_available: s.card_available ?? null,
+    accepted_rails: Array.isArray(s.accepted_rails) ? s.accepted_rails : null,
+    fee_payer: s.fee_payer ?? null,
+    fees_waived: s.fees_waived ?? null,
+    quote_minutes: s.quote_minutes ?? null,
+    direct_crypto_enabled: s.direct_crypto_enabled ?? null,
+    p2p_enabled: s.p2p_enabled ?? null
+  };
+}
 
 // api/_src/wallet/pay402.ts
 function pay402Configured() {
@@ -2918,6 +3008,28 @@ async function guardUser(req, res, run) {
   const result = await run(user.uid, body);
   return res.status(200).json(result);
 }
+async function paySettingsProbe(req, res) {
+  const { HttpError: HttpError2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const { getAdminRole: getAdminRole2 } = await Promise.resolve().then(() => (init_platform(), platform_exports));
+  const user = await requireUser(req);
+  if (await getAdminRole2(user) !== "super_admin") {
+    throw new HttpError2(403, "FORBIDDEN", "Owner only");
+  }
+  const cfg = readPay402Config();
+  if (!cfg) throw new HttpError2(503, "PAYMENT_UNAVAILABLE", "Payments not configured");
+  let data = null;
+  try {
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, {
+      headers: { Authorization: `Bearer ${cfg.apiKey}` },
+      signal: AbortSignal.timeout(1e4)
+    });
+    data = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`settings ${r.status}`);
+  } catch {
+    throw new HttpError2(502, "PAYMENT_PROVIDER_ERROR", "Could not read checkout settings");
+  }
+  return res.status(200).json({ ok: true, checkout: pickCheckoutSettings(data) });
+}
 async function handler(req, res) {
   const action = getAction(req);
   if (action === "pay-webhook") {
@@ -2942,6 +3054,8 @@ async function handler(req, res) {
         return await guardUser(req, res, createPropCheckout);
       case "pay-status":
         return await guardUser(req, res, listUserPayments);
+      case "pay-settings":
+        return await paySettingsProbe(req, res);
       default:
         return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
     }

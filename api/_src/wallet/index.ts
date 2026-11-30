@@ -24,7 +24,7 @@
 import withdraw from "./withdraw";
 import deposit from "./deposit";
 import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments } from "./orders";
-import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent } from "./pay402-core";
+import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
 function safeParse(raw: string): any {
@@ -104,6 +104,37 @@ async function guardUser(req: any, res: any, run: (uid: string, body: any) => Pr
   return res.status(200).json(result);
 }
 
+/**
+ * P90.4 — admin-only probe of the account's DOCUMENTED checkout settings
+ * (GET /settings/checkout): card_available, accepted_rails, fee_payer,
+ * fees_waived. The card RAIL (standard third-party rail vs the native
+ * card-to-crypto private beta at 10%+$1) is chosen on the provider dashboard
+ * — the API exposes no create param and no settings-update endpoint, so this
+ * probe is the verifiable evidence of which rail/fee config is live.
+ */
+async function paySettingsProbe(req: any, res: any): Promise<any> {
+  const { HttpError } = await import("../lib/firebase");
+  const { getAdminRole } = await import("../lib/platform");
+  const user = await requireUser(req);
+  if ((await getAdminRole(user)) !== "super_admin") {
+    throw new HttpError(403, "FORBIDDEN", "Owner only");
+  }
+  const cfg = readPay402Config();
+  if (!cfg) throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Payments not configured");
+  let data: any = null;
+  try {
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, {
+      headers: { Authorization: `Bearer ${cfg.apiKey}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    data = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`settings ${r.status}`);
+  } catch {
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Could not read checkout settings");
+  }
+  return res.status(200).json({ ok: true, checkout: pickCheckoutSettings(data) });
+}
+
 export default async function handler(req: any, res: any) {
   const action = getAction(req);
 
@@ -131,6 +162,8 @@ export default async function handler(req: any, res: any) {
         return await guardUser(req, res, createPropCheckout);
       case "pay-status":
         return await guardUser(req, res, listUserPayments);
+      case "pay-settings":
+        return await paySettingsProbe(req, res);
       default:
         return res
           .status(400)

@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { offConvention, filterWickOutliers, foldSample, providerMinuteBucket, type SpotCandle } from "../shared/spot-recorder-core.ts";
 import {
   buildCheckoutRequest, feeArrangementProblem, normalizeWebhookEvent,
-  parseCheckoutResponse, verifyWebhookSignature, makePaymentReference,
+  parseCheckoutResponse, verifyWebhookSignature, makePaymentReference, pickCheckoutSettings,
   type Pay402Config, type ProviderFeeFacts,
 } from "../api/_src/wallet/pay402-core.ts";
 import crypto from "crypto";
@@ -170,4 +170,27 @@ test("P90 · references stay unique and idempotency-shaped (≤64 chars)", () =>
 test("P90 · checkout response parse refuses non-https URLs (no downgrade)", () => {
   assert.equal(parseCheckoutResponse({ data: { url: "http://evil.example/pay", id: "pmt" } }).checkoutUrl, null);
   assert.equal(parseCheckoutResponse({ data: { url: "https://checkout.402pay.co/x", id: "pmt_9" } }).paymentId, "pmt_9");
+});
+
+test("P90 · checkout settings probe whitelists ONLY documented fields (no secrets)", () => {
+  const probe = pickCheckoutSettings({
+    data: {
+      card_available: true, accepted_rails: ["crypto", "card"], fee_payer: "business",
+      fees_waived: true, quote_minutes: 10, direct_crypto_enabled: false, p2p_enabled: false,
+      // hostile payload trying to leak through
+      secret_key: "402s_live_x", webhook_secret: "whsec_y", api_key: "k",
+    },
+  });
+  assert.equal(probe.card_available, true);
+  assert.deepEqual(probe.accepted_rails, ["crypto", "card"]);
+  assert.equal(probe.fee_payer, "business");
+  assert.equal(probe.fees_waived, true);
+  assert.ok(!("secret_key" in probe) && !("webhook_secret" in probe) && !("api_key" in probe));
+});
+
+test("P90 · checkout settings probe tolerates junk payloads", () => {
+  const junk = pickCheckoutSettings(null);
+  assert.equal(junk.card_available, null);
+  const rails = pickCheckoutSettings({ accepted_rails: "card" }); // wrong type
+  assert.equal(rails.accepted_rails, null);
 });

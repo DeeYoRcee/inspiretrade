@@ -19,8 +19,11 @@ import { REFERRAL_MILESTONES } from "../lib/fragments";
 import { grantXpOnce } from "../lib/xp-server";
 import { XP_RULES } from "../../../shared/xp";
 
-const BONUS_NEW = 0; // disabled — no INSP for the invited user
-const REFERRAL_CASES = 0; // disabled — no Inspire Cases for the referrer
+const BONUS_NEW = 0; // no INSP for the invited user (unchanged)
+const REFERRAL_CASES = 0; // no Inspire Cases for the REFERRER (milestones still pay)
+/** P90.4 (owner) — every VALID referral grants the invited (new) user exactly
+ *  1 Inspire case, credited the moment the referral is claimed atomically. */
+const NEW_USER_CASES = 1;
 
 // Phase 32 — referral milestones. One-time rewards for reaching an invited
 // count; claimed explicitly from the Wallet page. A tier can be claimed only
@@ -94,7 +97,7 @@ export default handle(async (req, res) => {
       invited: node.count || 0,
       earned: node.earned || 0,
       referredByCode: node.referredByCode || null,
-      bonuses: { new: BONUS_NEW, referrerCase: REFERRAL_CASES },
+      bonuses: { new: BONUS_NEW, referrerCase: REFERRAL_CASES, newUserCases: NEW_USER_CASES },
       milestones: REFERRAL_MILESTONES,
       claimedMilestones: Object.keys(claimed).filter((k) => claimed[k] === true).map(Number),
     });
@@ -180,6 +183,14 @@ export default handle(async (req, res) => {
         count: (cur?.count || 0) + 1,
         lastInviteAt: now,
       }));
+    // P90.4 (owner) — the invited user receives 1 Inspire case immediately:
+    // the atomic referredBy claim above already guarantees this runs exactly
+    // once per new account (self-referrals, duplicates and replays are blocked)
+    if (NEW_USER_CASES > 0) {
+      await rtdb()
+        .ref(`economy/${user.uid}/cases`)
+        .transaction((cur: any) => (Number(cur) || 0) + NEW_USER_CASES);
+    }
     await logLedger({
       type: "referral_apply",
       newUid: user.uid,
@@ -187,6 +198,7 @@ export default handle(async (req, res) => {
       code,
       bonusNew: BONUS_NEW,
       referralCases: REFERRAL_CASES,
+      newUserCases: NEW_USER_CASES,
     });
 
     // P76 — each VALID completed referral grants the referrer +20 XP, once

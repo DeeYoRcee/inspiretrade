@@ -209,8 +209,9 @@ function ReferralApplier() {
 function AppFooter() {
   const { t } = useLanguage();
   const [location] = useLocation();
-  // the terminal is a focused workspace — keep the contact/ad footer out of it
-  if (location.startsWith("/terminal")) return null;
+  // P90.4 (owner) — the advertising/inquiries block shows ONLY at the bottom
+  // of the dashboard ("/"); every other page renders without it
+  if (location !== "/") return null;
   return (
     <footer className="py-8 border-t border-border/50 bg-card/30 backdrop-blur-sm">
       <div className="container mx-auto px-4 text-center">

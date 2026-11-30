@@ -97,10 +97,10 @@ export default function CertificatePage() {
     return cells;
   }, [calYear, calMonth]);
 
+  // P90.4 (owner) — the certificate presents the trader's NICKNAME (display
+  // name), never the raw @username
   const name =
-    profile?.username
-      ? `@${profile.username}`
-      : user?.displayName || user?.email?.split("@")[0] || "Trader";
+    profile?.displayName || user?.displayName || user?.email?.split("@")[0] || "Trader";
 
   const certId = useMemo(() => {
     if (!user) return "INSP-XXXXXXXX";
@@ -244,10 +244,10 @@ export default function CertificatePage() {
                       className="text-xl italic text-[#f5e08a]"
                       style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
                     >
-                      DeeYoRcee_Inspire
+                      Deeyorcee
                     </p>
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder · InspireTrade</p>
+                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>
                 </div>
               </div>
@@ -372,17 +372,16 @@ export default function CertificatePage() {
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificatePresentedTo")}</p>
                     <p className="text-lg font-bold text-white">{name}</p>
-                    <p className="mt-1 text-[11px] text-[#f5e08a]">{t("certClaimedDays").replace("{n}", String(claimedDays.size))}</p>
                   </div>
                   <div className="text-center">
                     <p
                       className="text-xl italic text-[#f5e08a]"
                       style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
                     >
-                      DeeYoRcee_Inspire
+                      Deeyorcee
                     </p>
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder · InspireTrade</p>
+                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>
                 </div>
               </div>

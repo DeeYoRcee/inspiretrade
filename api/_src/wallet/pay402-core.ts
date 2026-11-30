@@ -236,3 +236,21 @@ export function feeArrangementProblem(f: ProviderFeeFacts | null | undefined): s
   if (f.feePayer && f.feePayer !== "business") return `payer-echo-${f.feePayer}`;
   return null;
 }
+
+/**
+ * P90.4 — pick ONLY the documented checkout-settings fields the admin probe
+ * may surface (GET /settings/checkout). Nothing secret can leak: the filter
+ * is a whitelist, never a blacklist.
+ */
+export function pickCheckoutSettings(data: any): Record<string, unknown> {
+  const s = (data && typeof data === "object" && data.data && typeof data.data === "object" ? data.data : data) || {};
+  return {
+    card_available: s.card_available ?? null,
+    accepted_rails: Array.isArray(s.accepted_rails) ? s.accepted_rails : null,
+    fee_payer: s.fee_payer ?? null,
+    fees_waived: s.fees_waived ?? null,
+    quote_minutes: s.quote_minutes ?? null,
+    direct_crypto_enabled: s.direct_crypto_enabled ?? null,
+    p2p_enabled: s.p2p_enabled ?? null,
+  };
+}

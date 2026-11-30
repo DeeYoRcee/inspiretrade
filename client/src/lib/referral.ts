@@ -5,7 +5,8 @@
  * localStorage (and cleaned from the URL). After the visitor creates a NEW
  * account (< 15 min old) the ReferralApplier posts it to
  * /api/referral?action=apply, which only RECORDS who invited whom —
- * no INSP or cases are granted (rewards disabled by product decision).
+ * records the relationship and the invited user is credited 1 Inspire case
+ * (P90.4); referrer milestones pay their own tier rewards.
  */
 
 const REF_KEY = "inspire_ref";

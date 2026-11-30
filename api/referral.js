@@ -2157,6 +2157,7 @@ async function grantFreePropLevel(db2, uid, now) {
 // api/_src/referral/index.ts
 var BONUS_NEW = 0;
 var REFERRAL_CASES = 0;
+var NEW_USER_CASES = 1;
 var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function newCode() {
   let s = "";
@@ -2211,7 +2212,7 @@ var index_default = handle(async (req, res) => {
       invited: node.count || 0,
       earned: node.earned || 0,
       referredByCode: node.referredByCode || null,
-      bonuses: { new: BONUS_NEW, referrerCase: REFERRAL_CASES },
+      bonuses: { new: BONUS_NEW, referrerCase: REFERRAL_CASES, newUserCases: NEW_USER_CASES },
       milestones: REFERRAL_MILESTONES,
       claimedMilestones: Object.keys(claimed).filter((k) => claimed[k] === true).map(Number)
     });
@@ -2278,13 +2279,17 @@ var index_default = handle(async (req, res) => {
       count: (cur?.count || 0) + 1,
       lastInviteAt: now
     }));
+    if (NEW_USER_CASES > 0) {
+      await rtdb().ref(`economy/${user.uid}/cases`).transaction((cur) => (Number(cur) || 0) + NEW_USER_CASES);
+    }
     await logLedger({
       type: "referral_apply",
       newUid: user.uid,
       referrerUid,
       code,
       bonusNew: BONUS_NEW,
-      referralCases: REFERRAL_CASES
+      referralCases: REFERRAL_CASES,
+      newUserCases: NEW_USER_CASES
     });
     await grantXpOnce(rtdb(), referrerUid, "referral", user.uid, XP_RULES.referral.xp, Date.now(), (e) => logLedger(e)).catch(() => {
     });
