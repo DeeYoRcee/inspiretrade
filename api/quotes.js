@@ -454,6 +454,32 @@ function computeBidSpotOffset(samples) {
   const variance = deltas.reduce((s, x) => s + (x - mean) * (x - mean), 0) / deltas.length;
   return { mean, median, stdev: Math.sqrt(variance), n: deltas.length };
 }
+function filterWickOutliers(candles) {
+  const n = candles.length;
+  if (n < 7) return candles;
+  const range = (c) => Math.max(0, c.h - c.l);
+  const body = (c) => Math.max(0, Math.abs(c.c - c.o));
+  const ranges = candles.map(range);
+  const med = (arr) => {
+    const sorted = [...arr].sort((a, b) => a - b);
+    return sorted[sorted.length >> 1];
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    const from = Math.max(0, i - 5);
+    const to = Math.min(n, i + 6);
+    const neighbours = ranges.slice(from, to).filter((_, k) => from + k !== i);
+    const medR = med(neighbours.length ? neighbours : [range(c)]);
+    const upper = c.h - Math.max(c.o, c.c);
+    const lower = Math.min(c.o, c.c) - c.l;
+    const wick = Math.max(upper, lower);
+    if (wick > 6 * medR && wick > 3 * body(c)) continue;
+    if (range(c) > 6 * medR && body(c) > 6 * medR) continue;
+    out.push(c);
+  }
+  return out;
+}
 var MAX_STAMP_SKEW_SEC, SPOT_LIVE_MAX_DELAY_SEC, SPOT_STALE_MIN_DELAY_SEC, MIN_OVERLAP_SAMPLES;
 var init_spot_recorder_core = __esm({
   "shared/spot-recorder-core.ts"() {
@@ -2301,6 +2327,7 @@ var quotes_default = handle(async (req, res) => {
     const minT = tfSec > 60 ? 0 : now - 65 * 86400;
     let rawCandles = Object.entries(obj).map(([t, c]) => ({ t: Number(t), o: Number(c?.o), h: Number(c?.h), l: Number(c?.l), c: Number(c?.c), s: Number(c?.s || 0), time: Number(t) })).filter((c) => Number.isFinite(c.t) && Number.isFinite(c.o) && c.t >= minT && c.t <= now).sort((a, b) => a.t - b.t);
     rawCandles = filterClosedCandles(code === "XAU" ? "XAUUSD" : "XAGUSD", rawCandles);
+    rawCandles = filterWickOutliers(rawCandles.map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, s: c.s }))).map((c) => ({ ...c, time: c.t }));
     const checked = validateBars(rawCandles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.s })));
     if (tfSec > 60) {
       const agg = aggregateBars(checked.bars, tfSec / 60);
@@ -2790,10 +2817,36 @@ var quotes_default = handle(async (req, res) => {
         if (!isClosed) missing += 1;
       }
     }
+    let convention = null;
+    try {
+      const [gaRes, bqRes] = await Promise.all([
+        fetch("https://api.gold-api.com/price/XAU", { signal: AbortSignal.timeout(6e3) }),
+        fetch("https://biquote.io/api/XAUUSD", { headers: { "User-Agent": UA3 }, signal: AbortSignal.timeout(6e3) })
+      ]);
+      const gaJ = gaRes.ok ? await gaRes.json() : null;
+      const bqJ = bqRes.ok ? await bqRes.json() : null;
+      const spot = Number(gaJ?.price);
+      const bqMid = Number(bqJ?.mid);
+      if (Number.isFinite(spot) && Number.isFinite(bqMid) && spot > 0) {
+        const devPct = (bqMid - spot) / spot * 100;
+        convention = {
+          goldApiSpot: spot,
+          goldApiStamp: typeof gaJ?.updatedAt === "string" ? gaJ.updatedAt : null,
+          biquoteMid: bqMid,
+          biquoteStamp: typeof bqJ?.timestamp === "string" ? bqJ.timestamp : null,
+          deltaPct: Math.round(devPct * 1e3) / 1e3,
+          biquoteUsable: Math.abs(devPct) <= 0.5,
+          // the client gate threshold
+          note: Math.abs(devPct) > 0.5 ? "biquote sits outside the 0.5% level gate \u2014 its ticks are rejected and gold-api stays the sole chart convention" : "biquote within the level gate (fallback eligible)"
+        };
+      }
+    } catch {
+    }
     return res.json({
       ok: true,
       symbol: sym,
       provider: "gold-api (spot)",
+      convention,
       recorder: {
         lastSampleAt: Number(diag.lastSampleAt) || null,
         sampleAgeSec: diag.lastSampleAt ? Math.max(0, Math.round((Date.now() - Number(diag.lastSampleAt)) / 1e3)) : null,

@@ -31,10 +31,10 @@ export function ProfileFrame({
   const def = getFrame(frame);
   if (!def) return <div className={cn(variant === "card" ? "w-full" : "w-fit", className)}>{children}</div>;
   if (variant === "card") {
-    // P77 user request — PUBG-Mobile-style frame: a THICK RECTANGULAR band
+    // P77 user request — frame band: a THICK RECTANGULAR band
     // (7px gradient body + a crisp bright inner edge line + a soft outer
     // glow) with the frame NAME as a gold nameplate centered on the bottom
-    // band — like PUBG Mobile profile frames
+    // band — like a nameplate
     return (
       <div
         className={cn("relative w-full rounded-lg p-[7px]", className)}

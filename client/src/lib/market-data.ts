@@ -847,9 +847,11 @@ class QuotesProvider {
         const fromQ = full ? "" : `&from=${Math.max(0, (cached && cached.length ? cached[cached.length - 1].t : now) - 180)}`;
         const res = await authedFetch<any>(`/api/quotes?action=spot-history&code=${code}${fromQ}`);
         if (res?.ok && Array.isArray(res.candles)) {
-          const incoming = (res.candles as SpotCandle[])
+          // P90 — poisoned-wick rows are dropped on READ (honest gap), never
+          // redrawn: the tall-thin-bar class dies at the assembly layer
+          const incoming = filterWickOutliers((res.candles as SpotCandle[])
             .filter((c: any) => c && Number.isFinite(c.t))
-            .filter((c: SpotCandle) => validSpotCandle(c, now, 30 * 86400));
+            .filter((c: SpotCandle) => validSpotCandle(c, now, 30 * 86400)));
           const providerBars = incoming.filter((c: SpotCandle) => c.s === 0).length;
           if (providerBars > 0) this.spotProviderBars.set(code, providerBars);
           if (full || !cached) {
@@ -1101,7 +1103,8 @@ class QuotesProvider {
 // ---------------------------------------------------------------------------
 // Live spot tail — see client/src/lib/spot-tail.ts (pure, unit-tested module).
 // ---------------------------------------------------------------------------
-import { mergeSpotTail, recordSpotTick, mergeSpotSeries, validSpotCandle, providerMinuteBucket, healthFromDelay, type SpotCandle } from "@/lib/spot-tail";
+import { mergeSpotTail, recordSpotTick, mergeSpotSeries, validSpotCandle, filterWickOutliers, providerMinuteBucket, healthFromDelay, type SpotCandle } from "@/lib/spot-tail";
+import { offConvention } from "@shared/spot-recorder-core";
 import { marketHours, filterClosedCandles, closedIntervals } from "@shared/market-hours";
 export { mergeSpotTail };
 
@@ -1175,6 +1178,11 @@ const spotTicker = new Map<string, {
   intervals: number[];
   tailFilled: boolean;
   lastSource?: "biquote" | "gold-api";
+  /** P90 — freshest gold-api observation: the anchor the biquote fallback
+   *  is sanity-gated against (level-convention guard) */
+  lastGaSpot?: { price: number; at: number } | null;
+  /** P90 — off-convention fallback ticks rejected by the gate */
+  sanityRejects?: number;
 }>();
 
 /**
@@ -1224,6 +1232,19 @@ async function fillTailFromBiquoteHistory(code: string): Promise<void> {
     if (!res.ok) return;
     const rows: any[] = await res.json();
     if (!Array.isArray(rows) || !rows.length) return;
+    // P90 — LEVEL GATE: biquote history folds only when its newest tick sits
+    // within 0.5% of the live gold-api spot. An off-level biquote episode
+    // back-filling 1000 minutes at a $25-wrong level poisoned whole chart
+    // segments (the owner's flat bands + tall wicks) — refuse and keep the
+    // recorded store instead.
+    try {
+      const anchor = await fetchGoldApiSpot(code);
+      const newest = Number(rows[0]?.mid ?? rows[0]?.last);
+      if (anchor && Number.isFinite(newest) && Math.abs(newest - anchor.price) / anchor.price > 0.005) {
+        console.info(`[spot-feed] ${code}: biquote history back-fill REFUSED — newest ${newest} is ${(((newest - anchor.price) / anchor.price) * 100).toFixed(2)}% off gold-api ${anchor.price}`);
+        return;
+      }
+    } catch { /* anchor unavailable — the recorded store still guards buckets */ }
     const chronological = [...rows].reverse(); // newest → oldest served
     let folded = 0;
     for (const r of chronological) {
@@ -1243,7 +1264,7 @@ async function fillTailFromBiquoteHistory(code: string): Promise<void> {
 function spotTickerOn(code: string, key: string, handler: SpotHandler): () => void {
   let e = spotTicker.get(code);
   if (!e) {
-    e = { handlers: new Map(), timer: null, inflight: false, fails: 0, lastPrice: 0, lastChangeAt: 0, intervals: [], tailFilled: false };
+    e = { handlers: new Map(), timer: null, inflight: false, fails: 0, lastPrice: 0, lastChangeAt: 0, intervals: [], tailFilled: false, lastGaSpot: null as { price: number; at: number } | null, sanityRejects: 0 };
     spotTicker.set(code, e);
   }
   e.handlers.set(key, handler);
@@ -1301,12 +1322,28 @@ async function fetchBiquoteSpot(code: string): Promise<{ price: number; provider
 /** Shared downstream of both spot sources: latency math, recorder fold,
  *  handler dispatch. Extracted verbatim from the old gold-api-only poll. */
 function applySpotTick(
-  e: { lastPrice: number; lastChangeAt: number; intervals: number[]; fails: number; handlers: Map<string, SpotHandler>; lastSource?: "biquote" | "gold-api" },
+  e: { lastPrice: number; lastChangeAt: number; intervals: number[]; fails: number; handlers: Map<string, SpotHandler>; lastSource?: "biquote" | "gold-api"; lastGaSpot?: { price: number; at: number } | null; sanityRejects?: number },
   code: string,
   price: number,
   providerAt: number,
   source: "biquote" | "gold-api",
 ): boolean {
+  // P90 — CROSS-SOURCE SANITY GATE: a fallback tick is only accepted while
+  // it sits within 0.5% of the freshest gold-api anchor. biquote's live
+  // off-level episodes ($22-30 on XAUUSD) must never reach a candle, the
+  // current-price line or the recorder — rejected ticks are counted for the
+  // diagnostics chip. With NO fresh anchor (gold-api down) the fallback rides
+  // ungated: a consistent-level fallback beats a frozen chart.
+  if (source === "biquote" && e.lastGaSpot && Date.now() - e.lastGaSpot.at <= 120_000) {
+    const dev = Math.abs(price - e.lastGaSpot.price) / e.lastGaSpot.price;
+    if (offConvention(price, e.lastGaSpot.price)) {
+      e.sanityRejects = (e.sanityRejects || 0) + 1;
+      if (e.sanityRejects === 1 || e.sanityRejects % 25 === 0) {
+        console.info(`[spot-feed] ${code}: biquote tick ${price} rejected — ${ (dev * 100).toFixed(2) }% off the gold-api anchor ${e.lastGaSpot.price} (rejects: ${e.sanityRejects})`);
+      }
+      return false;
+    }
+  }
   logSourceSwitch(code, e.lastSource, source, e.lastPrice ? price - e.lastPrice : 0);
   e.lastSource = source;
   const providerDelaySec = providerAt ? Math.max(0, Math.round((Date.now() - providerAt) / 1000)) : null;
@@ -1337,6 +1374,28 @@ function applySpotTick(
   return true;
 }
 
+/** P90 — gold-api spot fetch extracted from the poll loop so the tail
+ *  back-fill gate can reuse the SAME anchor. Null on any failure. */
+async function fetchGoldApiSpot(code: string): Promise<{ price: number; providerAt: number } | null> {
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(`https://api.gold-api.com/price/${code}`, { signal: controller.signal });
+    clearTimeout(abortTimer);
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    // P77 — float32 artifacts (3565.199951) round to the instrument tick
+    const tick = code === "XAG" ? 0.001 : 0.01;
+    const price = Math.round(Number(data?.price) / tick) * tick;
+    const providerAt = Date.parse(data?.updatedAt || "") || 0;
+    if (!Number.isFinite(price) || price <= 0 || !providerAt) return null;
+    return { price, providerAt };
+  } catch {
+    clearTimeout(abortTimer);
+    return null;
+  }
+}
+
 async function spotPoll(code: string): Promise<void> {
   const e = spotTicker.get(code);
   if (!e || e.inflight) return;
@@ -1350,28 +1409,27 @@ async function spotPoll(code: string): Promise<void> {
   }
   e.inflight = true;
   try {
-    // P78 — biquote.io is the PRIMARY live tick: bid/ask/mid + provider stamp.
-    // Gold-api below remains the production fallback (unchanged logic).
+    // P90 — gold-api is the PRIMARY tick: it is the SAME convention as the
+    // quote panel (execution mids) and the server recorder, so the chart and
+    // the panel can never disagree by a provider level gap. Live proof
+    // 2026-11-30 16:05 UTC: biquote XAUUSD mid 3640.4 vs gold-api spot 3662.7
+    // vs COMEX GC=F 3670.0 — biquote sat $22-30 below BOTH while claiming a
+    // fresh stamp; its old primary role minted the tall thin candles and the
+    // multi-dollar chart-vs-quote mismatch the owner reported.
+    const ga = await fetchGoldApiSpot(code);
+    if (ga) {
+      e.lastGaSpot = { price: ga.price, at: Date.now() };
+      applySpotTick(e, code, ga.price, ga.providerAt, "gold-api");
+      return;
+    }
+    // gold-api unreachable → biquote as the FALLBACK, gated by the freshest
+    // gold-api anchor (see applySpotTick) so an off-level feed can never fold
     const bi = await fetchBiquoteSpot(code);
     if (bi) {
       applySpotTick(e, code, bi.price, bi.providerAt, "biquote");
       return;
     }
-    const controller = new AbortController();
-    const abortTimer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`https://api.gold-api.com/price/${code}`, { signal: controller.signal });
-    clearTimeout(abortTimer);
-    if (!res.ok) throw new Error(`gold-api ${res.status}`);
-    const data: any = await res.json();
-    // P77 — the provider serves float32 artifacts (3565.199951); every use
-    // below gets the price rounded to the instrument tick (XAU 0.01, XAG 0.001)
-    const tick = code === "XAG" ? 0.001 : 0.01;
-    const price = Math.round(Number(data?.price) / tick) * tick;
-    // the provider stamps its own price — that stamp is the honest latency
-    // number the badge reports (not our poll round-trip)
-    const providerAt = Date.parse(data?.updatedAt || "") || 0;
-    if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
-    applySpotTick(e, code, price, providerAt, "gold-api");
+    throw new Error("both spot providers failed");
   } catch {
     e.fails += 1;
     e.lastFailAt = Date.now(); // Phase 59: backoff clock starts at the failure
@@ -1379,6 +1437,16 @@ async function spotPoll(code: string): Promise<void> {
   } finally {
     e.inflight = false;
   }
+}
+
+/** P90 — the ticker's ACTIVE provider (the chip must never hardcode one). */
+export function spotActiveSource(code: string): string | null {
+  return spotTicker.get(code)?.lastSource ?? null;
+}
+
+/** P90 — rejected off-convention fallback ticks this session (diagnostics). */
+export function spotSanityRejects(code: string): number {
+  return spotTicker.get(code)?.sanityRejects ?? 0;
 }
 
 /** Measured mean interval (s) between DISTINCT provider prices — null until

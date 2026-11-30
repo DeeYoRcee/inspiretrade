@@ -21,7 +21,7 @@ import {
   createSeriesMarkers, type ISeriesMarkersPluginApi,
   type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import {
+import { spotActiveSource, spotSanityRejects,
   loadFeed, subscribeFeed, binanceProvider, getConnectionState, markChartUpdate,
   getSpotState, spotMeasuredUpdateSec,
   type FeedStatus,
@@ -2643,13 +2643,19 @@ export function PriceChart({
         // provider cadence (mean interval between distinct prices). Binance
         // streams over WS (stamp = receipt); metals poll gold-api 1s and the
         // provider's own updatedAt lag is the honest upstream latency number.
-        const provName = inst?.spotCode ? "gold-api" : inst?.feed === "binance" ? "Binance WS" : "quotes-api";
+        // P90 — the chip reflects the ticker's REAL source (never a hardcoded
+        // one) and names the convention: metals paint the SPOT series
+        const provName = inst?.spotCode
+          ? `${spotActiveSource(inst.spotCode) ?? "gold-api"} spot`
+          : inst?.feed === "binance" ? "Binance WS" : "quotes-api";
+        const rejects = inst?.spotCode ? spotSanityRejects(inst.spotCode) : 0;
         const cadence = inst?.spotCode ? spotMeasuredUpdateSec(inst.spotCode) : null;
         tickEl.textContent = at
           ? `· upd ${new Date(at).toLocaleTimeString([], { hour12: false })} · ${age}s ago` +
             (inst?.spotCode && s.providerDelaySec != null && s.providerDelaySec > 15 ? ` · feed +${s.providerDelaySec}s` : "") +
             (cadence != null ? ` · Δ${cadence}s` : "") +
             ` · ${provName}` +
+            (rejects > 0 ? ` · off-level ${rejects}✕` : "") +
             healthTag
           : "";
         tickEl.style.color = health === "error" ? "#f87171" : health === "stale" ? "#f87171" : health === "delayed" ? "#fbbf24" : "";

@@ -26,7 +26,7 @@ import {
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
 } from "../../../shared/wallet";
 import { createCheckout, pay402Configured } from "./pay402";
-import { makePaymentReference, type NormalizedWebhookEvent, type ProviderFeeFacts } from "./pay402-core";
+import { makePaymentReference, feeArrangementProblem, type NormalizedWebhookEvent, type ProviderFeeFacts } from "./pay402-core";
 
 const APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 
@@ -400,6 +400,25 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
   if (!exclusive) return { ok: true, action: "already-settled" };
   // P84 §1 — the settled provider fee/net (reporting block), recorded verbatim
   await recordFeeFacts(db, refRow.paymentId, payRef, event.feeFacts).catch(() => {});
+  // P90 §2 — BUSINESS-PAYS enforcement evidence: we pin fee_payer=business on
+  // every create (pay402-core). If the provider's settled facts show a
+  // customer-side fee or a different payer echo, the business rule
+  // ("customer pays the displayed price") was NOT honored on this route —
+  // record it visibly (never silently) and park a review flag, while the
+  // credit itself stays the webhook's product amount.
+  const feeProblem = feeArrangementProblem(event.feeFacts);
+  if (feeProblem) {
+    if (event.feeFacts.customerFee != null && event.feeFacts.customerFee > 0) {
+      await payRef.child("customerFeeUsd").set(event.feeFacts.customerFee);
+    }
+    await payRef.child("feeReview").set(feeProblem);
+    await logLedger({
+      type: feeProblem === "customer-fee-charged" ? "fee_customer_charged" : "fee_payer_echo",
+      uid: payment.uid, reference: event.reference, paymentId: event.paymentId,
+      customerFee: event.feeFacts.customerFee ?? undefined,
+      feePayerEcho: event.feeFacts.feePayer, provider: "402pay",
+    });
+  }
 
   if (payment.kind === "deposit") {
     // credit atomically, then flip the status (webhook replay = no-op)

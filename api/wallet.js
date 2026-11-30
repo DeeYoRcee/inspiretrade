@@ -2419,6 +2419,12 @@ function parseCheckoutResponse(data) {
 function makePaymentReference(prefix) {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
+function feeArrangementProblem(f) {
+  if (!f) return null;
+  if (f.customerFee != null && f.customerFee > 0) return "customer-fee-charged";
+  if (f.feePayer && f.feePayer !== "business") return `payer-echo-${f.feePayer}`;
+  return null;
+}
 
 // api/_src/wallet/pay402.ts
 function pay402Configured() {
@@ -2447,7 +2453,21 @@ async function createCheckout(args) {
   if (!parsed.checkoutUrl) {
     throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
   }
-  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts: parseFeeFacts(data?.data ?? data) };
+  const feeFacts = parseFeeFacts(data?.data ?? data);
+  if (feeFacts.feePayer && feeFacts.feePayer !== "business") {
+    try {
+      await logLedger({
+        type: "fee_payer_echo_create",
+        reference: String(args.reference),
+        paymentId: parsed.paymentId,
+        feePayerEcho: feeFacts.feePayer,
+        customerFee: feeFacts.customerFee,
+        provider: "402pay"
+      });
+    } catch {
+    }
+  }
+  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts };
 }
 
 // api/_src/wallet/orders.ts
@@ -2769,6 +2789,22 @@ async function settle402Event(event) {
   if (!exclusive) return { ok: true, action: "already-settled" };
   await recordFeeFacts(db2, refRow.paymentId, payRef, event.feeFacts).catch(() => {
   });
+  const feeProblem = feeArrangementProblem(event.feeFacts);
+  if (feeProblem) {
+    if (event.feeFacts.customerFee != null && event.feeFacts.customerFee > 0) {
+      await payRef.child("customerFeeUsd").set(event.feeFacts.customerFee);
+    }
+    await payRef.child("feeReview").set(feeProblem);
+    await logLedger({
+      type: feeProblem === "customer-fee-charged" ? "fee_customer_charged" : "fee_payer_echo",
+      uid: payment.uid,
+      reference: event.reference,
+      paymentId: event.paymentId,
+      customerFee: event.feeFacts.customerFee ?? void 0,
+      feePayerEcho: event.feeFacts.feePayer,
+      provider: "402pay"
+    });
+  }
   if (payment.kind === "deposit") {
     await db2.ref(`economy/${payment.uid}/coins`).transaction((cur) => Math.round(((Number(cur) || 0) + Number(payment.amountUsd)) * 100) / 100);
     await payRef.child("status").set("paid");

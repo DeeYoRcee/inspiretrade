@@ -1,11 +1,33 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
+var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __esm = (fn, res) => function __init() {
   return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  rtdb: () => rtdb
+});
 import * as adminNamespace from "firebase-admin";
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -86,6 +108,9 @@ function rtdb() {
   ensureApp();
   return admin.database();
 }
+function json(res, status, data) {
+  res.status(status).json(data);
+}
 function handle(fn) {
   return async (req, res) => {
     try {
@@ -113,6 +138,38 @@ function handle(fn) {
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
 }
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+async function decrementAmount(ref, amount, insufficientError) {
+  if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= amount ? v - amount : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
+  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
+}
+function previousDate(dateStr) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
+  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
+}
 async function logLedger(entry) {
   try {
     await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
@@ -123,6 +180,10 @@ async function logLedger(entry) {
 function firestore() {
   ensureApp();
   return admin.firestore();
+}
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
 }
 var admin, HttpError, app;
 var init_firebase = __esm({
@@ -230,6 +291,13 @@ var grant_vip_default = handle(async (req, res) => {
   try {
     targetEmail = String((await rtdb().ref(`users/${targetUid}/email`).once("value")).val() || "");
   } catch {
+  }
+  if (!vip) {
+    try {
+      const frSnap = await rtdb().ref(`frames/${targetUid}`).get();
+      if (frSnap.val()?.frame === "vip") await rtdb().ref(`frames/${targetUid}`).remove();
+    } catch {
+    }
   }
   await rtdb().ref(`users/${targetUid}/profile`).update({
     isPremium: vip,
@@ -559,6 +627,16 @@ function isVipActive(p) {
   if (p.isPremium !== true) return false;
   const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
   return until === 0 || until > Date.now();
+}
+async function vipEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  return isAdmin || isVipActive(profile);
 }
 
 // api/_src/admin/media.ts
@@ -1188,72 +1266,7 @@ function invalidateSettingsCache() {
 
 // shared/frames.ts
 var FRAMES_LIST = [
-  {
-    id: "classic",
-    name: "Classic",
-    desc: "Clean graphite ring \u2014 quiet and professional.",
-    ring: "linear-gradient(135deg, #6b7482 0%, #313945 55%, #4c5563 100%)",
-    edge: "#1b2029",
-    glow: ""
-  },
-  {
-    id: "premium",
-    name: "Premium",
-    desc: "Violet-to-magenta gradient for Premium members' profiles.",
-    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
-    edge: "#2a1e4a",
-    glow: "rgba(167, 139, 250, 0.30)"
-  },
-  {
-    id: "elite",
-    name: "Elite",
-    desc: "Dark luxury \u2014 charcoal with a platinum highlight sweep.",
-    ring: "conic-gradient(from 210deg, #474f5e 0%, #14181f 22%, #97a1b2 46%, #14181f 72%, #474f5e 100%)",
-    edge: "#101318",
-    glow: "rgba(151, 161, 178, 0.18)"
-  },
-  {
-    id: "royal",
-    name: "Royal",
-    desc: "Distinctive gold \u2014 a warm metallic double sweep.",
-    ring: "conic-gradient(from 45deg, #f2d47a 0%, #8a6d1f 28%, #fde68a 52%, #8a6d1f 78%, #f2d47a 100%)",
-    edge: "#241c08",
-    glow: "rgba(242, 212, 122, 0.25)"
-  },
-  {
-    id: "diamond",
-    name: "Diamond",
-    desc: "Icy cyan crystalline gradient with a silver inner line.",
-    ring: "linear-gradient(135deg, #a5f3fc 0%, #38bdf8 40%, #e0f2fe 62%, #0ea5e9 100%)",
-    edge: "#0b2739",
-    glow: "rgba(165, 243, 252, 0.28)"
-  },
-  {
-    id: "cyber",
-    name: "Cyber",
-    desc: "Modern tech \u2014 cyan circuit sweep on deep teal.",
-    ring: "conic-gradient(from 0deg, #22d3ee 0%, #0e7490 25%, #164e63 48%, #22d3ee 62%, #0e7490 85%, #164e63 100%)",
-    edge: "#052029",
-    glow: "rgba(34, 211, 238, 0.22)"
-  },
-  {
-    id: "legendary",
-    name: "Legendary",
-    desc: "Prestigious ember \u2014 molten orange over dark bronze.",
-    ring: "conic-gradient(from 120deg, #fb923c 0%, #7c2d12 30%, #fbbf24 50%, #7c2d12 72%, #fb923c 100%)",
-    edge: "#2a1005",
-    glow: "rgba(251, 146, 60, 0.26)"
-  },
-  {
-    id: "ceo",
-    name: "CEO",
-    desc: "Official InspireTrade CEO frame \u2014 black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
-    edge: "#0a0a0c",
-    glow: "rgba(250, 204, 21, 0.30)",
-    exclusive: true
-  },
-  // --- P76 level-title frames: one progression family (Rookie → Contender → Apex) ---
+  // --- P76 level-title progression (Rookie → Contender → Apex) ---
   {
     id: "rookie",
     name: "Rookie",
@@ -1277,6 +1290,26 @@ var FRAMES_LIST = [
     ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 22%, #f0abfc 46%, #4c1d95 70%, #c084fc 100%)",
     edge: "#1e1035",
     glow: "rgba(192, 132, 252, 0.28)"
+  },
+  // --- P89 — membership frame: lives only while Premium is active ---
+  {
+    id: "vip",
+    name: "VIP",
+    desc: "Premium membership frame \u2014 stays on the profile while Premium is active and is removed automatically when it ends.",
+    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
+    edge: "#2a1e4a",
+    glow: "rgba(167, 139, 250, 0.30)",
+    vipOnly: true
+  },
+  // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
+  {
+    id: "ceo",
+    name: "CEO",
+    desc: "Official InspireTrade CEO frame \u2014 black and gold metallic bezel. Exclusive to the platform's CEO account.",
+    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
+    edge: "#0a0a0c",
+    glow: "rgba(250, 204, 21, 0.30)",
+    exclusive: true
   }
 ];
 var FRAMES = FRAMES_LIST;
@@ -1323,6 +1356,18 @@ var frame_default = handle(async (req, res) => {
     const id = String(body?.frame || "");
     const def = FRAMES.find((f) => f.id === id);
     if (!def) throw new HttpError(400, "BAD_FRAME", "Unknown frame");
+    if (def.vipOnly && !await vipEntitlement(user.uid)) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Non-VIP attempted to equip the membership-only "${def.id}" frame`
+        },
+        `frame-${def.id}-${user.uid}`
+      );
+      throw new HttpError(403, "FRAME_FORBIDDEN", "This frame requires an active Premium membership");
+    }
     if (def.exclusive) {
       const role = await getAdminRole(user);
       if (role !== "super_admin") {
@@ -1630,8 +1675,8 @@ async function fetchSpot(code) {
 }
 async function fetchYahooMid(yahooSym) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
-  const json = await fetchJson(url, 8e3, { "User-Agent": UA2 });
-  const meta = json?.chart?.result?.[0]?.meta;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
   const price = Number(meta?.regularMarketPrice);
   if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
   return price;
@@ -1818,7 +1863,7 @@ var MAX_LIST_USERS = 1e3;
 function db2() {
   return firestore();
 }
-function adminAuth() {
+function adminAuth2() {
   return adminPkg.auth();
 }
 async function traderNames() {
@@ -1849,7 +1894,7 @@ async function fetchAuthUsers() {
   const out = [];
   let pageToken;
   for (let page = 0; page < 3 && out.length < MAX_LIST_USERS; page++) {
-    const res = await adminAuth().listUsers(1e3, pageToken);
+    const res = await adminAuth2().listUsers(1e3, pageToken);
     out.push(...res.users);
     pageToken = res.pageToken;
     if (!pageToken) break;
@@ -1929,7 +1974,7 @@ async function userDetail(admin2, role, body) {
   if (!uid) throw new HttpError(400, "MISSING_UID", "uid is required");
   const showFull = role !== "analyst";
   const [authRec, profileSnap, ecoSnap, accSnap, notesSnap, ledgerSnap, names] = await Promise.all([
-    adminAuth().getUser(uid).catch(() => null),
+    adminAuth2().getUser(uid).catch(() => null),
     rtdb().ref(`users/${uid}/profile`).once("value"),
     rtdb().ref(`economy/${uid}`).once("value"),
     db2().collection(`users/${uid}/accounts`).get(),
@@ -2007,7 +2052,7 @@ async function setUserState(admin2, role, body) {
   if (uid === admin2.uid) throw new HttpError(400, "SELF_ACTION", "Administrators cannot change their own access state");
   if (action === "suspend" || action === "reactivate") {
     const disabled = action === "suspend";
-    await adminAuth().updateUser(uid, { disabled });
+    await adminAuth2().updateUser(uid, { disabled });
     await rtdb().ref(`restricted/${uid}`).set(disabled);
     await writeAdminAlert({
       type: "user_state",

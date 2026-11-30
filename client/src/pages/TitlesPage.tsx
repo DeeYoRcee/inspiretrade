@@ -1,11 +1,11 @@
 import { motion } from "framer-motion";
-import { useLocation } from "wouter";
-import { Crown, Sparkles, Award, Gem, Frame, ChevronRight } from "lucide-react";
+import { Crown, Sparkles, Award, Gem } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useUserProfile } from "@/hooks/use-premium";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
+import { FramesSection } from "@/components/profile/FramesSection";
 import { cn } from "@/lib/utils";
 
 /**
@@ -105,7 +105,6 @@ export function TitleStrip({ titles, size = "md" }: { titles: TitleDef[]; size?:
 
 export default function TitlesPage() {
   const { t } = useLanguage();
-  const [, navigate] = useLocation();
   const { user } = useAuth();
   const { data: profile } = useUserProfile();
   const titles = titlesForProfile(profile ? { ...profile, emailVerified: user?.emailVerified } : null);
@@ -168,23 +167,10 @@ export default function TitlesPage() {
         </CardContent>
       </Card>
 
-      {/* P88 (owner) — TITLES and FRAMES are two SEPARATE PAGES: this page
-          holds titles only; the full PUBG-style frame gallery lives at
-          /frames. */}
-      <button
-        type="button"
-        onClick={() => navigate("/frames")}
-        className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/40 px-4 py-3 text-left transition-colors hover:border-primary/40"
-      >
-        <span className="flex items-center gap-3">
-          <Frame className="h-5 w-5 text-primary" />
-          <span>
-            <span className="block text-sm font-semibold">{t("framesNav")}</span>
-            <span className="text-xs text-muted-foreground">{t("framesNavHint")}</span>
-          </span>
-        </span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-      </button>
+      {/* P89 (owner) — FRAMES live INSIDE the Titles page again: the gallery
+          section (level frames + VIP membership frame) renders below the
+          title cards; the separate page is gone. */}
+      <FramesSection />
     </div>
   );
 }

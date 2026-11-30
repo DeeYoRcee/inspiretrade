@@ -32,8 +32,7 @@ import { BackgroundPickerDialog } from "@/components/profile/BackgroundPickerDia
 import { createPublicProfileSnapshot, createDefaultPublicProfileSettings } from "@/lib/public-profile";
 import { ProfilePresentation } from "@/components/public-profile/ProfilePresentation";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
-import { useEquippedFrame, useFrameRole } from "@/hooks/use-frame";
-import { FRAMES, getFrame } from "@shared/frames";
+import { useEquippedFrame } from "@/hooks/use-frame";
 
 const USERNAME_TEST = /^[a-zA-Z0-9_]{3,20}$/;
 import { getProfileBackground, PROFILE_BACKGROUNDS, BackgroundVideo } from "@/lib/profile-backgrounds";
@@ -174,7 +173,6 @@ export default function ProfilePage() {
   const savePublicProfile = useSavePublicProfile();
   // P75 — equipped profile frame (server-owned) + gallery state
   const { frame: equippedFrame } = useEquippedFrame(user?.uid);
-  const isSuperAdmin = useFrameRole();
   const [previewFrame, setPreviewFrame] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
 
@@ -907,67 +905,6 @@ export default function ProfilePage() {
           ) : undefined}
         />
       </motion.div>
-
-      {/* P75 — profile frames: gallery + preview + equip/remove. The CEO card
-          only renders for accounts the SERVER reports as super_admin; the
-          actual equip check happens server-side regardless. */}
-      {/* P77 user request — no section title / equipped line / hint copy:
-          the gallery itself (preview + one CEO frame + equip) says enough */}
-      <section className="mt-4 rounded-3xl border border-border/50 bg-card/60 p-4">
-        <div className="flex flex-col items-center gap-2">
-          {/* P77 user request — the round avatar-frame preview is GONE; the
-              frame preview is now the same rectangular PUBG-style band used
-              on the profile card itself */}
-          <div className="w-full max-w-[280px]">
-            <ProfileFrame variant="card" frame={previewFrame ?? equippedFrame}>
-              <div className="flex h-16 items-center justify-center bg-card/80 text-[10px] font-semibold uppercase tracking-[0.3em] text-muted-foreground">
-                Preview
-              </div>
-            </ProfileFrame>
-          </div>
-          {(() => {
-            const d = getFrame(previewFrame ?? equippedFrame);
-            return d ? (
-              <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">
-                <span className="font-semibold text-foreground">{d.name}</span> — {d.desc}
-              </p>
-            ) : (
-              <p className="text-center text-xs text-muted-foreground">{t("frameNone")}</p>
-            );
-          })()}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          {FRAMES.filter((f) => f.id === "ceo" && (!f.exclusive || isSuperAdmin)).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setPreviewFrame(f.id)}
-              aria-label={f.name}
-              className={cn(
-                "rounded-full p-0.5 transition-transform hover:scale-105",
-                (previewFrame ?? equippedFrame) === f.id && "ring-2 ring-primary ring-offset-2 ring-offset-background",
-              )}
-            >
-              <span
-              className="inline-flex h-9 w-24 items-center justify-center text-[11px] font-black uppercase tracking-[0.22em]"
-              style={{ background: f.ring, boxShadow: `inset 0 0 0 1px ${f.edge}${f.glow ? `, 0 0 12px ${f.glow}` : ""}`, color: "#ffd66b" }}
-            >
-              {f.name}
-            </span>
-            </button>
-          ))}
-        </div>
-        {previewFrame && previewFrame !== equippedFrame && (
-          <Button size="sm" className="mt-3 w-full rounded-xl" disabled={frameBusy} onClick={() => applyFrame(previewFrame)}>
-            {t("frameEquip")}
-          </Button>
-        )}
-        {equippedFrame && !previewFrame && (
-          <Button size="sm" variant="outline" className="mt-3 w-full rounded-xl" disabled={frameBusy} onClick={() => applyFrame(null)}>
-            {t("frameRemove")}
-          </Button>
-        )}
-      </section>
 
       {/* Actions */}
 

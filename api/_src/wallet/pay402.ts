@@ -6,7 +6,7 @@
  * (or the P75 alias PAY402_API_KEY) + PAY402_WEBHOOK_SECRET every call throws
  * PAYMENT_UNAVAILABLE and the manual-request paths keep working.
  */
-import { HttpError } from "../lib/firebase";
+import { HttpError, logLedger } from "../lib/firebase";
 import {
   readPay402Config, buildCheckoutRequest, parseCheckoutResponse, parseFeeFacts,
   type ProviderFeeFacts,
@@ -55,5 +55,20 @@ export async function createCheckout(args: {
   if (!parsed.checkoutUrl) {
     throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
   }
-  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts: parseFeeFacts(data?.data ?? data) };
+  const feeFacts = parseFeeFacts(data?.data ?? data);
+  // P90 §2 — the CREATE response echoes the payer the provider will use. If
+  // it is not "business", the requested arrangement is unsupported on this
+  // route/account — record the fact (auditable, no secrets) instead of
+  // silently falling back to customer-paid fees. The checkout still opens:
+  // the webhook settlement evidence is the authoritative record.
+  if (feeFacts.feePayer && feeFacts.feePayer !== "business") {
+    try {
+      await logLedger({
+        type: "fee_payer_echo_create", reference: String(args.reference),
+        paymentId: parsed.paymentId, feePayerEcho: feeFacts.feePayer,
+        customerFee: feeFacts.customerFee, provider: "402pay",
+      });
+    } catch { /* audit is best-effort — never block a checkout on it */ }
+  }
+  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts };
 }

@@ -136,3 +136,58 @@ export function computeBidSpotOffset(samples: OffsetSample[]): { mean: number; m
   const variance = deltas.reduce((s, x) => s + (x - mean) * (x - mean), 0) / deltas.length;
   return { mean, median, stdev: Math.sqrt(variance), n: deltas.length };
 }
+
+/**
+ * P90 — WICK-SANITY read filter. A candle whose wick towers over the LOCAL
+ * neighbourhood (wick > 6× the median range of ±5 neighbours AND > 3× its own
+ * body) is a poisoned row — off-level provider episodes folding mid-minute
+ * minted exactly these tall thin bars. Such rows are DROPPED on read (an
+ * honest gap), never redrawn with invented values; a genuinely volatile
+ * minute survives because its neighbours are wide too (the median stays high).
+ * Deterministic and order-stable.
+ */
+export function filterWickOutliers(candles: SpotCandle[]): SpotCandle[] {
+  const n = candles.length;
+  if (n < 7) return candles;
+  const range = (c: SpotCandle) => Math.max(0, c.h - c.l);
+  const body = (c: SpotCandle) => Math.max(0, Math.abs(c.c - c.o));
+  const ranges = candles.map(range);
+  const med = (arr: number[]) => {
+    const sorted = [...arr].sort((a, b) => a - b);
+    return sorted[sorted.length >> 1];
+  };
+  const out: SpotCandle[] = [];
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    const from = Math.max(0, i - 5);
+    const to = Math.min(n, i + 6);
+    const neighbours = ranges.slice(from, to).filter((_, k) => from + k !== i);
+    const medR = med(neighbours.length ? neighbours : [range(c)]);
+    const upper = c.h - Math.max(c.o, c.c);
+    const lower = Math.min(c.o, c.c) - c.l;
+    const wick = Math.max(upper, lower);
+    if (wick > 6 * medR && wick > 3 * body(c)) continue; // poisoned wick → drop
+    // P90 rule 2 — off-level BODY: an off-convention provider tick folded
+    // mid-minute spans BOTH price levels (open at the old level, close at the
+    // new one): the body itself towers over the neighbourhood. A genuine
+    // crash minute survives — its neighbours are crash-wide too, so the
+    // median range stays high.
+    if (range(c) > 6 * medR && body(c) > 6 * medR) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/**
+ * P90 — cross-source level gate. A fallback-provider tick is OFF-CONVENTION
+ * when it deviates more than tolPct (default 0.5%) from the primary's
+ * freshest price. Live proof 2026-11-30: biquote XAUUSD mid sat $22-30
+ * (0.6-0.8%) below gold-api spot while claiming fresh stamps — such ticks
+ * must never fold into a candle, the current-price line or the recorder.
+ * Returns true when the tick must be REJECTED (anchor null → never reject).
+ */
+export function offConvention(price: number, anchorPrice: number | null | undefined, tolPct = 0.5): boolean {
+  if (!Number.isFinite(price) || price <= 0) return true;
+  if (!anchorPrice || !Number.isFinite(anchorPrice) || anchorPrice <= 0) return false;
+  return Math.abs(price - anchorPrice) / anchorPrice > tolPct / 100;
+}

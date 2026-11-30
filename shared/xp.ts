@@ -251,15 +251,17 @@ export interface LevelTitleDef {
   level: number;
   /** display name shown in the Titles section and on profiles */
   name: string;
-  /** frame id equipped together with the title (ProfileFrame variant) */
-  frame: string;
+  /** frame id equipped together with the title (ProfileFrame variant);
+   *  P89 — optional: a title may exist without a frame (Pro at level 50) */
+  frame?: string;
 }
 
-/** The three initial title milestones — one progression family. */
+/** Title milestones — one progression family, capped by the Pro title (P89). */
 export const LEVEL_TITLES: LevelTitleDef[] = [
   { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
   { id: "contender", level: 20, name: "Contender", frame: "contender" },
   { id: "apex", level: 30, name: "Apex", frame: "apex" },
+  { id: "pro", level: 50, name: "Pro" },
 ];
 
 export function levelTitleById(id: string): LevelTitleDef | undefined {

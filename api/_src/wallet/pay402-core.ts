@@ -222,3 +222,17 @@ export function parseCheckoutResponse(data: any): { checkoutUrl: string | null; 
 export function makePaymentReference(prefix: "DEP" | "PROP"): string {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
+
+/**
+ * P90 §2 — detect an unsupported fee arrangement from the provider's own
+ * facts. "customer-fee-charged" = the checkout charged the customer a fee on
+ * top of the product price (the business rule was not honored);
+ * "payer-echo-<payer>" = the provider reports a payer other than the
+ * requested "business". Null = the business-pays arrangement held.
+ */
+export function feeArrangementProblem(f: ProviderFeeFacts | null | undefined): string | null {
+  if (!f) return null;
+  if (f.customerFee != null && f.customerFee > 0) return "customer-fee-charged";
+  if (f.feePayer && f.feePayer !== "business") return `payer-echo-${f.feePayer}`;
+  return null;
+}

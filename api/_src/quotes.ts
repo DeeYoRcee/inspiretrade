@@ -229,7 +229,7 @@ import { aggregateBars, SPOT_PRICE_BANDS, normalizeDailyAnchors, mergeFxStoreDai
 import { marketHours, filterClosedCandles, closedIntervals } from "../../shared/market-hours";
 import { DUKA_MAP, DUKA_METALS, fetchDukaDay, decodeDukaDay } from "./lib/duka";
 import {
-  MAX_STAMP_SKEW_SEC, computeBidSpotOffset, MIN_OVERLAP_SAMPLES, healthFromDelay, type SpotCandle } from "../../shared/spot-recorder-core";
+  MAX_STAMP_SKEW_SEC, computeBidSpotOffset, MIN_OVERLAP_SAMPLES, healthFromDelay, filterWickOutliers, type SpotCandle } from "../../shared/spot-recorder-core";
 import { runBackfillStep, foldBackfillStep, readRange, coverageReport, writeShards, fetchStooqBars, HIST_STOOQ, HIST_MONTHS_CAP } from "./lib/hist";
 import type { BackfillResult, RangeResult, CoverageRow } from "./lib/hist";
 
@@ -471,6 +471,11 @@ export default handle(async (req, res) => {
     // inherit a false weekend sample. Historical corrections to genuine
     // open-session candles are unaffected.
     rawCandles = filterClosedCandles(code === "XAU" ? "XAUUSD" : "XAGUSD", rawCandles);
+    // P90 — wick-sanity: rows whose wick towers over the local neighbourhood
+    // are poisoned (off-level provider episodes folded mid-minute) and are
+    // dropped before validation/aggregation, so no timeframe fold inherits one
+    rawCandles = filterWickOutliers(rawCandles.map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, s: c.s })))
+      .map((c) => ({ ...c, time: c.t }));
     const checked = validateBars(rawCandles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.s })));
     if (tfSec > 60) {
       const agg = aggregateBars(checked.bars as any[], tfSec / 60) as any[];
@@ -1097,10 +1102,39 @@ export default handle(async (req, res) => {
         if (!isClosed) missing += 1;
       }
     }
+    // P90 — live cross-source convention probe: the off-level provider
+    // episode (biquote $22-30 below gold-api while claiming fresh stamps)
+    // was the root cause of the tall-thin candles and the chart-vs-quote gap
+    let convention: Record<string, any> | null = null;
+    try {
+      const [gaRes, bqRes] = await Promise.all([
+        fetch("https://api.gold-api.com/price/XAU", { signal: AbortSignal.timeout(6000) }),
+        fetch("https://biquote.io/api/XAUUSD", { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) }),
+      ]);
+      const gaJ: any = gaRes.ok ? await gaRes.json() : null;
+      const bqJ: any = bqRes.ok ? await bqRes.json() : null;
+      const spot = Number(gaJ?.price);
+      const bqMid = Number(bqJ?.mid);
+      if (Number.isFinite(spot) && Number.isFinite(bqMid) && spot > 0) {
+        const devPct = ((bqMid - spot) / spot) * 100;
+        convention = {
+          goldApiSpot: spot,
+          goldApiStamp: typeof gaJ?.updatedAt === "string" ? gaJ.updatedAt : null,
+          biquoteMid: bqMid,
+          biquoteStamp: typeof bqJ?.timestamp === "string" ? bqJ.timestamp : null,
+          deltaPct: Math.round(devPct * 1000) / 1000,
+          biquoteUsable: Math.abs(devPct) <= 0.5, // the client gate threshold
+          note: Math.abs(devPct) > 0.5
+            ? "biquote sits outside the 0.5% level gate — its ticks are rejected and gold-api stays the sole chart convention"
+            : "biquote within the level gate (fallback eligible)",
+        };
+      }
+    } catch { /* probe is best-effort */ }
     return res.json({
       ok: true,
       symbol: sym,
       provider: "gold-api (spot)",
+      convention,
       recorder: {
         lastSampleAt: Number(diag.lastSampleAt) || null,
         sampleAgeSec: diag.lastSampleAt ? Math.max(0, Math.round((Date.now() - Number(diag.lastSampleAt)) / 1000)) : null,

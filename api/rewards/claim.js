@@ -609,7 +609,8 @@ function levelRewardById(id) {
 var LEVEL_TITLES = [
   { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
   { id: "contender", level: 20, name: "Contender", frame: "contender" },
-  { id: "apex", level: 30, name: "Apex", frame: "apex" }
+  { id: "apex", level: 30, name: "Apex", frame: "apex" },
+  { id: "pro", level: 50, name: "Pro" }
 ];
 function levelTitleById(id) {
   return LEVEL_TITLES.find((t) => t.id === id);
@@ -736,9 +737,11 @@ var claim_default = handle(async (req, res) => {
       throw new HttpError(403, "TITLE_LOCKED", `This title unlocks at level ${title.level}`);
     }
     await rtdb().ref(`economy/${user2.uid}/equippedTitle`).set(titleId);
-    await rtdb().ref(`frames/${user2.uid}`).set({ frame: title.frame, at: Date.now() });
-    await logLedger({ type: "title_equip", uid: user2.uid, titleId, frame: title.frame, level });
-    return res.status(200).json({ ok: true, titleId, frame: title.frame, level });
+    if (title.frame) {
+      await rtdb().ref(`frames/${user2.uid}`).set({ frame: title.frame, at: Date.now() });
+    }
+    await logLedger({ type: "title_equip", uid: user2.uid, titleId, frame: title.frame ?? null, level });
+    return res.status(200).json({ ok: true, titleId, frame: title.frame ?? null, level });
   }
   const user = await requireUser(req);
   const now = Date.now();

@@ -24,75 +24,13 @@ export interface FrameDef {
   glow: string;
   /** exclusive frames cannot be equipped by normal users (server-enforced) */
   exclusive?: boolean;
+  /** P89 — requires an ACTIVE premium membership (server-enforced via
+   *  vipEntitlement); swept automatically when the membership expires */
+  vipOnly?: boolean;
 }
 
 const FRAMES_LIST: FrameDef[] = [
-  {
-    id: "classic",
-    name: "Classic",
-    desc: "Clean graphite ring — quiet and professional.",
-    ring: "linear-gradient(135deg, #6b7482 0%, #313945 55%, #4c5563 100%)",
-    edge: "#1b2029",
-    glow: "",
-  },
-  {
-    id: "premium",
-    name: "Premium",
-    desc: "Violet-to-magenta gradient for Premium members' profiles.",
-    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
-    edge: "#2a1e4a",
-    glow: "rgba(167, 139, 250, 0.30)",
-  },
-  {
-    id: "elite",
-    name: "Elite",
-    desc: "Dark luxury — charcoal with a platinum highlight sweep.",
-    ring: "conic-gradient(from 210deg, #474f5e 0%, #14181f 22%, #97a1b2 46%, #14181f 72%, #474f5e 100%)",
-    edge: "#101318",
-    glow: "rgba(151, 161, 178, 0.18)",
-  },
-  {
-    id: "royal",
-    name: "Royal",
-    desc: "Distinctive gold — a warm metallic double sweep.",
-    ring: "conic-gradient(from 45deg, #f2d47a 0%, #8a6d1f 28%, #fde68a 52%, #8a6d1f 78%, #f2d47a 100%)",
-    edge: "#241c08",
-    glow: "rgba(242, 212, 122, 0.25)",
-  },
-  {
-    id: "diamond",
-    name: "Diamond",
-    desc: "Icy cyan crystalline gradient with a silver inner line.",
-    ring: "linear-gradient(135deg, #a5f3fc 0%, #38bdf8 40%, #e0f2fe 62%, #0ea5e9 100%)",
-    edge: "#0b2739",
-    glow: "rgba(165, 243, 252, 0.28)",
-  },
-  {
-    id: "cyber",
-    name: "Cyber",
-    desc: "Modern tech — cyan circuit sweep on deep teal.",
-    ring: "conic-gradient(from 0deg, #22d3ee 0%, #0e7490 25%, #164e63 48%, #22d3ee 62%, #0e7490 85%, #164e63 100%)",
-    edge: "#052029",
-    glow: "rgba(34, 211, 238, 0.22)",
-  },
-  {
-    id: "legendary",
-    name: "Legendary",
-    desc: "Prestigious ember — molten orange over dark bronze.",
-    ring: "conic-gradient(from 120deg, #fb923c 0%, #7c2d12 30%, #fbbf24 50%, #7c2d12 72%, #fb923c 100%)",
-    edge: "#2a1005",
-    glow: "rgba(251, 146, 60, 0.26)",
-  },
-  {
-    id: "ceo",
-    name: "CEO",
-    desc: "Official InspireTrade CEO frame — black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
-    edge: "#0a0a0c",
-    glow: "rgba(250, 204, 21, 0.30)",
-    exclusive: true,
-  },
-  // --- P76 level-title frames: one progression family (Rookie → Contender → Apex) ---
+  // --- P76 level-title progression (Rookie → Contender → Apex) ---
   {
     id: "rookie",
     name: "Rookie",
@@ -116,6 +54,26 @@ const FRAMES_LIST: FrameDef[] = [
     ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 22%, #f0abfc 46%, #4c1d95 70%, #c084fc 100%)",
     edge: "#1e1035",
     glow: "rgba(192, 132, 252, 0.28)",
+  },
+  // --- P89 — membership frame: lives only while Premium is active ---
+  {
+    id: "vip",
+    name: "VIP",
+    desc: "Premium membership frame — stays on the profile while Premium is active and is removed automatically when it ends.",
+    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
+    edge: "#2a1e4a",
+    glow: "rgba(167, 139, 250, 0.30)",
+    vipOnly: true,
+  },
+  // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
+  {
+    id: "ceo",
+    name: "CEO",
+    desc: "Official InspireTrade CEO frame — black and gold metallic bezel. Exclusive to the platform's CEO account.",
+    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
+    edge: "#0a0a0c",
+    glow: "rgba(250, 204, 21, 0.30)",
+    exclusive: true,
   },
 ];
 

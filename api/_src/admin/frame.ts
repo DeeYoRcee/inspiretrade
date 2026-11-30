@@ -23,6 +23,7 @@
  */
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { getAdminRole, writeAdminAlert } from "../lib/platform";
+import { vipEntitlement } from "../lib/vip";
 import { FRAMES } from "../../../shared/frames";
 
 function safeParse(raw: string): any {
@@ -72,6 +73,21 @@ const frame_default = handle(async (req, res) => {
     const id = String(body?.frame || "");
     const def = FRAMES.find((f) => f.id === id);
     if (!def) throw new HttpError(400, "BAD_FRAME", "Unknown frame");
+    // P89 — the VIP frame requires an ACTIVE premium membership (server
+    // truth via the same entitlement every VIP gate uses); the membership
+    // expiry sweeps remove it automatically, this gate closes the loop
+    if (def.vipOnly && !(await vipEntitlement(user.uid))) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Non-VIP attempted to equip the membership-only "${def.id}" frame`,
+        },
+        `frame-${def.id}-${user.uid}`,
+      );
+      throw new HttpError(403, "FRAME_FORBIDDEN", "This frame requires an active Premium membership");
+    }
     if (def.exclusive) {
       const role = await getAdminRole(user);
       if (role !== "super_admin") {

@@ -140,6 +140,13 @@ export default async function handler(req: any, res: any) {
     const ownerUntil = typeof profile.premiumUntil === "number" ? profile.premiumUntil : 0;
     if (!whopOwned && profile.isPremium === true && ownerUntil > 0 && Date.now() > ownerUntil) {
       await db.ref(`users/${uid}/profile`).update({ isPremium: false, vip: false });
+      // P89 — the membership frame cannot outlive the membership: sweep it
+      // the moment the grant expires (read-own RTDB listener updates the
+      // client instantly; the publish path picks it up on the next save)
+      try {
+        const frSnap = await db.ref(`frames/${uid}`).get();
+        if (frSnap.val()?.frame === "vip") await db.ref(`frames/${uid}`).remove();
+      } catch { /* frame sweep is best-effort */ }
       await logLedger({ type: "owner_grant_expired", uid, at: Date.now() });
     }
 

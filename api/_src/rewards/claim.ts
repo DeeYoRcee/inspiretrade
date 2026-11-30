@@ -171,9 +171,13 @@ export default handle(async (req, res) => {
       throw new HttpError(403, "TITLE_LOCKED", `This title unlocks at level ${title.level}`);
     }
     await rtdb().ref(`economy/${user.uid}/equippedTitle`).set(titleId);
-    await rtdb().ref(`frames/${user.uid}`).set({ frame: title.frame, at: Date.now() });
-    await logLedger({ type: "title_equip", uid: user.uid, titleId, frame: title.frame, level });
-    return res.status(200).json({ ok: true, titleId, frame: title.frame, level });
+    // P89 — only titles WITH a frame touch frames/{uid} (Pro has none: the
+    // currently equipped frame must survive equipping Pro)
+    if (title.frame) {
+      await rtdb().ref(`frames/${user.uid}`).set({ frame: title.frame, at: Date.now() });
+    }
+    await logLedger({ type: "title_equip", uid: user.uid, titleId, frame: title.frame ?? null, level });
+    return res.status(200).json({ ok: true, titleId, frame: title.frame ?? null, level });
   }
 
   // ---------- action=claim (unchanged daily reward flow + XP hook) ----------

@@ -9780,6 +9780,11 @@ async function handler2(req, res) {
     const ownerUntil = typeof profile.premiumUntil === "number" ? profile.premiumUntil : 0;
     if (!whopOwned && profile.isPremium === true && ownerUntil > 0 && Date.now() > ownerUntil) {
       await db2.ref(`users/${uid}/profile`).update({ isPremium: false, vip: false });
+      try {
+        const frSnap = await db2.ref(`frames/${uid}`).get();
+        if (frSnap.val()?.frame === "vip") await db2.ref(`frames/${uid}`).remove();
+      } catch {
+      }
       await logLedger({ type: "owner_grant_expired", uid, at: Date.now() });
     }
     return res.status(200).json({
