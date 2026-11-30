@@ -16,6 +16,7 @@ import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
 import TitlesPage from "@/pages/TitlesPage";
+import FramesPage from "@/pages/FramesPage";
 import Dashboard from "@/pages/Dashboard";
 import AuthPage from "@/pages/AuthPage";
 import PremiumPage from "@/pages/PremiumPage";
@@ -457,6 +458,13 @@ function TitlesRoute() {
   return <AppLayout><TitlesPage /></AppLayout>;
 }
 
+function FramesRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><FramesPage /></AppLayout>;
+}
+
 function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const { user, loading } = useAuth();
   if (!params.handle.startsWith("@")) return <NotFound />;
@@ -505,6 +513,7 @@ function Router() {
         <Route path="/admin" component={AdminRoute} />
         <Route path="/certificate" component={CertificateRoute} />
         <Route path="/titles"><TitlesRoute /></Route>
+        <Route path="/frames"><FramesRoute /></Route>
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>

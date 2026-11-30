@@ -277,8 +277,7 @@ export function ChartToolbar({
                 // P84.1 — seamless VIDEO loops (owner: "videolroq bo'lsin");
                 // the P83 CSS-art sets are retired, legacy ids remap onto these
                 { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
-                { id: "video:knight", label: "Knight ✦", video: "/videos/sword.mp4" },
-                { id: "video:aurora", label: "Aurora ✦", video: "/videos/aurora.mp4" },
+                { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
               ].map((o) => {
                 const active = readBgImage() === o.id;
                 return (

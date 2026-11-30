@@ -22,16 +22,18 @@ for y in range(H):
     grad[y, :] = (top * (1 - t) + bot * t).astype(np.uint8)
 
 rng = np.random.default_rng(84)
-# drops: (x, y0, speed, length, alpha) — speeds chosen for a perfect loop
-speeds = [s for s in (5, 10, 15) for _ in range(60)]
+# drops: (x, y0, speed, length, alpha) — P84.2 (owner): the rain was TOO FAST
+# and too dense; slower speeds + fewer drops read as clear individual streaks.
+# Seamless family: base = P/N = 1.75 px/frame, speeds = m*base (m=1,2,3).
+speeds = [s for s in (1.75, 3.5, 5.25) for _ in range(30)]
 drops = []
 for i, v in enumerate(speeds):
     drops.append((
         int(rng.integers(0, W)),
         int(rng.integers(0, P)),
         v,
-        int(rng.integers(10, 26)),
-        float(rng.uniform(0.10, 0.34)),
+        int(rng.integers(16, 34)),
+        float(rng.uniform(0.24, 0.52)),
     ))
 
 writer = imageio.get_writer(

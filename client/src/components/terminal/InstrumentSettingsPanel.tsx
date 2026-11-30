@@ -356,9 +356,8 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   { id: "", label: "None", video: "" },
                   // P84.1 — seamless VIDEO loops (the P83 CSS sets are retired,
                   // legacy persisted ids remap onto these in PriceChart)
-                  { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
-                  { id: "video:knight", label: "Knight ✦", video: "/videos/sword.mp4" },
-                  { id: "video:aurora", label: "Aurora ✦", video: "/videos/aurora.mp4" },
+{ id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
+                  { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
                 ].map((o) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (

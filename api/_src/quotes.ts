@@ -212,7 +212,11 @@ async function fetchSpot(code: string): Promise<number | null> {
     spotCache.set(code, { at: Date.now(), price });
     return price;
   } catch {
-    return cached?.price ?? null; // transient error → last known spot
+    // P88 — a transient error may fall back to the cached spot ONLY while the
+    // cached value itself is within the freshness window; a frozen provider
+    // price must not keep painting the forming bucket
+    if (cached && Date.now() - cached.at <= SPOT_MAX_AGE_MS) return cached.price;
+    return null;
   }
 }
 
@@ -224,7 +228,8 @@ import {
 import { aggregateBars, SPOT_PRICE_BANDS, normalizeDailyAnchors, mergeFxStoreDaily } from "../../shared/terminal";
 import { marketHours, filterClosedCandles, closedIntervals } from "../../shared/market-hours";
 import { DUKA_MAP, DUKA_METALS, fetchDukaDay, decodeDukaDay } from "./lib/duka";
-import { computeBidSpotOffset, MIN_OVERLAP_SAMPLES } from "../../shared/spot-recorder-core";
+import {
+  MAX_STAMP_SKEW_SEC, computeBidSpotOffset, MIN_OVERLAP_SAMPLES, healthFromDelay, type SpotCandle } from "../../shared/spot-recorder-core";
 import { runBackfillStep, foldBackfillStep, readRange, coverageReport, writeShards, fetchStooqBars, HIST_STOOQ, HIST_MONTHS_CAP } from "./lib/hist";
 import type { BackfillResult, RangeResult, CoverageRow } from "./lib/hist";
 
@@ -276,13 +281,28 @@ async function fxLiveMinutes(code: string): Promise<Map<number, FxLiveMinute>> {
 
 /** Fold observed TrueFX BIDs into the live-minute recorder (best-effort —
  * a recording failure must never block the market-data response). */
-async function recordFxLiveBids(bids: Record<string, number | undefined>): Promise<void> {
-  const t = Math.floor(Date.now() / 1000 / 60) * 60;
+async function recordFxLiveBids(bids: Record<string, number | undefined>, providerTsMs?: number): Promise<void> {
+  // P88 — the bucket is resolved PER WRITE (the old pre-loop fetch-time
+  // bucket silently folded a boundary-crossing loop into a just-closed
+  // minute). A sane TrueFX provider stamp (within MAX_STAMP_SKEW_SEC of the
+  // local clock) is the market time and wins; the local clock is the
+  // fallback. A resolved bucket older than the PREVIOUS minute can only be
+  // a stale buffer replay → dropped (closed-candle immutability).
   const touched: string[] = [];
+  let latestBucket = Math.floor(Date.now() / 1000 / 60) * 60; // prune anchor
   try {
     for (const [code, bidRaw] of Object.entries(bids)) {
       const bid = Number(bidRaw);
       if (!DUKA_MAP[code] || !(bid > 0)) continue;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const nowBucket = Math.floor(nowSec / 60) * 60;
+      let t = nowBucket;
+      if (providerTsMs && Number.isFinite(providerTsMs) && providerTsMs > 0) {
+        const providerAtSec = Math.floor(providerTsMs / 1000);
+        const skewed = Math.abs(nowSec - providerAtSec) <= MAX_STAMP_SKEW_SEC;
+        if (skewed) t = Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60;
+      }
+      if (t < nowBucket - 60) continue; // late print beyond the provider-lag window — drop
       // Phase 31: gate the RECORDER itself. The batch Market Watch poll
       // called this function with NO market check, so TrueFX's stale
       // weekend BIDs kept folding minute candles all Saturday — 799 closed-
@@ -302,6 +322,7 @@ async function recordFxLiveBids(bids: Record<string, number | undefined>): Promi
         return { o: bid, c: bid, h: bid, l: bid, s: 1 };
       });
       touched.push(code);
+      latestBucket = t;
       // best-effort local-cache sync so reads within the 60s TTL see it too
       try {
         const minutes = await fxLiveMinutes(code);
@@ -314,7 +335,7 @@ async function recordFxLiveBids(bids: Record<string, number | undefined>): Promi
     }
     // occasional lazy prune — the recorder only ever reads the last 3 days
     if (touched.length && Math.random() < 0.05) {
-      const cutoff = String(t - FXLIVE_MAX_AGE_SEC);
+      const cutoff = String(latestBucket - FXLIVE_MAX_AGE_SEC);
       for (const code of touched) {
         void rtdb().ref(`fxLive/${code}`).orderByKey().endAt(cutoff).limitToFirst(2000).remove().catch(() => {});
       }
@@ -612,37 +633,41 @@ export default handle(async (req, res) => {
           if (closedAtRec(c.t)) return false; // Phase 28 §3: closed session — reject
           if (![c.o, c.h, c.l, c.c].every((v: number) => Number.isFinite(v) && v > 0)) return false;
           if (c.h < Math.max(c.o, c.c) || c.l > Math.min(c.o, c.c) || c.h < c.l) return false;
+          // P88 — the band now covers H/L too: a candle with o/c in band and
+          // a 1e9 wick used to sail straight into the shared store
           if (c.o < loBand || c.o > hiBand || c.c < loBand || c.c > hiBand) return false;
+          if (c.h > hiBand || c.l < loBand) return false;
           if (!Number.isFinite(c.s) || c.s < 1 || c.s > 60) return false;
           return true;
         });
       if (!incoming.length) continue;
-      const ref = rtdb().ref(`spotTicks/${code}`);
-      const snap = await ref.once("value");
-      const existing: Record<string, any> = snap.val() || {};
-      const update: Record<string, { o: number; h: number; l: number; c: number; s: number }> = {};
-      for (const inc of incoming) {
-        const ex = existing[String(inc.t)];
-        if (!ex) { update[String(inc.t)] = { o: inc.o, h: inc.h, l: inc.l, c: inc.c, s: inc.s }; accepted += 1; continue; }
-        // deterministic merge (mirror of client mergeSpotCandles): the stored
-        // candle holds the earlier open, the incoming one the newest close,
-        // high/low/samples take the envelope.
-        // Phase 18: a PROVIDER bar (s = 0 — genuine Twelve Data minute OHLC)
-        // must not be degraded by a 1-2 sample recorded dot: only its envelope
-        // expands; with s ≥ 3 the observations are dense enough to take over
-        // the close honestly.
-        update[String(inc.t)] = Number(ex.s || 0) === 0 && inc.s < 3
-          ? { o: Number(ex.o) || inc.o, c: Number(ex.c) || inc.c, h: Math.max(inc.h, Number(ex.h) || inc.h), l: Math.min(inc.l, Number(ex.l) || inc.l), s: Math.max(inc.s, Number(ex.s || 0)) }
-          : {
-              o: Number(ex.o) || inc.o,
-              c: inc.c,
-              h: Math.max(inc.h, Number(ex.h) || inc.h),
-              l: Math.min(inc.l, Number(ex.l) || inc.l),
-              s: Math.max(inc.s, Number(ex.s || 0)),
-            };
-        accepted += 1;
+      // P88 — CLOSED-CANDLE IMMUTABILITY: a client buffer may only feed the
+      // FORMING minute. The old path accepted candles up to 8 days old and
+      // blind-updated the stored close — a delayed/replayed buffer rewrote
+      // candles the server recorder had already finalized (quote-back), and
+      // the read-then-update race let two instances erase each other's
+      // extremes. Offline history stays the recorder's and backfill's job —
+      // those are the controlled correction paths.
+      const fresh = incoming.filter((c: any) => c.t >= minuteNow);
+      if (!fresh.length) continue;
+      for (const inc of fresh) {
+        // per-minute RTDB transaction: concurrent folds merge their envelopes,
+        // nobody's write can erase another's high/low/close (same semantics as
+        // the server recorder's foldSample). The stored candle holds the
+        // earlier open, the incoming one the newest close; a PROVIDER bar
+        // (s = 0 — genuine Twelve Data minute OHLC) is not degraded by a
+        // 1-2 sample recorded dot: only its envelope expands.
+        const tx = await rtdb().ref(`spotTicks/${code}/${inc.t}`).transaction((cur: any) => {
+          const exO = Number(cur?.o), exH = Number(cur?.h), exL = Number(cur?.l), exC = Number(cur?.c), exS = Number(cur?.s || 0);
+          if (cur && [exO, exH, exL, exC].every(Number.isFinite) && exO > 0) {
+            return exS === 0 && inc.s < 3
+              ? { o: exO, c: exC, h: Math.max(inc.h, exH), l: Math.min(inc.l, exL), s: Math.max(inc.s, exS) }
+              : { o: exO, c: inc.c, h: Math.max(inc.h, exH), l: Math.min(inc.l, exL), s: Math.max(inc.s, exS) };
+          }
+          return { o: inc.o, h: inc.h, l: inc.l, c: inc.c, s: inc.s };
+        });
+        if (tx.committed) accepted += 1;
       }
-      if (Object.keys(update).length) await ref.update(update);
     }
     return res.json({ ok: true, accepted });
   }
@@ -1034,6 +1059,64 @@ export default handle(async (req, res) => {
     return res.json({ ok: true, symbol: sym, rows } as { ok: boolean; symbol: string; rows: CoverageRow[] });
   }
 
+  // ---- PHASE 88 §12: admin-only XAUUSD feed diagnostics -------------------
+  // One payload answering: is the recorder alive, how fresh is the newest
+  // candle, is anything glitching, and how much history do we actually have?
+  // Ordinary users never see this (requireAdmin) — internals stay internal.
+  if (action === "feed-diag") {
+    const adminUser = await requireAdmin(req);
+    if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
+    const sym = (symbols || bareCode).toUpperCase().replace(/=X$/i, "") || "XAUUSD";
+    const code = sym === "XAGUSD" ? "XAG" : "XAU";
+    const now = Math.floor(Date.now() / 1000);
+    const [diagSnap, tailSnap, offsetSnap, coverage] = await Promise.all([
+      rtdb().ref(`diag/spotRecorder/${code}`).get(),
+      rtdb().ref(`spotTicks/${code}`).orderByKey().limitToLast(1440).get(),
+      rtdb().ref(`diag/spotOffset/${sym}`).get(),
+      coverageReport(sym, ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]).catch(() => []),
+    ]);
+    const diag = (diagSnap.val() || {}) as Record<string, any>;
+    const tail = (tailSnap.val() || {}) as Record<string, any>;
+    const keys = Object.keys(tail).map(Number).sort((a, b) => a - b);
+    const newestKey = keys.length ? keys[keys.length - 1] : null;
+    const raw = newestKey != null ? tail[String(newestKey)] : null;
+    const newest: SpotCandle | null = raw
+      ? { t: newestKey!, o: Number(raw.o), h: Number(raw.h), l: Number(raw.l), c: Number(raw.c), s: Number(raw.s || 0) }
+      : null;
+    const delaySec = newest ? Math.max(0, now - newest.t - 60) : null; // minus the forming minute
+    // missing open-session minutes over the covered window (bounded read)
+    const windowFrom = keys.length ? keys[0] : now;
+    const closed = closedIntervals(sym, windowFrom, now);
+    let missing = 0;
+    if (keys.length) {
+      const seen = new Set(keys);
+      for (let t = windowFrom; t <= now; t += 60) {
+        if (seen.has(t)) continue;
+        let lo = 0, hi = closed.length - 1, isClosed = false;
+        while (lo <= hi) { const mid = (lo + hi) >> 1; const iv = closed[mid]; if (t < iv.from) hi = mid - 1; else if (t >= iv.to) lo = mid + 1; else { isClosed = true; break; } }
+        if (!isClosed) missing += 1;
+      }
+    }
+    return res.json({
+      ok: true,
+      symbol: sym,
+      provider: "gold-api (spot)",
+      recorder: {
+        lastSampleAt: Number(diag.lastSampleAt) || null,
+        sampleAgeSec: diag.lastSampleAt ? Math.max(0, Math.round((Date.now() - Number(diag.lastSampleAt)) / 1000)) : null,
+        fails: Number(diag.fails) || 0,
+        lastError: diag.lastError ?? null,
+        lastGlitchAt: diag.lastGlitchAt ?? null,
+      },
+      newestCandle: newest,
+      freshness: { delaySec, health: healthFromDelay(delaySec, Number(diag.fails) || 0) },
+      gaps: { coveredMinutes: keys.length, missingOpenSessionMinutes: missing, windowFromSec: keys.length ? keys[0] : null },
+      bidSpotOffset: offsetSnap.val() ?? null,
+      coverage,
+      generatedAt: Date.now(),
+    });
+  }
+
   // ---- Phase 28 §9: purge provably-false closed-session candles ----------
   // Weekend recorder dots (pre-fix clients folded frozen gold-api prices
   // into spotTicks) are deleted — never rewritten, never replaced. Genuine
@@ -1259,7 +1342,7 @@ export default handle(async (req, res) => {
       // Phase 20: every TrueFX fetch feeds the live-minute recorder — the
       // Market Watch poll alone keeps today's real OHLC accumulating for
       // every catalog major, even with no chart open
-      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])));
+      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || undefined);
       const quotes = await Promise.all(
       list.map(async (sym) => {
         const t = tfx[sym.replace(/=X$/, "")];
@@ -1421,7 +1504,7 @@ export default handle(async (req, res) => {
       // never accumulate today's real OHLC
       // Phase 28 §3: a closed-market bid is a frozen quote, not a tick — no
       // recorder feed and no live paint while the session is shut
-      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid });
+      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || undefined);
       if (t && marketHours(bareCode).open && mergeSpotBars(bars, t.bid, interval)) live = true;
     }
     // Phase 20: Yahoo's FX intraday 1m bars are CLOSE-ONLY — every bar
@@ -1431,8 +1514,10 @@ export default handle(async (req, res) => {
     // it so the chain serves genuine OHLC (the Dukascopy store ∪ TrueFX
     // live recorder, then Twelve Data) instead. Higher FX intervals carry
     // real OHLC (5m 11% flat = quiet minutes, 15m+ <1%) and stay.
-    if (DUKA_MAP[bareCode] && interval === "1m" && bars.length > 20) {
+    if (DUKA_MAP[bareCode] && bars.length > 20) {
       const flat = bars.filter((b) => b.open === b.high && b.high === b.low && b.low === b.close).length;
+      // 1m: 25% flat = close-only wire data; 5m+: 90% flat (quiet minutes
+      // carry real OHLC) — previously the second branch was dead code
       if (flat / bars.length >= (interval === "1m" ? 0.25 : 0.9)) {
         throw new Error(`FLAT_FX_OHLC: ${Math.round((100 * flat) / bars.length)}% of ${symbols} 1m bars are O=H=L=C — close-only series, not candles`);
       }
@@ -1493,12 +1578,17 @@ export default handle(async (req, res) => {
     // appending it here minted the false Saturday/Sunday daily + intraday bars
     if (spotCode2 && !periodMode && last && marketHours(symbols).open) {
       const spot = await fetchSpot(spotCode2);
-      if (spot != null && mergeSpotBars(capped, spot, si === "d" ? "1d" : interval === "5m" ? "5m" : interval)) live = true;
+      // P88 — never synthesize a DAILY candle from two prices: the
+      // one-bucket paint is only honest while a bar is FORMING (intraday)
+      if (spot != null && si !== "d" && mergeSpotBars(capped, spot, interval === "5m" ? "5m" : interval)) live = true;
     }
     return {
       source: live ? "spot+stooq" : "stooq",
       delayed: !live,
-      delaySec: live ? 0 : undefined,
+      // P88 — measured staleness (newest bar age): `undefined` read as 0 in
+      // the chain's freshness test and let a day-old tail win over a
+      // 45-min-delayed but HONEST Yahoo payload
+      delaySec: live ? 0 : last ? Math.max(0, Math.floor(Date.now() / 1000) - Number(last.time)) : undefined,
       identity: "spot",
       symbol: symbols,
       currency: null,
@@ -1580,7 +1670,7 @@ export default handle(async (req, res) => {
       // Phase 18: paint the genuine BID — same price side as the Dukascopy
       // BID history the store serves; mid is reserved for execution quotes
       // Phase 20: and feed the live-minute recorder
-      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid });
+      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || undefined);
       if (t && marketHours(bareCode).open && mergeSpotBars(bars, t.bid, interval)) live = true;
     }
     const last = bars[bars.length - 1];
@@ -1842,7 +1932,7 @@ export default handle(async (req, res) => {
         // MID (its tail just refreshes on the next cache generation).
         const bidConsistent = typeof final.source === "string" && final.source.startsWith("fx-store");
         if (t?.bid > 0 && bidConsistent && marketLive) {
-          void recordFxLiveBids({ [bareCode]: t.bid });
+          void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || undefined);
           // copy-on-write: mergeSpotBars mutates its input — never mutate the
           // cached array the next cache generation will read from
           const bars2 = final.bars.slice();
@@ -1852,7 +1942,7 @@ export default handle(async (req, res) => {
         } else if (t?.bid > 0 && marketLive) {
           // the observation still feeds the live-minute recorder (fromFxStore
           // unions it back in) — only the direct series paint is skipped
-          void recordFxLiveBids({ [bareCode]: t.bid });
+          void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || undefined);
         }
       } catch { /* TrueFX hiccup — serve the cached payload as-is */ }
     }

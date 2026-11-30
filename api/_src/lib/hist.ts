@@ -920,7 +920,22 @@ export async function readRange(symbol: string, tf: string, fromSec: number, toS
       if (agg.src === "1m" && toSec - fromSec > MAX_1M_FOLD_WINDOW_SEC) continue;
       const src = await readShards(symbol, agg.src, fromSec, toSec);
       if (!src.bars.length) continue;
-      const folded = aggregateBars(src.bars, agg.factorMin) as RawBar[];
+      // P88 — fold completeness: a closed weekly (monthly) candle must fold
+      // from ≥4 (≥25) source dailies; a thinner bucket is a PARTIAL candle
+      // and is withheld (honest gap) instead of masquerading as complete.
+      const nowSec2 = Math.floor(Date.now() / 1000);
+      const minCount = agg.factorMin >= 43200 ? 25 : agg.factorMin >= 10080 ? 4 : 0;
+      const counts = new Map<number, number>();
+      for (const b of src.bars) {
+        const key = agg.factorMin >= 10080 ? bucketStart(b.time, agg.factorMin) : Math.floor(b.time / (agg.factorMin * 60)) * (agg.factorMin * 60);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      const folded = (aggregateBars(src.bars, agg.factorMin) as RawBar[]).filter((b) => {
+        const n = counts.get(b.time) || 0;
+        if (n >= minCount) return true;
+        return b.time + agg.factorMin * 60 > nowSec2; // forming bucket — live fold is correct
+      });
+      if (!folded.length) continue;
       const out = repairOutlierExtremes(folded).bars;
       const providers: Record<string, number> = {};
       for (const [p, n] of Object.entries(src.providers)) providers[`${p}→${tf}-fold`] = n;

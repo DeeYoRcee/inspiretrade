@@ -14,6 +14,8 @@ export interface Economy {
   customCases?: Record<string, number>;
   /** Trading Case count (25k$ fragments) — the Day-7 VIP streak reward (Phase 32) */
   tradingCases?: number;
+  /** P78 — server-authoritative XP (level titles, frames, rewards read it) */
+  xp?: number;
   streak: number;
   lastClaimDate?: string;
   totalClaimed?: number;

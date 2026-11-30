@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
@@ -72,6 +72,10 @@ export default function AdminPage() {
   const [histBusy, setHistBusy] = useState(false);
   const [histLog, setHistLog] = useState("");
   const [histCoverage, setHistCoverage] = useState("");
+  // P88 §12 — feed diagnostics (admin-only): recorder freshness, newest M1,
+  // health class, gap counts, bid↔spot offset, per-TF coverage
+  const [feedDiag, setFeedDiag] = useState("");
+  const [feedDiagBusy, setFeedDiagBusy] = useState(false);
   // P78b — resumable deep-fill loop: symbol choice + a stop flag the async
   // loop checks between batches (progress persists server-side, so a stop
   // or a page reload never loses the walk cursor).
@@ -578,6 +582,54 @@ export default function AdminPage() {
                 </div>
                 {histLog && <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-emerald-400">{histLog}</pre>}
                 {histCoverage && <p className="font-mono text-[11px] leading-relaxed text-amber-300">{histCoverage}</p>}
+              </CardContent>
+            </Card>
+
+            {/* PHASE 88 §12 — admin-only XAUUSD feed diagnostics */}
+            <Card className="glass-panel border-border/50">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Activity className="h-4 w-4 text-sky-400" />XAUUSD feed diagnostics
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {["XAUUSD", "XAGUSD"].map((sym) => (
+                    <Button
+                      key={sym}
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl"
+                      disabled={feedDiagBusy}
+                      onClick={async () => {
+                        setFeedDiagBusy(true);
+                        setFeedDiag("");
+                        try {
+                          const d = await authedFetch<any>(`/api/quotes?action=feed-diag&symbol=${sym}`, undefined, { timeoutMs: 20000 });
+                          if (!d?.ok) { setFeedDiag(`${sym}: ${d?.error || "diagnostics unavailable"}`); return; }
+                          const nc = d.newestCandle;
+                          const lines = [
+                            `${sym} · provider: ${d.provider}`,
+                            `freshness: ${d.freshness?.health?.toUpperCase?.() || "?"}${d.freshness?.delaySec != null ? ` · ${d.freshness.delaySec}s behind the forming minute` : ""}`,
+                            `recorder: sampleAge ${d.recorder?.sampleAgeSec ?? "—"}s · fails ${d.recorder?.fails ?? 0}${d.recorder?.lastError ? ` · lastError: ${d.recorder.lastError}` : ""}`,
+                            `newest M1: ${nc ? `${new Date(nc.t * 1000).toISOString().slice(5, 16).replace("T", " ")} UTC · O ${nc.o} H ${nc.h} L ${nc.l} C ${nc.c} · ${nc.s} samples` : "none"}`,
+                            `gaps: ${d.gaps?.coveredMinutes ?? 0} stored minutes · ${d.gaps?.missingOpenSessionMinutes ?? 0} missing OPEN-session minutes`,
+                            d.bidSpotOffset ? `bid↔spot offset: mean ${Number(d.bidSpotOffset.mean).toFixed(2)} (n=${d.bidSpotOffset.n})` : "bid↔spot offset: not measured yet",
+                            ...(d.coverage || []).map((r: any) => `coverage ${r.tf}: ${r.candleCount} candles · earliest ${r.earliest ? new Date(r.earliest * 1000).toISOString().slice(0, 10) : "—"}`),
+                          ];
+                          setFeedDiag(lines.join("\n"));
+                        } catch (e) {
+                          setFeedDiag(`diagnostics failed: ${e instanceof Error ? e.message : "network"}`);
+                        } finally {
+                          setFeedDiagBusy(false);
+                        }
+                      }}
+                    >
+                      {feedDiagBusy ? "Reading…" : `Diagnose ${sym}`}
+                    </Button>
+                  ))}
+                </div>
+                {feedDiag && <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-sky-300">{feedDiag}</pre>}
               </CardContent>
             </Card>
           </div>

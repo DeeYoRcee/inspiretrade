@@ -106,22 +106,33 @@ export function validateBars(bars: RawBar[]): ValidateResult {
   const out: RawBar[] = [];
   let invalid = 0;
   let repaired = 0;
+  // P88 — no candle may be dated in the future: a provider row stamped ahead
+  // of the wall clock (5 min skew tolerated) is broken metadata, not data.
+  const maxTimeSec = Date.now() / 1000 + 300;
   for (const b of bars) {
+    if (typeof b?.time === "number" && Number.isFinite(b.time) && b.time > maxTimeSec) {
+      invalid++;
+      continue;
+    }
     const check = checkBar(b);
     if (!check.ok) {
       invalid++;
       continue;
     }
+    // P88 — NaN volume must not ride into aggregation (sum(NaN) is NaN)
+    const vol = Number(b?.volume);
+    const normVol = b?.volume != null && !Number.isFinite(vol) ? 0 : b?.volume;
     if (check.repaired) {
       repaired++;
       out.push({
         ...b,
         high: Math.max(b.high, b.open, b.close),
         low: Math.min(b.low, b.open, b.close),
+        volume: normVol,
       });
       continue;
     }
-    out.push(b);
+    out.push(normVol === b?.volume ? b : { ...b, volume: normVol });
   }
   return { bars: out, invalid, repaired };
 }

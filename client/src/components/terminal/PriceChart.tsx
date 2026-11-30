@@ -185,22 +185,21 @@ function safeColor(v: string | undefined | null, fallback: string): string {
 }
 
 // P84.1 — chart background picks: the P83 CSS-art sets are retired; the
-// picker now offers VIDEO loops (owner: "videolroq bo'lsin") + the VIP custom
-// image. Legacy ids remap onto the video sets so nobody sees an empty layer.
+// picker now offers VIDEO loops + the VIP custom image.
+// P84.2 — owner trimmed the set to TWO seamless loops: Rain (slowed and
+// clarified) and Snow (matching the site's snow theme); knight and aurora
+// removed. EVERY legacy id (P78 images, P83 CSS art, P84.1 knight/aurora)
+// remaps onto Rain so nobody sees an empty layer.
 /** video id → served loop (all seamless, muted, poster-free) */
 const CHART_BG_VIDEO: Record<string, string> = {
   "video:rain": "/videos/rain.mp4",
-  "video:knight": "/videos/sword.mp4",
-  "video:aurora": "/videos/aurora.mp4",
+  "video:snow": "/videos/snow.mp4",
 };
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
-  // legacy P78 image picks + P83 CSS-art ids land on the video sets
-  if (id.includes("skywalker") || id.includes("goldrain") || id.includes("solar")) return "video:rain";
-  if (id.includes("knight") || id.includes("ember")) return "video:knight";
-  if (id.includes("ocean") || id.includes("violet") || id.includes("aurora")) return "video:aurora";
-  return id;
+  if (id === "video:rain" || id === "video:snow") return id;
+  return "video:rain";
 }
 
 /**

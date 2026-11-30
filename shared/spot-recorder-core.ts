@@ -50,6 +50,12 @@ export function providerMinuteBucket(minute: SpotCandle | null | undefined, nowS
     bucket = skewed ? Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60 : localBucket;
   }
   if (minute && bucket < minute.t) return null; // late sample for a finished minute — drop
+  // P88 — closed-candle immutability: a stamp may only fold into the FORMING
+  // minute or the ONE just-closed minute (gold-api publishes 25–90 s behind;
+  // a stamp inside that window is the genuine late print of its own minute).
+  // Anything older is a stale/replayed stamp — a finished candle must never
+  // be rewritten by it.
+  if (bucket < Math.floor(nowSec / 60) * 60 - 60) return null;
   return bucket;
 }
 

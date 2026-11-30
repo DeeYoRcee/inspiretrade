@@ -420,6 +420,7 @@ function providerMinuteBucket(minute, nowSec, providerAtSec) {
     bucket = skewed ? Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60 : localBucket;
   }
   if (minute && bucket < minute.t) return null;
+  if (bucket < Math.floor(nowSec / 60) * 60 - 60) return null;
   return bucket;
 }
 function foldSample(cur, price, bucket, samples = 1) {
@@ -436,6 +437,14 @@ function foldSample(cur, price, bucket, samples = 1) {
   }
   return { t: bucket, o: p, h: p, l: p, c: p, s: Math.min(60, Math.max(1, samples)) };
 }
+function healthFromDelay(delaySec, fails) {
+  if (Number.isFinite(fails) && fails >= 3) return "error";
+  const d = typeof delaySec === "number" && Number.isFinite(delaySec) ? delaySec : null;
+  if (d == null) return "live";
+  if (d <= SPOT_LIVE_MAX_DELAY_SEC) return "live";
+  if (d <= SPOT_STALE_MIN_DELAY_SEC) return "delayed";
+  return "stale";
+}
 function computeBidSpotOffset(samples) {
   const deltas = samples.map((s) => s.spotClose - s.bidClose).filter((d) => Number.isFinite(d) && Math.abs(d) < 500);
   if (deltas.length < MIN_OVERLAP_SAMPLES) return null;
@@ -445,11 +454,13 @@ function computeBidSpotOffset(samples) {
   const variance = deltas.reduce((s, x) => s + (x - mean) * (x - mean), 0) / deltas.length;
   return { mean, median, stdev: Math.sqrt(variance), n: deltas.length };
 }
-var MAX_STAMP_SKEW_SEC, MIN_OVERLAP_SAMPLES;
+var MAX_STAMP_SKEW_SEC, SPOT_LIVE_MAX_DELAY_SEC, SPOT_STALE_MIN_DELAY_SEC, MIN_OVERLAP_SAMPLES;
 var init_spot_recorder_core = __esm({
   "shared/spot-recorder-core.ts"() {
     "use strict";
     MAX_STAMP_SKEW_SEC = 120;
+    SPOT_LIVE_MAX_DELAY_SEC = 15;
+    SPOT_STALE_MIN_DELAY_SEC = 90;
     MIN_OVERLAP_SAMPLES = 8;
   }
 });
@@ -618,22 +629,30 @@ function validateBars(bars) {
   const out = [];
   let invalid = 0;
   let repaired = 0;
+  const maxTimeSec = Date.now() / 1e3 + 300;
   for (const b of bars) {
+    if (typeof b?.time === "number" && Number.isFinite(b.time) && b.time > maxTimeSec) {
+      invalid++;
+      continue;
+    }
     const check = checkBar(b);
     if (!check.ok) {
       invalid++;
       continue;
     }
+    const vol = Number(b?.volume);
+    const normVol = b?.volume != null && !Number.isFinite(vol) ? 0 : b?.volume;
     if (check.repaired) {
       repaired++;
       out.push({
         ...b,
         high: Math.max(b.high, b.open, b.close),
-        low: Math.min(b.low, b.open, b.close)
+        low: Math.min(b.low, b.open, b.close),
+        volume: normVol
       });
       continue;
     }
-    out.push(b);
+    out.push(normVol === b?.volume ? b : { ...b, volume: normVol });
   }
   return { bars: out, invalid, repaired };
 }
@@ -1873,7 +1892,19 @@ async function readRange(symbol, tf, fromSec, toSec) {
       if (agg.src === "1m" && toSec - fromSec > MAX_1M_FOLD_WINDOW_SEC) continue;
       const src = await readShards(symbol, agg.src, fromSec, toSec);
       if (!src.bars.length) continue;
-      const folded = aggregateBars(src.bars, agg.factorMin);
+      const nowSec2 = Math.floor(Date.now() / 1e3);
+      const minCount = agg.factorMin >= 43200 ? 25 : agg.factorMin >= 10080 ? 4 : 0;
+      const counts = /* @__PURE__ */ new Map();
+      for (const b of src.bars) {
+        const key = agg.factorMin >= 10080 ? bucketStart(b.time, agg.factorMin) : Math.floor(b.time / (agg.factorMin * 60)) * (agg.factorMin * 60);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      const folded = aggregateBars(src.bars, agg.factorMin).filter((b) => {
+        const n = counts.get(b.time) || 0;
+        if (n >= minCount) return true;
+        return b.time + agg.factorMin * 60 > nowSec2;
+      });
+      if (!folded.length) continue;
       const out = repairOutlierExtremes(folded).bars;
       const providers = {};
       for (const [p, n] of Object.entries(src.providers)) providers[`${p}\u2192${tf}-fold`] = n;
@@ -2125,7 +2156,8 @@ async function fetchSpot(code) {
     spotCache.set(code, { at: Date.now(), price });
     return price;
   } catch {
-    return cached?.price ?? null;
+    if (cached && Date.now() - cached.at <= SPOT_MAX_AGE_MS) return cached.price;
+    return null;
   }
 }
 var FXLIVE_MAX_AGE_SEC = 3 * 86400;
@@ -2151,13 +2183,22 @@ async function fxLiveMinutes(code) {
   fxLiveCache.set(code, { at: nowMs, minutes });
   return minutes;
 }
-async function recordFxLiveBids(bids) {
-  const t = Math.floor(Date.now() / 1e3 / 60) * 60;
+async function recordFxLiveBids(bids, providerTsMs) {
   const touched = [];
+  let latestBucket = Math.floor(Date.now() / 1e3 / 60) * 60;
   try {
     for (const [code, bidRaw] of Object.entries(bids)) {
       const bid = Number(bidRaw);
       if (!DUKA_MAP[code] || !(bid > 0)) continue;
+      const nowSec = Math.floor(Date.now() / 1e3);
+      const nowBucket = Math.floor(nowSec / 60) * 60;
+      let t = nowBucket;
+      if (providerTsMs && Number.isFinite(providerTsMs) && providerTsMs > 0) {
+        const providerAtSec = Math.floor(providerTsMs / 1e3);
+        const skewed = Math.abs(nowSec - providerAtSec) <= MAX_STAMP_SKEW_SEC;
+        if (skewed) t = Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60;
+      }
+      if (t < nowBucket - 60) continue;
       if (!marketHours(code).open) continue;
       await rtdb().ref(`fxLive/${code}/${t}`).transaction((cur) => {
         const o = Number(cur?.o), h = Number(cur?.h), l = Number(cur?.l), s = Number(cur?.s || 1);
@@ -2167,6 +2208,7 @@ async function recordFxLiveBids(bids) {
         return { o: bid, c: bid, h: bid, l: bid, s: 1 };
       });
       touched.push(code);
+      latestBucket = t;
       try {
         const minutes = await fxLiveMinutes(code);
         const ex = minutes.get(t);
@@ -2176,7 +2218,7 @@ async function recordFxLiveBids(bids) {
       }
     }
     if (touched.length && Math.random() < 0.05) {
-      const cutoff = String(t - FXLIVE_MAX_AGE_SEC);
+      const cutoff = String(latestBucket - FXLIVE_MAX_AGE_SEC);
       for (const code of touched) {
         void rtdb().ref(`fxLive/${code}`).orderByKey().endAt(cutoff).limitToFirst(2e3).remove().catch(() => {
         });
@@ -2393,31 +2435,23 @@ var quotes_default = handle(async (req, res) => {
         if (![c.o, c.h, c.l, c.c].every((v) => Number.isFinite(v) && v > 0)) return false;
         if (c.h < Math.max(c.o, c.c) || c.l > Math.min(c.o, c.c) || c.h < c.l) return false;
         if (c.o < loBand || c.o > hiBand || c.c < loBand || c.c > hiBand) return false;
+        if (c.h > hiBand || c.l < loBand) return false;
         if (!Number.isFinite(c.s) || c.s < 1 || c.s > 60) return false;
         return true;
       });
       if (!incoming.length) continue;
-      const ref = rtdb().ref(`spotTicks/${code}`);
-      const snap = await ref.once("value");
-      const existing = snap.val() || {};
-      const update = {};
-      for (const inc of incoming) {
-        const ex = existing[String(inc.t)];
-        if (!ex) {
-          update[String(inc.t)] = { o: inc.o, h: inc.h, l: inc.l, c: inc.c, s: inc.s };
-          accepted += 1;
-          continue;
-        }
-        update[String(inc.t)] = Number(ex.s || 0) === 0 && inc.s < 3 ? { o: Number(ex.o) || inc.o, c: Number(ex.c) || inc.c, h: Math.max(inc.h, Number(ex.h) || inc.h), l: Math.min(inc.l, Number(ex.l) || inc.l), s: Math.max(inc.s, Number(ex.s || 0)) } : {
-          o: Number(ex.o) || inc.o,
-          c: inc.c,
-          h: Math.max(inc.h, Number(ex.h) || inc.h),
-          l: Math.min(inc.l, Number(ex.l) || inc.l),
-          s: Math.max(inc.s, Number(ex.s || 0))
-        };
-        accepted += 1;
+      const fresh = incoming.filter((c) => c.t >= minuteNow);
+      if (!fresh.length) continue;
+      for (const inc of fresh) {
+        const tx = await rtdb().ref(`spotTicks/${code}/${inc.t}`).transaction((cur) => {
+          const exO = Number(cur?.o), exH = Number(cur?.h), exL = Number(cur?.l), exC = Number(cur?.c), exS = Number(cur?.s || 0);
+          if (cur && [exO, exH, exL, exC].every(Number.isFinite) && exO > 0) {
+            return exS === 0 && inc.s < 3 ? { o: exO, c: exC, h: Math.max(inc.h, exH), l: Math.min(inc.l, exL), s: Math.max(inc.s, exS) } : { o: exO, c: inc.c, h: Math.max(inc.h, exH), l: Math.min(inc.l, exL), s: Math.max(inc.s, exS) };
+          }
+          return { o: inc.o, h: inc.h, l: inc.l, c: inc.c, s: inc.s };
+        });
+        if (tx.committed) accepted += 1;
       }
-      if (Object.keys(update).length) await ref.update(update);
     }
     return res.json({ ok: true, accepted });
   }
@@ -2716,6 +2750,65 @@ var quotes_default = handle(async (req, res) => {
     const rows = await coverageReport(sym, tfs);
     return res.json({ ok: true, symbol: sym, rows });
   }
+  if (action === "feed-diag") {
+    const adminUser = await requireAdmin(req);
+    if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
+    const sym = (symbols || bareCode).toUpperCase().replace(/=X$/i, "") || "XAUUSD";
+    const code = sym === "XAGUSD" ? "XAG" : "XAU";
+    const now = Math.floor(Date.now() / 1e3);
+    const [diagSnap, tailSnap, offsetSnap, coverage] = await Promise.all([
+      rtdb().ref(`diag/spotRecorder/${code}`).get(),
+      rtdb().ref(`spotTicks/${code}`).orderByKey().limitToLast(1440).get(),
+      rtdb().ref(`diag/spotOffset/${sym}`).get(),
+      coverageReport(sym, ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]).catch(() => [])
+    ]);
+    const diag = diagSnap.val() || {};
+    const tail = tailSnap.val() || {};
+    const keys = Object.keys(tail).map(Number).sort((a, b) => a - b);
+    const newestKey = keys.length ? keys[keys.length - 1] : null;
+    const raw = newestKey != null ? tail[String(newestKey)] : null;
+    const newest = raw ? { t: newestKey, o: Number(raw.o), h: Number(raw.h), l: Number(raw.l), c: Number(raw.c), s: Number(raw.s || 0) } : null;
+    const delaySec = newest ? Math.max(0, now - newest.t - 60) : null;
+    const windowFrom = keys.length ? keys[0] : now;
+    const closed = closedIntervals(sym, windowFrom, now);
+    let missing = 0;
+    if (keys.length) {
+      const seen = new Set(keys);
+      for (let t = windowFrom; t <= now; t += 60) {
+        if (seen.has(t)) continue;
+        let lo = 0, hi = closed.length - 1, isClosed = false;
+        while (lo <= hi) {
+          const mid = lo + hi >> 1;
+          const iv = closed[mid];
+          if (t < iv.from) hi = mid - 1;
+          else if (t >= iv.to) lo = mid + 1;
+          else {
+            isClosed = true;
+            break;
+          }
+        }
+        if (!isClosed) missing += 1;
+      }
+    }
+    return res.json({
+      ok: true,
+      symbol: sym,
+      provider: "gold-api (spot)",
+      recorder: {
+        lastSampleAt: Number(diag.lastSampleAt) || null,
+        sampleAgeSec: diag.lastSampleAt ? Math.max(0, Math.round((Date.now() - Number(diag.lastSampleAt)) / 1e3)) : null,
+        fails: Number(diag.fails) || 0,
+        lastError: diag.lastError ?? null,
+        lastGlitchAt: diag.lastGlitchAt ?? null
+      },
+      newestCandle: newest,
+      freshness: { delaySec, health: healthFromDelay(delaySec, Number(diag.fails) || 0) },
+      gaps: { coveredMinutes: keys.length, missingOpenSessionMinutes: missing, windowFromSec: keys.length ? keys[0] : null },
+      bidSpotOffset: offsetSnap.val() ?? null,
+      coverage,
+      generatedAt: Date.now()
+    });
+  }
   if (action === "purge-weekend" && req.method === "POST") {
     const adminUser = await requireAdmin(req);
     if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
@@ -2922,7 +3015,7 @@ var quotes_default = handle(async (req, res) => {
     if (!list.length) return res.status(200).json({ ok: true, quotes: [] });
     const payload = await cachedPayload(batchCache, list.slice().sort().join(","), BATCH_FRESH_MS, BATCH_STALE_MS, async () => {
       const tfx = await truefxQuotes();
-      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])));
+      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || void 0);
       const quotes = await Promise.all(
         list.map(async (sym) => {
           const t = tfx[sym.replace(/=X$/, "")];
@@ -3052,10 +3145,10 @@ var quotes_default = handle(async (req, res) => {
     let live = false;
     if (DUKA_MAP[bareCode] && !periodMode) {
       const t = (await truefxQuotes())[bareCode];
-      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid });
+      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
       if (t && marketHours(bareCode).open && mergeSpotBars(bars, t.bid, interval)) live = true;
     }
-    if (DUKA_MAP[bareCode] && interval === "1m" && bars.length > 20) {
+    if (DUKA_MAP[bareCode] && bars.length > 20) {
       const flat = bars.filter((b) => b.open === b.high && b.high === b.low && b.low === b.close).length;
       if (flat / bars.length >= (interval === "1m" ? 0.25 : 0.9)) {
         throw new Error(`FLAT_FX_OHLC: ${Math.round(100 * flat / bars.length)}% of ${symbols} 1m bars are O=H=L=C \u2014 close-only series, not candles`);
@@ -3104,12 +3197,15 @@ var quotes_default = handle(async (req, res) => {
     const spotCode2 = SPOT_API_MAP[symbols];
     if (spotCode2 && !periodMode && last && marketHours(symbols).open) {
       const spot = await fetchSpot(spotCode2);
-      if (spot != null && mergeSpotBars(capped, spot, si === "d" ? "1d" : interval === "5m" ? "5m" : interval)) live = true;
+      if (spot != null && si !== "d" && mergeSpotBars(capped, spot, interval === "5m" ? "5m" : interval)) live = true;
     }
     return {
       source: live ? "spot+stooq" : "stooq",
       delayed: !live,
-      delaySec: live ? 0 : void 0,
+      // P88 — measured staleness (newest bar age): `undefined` read as 0 in
+      // the chain's freshness test and let a day-old tail win over a
+      // 45-min-delayed but HONEST Yahoo payload
+      delaySec: live ? 0 : last ? Math.max(0, Math.floor(Date.now() / 1e3) - Number(last.time)) : void 0,
       identity: "spot",
       symbol: symbols,
       currency: null,
@@ -3208,7 +3304,7 @@ var quotes_default = handle(async (req, res) => {
     let live = false;
     if (!periodMode) {
       const t = (await truefxQuotes())[bareCode];
-      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid });
+      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
       if (t && marketHours(bareCode).open && mergeSpotBars(bars, t.bid, interval)) live = true;
     }
     const last = bars[bars.length - 1];
@@ -3362,13 +3458,13 @@ var quotes_default = handle(async (req, res) => {
         const t = (await truefxQuotes())[bareCode];
         const bidConsistent = typeof final.source === "string" && final.source.startsWith("fx-store");
         if (t?.bid > 0 && bidConsistent && marketLive) {
-          void recordFxLiveBids({ [bareCode]: t.bid });
+          void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
           const bars2 = final.bars.slice();
           if (mergeSpotBars(bars2, t.bid, interval)) {
             final = { ...final, bars: bars2, at: Date.now(), liveTail: "truefx" };
           }
         } else if (t?.bid > 0 && marketLive) {
-          void recordFxLiveBids({ [bareCode]: t.bid });
+          void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
         }
       } catch {
       }

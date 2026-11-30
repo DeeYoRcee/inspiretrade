@@ -204,14 +204,6 @@ function StatChip({ label, value }: { label: string; value: string }) {
   );
 }
 
-function DemoLine() {
-  return (
-    <p className="mb-5 text-xs text-muted-foreground">
-      <span className="font-semibold text-amber-400">Demo only</span> — sample challenges and prices, not real offers. Purchases are coming soon.
-    </p>
-  );
-}
-
 /** Progress fill bar for target / drawdown gauges (value 0..1+). */
 function FillBar({ value, tone }: { value: number; tone: "primary" | "amber" | "red" }) {
   const pct = Math.max(0, Math.min(1, value)) * 100;
@@ -490,7 +482,6 @@ function TypeDetails({ item, onBack }: { item: Phase6Type; onBack: () => void })
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <Button variant="ghost" onClick={onBack} className="mb-4 gap-2"><ArrowLeft className="h-4 w-4" />Back</Button>
-      {item.demo && <DemoLine />}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div><p className="mb-1 text-sm text-primary">{item.name}</p><h1 className="text-3xl font-semibold sm:text-4xl">{money(item.size)} Challenge</h1></div>
         <div className="rounded-xl border border-border/60 bg-card/60 px-4 py-2.5"><p className="text-[11px] text-muted-foreground">Leverage</p><p className="text-xl font-semibold">1:{item.leverage}</p></div>
@@ -604,7 +595,6 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
             <p className="mt-1 text-sm text-muted-foreground">Pick a challenge format and start your funded journey.</p>
           </div>
         </div>
-        {isDemo && <DemoLine />}
 
         <div className="mb-5 flex items-center gap-2" role="tablist" aria-label="Prop Firm sections">
           {tabs.map((item) => (

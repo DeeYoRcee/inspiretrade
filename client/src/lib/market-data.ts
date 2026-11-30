@@ -230,7 +230,7 @@ class BinanceProvider {
     let changed = false;
     for (const b of recentRaw) {
       const prev = bars.find((x) => x.time === b.time);
-      if (!prev || prev.close !== b.close || prev.high !== b.high || prev.low !== b.low || prev.volume !== b.volume) changed = true;
+      if (!prev || prev.open !== b.open || prev.close !== b.close || prev.high !== b.high || prev.low !== b.low || prev.volume !== b.volume) changed = true;
       bars = upsert(bars, b, 20000);
     }
     if (!changed) return;
@@ -610,12 +610,13 @@ class QuotesProvider {
       // 13:30–15:59 data into the "12:00" H2 candle and split sessions
       // mid-hour. Align the bucket grid to the FIRST bar of the base series
       // (UTC-aligned feeds yield offset 0 → identical behavior as before).
-      const baseSec = TF_SECONDS[agg as Timeframe];
       const targetSec = TF_SECONDS[tf];
-      const anchorSec = inst.assetClass === "index" && baseSec && targetSec > baseSec && bars.length
-        ? bars[0].time % targetSec
-        : undefined;
-      bars = aggregateBars(bars, targetSec / 60, anchorSec);
+      // P88 — the old session-anchored grid (anchor = first bar of the
+      // CURRENT window) re-labelled every historical H2/H4 candle each time
+      // the window rolled or DST shifted the open. Pure UTC epoch floors are
+      // deterministic: the same history always aggregates to the same buckets.
+      void inst;
+      bars = aggregateBars(bars, targetSec / 60);
     }
     bars = dedupSort(bars);
     const merged = this.mergeExtended(key, bars); // Phase 24 D3: scroll-back survives the 2s poll
@@ -727,7 +728,9 @@ class QuotesProvider {
           // PHASE 67 §6: the live bucket aligns to the PROVIDER stamp (gold-api
           // updatedAt) — a user clock minutes off can no longer misalign the
           // tail grid; no stamp → the local clock (unchanged behavior).
-          const merged = mergeSpotTail(bars, price, sec, 30, providerAt ? providerAt / 1000 : undefined);
+          // P88 — maxFill 0: NO bridging filler candles (the invented flat
+          // bars vanished again at the next store resync — fabrication).
+          const merged = mergeSpotTail(bars, price, sec, 0, providerAt ? providerAt / 1000 : undefined);
           if (merged) {
             this.history.set(key, merged);
             statsState.delaySec = getSpotState().providerDelaySec;
@@ -1018,14 +1021,10 @@ class QuotesProvider {
       const deepFrom = deepBars.length ? deepBars[0].time : (m1.length ? m1[0].time : now);
       const deepThresh = sec >= 3600 ? now - 85 * 86400 : now - 40 * 86400;
       if (deepFrom > deepThresh) maybeFireDeepHeal(symbol, sec >= 3600 ? tf : "1m");
-      const foldPair = (a: Bar, b: Bar, t: number): Bar => ({
-        time: t,
-        open: a.open,
-        close: b.close,
-        high: Math.max(a.high, b.high),
-        low: Math.min(a.low, b.low),
-        volume: (a.volume ?? 0) + (b.volume ?? 0),
-      });
+      // P88 — cross-source hybrid candles removed: folding stooq daily into
+      // a store daily (open from A, close from B, volumes summed) minted a
+      // candle NO provider ever printed. Later layers overwrite (deepest
+      // source first → recorded wins), same policy as the intraday class.
       const recAgg = aggregateBars(m1, sec / 60) as Bar[];
       let final: Bar[];
       if (sec < 3600) {
@@ -1044,13 +1043,13 @@ class QuotesProvider {
         for (const b of [...stooqDaily, ...serverAgg, ...recAgg]) {
           const t = bucketStart(b.time, 86400);
           const ex = dailyByTime.get(t);
-          dailyByTime.set(t, ex ? foldPair(ex, b, t) : { ...b, time: t });
+          void ex; dailyByTime.set(t, { ...b, time: t }); // P88 later-wins
         }
         const dailyMerged = repairOutlierExtremes([...dailyByTime.values()].sort((a, b) => a.time - b.time)).bars;
         for (const b of dailyMerged) {
           const t = bucketStart(b.time, sec);
           const ex = target.get(t);
-          target.set(t, ex ? foldPair(ex, b, t) : { ...b, time: t });
+          void ex; target.set(t, { ...b, time: t }); // P88 later-wins
         }
         final = [...target.values()].sort((a, b) => a.time - b.time);
       } else if (sec >= 86400) {
@@ -1062,7 +1061,7 @@ class QuotesProvider {
         for (const b of [...stooqDaily, ...deepBars, ...serverAgg, ...recAgg]) {
           const t = bucketStart(b.time, 86400);
           const ex = dailyByTime.get(t);
-          dailyByTime.set(t, ex ? foldPair(ex, b, t) : { ...b, time: t });
+          void ex; dailyByTime.set(t, { ...b, time: t }); // P88 later-wins
         }
         final = repairOutlierExtremes([...dailyByTime.values()].sort((a, b) => a.time - b.time)).bars;
       } else {
@@ -1708,7 +1707,7 @@ const SNAP_TTL_MS = 180_000; // 3 min — older snapshots are ignored entirely
 const SNAP_BARS = 400;       // the chart opens on ~130 bars; 400 is plenty
 const snapRefreshing = new Set<string>();
 
-function snapRead(key: string): Bar[] | null {
+function snapRead(key: string, tfSec: number): Bar[] | null {
   try {
     const raw = localStorage.getItem(SNAP_PREFIX + key);
     if (!raw) return null;
@@ -1726,7 +1725,17 @@ function snapRead(key: string): Bar[] | null {
         return null;
       }
     }
-    return parsed.bars as Bar[];
+    // P88 — a bar whose bucket CLOSED while the snapshot sat in storage
+    // (closed after `at`, still past by now) carries a stale partial close:
+    // drop those instead of painting a wrong "closed" candle. Bars still
+    // forming stay (the live feed keeps updating them).
+    const at = parsed.at ?? 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const trimmed = (parsed.bars as Bar[]).filter((b) => {
+      const closes = b.time + tfSec;
+      return !(closes > at && closes <= nowSec);
+    });
+    return trimmed.length ? trimmed : null;
   } catch { return null; }
 }
 
@@ -1743,7 +1752,7 @@ export async function loadFeed(symbol: string, tf: Timeframe): Promise<LoadResul
   const inst = getInstrument(symbol);
   if (!inst) throw new Error(`Unknown instrument: ${symbol}`);
   const key = `${symbol}:${tf}`;
-  const snap = snapRead(key);
+const snap = snapRead(key, TF_SECONDS[tf]);
   if (snap) {
     if (!snapRefreshing.has(key)) {
       snapRefreshing.add(key);

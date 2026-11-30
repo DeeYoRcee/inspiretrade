@@ -6637,6 +6637,7 @@ function providerMinuteBucket(minute, nowSec, providerAtSec) {
     bucket = skewed ? Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60 : localBucket;
   }
   if (minute && bucket < minute.t) return null;
+  if (bucket < Math.floor(nowSec / 60) * 60 - 60) return null;
   return bucket;
 }
 function foldSample(cur, price, bucket, samples = 1) {
