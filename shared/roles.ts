@@ -90,6 +90,12 @@ export interface PlatformSettings {
   maxLotPerOrder: number | null;
   /** USD commission charged per closed lot (round turn) */
   commissionPerLotUsd: number;
+  /** PHASE 91 — prop payout policy (admin-configurable; safe defaults) */
+  propPayout: {
+    minPayoutUsd: number;
+    cooldownDays: number;
+    defaultProfitSplitPct: number;
+  };
   /** multiplies the base per-instrument spread (0.5–5) */
   spreadMultiplier: number;
   updatedAt: number | null;
@@ -110,6 +116,7 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
     maxTradingDays: 30,
     maxOpenPositions: 10,
   },
+  propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
   allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
   defaultLeverage: 100,
   maxLotPerOrder: null,
@@ -169,6 +176,11 @@ export function sanitizePlatformSettings(raw: any, current?: PlatformSettings): 
       ? Number(raw.defaultLeverage)
       : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
     maxLotPerOrder: raw?.maxLotPerOrder === undefined ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    propPayout: {
+      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 10_000, base.propPayout.minPayoutUsd),
+      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
+      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct),
+    },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
     updatedAt: Date.now(),

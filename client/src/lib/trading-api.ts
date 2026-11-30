@@ -81,6 +81,36 @@ export interface ServerAccount {
   /** P90.5 — payout flow (user request + admin settlement) */
   payoutSettled?: boolean;
   payoutRequest?: { at: number; balance: number; profit: number; status: string } | null;
+  /** PHASE 91 — persisted purchase facts the payout engine reads */
+  kind?: "1step" | "2step" | "instant" | null;
+  burnAfterPayout?: boolean;
+  payoutSplitPct?: number | null;
+  payoutReservation?: { pid: string; amountUsd: number; at: number } | null;
+  lastPayoutAt?: number | null;
+  paidTotal?: number | null;
+}
+
+/** PHASE 91 — server-authoritative payout surface for one account */
+export interface PayoutSummaryPayload {
+  summary: {
+    kind: "1step" | "2step" | "instant" | null;
+    eligible: boolean;
+    reason: string | null;
+    realizedProfit: number;
+    splitPct: number;
+    traderShare: number;
+    firmShare: number;
+    paidTotal: number;
+    reservedUsd: number;
+    availableUsd: number;
+    minPayoutUsd: number;
+    nextEligibleAt: number | null;
+    burnAfterPayout: boolean;
+  };
+  history: Array<{
+    id: string; status: string; amountUsd: number; createdAt: number; paidAt?: number | null;
+    reference?: string | null; note?: string | null; kind?: string | null;
+  }>;
 }
 
 export interface ServerTrade {
@@ -296,13 +326,34 @@ export const propApi = {
     return authedFetch<{ entries: AdminAuditEntry[] }>(`/api/trading?action=admin-audit&${q.toString()}`).then((r) => r.entries);
   },
 
-  /** P90.5 — the USER asks for their payout on a PASSED account */
-  requestPayout: (accountId: string) =>
-    authedFetch<{ ok: boolean; payoutRequest: ServerAccount["payoutRequest"] }>("/api/trading?action=payout-request", { accountId }),
+  /** PHASE 91 — payout surface for one account (summary + history) */
+  payoutSummary: (accountId: string) =>
+    authedFetch<PayoutSummaryPayload>(`/api/trading?action=payout-summary&accountId=${encodeURIComponent(accountId)}`),
+
+  /** PHASE 91 — request a payout (amountUsd null = the full available amount) */
+  payoutRequest: (accountId: string, amountUsd: number | null, requestId: string) =>
+    authedFetch<{ ok: boolean; duplicate: boolean; payout: { id: string; amountUsd: number; status: string } }>("/api/trading?action=payout-request", { accountId, amountUsd, requestId }),
+
+  /** PHASE 91 — cancel own pending payout (releases the reserved amount) */
+  payoutCancel: (accountId: string, payoutId: string) =>
+    authedFetch<{ ok: boolean }>("/api/trading?action=payout-cancel", { accountId, payoutId }),
 
   /** P90.5 — the ADMIN settles (or the burn flag fires inside) */
   adminPayoutSettled: (args: { uid: string; aid: string; note?: string }) =>
     authedFetch<{ ok: boolean; burn: boolean; status: string }>("/api/trading?action=admin-payout-settled", args),
+
+  /** PHASE 91 — admin payout management */
+  adminListPayouts: (status = "all") =>
+    authedFetch<{ payouts: Array<{ id: string; uid: string; aid: string; status: string; amountUsd: number; kind: string | null; createdAt: number; updatedAt: number; paidAt: number | null; reference: string | null; note: string | null }> }>(`/api/trading?action=admin-payouts&status=${encodeURIComponent(status)}`).then((r) => r.payouts),
+
+  adminPayoutApprove: (args: { uid: string; aid: string; pid: string; note?: string }) =>
+    authedFetch<{ ok: boolean }>("/api/trading?action=admin-payout-approve", args),
+
+  adminPayoutReject: (args: { uid: string; aid: string; pid: string; note: string }) =>
+    authedFetch<{ ok: boolean }>("/api/trading?action=admin-payout-reject", args),
+
+  adminPayoutPaid: (args: { uid: string; aid: string; pid: string; reference: string; note?: string }) =>
+    authedFetch<{ ok: boolean }>("/api/trading?action=admin-payout-paid", args),
 
   adminTrades: (uid: string, aid: string, limit = 200) =>
     authedFetch<{ trades: ServerTrade[] }>(

@@ -106,6 +106,9 @@ export async function createPropOrderWallet(uid: string, body: any) {
     challengeTypeId: challenge.challengeTypeId,
     challengeName: challenge.challengeName,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    // PHASE 91 — the payout engine needs the purchased kind + split stored
+    kind: challenge.priceSpec.kind,
+    profitSplitPct: challenge.priceSpec.profitSplitPct ?? null,
   };
   const account = await createAccount(uid, challenge.label, challenge.size, opts);
 
@@ -175,7 +178,7 @@ export async function createPropCheckout(uid: string, body: any) {
     size: challenge.size,
     amountUsd: price.priceUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
-    challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage },
+    challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage, kind: challenge.priceSpec.kind, profitSplitPct: challenge.priceSpec.profitSplitPct ?? null },
     provider: "402pay",
     reference,
     status: "pending",
@@ -439,6 +442,8 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
       challengeTypeId: ch.typeId ?? null,
       challengeName: ch.name ?? null,
       burnAfterPayout: !!payment.burnAfterPayout,
+      kind: ch.kind ?? null,
+      profitSplitPct: ch.profitSplitPct ?? null,
     });
     await payRef.child("status").set("paid");
     await payRef.child("settledAt").set(Date.now());

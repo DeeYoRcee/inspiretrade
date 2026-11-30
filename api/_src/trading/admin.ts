@@ -8,11 +8,23 @@
  */
 import { HttpError, firestore, rtdb } from "../lib/firebase";
 import { computeMetrics, type PropRules, type AccountStatus } from "../../../shared/trading-engine";
+import { transitionPayout, PROP_PAYOUT_STATES, type PayoutDoc, type PayoutState } from "../../../shared/prop-payout-core";
 import { getQuotes } from "./prices";
 import * as store from "./store";
 
 const challengeTypesCol = () => firestore().collection("challengeTypes");
 const auditCol = () => firestore().collection("propAudit");
+const payoutCol = (uid: string, aid: string) => firestore().collection("users").doc(uid).collection("accounts").doc(aid).collection("payouts");
+const payoutMirror = (pid: string) => rtdb().ref(`propPayoutIndex/${pid}`);
+/** keep the admin mirror row in sync with the authoritative payout doc */
+async function mirrorPayout(payout: PayoutDoc) {
+  await payoutMirror(payout.id).set({
+    pid: payout.id, uid: payout.uid, aid: payout.aid,
+    status: payout.status, amountUsd: payout.amountUsd, kind: payout.kind,
+    reference: payout.reference ?? null, note: payout.note ?? null,
+    createdAt: payout.createdAt, updatedAt: payout.updatedAt, paidAt: payout.paidAt,
+  }).catch(() => {});
+}
 const settingsDoc = () => firestore().collection("settings").doc("leaderboard");
 
 export const ALLOWED_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
@@ -419,4 +431,96 @@ export async function payoutSettle(
   });
   await writeAudit(admin, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
   return { ok: true, burn, status: burn ? "payout_burned" : "active" };
+}
+
+// ---------------------------------------------------------------------------
+// PHASE 91 — prop payout management. The mirror (RTDB propPayoutIndex) is a
+// LIST surface only; every mutation re-reads the authoritative Firestore
+// payout doc inside a transaction and drives it through the shared pure
+// reducer (transitionPayout), so double payments and illegal transitions are
+// impossible by construction.
+// ---------------------------------------------------------------------------
+
+const PAYOUT_MIRROR_STATUSES = ["all", ...PROP_PAYOUT_STATES] as const;
+
+export async function listPayouts(status?: string): Promise<PayoutDoc[]> {
+  const want = (PAYOUT_MIRROR_STATUSES as readonly string[]).includes(String(status)) ? String(status) : "all";
+  const snap = await rtdb().ref("propPayoutIndex").get();
+  const rows: PayoutDoc[] = [];
+  snap.forEach((c: any) => {
+    const v = c.val();
+    if (!v?.pid) return;
+    if (want !== "all" && v.status !== want) return;
+    rows.push({
+      id: String(v.pid), uid: String(v.uid), aid: String(v.aid),
+      status: (["pending", "approved", "paid", "rejected", "cancelled"].includes(v.status) ? v.status : "pending") as PayoutState,
+      amountUsd: Number(v.amountUsd) || 0,
+      kind: v.kind ?? null,
+      snapshot: v.snapshot || null,
+      requestId: v.requestId ?? null,
+      reference: v.reference ?? null,
+      note: v.note ?? null,
+      createdAt: Number(v.createdAt) || 0,
+      updatedAt: Number(v.updatedAt) || 0,
+      paidAt: v.paidAt ?? null,
+      history: Array.isArray(v.history) ? v.history : [],
+    } as PayoutDoc);
+  });
+  rows.sort((a, b) => {
+    // pending first (oldest top), then the rest newest-first
+    const p = (x: PayoutDoc) => (x.status === "pending" || x.status === "approved" ? 0 : 1);
+    if (p(a) !== p(b)) return p(a) - p(b);
+    return p(a) === 0 ? a.createdAt - b.createdAt : b.createdAt - a.createdAt;
+  });
+  return rows;
+}
+
+async function payoutTransition(admin: { uid: string; email?: string }, body: { uid?: string; aid?: string; pid?: string }, to: PayoutState, opts: { reference?: string | null; note?: string | null } = {}) {
+  const uid = String(body.uid || "").trim();
+  const aid = String(body.aid || "").trim();
+  const pid = String(body.pid || "").trim();
+  if (!uid || !aid || !pid) throw new HttpError(400, "BAD_TARGET", "uid, aid and pid are required");
+  const now = Date.now();
+  const result = await firestore().runTransaction(async (tx: any) => {
+    const ref = payoutCol(uid, aid).doc(pid);
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+    const payout = snap.data() as PayoutDoc;
+    const accRef = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
+    const accSnap = await tx.get(accRef);
+    const account = (accSnap.data() || {}) as Record<string, any>;
+    const res = transitionPayout(payout, to, {
+      by: admin.email || admin.uid, now,
+      reference: opts.reference ?? null, note: opts.note ?? null,
+      account: account as never,
+    });
+    if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", to === "paid" ? "This payout was already paid or cannot be paid." : "Illegal transition");
+    tx.set(ref, res.payout);
+    if (res.accountPatch) tx.update(accRef, res.accountPatch);
+    return res;
+  });
+  await mirrorPayout(result.payout).catch(() => {});
+  await writeAudit(admin, `payout_${to}`, { uid, aid, pid, amountUsd: result.payout.amountUsd, reference: opts.reference ?? null, note: opts.note ?? null });
+  return { ok: true, payout: result.payout, accountPatch: result.accountPatch ?? null };
+}
+
+export async function payoutApprove(admin: { uid: string; email?: string }, body: { uid?: string; aid?: string; pid?: string; note?: string }) {
+  return payoutTransition(admin, body, "approved", { note: body?.note ?? null });
+}
+
+export async function payoutReject(admin: { uid: string; email?: string }, body: { uid?: string; aid?: string; pid?: string; note?: string }) {
+  if (body?.note == null || !String(body.note).trim()) {
+    throw new HttpError(400, "NOTE_REQUIRED", "A rejection note is required so the trader knows why");
+  }
+  return payoutTransition(admin, body, "rejected", { note: String(body.note).slice(0, 300) });
+}
+
+export async function payoutMarkPaid(admin: { uid: string; email?: string }, body: { uid?: string; aid?: string; pid?: string; reference?: string; note?: string }) {
+  // ONLY a verified external transfer allows "paid": the reference is the
+  // operator's recorded transaction id; idempotency is enforced by the
+  // reducer (paid → paid = ALREADY_PAID) and the paid ledger row is immutable.
+  return payoutTransition(admin, body, "paid", {
+    reference: body?.reference ?? null,
+    note: body?.note ?? null,
+  });
 }

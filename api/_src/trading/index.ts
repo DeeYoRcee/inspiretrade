@@ -154,10 +154,31 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     json(res, 200, result);
   },
   async "payout-request"(_req, res, user, body) {
-    // P90.5 — prop profit payout request (see store.requestPayout)
+    // PHASE 91 — prop profit payout request (amount = trader USD; null = max).
+    // Ownership re-checked inside the transaction; all numbers re-derived
+    // server-side from the Firestore account doc — client values never win.
     rlGuard(user, "create");
-    await requireAccountAccess(user, user.uid, requireAccountId(body));
-    json(res, 200, await store.requestPayout(user.uid, requireAccountId(body)));
+    const aid = requireAccountId(body);
+    await requireAccountAccess(user, user.uid, aid);
+    const amountUsd = body.amountUsd == null ? null : Number(body.amountUsd);
+    const requestId = body.requestId ? String(body.requestId).slice(0, 64) : null;
+    json(res, 200, await store.payoutRequest(user.uid, aid, amountUsd, requestId));
+  },
+  async "payout-summary"(req, res, user) {
+    // PHASE 91 — GET ?action=payout-summary&accountId=… (read-only surface)
+    const url = new URL(req.url || "/", "http://localhost");
+    const aid = String(url.searchParams.get("accountId") || "");
+    if (!aid) throw Object.assign(new Error("accountId is required"), { status: 400 });
+    await requireAccountAccess(user, user.uid, aid);
+    json(res, 200, await store.payoutSummaryRead(user.uid, aid));
+  },
+  async "payout-cancel"(_req, res, user, body) {
+    // PHASE 91 — the user cancels their own pending payout (releases the hold)
+    rlGuard(user, "create");
+    const aid = requireAccountId(body);
+    await requireAccountAccess(user, user.uid, aid);
+    if (!body.payoutId) throw Object.assign(new Error("payoutId is required"), { status: 400 });
+    json(res, 200, await store.payoutCancel(user.uid, aid, String(body.payoutId)));
   },
   async "close-all"(req, res, user, body) {
     rlGuard(user, "closeAll");
@@ -232,7 +253,7 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
 };
 
 // ---- admin routes (role-resolved; POST unless listed in ADMIN_GET_ACTIONS) ---
-const ADMIN_GET_ACTIONS = new Set(["admin-challenge-types", "admin-accounts", "admin-account-detail", "admin-audit", "admin-trades"]);
+const ADMIN_GET_ACTIONS = new Set(["admin-challenge-types", "admin-accounts", "admin-account-detail", "admin-audit", "admin-trades", "admin-payouts"]);
 
 /** Minimum-role action per admin route (shared/roles.ts matrix, server-enforced). */
 const ADMIN_MIN_ACTION: Record<string, string> = {
@@ -240,6 +261,10 @@ const ADMIN_MIN_ACTION: Record<string, string> = {
   "admin-challenge-type-save": "challenge.write",
   "admin-challenge-type-delete": "challenge.write",
   "admin-payout-settled": "challenge.write",
+  "admin-payouts": "challenge.read",
+  "admin-payout-approve": "challenge.write",
+  "admin-payout-reject": "challenge.write",
+  "admin-payout-paid": "challenge.write",
   "admin-accounts": "analytics.read",
   "admin-account-detail": "users.read",
   "admin-assign": "account.assign",
@@ -274,6 +299,20 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
   },
   async "admin-payout-settled"(_req, res, admin, body) {
     json(res, 200, await propAdmin.payoutSettle(admin, body));
+  },
+  async "admin-payouts"(req, res) {
+    // PHASE 91 — the payout mirror list (RTDB propPayoutIndex), filterable
+    const url = new URL(req.url || "/", "http://localhost");
+    json(res, 200, { payouts: await propAdmin.listPayouts(url.searchParams.get("status") || "all") });
+  },
+  async "admin-payout-approve"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutApprove(admin, body));
+  },
+  async "admin-payout-reject"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutReject(admin, body));
+  },
+  async "admin-payout-paid"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutMarkPaid(admin, body));
   },
   async "admin-account-action"(_req, res, admin, body) {
     json(res, 200, await propAdmin.setAccountState(admin, body));

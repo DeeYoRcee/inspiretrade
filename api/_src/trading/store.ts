@@ -8,7 +8,7 @@
  * always in a consistent, fully-evaluated state before and after the change.
  * Fills use the server price service — never a client-reported price.
  */
-import { HttpError, firestore, rtdb } from "../lib/firebase";
+import { HttpError, firestore, rtdb, logLedger } from "../lib/firebase";
 import { getPlatformSettings, writeAdminAlert } from "../lib/platform";
 import { getInstrument } from "../../../shared/terminal";
 import { marketHours } from "../../../shared/market-hours";
@@ -20,6 +20,11 @@ import {
   type PropRules, type AccountStatus, type RuleEvaluation, type TradeStats,
 } from "../../../shared/trading-engine";
 import { getQuotes, withConversionSymbols } from "./prices";
+import {
+  payoutSummary, validatePayoutRequest, transitionPayout,
+  PAYOUT_SETTINGS_DEFAULTS, PROP_PAYOUT_STATES,
+  type PayoutAccount, type PayoutSettings, type PayoutLedgerRow, type PayoutDoc, type PayoutState,
+} from "../../../shared/prop-payout-core";
 
 const MAX_ACCOUNTS = 10;
 const MAX_OPEN_POSITIONS = 30;
@@ -519,38 +524,197 @@ async function readState(uid: string, aid: string): Promise<AccountState> {
   };
 }
 
-/**
- * P90.5 — the user-facing payout request. A PASSED challenge can ask for its
- * profit payout: the request (amount + timestamp) lands on the account doc
- * where the admin panel surfaces it for settlement. Idempotent: an open
- * request blocks re-requesting; settled accounts are rejected outright.
- */
-export async function requestPayout(uid: string, aid: string) {
-  const ref = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
-  const acc = (snap.data() || {}) as Record<string, any>;
-  if (acc.status !== "passed") {
-    throw new HttpError(409, "NOT_PASSED", "Only a PASSED challenge can request a payout");
-  }
-  if (acc.payoutSettled) {
-    throw new HttpError(409, "ALREADY_SETTLED", "This payout was already settled");
-  }
-  const cur = acc.payoutRequest || null;
-  if (cur?.status === "open") {
-    throw new HttpError(409, "PAYOUT_ALREADY_REQUESTED", "A payout is already pending review");
-  }
-  const balance = Number(acc.balance) || 0;
-  const startingBalance = Number(acc.startingBalance) || 0;
-  const profit = Math.round((balance - startingBalance) * 100) / 100;
-  const payoutRequest = { at: Date.now(), balance, profit, status: "open" as const };
-  await ref.update({ payoutRequest });
-  await writeAdminAlert({
-    type: "account_state",
-    severity: "info",
-    text: `Payout requested — account ${aid} (${uid}), profit $${profit.toLocaleString("en-US")}`,
+// ---------------------------------------------------------------------------
+// PHASE 91 — PROP ACCOUNT PROFIT PAYOUT SYSTEM (server-authoritative)
+//
+// Money never moves inside this system: the operator pays externally and
+// records the transfer reference (the published product is manual-payout —
+// SeoLandingPages: "every payout is reviewed and paid by the operator
+// manually"). The ledger (accounts/{aid}/payouts/{pid}) is append-only:
+// status transitions ride shared/prop-payout-core.transitionPayout, and the
+// Firestore transaction below makes eligibility + reservation + ledger write
+// atomic (no double request, no double payment, safe release on rejection).
+// ---------------------------------------------------------------------------
+
+const payoutCol = (uid: string, aid: string) => accountsCol(uid).doc(aid).collection("payouts");
+const payoutMirror = (pid: string) => rtdb().ref(`propPayoutIndex/${pid}`);
+
+function payoutSettingsOf(s: Awaited<ReturnType<typeof getPlatformSettings>>): PayoutSettings {
+  return {
+    minPayoutUsd: s.propPayout?.minPayoutUsd ?? PAYOUT_SETTINGS_DEFAULTS.minPayoutUsd,
+    cooldownDays: s.propPayout?.cooldownDays ?? PAYOUT_SETTINGS_DEFAULTS.cooldownDays,
+    defaultProfitSplitPct: s.propPayout?.defaultProfitSplitPct ?? PAYOUT_SETTINGS_DEFAULTS.defaultProfitSplitPct,
+  };
+}
+
+/** human messages for the pure-core validation errors */
+const PAYOUT_ERROR_TEXT: Record<string, string> = {
+  CHALLENGE_NOT_COMPLETED: "Payout unlocks after the challenge evaluation completes (funded).",
+  NOT_FUNDED: "The account is not funded — complete the challenge first.",
+  FAILED_ACCOUNT: "Failed accounts cannot request payouts.",
+  BURNED_ACCOUNT: "This account was burned after a payout — no further payouts.",
+  SUSPENDED: "The account is suspended by an administrator.",
+  DEMO_ACCOUNTS_NO_PAYOUT: "Demo accounts carry no payout.",
+  LEGACY_SETTLED: "This account already received its one-time payout.",
+  COOLDOWN: "The next payout unlocks after the cooldown between payouts.",
+  EXCEEDS_AVAILABLE: "The requested amount exceeds the available payout.",
+  BELOW_MIN_PAYOUT: "The requested amount is below the minimum payout.",
+  BAD_AMOUNT: "Enter a valid payout amount.",
+  NOT_ELIGIBLE: "The account is not eligible for a payout yet.",
+};
+
+async function payoutLedger(uid: string, aid: string): Promise<PayoutDoc[]> {
+  const snap = await payoutCol(uid, aid).get();
+  return snap.docs.map((d: any) => ({ id: d.id, ...(d.data() as Omit<PayoutDoc, "id">) }));
+}
+
+/** keep the admin mirror row in sync with the authoritative payout doc */
+async function mirrorPayout(payout: PayoutDoc, extra: Record<string, unknown> = {}) {
+  await payoutMirror(payout.id).set({
+    pid: payout.id, uid: payout.uid, aid: payout.aid,
+    status: payout.status, amountUsd: payout.amountUsd, kind: payout.kind,
+    reference: payout.reference ?? null, note: payout.note ?? null,
+    createdAt: payout.createdAt, updatedAt: payout.updatedAt, paidAt: payout.paidAt,
+    ...extra,
   }).catch(() => {});
-  return { ok: true, payoutRequest };
+}
+
+/** the full payout surface for one account (summary + immutable history) */
+export async function payoutSummaryRead(uid: string, aid: string) {
+  const [accSnap, settings] = await Promise.all([
+    accountsCol(uid).doc(aid).get(), getPlatformSettings(),
+  ]);
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = (accSnap.data() || {}) as Record<string, any>;
+  const ledger = await payoutLedger(uid, aid);
+  const summary = payoutSummary(acc as PayoutAccount, ledger, payoutSettingsOf(settings));
+  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt) };
+}
+
+/**
+ * Request a payout of realized profit (the TRADER share). Everything is
+ * re-derived server-side from the Firestore account doc inside a transaction:
+ * client-supplied balances/profits/splits are ignored. `amountUsd === null`
+ * requests the full available amount. Idempotent on requestId.
+ */
+export async function payoutRequest(uid: string, aid: string, amountUsd: number | null, requestId: string | null) {
+  const settings = await getPlatformSettings();
+  const ps = payoutSettingsOf(settings);
+  const now = Date.now();
+
+  const outcome = await firestore().runTransaction(async (tx: any) => {
+    const accRef = accountsCol(uid).doc(aid);
+    const accSnap = await tx.get(accRef);
+    if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+    const acc = (accSnap.data() || {}) as Record<string, any>;
+
+    const rows = await tx.get(payoutCol(uid, aid));
+    let ledger: PayoutDoc[] = rows.docs.map((d: any) => ({ id: d.id, ...(d.data() as Omit<PayoutDoc, "id">) }));
+
+    // legacy migration — a P90.5 open payoutRequest with no ledger row becomes
+    // a proper pending payout (its reserved amount is the max available at its
+    // own snapshot); this keeps one accounting source of truth.
+    const legacy = acc.payoutRequest || null;
+    const hasOpenRow = ledger.some((l) => l.status === "pending" || l.status === "approved");
+    if (legacy?.status === "open" && !hasOpenRow) {
+      const legacySummary = payoutSummary(acc as PayoutAccount, ledger, ps, now);
+      const v = validatePayoutRequest(legacySummary, null);
+      if (v.ok) {
+        const pid = payoutCol(uid, aid).doc().id;
+        const doc: PayoutDoc = {
+          id: pid, uid, aid, status: "pending", amountUsd: v.amountUsd,
+          kind: legacySummary.kind,
+          snapshot: {
+            balanceAtRequest: Number(acc.balance) || 0,
+            startingBalance: Number(acc.startingBalance) || 0,
+            realizedProfit: legacySummary.realizedProfit,
+            splitPct: legacySummary.splitPct,
+            traderShare: legacySummary.traderShare,
+            firmShare: legacySummary.firmShare,
+            availableAtRequest: legacySummary.availableUsd,
+            burnAfterPayout: !!acc.burnAfterPayout,
+          },
+          requestId: null, reference: null, note: "migrated from the P90.5 request",
+          createdAt: Number(legacy.at) || now, updatedAt: now, paidAt: null,
+          history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }],
+        };
+        tx.set(payoutCol(uid, aid).doc(pid), doc);
+        tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
+        return { ok: true, duplicate: false, payout: doc };
+      }
+      // the legacy request is on an ineligible account — clear it and fall
+      // through to the normal (rejected-by-eligibility) path
+      tx.update(accRef, { payoutRequest: null });
+      ledger = ledger; // eligibility will reject below
+    }
+
+    // idempotency — the same requestId returns the existing open payout
+    if (requestId) {
+      const dup = ledger.find((l) => l.requestId === requestId && (l.status === "pending" || l.status === "approved"));
+      if (dup) return { ok: true, duplicate: true, payout: dup as unknown as PayoutDoc };
+    }
+
+    const summary = payoutSummary(acc as PayoutAccount, ledger, ps, now);
+    const v = validatePayoutRequest(summary, amountUsd);
+    if (!v.ok) {
+      throw new HttpError(409, v.error || "NOT_ELIGIBLE", PAYOUT_ERROR_TEXT[v.error || "NOT_ELIGIBLE"] || "Payout not available");
+    }
+
+    const pid = payoutCol(uid, aid).doc().id;
+    const doc: PayoutDoc = {
+      id: pid, uid, aid, status: "pending", amountUsd: v.amountUsd,
+      kind: summary.kind,
+      snapshot: {
+        balanceAtRequest: Number(acc.balance) || 0,
+        startingBalance: Number(acc.startingBalance) || 0,
+        realizedProfit: summary.realizedProfit,
+        splitPct: summary.splitPct,
+        traderShare: summary.traderShare,
+        firmShare: summary.firmShare,
+        availableAtRequest: summary.availableUsd,
+        burnAfterPayout: !!acc.burnAfterPayout,
+      },
+      requestId: requestId || null, reference: null, note: null,
+      createdAt: now, updatedAt: now, paidAt: null,
+      history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }],
+    };
+    tx.set(payoutCol(uid, aid).doc(pid), doc);
+    tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
+    return { ok: true, duplicate: false, payout: doc };
+  });
+
+  const payout = outcome.payout;
+  if (payout && !outcome.duplicate) {
+    await mirrorPayout(payout, { accountLabel: null });
+    await logLedger({ type: "prop_payout_request", uid, aid, pid: payout.id, amountUsd: payout.amountUsd });
+    await writeAdminAlert({
+      type: "account_state", severity: "info",
+      text: `Prop payout REQUEST — $${payout.amountUsd.toLocaleString("en-US")} (account ${aid}, user ${uid})`,
+    }).catch(() => {});
+  }
+  return { ok: true, duplicate: outcome.duplicate, payout };
+}
+
+/** the user cancels their own open payout — releases the reservation */
+export async function payoutCancel(uid: string, aid: string, pid: string) {
+  const settings = await getPlatformSettings(); // (kept for symmetry/audit text)
+  void settings;
+  const now = Date.now();
+  await firestore().runTransaction(async (tx: any) => {
+    const ref = payoutCol(uid, aid).doc(pid);
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+    const payout = snap.data() as PayoutDoc;
+    if (payout.uid !== uid) throw new HttpError(403, "FORBIDDEN", "Not your payout");
+    const accSnap = await tx.get(accountsCol(uid).doc(aid));
+    const res = transitionPayout(payout, "cancelled", { by: uid, now, account: (accSnap.data() || {}) as PayoutAccount });
+    if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", "This payout can no longer be cancelled");
+    tx.set(ref, res.payout);
+    if (res.accountPatch) tx.update(accountsCol(uid).doc(aid), res.accountPatch);
+  });
+  await payoutMirror(pid).child("status").set("cancelled").catch(() => {});
+  await logLedger({ type: "prop_payout_cancel", uid, aid, pid });
+  return { ok: true };
 }
 
 export async function listAccounts(uid: string) {
@@ -624,6 +788,10 @@ export interface CreateAccountOptions {
   burnAfterPayout?: boolean;
   /** P75 — the paid order that purchased this challenge (audit trail) */
   orderId?: string | null;
+  /** PHASE 91 — the purchased account kind (priced since P79, persisted now) */
+  kind?: "1step" | "2step" | "instant" | null;
+  /** PHASE 91 — the purchased profit split (70–95; priced since P79) */
+  profitSplitPct?: number | null;
 }
 
 function sanitizeRules(raw: any): PropRules | null {
@@ -676,6 +844,10 @@ export async function createAccount(uid: string, label?: string, startingBalance
     burnAfterPayout: !!opts.burnAfterPayout,
     payoutSettled: false,
     orderId: opts.orderId ?? null,
+    // PHASE 91 — payout-relevant purchase facts persist on the account
+    kind: opts.kind ?? null,
+    payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct))
+      ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),
     peakEquity: balance,
     tradingDays: {},

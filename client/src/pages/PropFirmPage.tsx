@@ -236,17 +236,215 @@ function StatusBadge({ account, t }: { account: ServerAccount; t: (k: string) =>
   );
 }
 
+/** PHASE 91 — the prop-account payout section (Part 6 of the payout spec):
+ *  server-authoritative summary, amount entry with review, history and clear
+ *  eligibility messages. Never trusts client math — the numbers shown come
+ *  from /api/trading?action=payout-summary and the submit re-validates. */
+const PAYOUT_REASON_KEY: Record<string, string> = {
+  CHALLENGE_NOT_COMPLETED: "pfPayoutR_CHALLENGE",
+  NOT_FUNDED: "pfPayoutR_NOTFUNDED",
+  FAILED_ACCOUNT: "pfPayoutR_FAILED",
+  BURNED_ACCOUNT: "pfPayoutR_BURNED",
+  SUSPENDED: "pfPayoutR_SUSPENDED",
+  DEMO_ACCOUNTS_NO_PAYOUT: "pfPayoutR_DEMO",
+  LEGACY_SETTLED: "pfPayoutR_LEGACY",
+  COOLDOWN: "pfPayoutR_COOLDOWN",
+};
+const PAYOUT_STATUS_KEY: Record<string, string> = {
+  pending: "pfPayoutSt_pending", approved: "pfPayoutSt_approved", paid: "pfPayoutSt_paid",
+  rejected: "pfPayoutSt_rejected", cancelled: "pfPayoutSt_cancelled",
+};
+
+function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) => string }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [amount, setAmount] = useState("");
+  const [reviewOpen, setReviewOpen] = useState(false);
+
+  const q = useQuery({
+    queryKey: ["pf-payout", account.id],
+    queryFn: () => propApi.payoutSummary(account.id),
+    staleTime: 15_000,
+  });
+  const sm = q.data?.summary;
+  const history = q.data?.history || [];
+
+  const request = useMutation({
+    mutationFn: (usd: number | null) =>
+      propApi.payoutRequest(account.id, usd, (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `po-${Date.now()}-${Math.random()}`)),
+    onSuccess: () => {
+      toast({ title: t("pfPayoutSentTitle") });
+      setAmount(""); setReviewOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["pf-payout", account.id] });
+      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+    },
+    onError: (e: any) => {
+      setReviewOpen(false);
+      toast({ title: t("serverError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" });
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: (pid: string) => propApi.payoutCancel(account.id, pid),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pf-payout", account.id] });
+      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+    },
+    onError: (e: any) => toast({ title: t("serverError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" }),
+  });
+
+  // client-side mirror of the server validation (only to guide the input —
+  // the server re-validates everything)
+  const num = Number(amount);
+  const parsed = amount.trim() !== "" && Number.isFinite(num) && num > 0 ? Math.floor(num * 100) / 100 : null;
+  const tooSmall = parsed != null && sm ? parsed < sm.minPayoutUsd : false;
+  const tooBig = parsed != null && sm ? parsed > sm.availableUsd : false;
+  const canSubmit = !!sm?.eligible && parsed != null && !tooSmall && !tooBig;
+  const pendingRow = history.find((h) => h.status === "pending" || h.status === "approved");
+  const kindLabel = sm?.kind === "instant" ? "Instant" : sm?.kind === "1step" ? "1-Step" : sm?.kind === "2step" ? "2-Step" : "—";
+  const statusChip = (st: string) =>
+    st === "paid" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+    : st === "pending" || st === "approved" ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+    : st === "rejected" ? "border-red-500/40 bg-red-500/15 text-red-300"
+    : "border-border/60 bg-card/60 text-muted-foreground";
+
+  return (
+    <Card className="border-amber-500/25 bg-card/60">
+      <CardContent className="space-y-4 p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-base font-semibold"><Wallet className="h-5 w-5 text-amber-400" />{t("pfPayoutSection")}</h3>
+          <span className={cn("rounded-full border px-2.5 py-1 text-[11px] font-bold", account.burnAfterPayout ? "border-red-500/40 bg-red-500/10 text-red-300" : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300")}>
+            {account.burnAfterPayout ? t("pfPayoutBurn") : t("pfPayoutKeep")}
+          </span>
+        </div>
+
+        {q.isLoading ? (
+          <p className="py-4 text-center text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />…</p>
+        ) : q.isError || !sm ? (
+          <p className="py-2 text-sm text-muted-foreground">{t("serverError")}</p>
+        ) : (
+          <>
+            {/* facts grid */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {[
+                [t("pfPayoutType"), kindLabel],
+                [t("pfPayoutSize"), money2(account.startingBalance)],
+                [t("pfPayoutStatus"), account.status],
+                [t("pfPayoutRealized"), `${sm.realizedProfit >= 0 ? "+" : "−"}${money2(Math.abs(sm.realizedProfit))}`],
+                [t("pfPayoutSplit"), `${sm.splitPct}% / ${100 - sm.splitPct}%`],
+                [t("pfPayoutFirmShare"), `${money2(sm.firmShare)}`],
+                [t("pfPayoutPaid"), `${money2(sm.paidTotal)}`],
+                [t("pfPayoutPending"), `${money2(sm.reservedUsd)}`],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg border border-border/50 bg-card/50 p-2.5">
+                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+                  <p className="font-number mt-0.5 text-sm font-bold">{value}</p>
+                </div>
+              ))}
+            </div>
+
+            {sm.eligible ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">{t("pfPayoutAvailable")}</p>
+                    <p className="font-number text-xl font-black text-emerald-300">{money2(sm.availableUsd)}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("pfPayoutMin")}: {money2(sm.minPayoutUsd)}
+                      {sm.nextEligibleAt ? ` · ${t("pfPayoutNext")}: ${new Date(sm.nextEligibleAt).toLocaleDateString()}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setAmount(String(sm.availableUsd))} disabled={!!pendingRow}>
+                      {t("pfPayoutMax")}
+                    </Button>
+                  </div>
+                </div>
+                {pendingRow ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-300">
+                    <span>{t("pfPayoutPending")}: <b className="font-number">{money2(pendingRow.amountUsd)}</b></span>
+                    <Button size="sm" variant="outline" className="rounded-xl border-amber-500/40 text-amber-300" disabled={cancel.isPending} onClick={() => cancel.mutate(pendingRow.id)}>
+                      {t("pfPayoutCancelPayout")}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-muted-foreground" htmlFor={`payout-amount-${account.id}`}>{t("pfPayoutAmount")}</label>
+                    <div className="flex gap-2">
+                      <input
+                        id={`payout-amount-${account.id}`}
+                        inputMode="decimal" placeholder={String(sm.availableUsd)} value={amount}
+                        onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                        className="font-number w-40 rounded-lg border border-border/60 bg-card/70 px-3 py-2 text-sm outline-none focus:border-primary/50"
+                      />
+                      <Button size="sm" className="rounded-xl bg-amber-500 text-black hover:bg-amber-400" disabled={!canSubmit} onClick={() => setReviewOpen(true)}>
+                        {t("pfPayoutReview")}
+                      </Button>
+                    </div>
+                    {tooSmall && <p className="text-[11px] text-red-400">{t("pfPayoutR_MIN")} ({money2(sm.minPayoutUsd)})</p>}
+                    {tooBig && <p className="text-[11px] text-red-400">{t("pfPayoutR_EXCEED")}</p>}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-lg border border-border/50 bg-card/50 p-3 text-sm text-muted-foreground">
+                {t(PAYOUT_REASON_KEY[sm.reason || ""] || "pfPayoutR_NOTELIGIBLE")}
+                {sm.reason === "COOLDOWN" && sm.nextEligibleAt ? ` — ${new Date(sm.nextEligibleAt).toLocaleDateString()}` : ""}
+              </p>
+            )}
+
+            {/* history */}
+            <div>
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("pfPayoutHistory")}</p>
+              {history.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t("pfPayoutNone")}</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {history.slice(0, 10).map((h) => (
+                    <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 bg-card/40 px-3 py-2 text-xs">
+                      <span className={cn("rounded-full border px-2 py-0.5 font-bold", statusChip(h.status))}>{t(PAYOUT_STATUS_KEY[h.status] || "pfPayoutSt_pending")}</span>
+                      <span className="font-number font-bold">{money2(h.amountUsd)}</span>
+                      <span className="text-muted-foreground">{new Date(h.createdAt).toLocaleString()}</span>
+                      {h.reference ? <span className="max-w-[220px] truncate font-mono text-[10px] text-muted-foreground">{h.reference}</span> : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </CardContent>
+
+      {/* review + confirm dialog */}
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("pfPayoutReview")}</DialogTitle>
+          </DialogHeader>
+          {sm && (
+            <div className="space-y-2 text-sm">
+              <div className="space-y-1 rounded-lg border border-border/50 bg-card/50 p-3">
+                <div className="flex justify-between"><span className="text-muted-foreground">{t("pfPayoutAmount")}</span><b className="font-number">{money2(parsed ?? 0)}</b></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">{t("pfPayoutSplit")}</span><b className="font-number">{sm.splitPct}%</b></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">{t("pfPayoutFirmShare")}</span><span className="font-number">{money2((parsed ?? 0) * (100 - sm.splitPct) / sm.splitPct)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">{t("pfPayoutBurn")}</span><b>{account.burnAfterPayout ? "YES" : "NO"}</b></div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{account.burnAfterPayout ? t("pfPayoutBurnNote") : t("pfPayoutKeepNote")}</p>
+              <Button className="w-full rounded-xl bg-amber-500 text-black hover:bg-amber-400" disabled={request.isPending} onClick={() => request.mutate(parsed)}>
+                {request.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wallet className="mr-2 h-4 w-4" />}
+                {t("pfPayoutConfirm")}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
 /** One challenge account — the full monitoring dashboard. */
 function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: string) => string }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  // P90.5 — payout request on a PASSED account (server validates status,
-  // idempotency and duplicates; the admin panel settles)
-  const payoutReq = useMutation({
-    mutationFn: (aid: string) => propApi.requestPayout(aid),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["pf-accounts"] }); },
-    onError: (e: any) => { toast({ title: t("serverError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" }); },
-  });
   const rules = account.rules;
   const rs = account.ruleState;
   const metrics = account.metrics;
@@ -292,25 +490,11 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
       {account.status === "passed" && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
           <CircleCheck className="h-4 w-4 shrink-0" />{t("pfPassedBanner")}
-          {/* P90.5 — the payout flow: request → admin review → settled */}
-          {account.payoutSettled ? (
-            <span className="ms-auto rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">{t("pfPayoutSettled")}</span>
-          ) : account.payoutRequest?.status === "open" ? (
-            <span className="ms-auto rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-300">
-              {t("pfPayoutPending")}{typeof account.payoutRequest.profit === "number" ? ` · ${money2(account.payoutRequest.profit)}` : ""}
-            </span>
-          ) : (
-            <Button
-              size="sm" className="ms-auto rounded-xl bg-emerald-600 text-white hover:bg-emerald-500"
-              disabled={payoutReq.isPending}
-              onClick={() => payoutReq.mutate(account.id)}
-            >
-              {payoutReq.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wallet className="mr-2 h-4 w-4" />}
-              {t("pfPayoutRequest")}
-            </Button>
-          )}
         </div>
       )}
+
+      {/* PHASE 91 — the prop profit payout section (eligibility, math, history) */}
+      <PayoutPanel account={account} t={t} />
 
       {/* headline stats */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">

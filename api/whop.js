@@ -1035,6 +1035,11 @@ function sanitizePlatformSettings(raw, current) {
     allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
     defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
     maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    propPayout: {
+      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 1e4, base.propPayout.minPayoutUsd),
+      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
+      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct)
+    },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
     updatedAt: Date.now(),
@@ -1059,6 +1064,7 @@ var init_roles = __esm({
         maxTradingDays: 30,
         maxOpenPositions: 10
       },
+      propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
       allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
       defaultLeverage: 100,
       maxLotPerOrder: null,
@@ -1350,14 +1356,14 @@ function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_L
     if (q) floating += floatingPnlUsd(p, q, prices);
   }
   const equity = balance + floating;
-  const r2 = (x) => Math.round(x * 100) / 100;
+  const r22 = (x) => Math.round(x * 100) / 100;
   return {
-    balance: r2(balance),
-    floatingPnl: r2(floating),
-    equity: r2(equity),
-    usedMargin: r2(used),
-    freeMargin: r2(equity - used),
-    marginLevel: used > 0 ? r2(equity / used * 100) : null,
+    balance: r22(balance),
+    floatingPnl: r22(floating),
+    equity: r22(equity),
+    usedMargin: r22(used),
+    freeMargin: r22(equity - used),
+    marginLevel: used > 0 ? r22(equity / used * 100) : null,
     openCount
   };
 }
@@ -1464,7 +1470,7 @@ function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
 }
 function evaluatePropRules(args) {
   const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
-  const r2 = (x) => Math.round(x * 100) / 100;
+  const r22 = (x) => Math.round(x * 100) / 100;
   const peakEquity = Math.max(args.peakEquity, equity);
   const out = {
     status: args.status,
@@ -1480,15 +1486,15 @@ function evaluatePropRules(args) {
     maxDrawdownUsd: null,
     targetUsd: null,
     tradingDays,
-    peakEquity: r2(peakEquity),
+    peakEquity: r22(peakEquity),
     dailyLossUsed: 0,
     drawdownUsed: 0,
     targetProgress: 0
   };
   if (!rules) return out;
   if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
-    const limit2 = r2(dayStartBalance * (rules.dailyLossLimitPct / 100));
-    const loss = r2(dayStartBalance - equity);
+    const limit2 = r22(dayStartBalance * (rules.dailyLossLimitPct / 100));
+    const loss = r22(dayStartBalance - equity);
     out.dailyLossUsd = loss;
     out.dailyLossLimitUsd = limit2;
     out.dailyLossUsed = limit2 > 0 ? Math.max(0, loss / limit2) : 0;
@@ -1498,8 +1504,8 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
-    const limit2 = r2(startingBalance * (rules.maxDrawdownPct / 100));
-    const dd = r2(startingBalance - equity);
+    const limit2 = r22(startingBalance * (rules.maxDrawdownPct / 100));
+    const dd = r22(startingBalance - equity);
     out.drawdownUsd = dd;
     out.maxDrawdownUsd = limit2;
     out.drawdownUsed = limit2 > 0 ? Math.max(0, dd / limit2) : 0;
@@ -1509,7 +1515,7 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const target = r2(startingBalance * (rules.profitTargetPct / 100));
+    const target = r22(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
     out.targetReached = equity >= startingBalance + target;
     out.targetProgress = target > 0 ? Math.max(0, (equity - startingBalance) / target) : 0;
@@ -1885,6 +1891,154 @@ var init_prices = __esm({
   }
 });
 
+// shared/prop-payout-core.ts
+function matchesInstantSignature(rules) {
+  return !!rules && rules.profitTargetPct === 100 && rules.maxTradingDays === 365 && rules.minTradingDays === 0;
+}
+function inferAccountKind(acc) {
+  if (acc.kind === "1step" || acc.kind === "2step" || acc.kind === "instant") return acc.kind;
+  if (acc.rules && matchesInstantSignature(acc.rules)) return "instant";
+  const label = String(acc.label || "");
+  if (label.startsWith("Instant")) return "instant";
+  if (label.startsWith("1-Step")) return "1step";
+  if (label.startsWith("2-Step")) return "2step";
+  return null;
+}
+function resolveSplitPct(acc, settings) {
+  const v = Number(acc.payoutSplitPct);
+  if (Number.isFinite(v) && v > 0) return clamp(Math.round(v), 70, 95);
+  return clamp(Math.round(Number(settings.defaultProfitSplitPct) || PAYOUT_SETTINGS_DEFAULTS.defaultProfitSplitPct), 70, 95);
+}
+function payoutSummary(acc, ledger, settings, now = Date.now()) {
+  const kind = inferAccountKind(acc);
+  const realizedProfit = r2(Number(acc.balance) - Number(acc.startingBalance));
+  const splitPct = resolveSplitPct(acc, settings);
+  const traderShare = floor2(realizedProfit * splitPct / 100);
+  const firmShare = r2(realizedProfit - traderShare);
+  const paidTotal = floor2(ledger.filter((l) => l.status === "paid").reduce((s, l) => s + Number(l.amountUsd || 0), 0));
+  const reserved = ledger.filter((l) => l.status === "pending" || l.status === "approved");
+  const reservedUsd = floor2(reserved.reduce((s, l) => s + Number(l.amountUsd || 0), 0));
+  const availableUsd = Math.max(0, floor2(traderShare - paidTotal - reservedUsd));
+  const lastPaidAt = ledger.filter((l) => l.status === "paid" && l.paidAt).reduce((m, l) => Math.max(m, Number(l.paidAt)), 0);
+  const cooldownMs = Math.max(0, Number(settings.cooldownDays) || 0) * 864e5;
+  const nextEligibleAt = lastPaidAt && cooldownMs ? lastPaidAt + cooldownMs : null;
+  let reason = null;
+  if (acc.type !== "CHALLENGE" || !acc.rules) reason = "DEMO_ACCOUNTS_NO_PAYOUT";
+  else if (acc.payoutSettled) reason = "LEGACY_SETTLED";
+  else if (acc.adminSuspended) reason = "SUSPENDED";
+  else if (acc.status === "failed") reason = "FAILED_ACCOUNT";
+  else if (acc.status === "payout_burned") reason = "BURNED_ACCOUNT";
+  else if (kind === "instant") {
+    if (acc.status !== "active") reason = "NOT_FUNDED";
+  } else if (acc.status !== "passed") {
+    reason = acc.status === "active" ? "CHALLENGE_NOT_COMPLETED" : "NOT_FUNDED";
+  }
+  if (!reason && nextEligibleAt && now < nextEligibleAt) reason = "COOLDOWN";
+  return {
+    kind,
+    eligible: reason === null,
+    reason,
+    realizedProfit,
+    splitPct,
+    traderShare,
+    firmShare,
+    paidTotal,
+    reservedUsd,
+    availableUsd,
+    minPayoutUsd: Math.max(0, Number(settings.minPayoutUsd) || 0),
+    nextEligibleAt,
+    burnAfterPayout: !!acc.burnAfterPayout
+  };
+}
+function validatePayoutRequest(summary, requestedUsd) {
+  if (!summary.eligible) return { ok: false, amountUsd: 0, error: summary.reason || "NOT_ELIGIBLE" };
+  const n = Number(requestedUsd);
+  const wantsMax = requestedUsd == null || !Number.isFinite(n);
+  if (wantsMax) {
+    const amountUsd = floor2(summary.availableUsd);
+    if (amountUsd < summary.minPayoutUsd) {
+      return { ok: false, amountUsd, error: "BELOW_MIN_PAYOUT" };
+    }
+    return { ok: true, amountUsd, error: null };
+  }
+  const usd = Math.floor(n * 100) / 100;
+  if (usd <= 0) return { ok: false, amountUsd: 0, error: "BAD_AMOUNT" };
+  if (usd > summary.availableUsd) return { ok: false, amountUsd: 0, error: "EXCEEDS_AVAILABLE" };
+  if (usd < summary.minPayoutUsd) return { ok: false, amountUsd: 0, error: "BELOW_MIN_PAYOUT" };
+  return { ok: true, amountUsd: usd, error: null };
+}
+function canTransition(from, to) {
+  return TRANSITIONS[from]?.includes(to) ?? false;
+}
+function transitionPayout(payout, to, opts) {
+  const now = Number(opts.now) || Date.now();
+  if (!canTransition(payout.status, to)) {
+    if (payout.status === "paid" && to === "paid") return { ok: false, error: "ALREADY_PAID" };
+    return { ok: false, error: "BAD_TRANSITION" };
+  }
+  if (to === "paid") {
+    const reference = String(opts.reference || "").trim();
+    if (!reference) return { ok: false, error: "REFERENCE_REQUIRED" };
+    const account = opts.account;
+    if (!account) return { ok: false, error: "ACCOUNT_REQUIRED" };
+    if (account.payoutSettled) return { ok: false, error: "LEGACY_SETTLED" };
+    if (account.status === "payout_burned") return { ok: false, error: "BURNED_ACCOUNT" };
+    const next2 = {
+      ...payout,
+      status: "paid",
+      reference,
+      note: opts.note ?? payout.note,
+      paidAt: now,
+      updatedAt: now,
+      history: [...payout.history, { at: now, from: payout.status, to, by: opts.by, note: opts.note ?? null }]
+    };
+    const burn = !!account.burnAfterPayout;
+    const accountPatch = {
+      payoutReservation: null,
+      lastPayoutAt: now,
+      payoutSettled: burn,
+      // burn accounts are one-shot (legacy-compatible)
+      ...burn ? { status: "payout_burned", burnedAt: now } : { status: "active" }
+    };
+    return { ok: true, error: null, payout: next2, accountPatch };
+  }
+  const next = {
+    ...payout,
+    status: to,
+    note: opts.note ?? payout.note,
+    updatedAt: now,
+    history: [...payout.history, { at: now, from: payout.status, to, by: opts.by, note: opts.note ?? null }]
+  };
+  return {
+    ok: true,
+    error: null,
+    payout: next,
+    // approved keeps the reservation; rejected/cancelled release it
+    accountPatch: to === "approved" ? void 0 : { payoutReservation: null }
+  };
+}
+var PAYOUT_SETTINGS_DEFAULTS, r2, floor2, clamp, TRANSITIONS;
+var init_prop_payout_core = __esm({
+  "shared/prop-payout-core.ts"() {
+    "use strict";
+    PAYOUT_SETTINGS_DEFAULTS = {
+      minPayoutUsd: 50,
+      cooldownDays: 14,
+      defaultProfitSplitPct: 80
+    };
+    r2 = (v) => Math.round(v * 100) / 100;
+    floor2 = (v) => Math.floor(v * 100) / 100;
+    clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    TRANSITIONS = {
+      pending: ["approved", "rejected", "cancelled", "paid"],
+      approved: ["paid", "rejected"],
+      paid: [],
+      rejected: [],
+      cancelled: []
+    };
+  }
+});
+
 // api/_src/trading/store.ts
 var store_exports = {};
 __export(store_exports, {
@@ -1900,8 +2054,10 @@ __export(store_exports, {
   listAccounts: () => listAccounts,
   modifyOrder: () => modifyOrder,
   modifyPosition: () => modifyPosition,
+  payoutCancel: () => payoutCancel,
+  payoutRequest: () => payoutRequest,
+  payoutSummaryRead: () => payoutSummaryRead,
   placeOrder: () => placeOrder,
-  requestPayout: () => requestPayout,
   resetAccount: () => resetAccount,
   setLeverage: () => setLeverage
 });
@@ -2272,33 +2428,167 @@ async function readState(uid, aid) {
     commissionRate: settings.commissionPerLotUsd || 0
   };
 }
-async function requestPayout(uid, aid) {
-  const ref = firestore().collection("users").doc(uid).collection("accounts").doc(aid);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
-  const acc = snap.data() || {};
-  if (acc.status !== "passed") {
-    throw new HttpError(409, "NOT_PASSED", "Only a PASSED challenge can request a payout");
-  }
-  if (acc.payoutSettled) {
-    throw new HttpError(409, "ALREADY_SETTLED", "This payout was already settled");
-  }
-  const cur = acc.payoutRequest || null;
-  if (cur?.status === "open") {
-    throw new HttpError(409, "PAYOUT_ALREADY_REQUESTED", "A payout is already pending review");
-  }
-  const balance = Number(acc.balance) || 0;
-  const startingBalance = Number(acc.startingBalance) || 0;
-  const profit = Math.round((balance - startingBalance) * 100) / 100;
-  const payoutRequest = { at: Date.now(), balance, profit, status: "open" };
-  await ref.update({ payoutRequest });
-  await writeAdminAlert({
-    type: "account_state",
-    severity: "info",
-    text: `Payout requested \u2014 account ${aid} (${uid}), profit $${profit.toLocaleString("en-US")}`
+function payoutSettingsOf(s) {
+  return {
+    minPayoutUsd: s.propPayout?.minPayoutUsd ?? PAYOUT_SETTINGS_DEFAULTS.minPayoutUsd,
+    cooldownDays: s.propPayout?.cooldownDays ?? PAYOUT_SETTINGS_DEFAULTS.cooldownDays,
+    defaultProfitSplitPct: s.propPayout?.defaultProfitSplitPct ?? PAYOUT_SETTINGS_DEFAULTS.defaultProfitSplitPct
+  };
+}
+async function payoutLedger(uid, aid) {
+  const snap = await payoutCol(uid, aid).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+async function mirrorPayout(payout, extra = {}) {
+  await payoutMirror(payout.id).set({
+    pid: payout.id,
+    uid: payout.uid,
+    aid: payout.aid,
+    status: payout.status,
+    amountUsd: payout.amountUsd,
+    kind: payout.kind,
+    reference: payout.reference ?? null,
+    note: payout.note ?? null,
+    createdAt: payout.createdAt,
+    updatedAt: payout.updatedAt,
+    paidAt: payout.paidAt,
+    ...extra
   }).catch(() => {
   });
-  return { ok: true, payoutRequest };
+}
+async function payoutSummaryRead(uid, aid) {
+  const [accSnap, settings] = await Promise.all([
+    accountsCol(uid).doc(aid).get(),
+    getPlatformSettings()
+  ]);
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = accSnap.data() || {};
+  const ledger = await payoutLedger(uid, aid);
+  const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
+  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt) };
+}
+async function payoutRequest(uid, aid, amountUsd, requestId) {
+  const settings = await getPlatformSettings();
+  const ps = payoutSettingsOf(settings);
+  const now = Date.now();
+  const outcome = await firestore().runTransaction(async (tx) => {
+    const accRef = accountsCol(uid).doc(aid);
+    const accSnap = await tx.get(accRef);
+    if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+    const acc = accSnap.data() || {};
+    const rows = await tx.get(payoutCol(uid, aid));
+    let ledger = rows.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const legacy = acc.payoutRequest || null;
+    const hasOpenRow = ledger.some((l) => l.status === "pending" || l.status === "approved");
+    if (legacy?.status === "open" && !hasOpenRow) {
+      const legacySummary = payoutSummary(acc, ledger, ps, now);
+      const v2 = validatePayoutRequest(legacySummary, null);
+      if (v2.ok) {
+        const pid2 = payoutCol(uid, aid).doc().id;
+        const doc2 = {
+          id: pid2,
+          uid,
+          aid,
+          status: "pending",
+          amountUsd: v2.amountUsd,
+          kind: legacySummary.kind,
+          snapshot: {
+            balanceAtRequest: Number(acc.balance) || 0,
+            startingBalance: Number(acc.startingBalance) || 0,
+            realizedProfit: legacySummary.realizedProfit,
+            splitPct: legacySummary.splitPct,
+            traderShare: legacySummary.traderShare,
+            firmShare: legacySummary.firmShare,
+            availableAtRequest: legacySummary.availableUsd,
+            burnAfterPayout: !!acc.burnAfterPayout
+          },
+          requestId: null,
+          reference: null,
+          note: "migrated from the P90.5 request",
+          createdAt: Number(legacy.at) || now,
+          updatedAt: now,
+          paidAt: null,
+          history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }]
+        };
+        tx.set(payoutCol(uid, aid).doc(pid2), doc2);
+        tx.update(accRef, { payoutRequest: null, payoutReservation: { pid: pid2, amountUsd: v2.amountUsd, at: now } });
+        return { ok: true, duplicate: false, payout: doc2 };
+      }
+      tx.update(accRef, { payoutRequest: null });
+      ledger = ledger;
+    }
+    if (requestId) {
+      const dup = ledger.find((l) => l.requestId === requestId && (l.status === "pending" || l.status === "approved"));
+      if (dup) return { ok: true, duplicate: true, payout: dup };
+    }
+    const summary = payoutSummary(acc, ledger, ps, now);
+    const v = validatePayoutRequest(summary, amountUsd);
+    if (!v.ok) {
+      throw new HttpError(409, v.error || "NOT_ELIGIBLE", PAYOUT_ERROR_TEXT[v.error || "NOT_ELIGIBLE"] || "Payout not available");
+    }
+    const pid = payoutCol(uid, aid).doc().id;
+    const doc = {
+      id: pid,
+      uid,
+      aid,
+      status: "pending",
+      amountUsd: v.amountUsd,
+      kind: summary.kind,
+      snapshot: {
+        balanceAtRequest: Number(acc.balance) || 0,
+        startingBalance: Number(acc.startingBalance) || 0,
+        realizedProfit: summary.realizedProfit,
+        splitPct: summary.splitPct,
+        traderShare: summary.traderShare,
+        firmShare: summary.firmShare,
+        availableAtRequest: summary.availableUsd,
+        burnAfterPayout: !!acc.burnAfterPayout
+      },
+      requestId: requestId || null,
+      reference: null,
+      note: null,
+      createdAt: now,
+      updatedAt: now,
+      paidAt: null,
+      history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }]
+    };
+    tx.set(payoutCol(uid, aid).doc(pid), doc);
+    tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
+    return { ok: true, duplicate: false, payout: doc };
+  });
+  const payout = outcome.payout;
+  if (payout && !outcome.duplicate) {
+    await mirrorPayout(payout, { accountLabel: null });
+    await logLedger({ type: "prop_payout_request", uid, aid, pid: payout.id, amountUsd: payout.amountUsd });
+    await writeAdminAlert({
+      type: "account_state",
+      severity: "info",
+      text: `Prop payout REQUEST \u2014 $${payout.amountUsd.toLocaleString("en-US")} (account ${aid}, user ${uid})`
+    }).catch(() => {
+    });
+  }
+  return { ok: true, duplicate: outcome.duplicate, payout };
+}
+async function payoutCancel(uid, aid, pid) {
+  const settings = await getPlatformSettings();
+  void settings;
+  const now = Date.now();
+  await firestore().runTransaction(async (tx) => {
+    const ref = payoutCol(uid, aid).doc(pid);
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+    const payout = snap.data();
+    if (payout.uid !== uid) throw new HttpError(403, "FORBIDDEN", "Not your payout");
+    const accSnap = await tx.get(accountsCol(uid).doc(aid));
+    const res = transitionPayout(payout, "cancelled", { by: uid, now, account: accSnap.data() || {} });
+    if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", "This payout can no longer be cancelled");
+    tx.set(ref, res.payout);
+    if (res.accountPatch) tx.update(accountsCol(uid).doc(aid), res.accountPatch);
+  });
+  await payoutMirror(pid).child("status").set("cancelled").catch(() => {
+  });
+  await logLedger({ type: "prop_payout_cancel", uid, aid, pid });
+  return { ok: true };
 }
 async function listAccounts(uid) {
   const snap = await accountsCol(uid).orderBy("createdAt", "asc").get();
@@ -2401,6 +2691,9 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     burnAfterPayout: !!opts.burnAfterPayout,
     payoutSettled: false,
     orderId: opts.orderId ?? null,
+    // PHASE 91 — payout-relevant purchase facts persist on the account
+    kind: opts.kind ?? null,
+    payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct)) ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),
     peakEquity: balance,
     tradingDays: {},
@@ -2830,7 +3123,7 @@ async function cancelOrder(uid, accountId, orderId) {
     return { ok: true };
   });
 }
-var MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS;
+var MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
 var init_store = __esm({
   "api/_src/trading/store.ts"() {
     "use strict";
@@ -2840,6 +3133,7 @@ var init_store = __esm({
     init_market_hours();
     init_trading_engine();
     init_prices();
+    init_prop_payout_core();
     MAX_ACCOUNTS = 10;
     MAX_OPEN_POSITIONS = 30;
     MAX_PENDING_ORDERS = 30;
@@ -2852,6 +3146,22 @@ var init_store = __esm({
     tradeCol = (uid, aid) => accountsCol(uid).doc(aid).collection("trades");
     eventCol = (uid, aid) => accountsCol(uid).doc(aid).collection("events");
     EXEC_STALE_MS = 12e4;
+    payoutCol = (uid, aid) => accountsCol(uid).doc(aid).collection("payouts");
+    payoutMirror = (pid) => rtdb().ref(`propPayoutIndex/${pid}`);
+    PAYOUT_ERROR_TEXT = {
+      CHALLENGE_NOT_COMPLETED: "Payout unlocks after the challenge evaluation completes (funded).",
+      NOT_FUNDED: "The account is not funded \u2014 complete the challenge first.",
+      FAILED_ACCOUNT: "Failed accounts cannot request payouts.",
+      BURNED_ACCOUNT: "This account was burned after a payout \u2014 no further payouts.",
+      SUSPENDED: "The account is suspended by an administrator.",
+      DEMO_ACCOUNTS_NO_PAYOUT: "Demo accounts carry no payout.",
+      LEGACY_SETTLED: "This account already received its one-time payout.",
+      COOLDOWN: "The next payout unlocks after the cooldown between payouts.",
+      EXCEEDS_AVAILABLE: "The requested amount exceeds the available payout.",
+      BELOW_MIN_PAYOUT: "The requested amount is below the minimum payout.",
+      BAD_AMOUNT: "Enter a valid payout amount.",
+      NOT_ELIGIBLE: "The account is not eligible for a payout yet."
+    };
   }
 });
 
