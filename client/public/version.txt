@@ -1,4 +1,4 @@
-PHASE 83R
-commit: 268464a
+PHASE 84
+commit: 6e98397
 deployed: 2026-11-30
-includes: P82 (claim diagnostics, public-profile fallback, SEO landing pages) + P83 (mobile fixed app shell, level leaderboard, 5 animated chart backgrounds, profile background restore, nav $ dedupe)
+includes: P84 (fee_payer=business on all 402pay checkouts + fee/net capture, settle TOCTOU fix, pay-status+resume, admin payments tab, daily-claim NaN fix, mobile freeze fix, public-profile auto-publish, knight sword.mp4 bg, RMB-to-cursor, VIP custom terminal bg)
