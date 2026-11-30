@@ -30,6 +30,16 @@
  *             failure_code fields; event types created, method_selected,
  *             detected, confirmation, succeeded).
  *  • NO test mode exists — every payment is real money.
+ *  • P84 — `fee_payer: "business"|"customer"` is a documented body param
+ *             (default = the account checkout settings). "business" = the
+ *             PLATFORM absorbs 402pay's fee: the customer pays exactly the
+ *             product price, no surcharge added at checkout. The create
+ *             response echoes `fee_payer`, `customer_fee`, `fee_rate_bps`
+ *             and a `reporting` block (amount/fee/transaction_fee/
+ *             customer_fee/net — all "0.00" while pending), and the webhook
+ *             event carries the same `reporting` block once settled. We
+ *             send business on EVERY checkout and record what the provider
+ *             actually reports — percentages are never invented locally.
  */
 import crypto from "crypto";
 
@@ -89,6 +99,8 @@ export interface NormalizedWebhookEvent {
   currency: string | null;
   /** e.g. method.overpaid_amount > 0 → record, still succeeded */
   overpaidUsd: number | null;
+  /** provider-reported fee facts (reporting block) — recorded, never invented */
+  feeFacts: ProviderFeeFacts;
   eventId: string;
   raw: any;
 }
@@ -121,6 +133,7 @@ export function normalizeWebhookEvent(body: any): NormalizedWebhookEvent {
     amountUsd: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
     currency: String(data.currency || "").toUpperCase() || null,
     overpaidUsd: Number.isFinite(overpaidNum) && overpaidNum > 0 ? overpaidNum : null,
+    feeFacts: parseFeeFacts(data),
     eventId: String(b.id || ""),
     raw: body,
   };
@@ -152,12 +165,44 @@ export function buildCheckoutRequest(cfg: Pay402Config, args: {
     body: {
       amount,
       currency: "USD",
+      // P84 §1 — the platform absorbs the processing fee: the customer pays
+      // exactly the product price and checkout never adds a surcharge. The
+      // documented default is the account checkout settings — we pin
+      // "business" explicitly so a settings drift can never pass fees on.
+      fee_payer: "business",
       reference: String(args.reference).slice(0, 64),
       description: String(args.description).slice(0, 300),
       success_url: args.successUrl,
       ...(args.cancelUrl ? { cancel_url: args.cancelUrl } : {}),
       metadata: args.metadata,
     },
+  };
+}
+
+/** Provider-reported fee facts (create response / webhook reporting block). */
+export interface ProviderFeeFacts {
+  feePayer: string | null;
+  customerFee: number | null;
+  fee: number | null;
+  transactionFee: number | null;
+  net: number | null;
+}
+
+const numOrNull = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Parse the fee/settlement facts the provider reports (never invented here). */
+export function parseFeeFacts(data: any): ProviderFeeFacts {
+  const d = data && typeof data === "object" ? data : {};
+  const rep = d.reporting && typeof d.reporting === "object" ? d.reporting : {};
+  return {
+    feePayer: typeof d.fee_payer === "string" && d.fee_payer ? d.fee_payer : null,
+    customerFee: numOrNull(d.customer_fee ?? rep.customer_fee),
+    fee: numOrNull(rep.fee),
+    transactionFee: numOrNull(rep.transaction_fee),
+    net: numOrNull(rep.net),
   };
 }
 

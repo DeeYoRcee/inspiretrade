@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
+import { formatUsdAmount } from "@shared/wallet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,6 +97,45 @@ export default function AdminPage() {
   // Deposits (in-app requests)
   const [deposits, setDepositsList] = useState<DepositReq[]>([]);
   const [loadingDeposits, setLoadingDeposits] = useState(false);
+
+  // P84 §6 — payments (paymentIndex mirror + joined challenge config + fees)
+  interface AdminPayment {
+    id: string;
+    uid?: string;
+    username?: string | null;
+    kind?: string;
+    label?: string;
+    amountUsd?: number;
+    status?: string;
+    payWith?: string;
+    reference?: string;
+    providerPaymentId?: string | null;
+    providerFeeUsd?: number;
+    providerTransactionFeeUsd?: number;
+    netSettlementUsd?: number;
+    customerFeeUsd?: number;
+    feePayer?: string;
+    webhookAmountUsd?: number;
+    webhookCurrency?: string;
+    accountId?: string | null;
+    burnAfterPayout?: boolean;
+    challenge?: { typeId?: string | null; name?: string | null; leverage?: number | null; rules?: Record<string, unknown> | null };
+    createdAt?: number;
+  }
+  const [payments, setPayments] = useState<AdminPayment[]>([]);
+  const [loadingPayments, setLoadingPayments] = useState(false);
+  const [expandedPayment, setExpandedPayment] = useState<string | null>(null);
+  const loadPayments = async () => {
+    setLoadingPayments(true);
+    try {
+      const res = await authedFetch<{ ok?: boolean; payments?: AdminPayment[] }>("/api/admin?action=payment-orders");
+      setPayments(res.payments || []);
+    } catch (error: any) {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    } finally {
+      setLoadingPayments(false);
+    }
+  };
 
   const giftMutation = useMutation({
     mutationFn: async () => {
@@ -301,6 +341,7 @@ export default function AdminPage() {
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>
           <TabsTrigger value="deposits" className="gap-1.5 rounded-full"><ArrowDownToLine className="h-4 w-4" />{t("depositsTab")}</TabsTrigger>
           <TabsTrigger value="withdrawals" className="gap-1.5 rounded-full"><Clock className="h-4 w-4" />{t("withdrawalsTab")}</TabsTrigger>
+          <TabsTrigger value="payments" className="gap-1.5 rounded-full"><CreditCard className="h-4 w-4" />402pay</TabsTrigger>
           <TabsTrigger value="owner" className="gap-1.5 rounded-full"><Crown className="h-4 w-4" />{t("ownerTab")}</TabsTrigger>
           <TabsTrigger value="cases" className="gap-1.5 rounded-full"><Box className="h-4 w-4" />{t("adminCasesTab")}</TabsTrigger>
           <TabsTrigger value="prop" className="gap-1.5 rounded-full"><Briefcase className="h-4 w-4" />{t("adminPropTab")}</TabsTrigger>
@@ -882,6 +923,81 @@ export default function AdminPage() {
                       </>
                     )}
                   </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* P84 §6 — 402pay payments: order id, user, product + config, fees */}
+        <TabsContent value="payments">
+          <Card className="glass-panel border-border/50">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-lg">402pay — {t("purchaseHistoryTitle")}</CardTitle>
+                <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={loadPayments} disabled={loadingPayments}>
+                  <RefreshCw className={cn("h-3.5 w-3.5", loadingPayments && "animate-spin")} />
+                  {t("refresh")}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {!payments.length && !loadingPayments && (
+                <p className="py-6 text-center text-sm text-muted-foreground">{t("purchaseHistoryEmpty")}</p>
+              )}
+              {payments.map((p) => (
+                <div key={p.id} className="rounded-xl border border-border/50 bg-card/50 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button className="min-w-0 text-left" onClick={() => setExpandedPayment((cur) => (cur === p.id ? null : p.id))}>
+                      <p className="text-sm font-bold">
+                        {p.label || (p.kind === "deposit" ? t("depositTitle") : "Prop account")}
+                        <span className="ml-2 font-number text-[11px] font-normal text-muted-foreground">
+                          {formatUsdAmount(Number(p.amountUsd) || 0)}
+                          {p.username ? ` · @${p.username}` : p.uid ? ` · ${p.uid.slice(0, 8)}…` : ""}
+                        </span>
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {p.id} · {p.reference || "—"} · {p.createdAt ? new Date(p.createdAt).toLocaleString() : ""}
+                      </p>
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {p.providerFeeUsd != null && (
+                        <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                          fee {formatUsdAmount(p.providerFeeUsd)} · net {formatUsdAmount(Number(p.netSettlementUsd) || 0)}
+                        </Badge>
+                      )}
+                      {p.feePayer && (
+                        <Badge variant="outline" className="rounded-full text-[10px] font-bold uppercase">
+                          fee_payer: {p.feePayer}
+                        </Badge>
+                      )}
+                      {p.webhookAmountUsd != null && (
+                        <Badge variant="outline" className="rounded-full text-[10px] font-bold text-orange-400">
+                          {p.webhookCurrency || "USD"} {formatUsdAmount(p.webhookAmountUsd)}
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[p.status || "pending"])}>
+                        {p.status || "pending"}
+                      </Badge>
+                    </div>
+                  </div>
+                  {expandedPayment === p.id && (
+                    <div className="mt-2 space-y-1 rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground">
+                      <p><span className="font-bold text-foreground">Order:</span> {p.id} · {p.kind || "—"} · payWith {p.payWith || "—"}</p>
+                      <p><span className="font-bold text-foreground">Provider payment:</span> {p.providerPaymentId || "—"}</p>
+                      <p><span className="font-bold text-foreground">Account:</span> {p.accountId || "not created yet"}</p>
+                      {p.kind === "prop" && (
+                        <p>
+                          <span className="font-bold text-foreground">Config:</span>{" "}
+                          {p.challenge?.name || "custom"}
+                          {p.challenge?.leverage ? ` · x${p.challenge.leverage}` : ""}
+                          {p.burnAfterPayout != null ? ` · ${p.burnAfterPayout ? "burn after payout" : "keep (+25%)"}` : ""}
+                          {p.challenge?.rules ? ` · ${JSON.stringify(p.challenge.rules)}` : ""}
+                        </p>
+                      )}
+                      <p><span className="font-bold text-foreground">Fee facts:</span> fee_payer {p.feePayer || "n/a"} · provider fee {p.providerFeeUsd != null ? formatUsdAmount(p.providerFeeUsd) : "—"} · transaction fee {p.providerTransactionFeeUsd != null ? formatUsdAmount(p.providerTransactionFeeUsd) : "—"} · net settlement {p.netSettlementUsd != null ? formatUsdAmount(p.netSettlementUsd) : "—"} (reported by 402pay, never estimated)</p>
+                    </div>
+                  )}
                 </div>
               ))}
             </CardContent>

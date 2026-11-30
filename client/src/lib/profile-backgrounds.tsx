@@ -23,15 +23,18 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   // static JPG it always was, knight as its animated castle loop), and the
   // two newest P81 gradient picks (vortex, quantum) retire. Profiles carrying
   // a retired id fall through to the plain look.
+  // P84 — knight now plays the crossed-swords knight art (sword.mp4: steel
+  // blades, armor-gold guards, traveling blade-shine, torch glow, drifting
+  // fog, rising sparks) — the "proper knight animation" the owner asked to
+  // bring back (the castle loop had no knight figure at all). void, obsidian
+  // and pulse retire per the owner; profiles carrying those ids fall through
+  // to the plain look.
   { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #04060f, #0d1b3e 55%, #14264f)" },
-  { id: "knight", name: "Knight", src: "/videos/knight.mp4", tint: "linear-gradient(140deg, #0c0a09, #1c140c 55%, #2a1c10)" },
-  { id: "void", name: "Void", src: "/videos/void.mp4", tint: "linear-gradient(140deg, #030309, #0a0a1a 55%, #141a33)" },
-  { id: "obsidian", name: "Obsidian", src: "/videos/obsidian.mp4", tint: "linear-gradient(140deg, #060606, #1a0f08 55%, #332012)" },
+  { id: "knight", name: "Knight", src: "/videos/sword.mp4", tint: "linear-gradient(140deg, #0c0a09, #1c140c 55%, #2a1c10)" },
   { id: "nebula", name: "Nebula", src: "/videos/nebula.mp4", tint: "linear-gradient(140deg, #0c0316, #5b1785 55%, #9b2fa8)" },
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },
   { id: "f1", name: "Formula 1", src: "/videos/f1.mp4", tint: "linear-gradient(140deg, #120404, #7a1414 55%, #b3270f)" },
-  { id: "pulse", name: "Pulse", src: "/videos/pulse.mp4", tint: "linear-gradient(140deg, #03130a, #0b3d22 55%, #146b3a)" },
 ];
 
 export function getProfileBackground(id: string | null | undefined): ProfileBackground | null {

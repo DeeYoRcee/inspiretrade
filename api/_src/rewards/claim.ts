@@ -189,7 +189,11 @@ export default handle(async (req, res) => {
         xp: newXp,
         level: levelForXp(newXp),
         xpGrants: { ...(eco.xpGrants || {}), daily: { ...(eco.xpGrants?.daily || {}), [today]: { xp: gainedXp, at: now, day: today } } },
-        xpMeta: { ...(eco.xpMeta || {}), [today]: { ...(eco.xpMeta?.[today] || {}), daily: Number(eco.xpMeta?.[today]?.daily) + 1 } },
+        // P84 — the daily counter MUST fall back to 0 before incrementing:
+        // Number(undefined) + 1 = NaN, and the RTDB rejects NaN on write —
+        // the whole claim transaction threw and surfaced as "Unexpected
+        // server error" for every user whose day had no xpMeta row yet.
+        xpMeta: { ...(eco.xpMeta || {}), [today]: { ...(eco.xpMeta?.[today] || {}), daily: (Math.floor(Number(eco.xpMeta?.[today]?.daily)) || 0) + 1 } },
         updatedAt: now,
         __xpGained: gainedXp,
         __levelUp: levelForXp(newXp) > prevLevel,

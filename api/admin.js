@@ -284,11 +284,15 @@ var withdrawals_default = handle(async (req, res) => {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (paid|rejected)");
   }
   const requestRef = db3.ref(`withdrawals/${targetUid}/${id}`);
-  const current = (await requestRef.once("value")).val();
-  if (!current) throw new HttpError(404, "NOT_FOUND", "Withdrawal request not found");
-  if (current.status !== "pending") {
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${current.status}`);
+  const claim = await requestRef.transaction((cur) => {
+    if (!cur || cur.status !== "pending") return void 0;
+    return { ...cur, status: action, processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
+  });
+  if (!claim.committed) {
+    const cur = (await requestRef.once("value")).val();
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
+  const current = claim.snapshot.val();
   if (action === "rejected") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },
@@ -296,11 +300,6 @@ var withdrawals_default = handle(async (req, res) => {
       updatedAt: Date.now()
     }));
   }
-  await requestRef.update({
-    status: action,
-    processedAt: Date.now(),
-    processedBy: admin2.email || admin2.uid
-  });
   await logLedger({
     type: action === "paid" ? "withdraw_paid" : "withdraw_rejected",
     target: targetUid,
@@ -342,11 +341,15 @@ var deposits_default = handle(async (req, res) => {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (approve|reject)");
   }
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
-  const current = (await requestRef.once("value")).val();
-  if (!current) throw new HttpError(404, "NOT_FOUND", "Deposit request not found");
-  if (current.status !== "pending") {
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${current.status}`);
+  const claim = await requestRef.transaction((cur) => {
+    if (!cur || cur.status !== "pending") return void 0;
+    return { ...cur, status: action === "approve" ? "approved" : "rejected", processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
+  });
+  if (!claim.committed) {
+    const cur = (await requestRef.once("value")).val();
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
+  const current = claim.snapshot.val();
   if (action === "approve") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },
@@ -354,11 +357,6 @@ var deposits_default = handle(async (req, res) => {
       updatedAt: Date.now()
     }));
   }
-  await requestRef.update({
-    status: action === "approve" ? "approved" : "rejected",
-    processedAt: Date.now(),
-    processedBy: admin2.email || admin2.uid
-  });
   await logLedger({
     type: action === "approve" ? "deposit_approved" : "deposit_rejected",
     target: targetUid,
@@ -529,7 +527,6 @@ var set_username_default = handle(async (req, res) => {
     const oldSnap = await db3.ref(`publicProfiles/${oldKey}`).once("value");
     if (oldSnap.exists()) {
       await db3.ref(`publicProfiles/${key}`).set({ ...oldSnap.val(), username: key, usernameKey: key, ceo: true, updatedAt: Date.now() });
-      await db3.ref(`publicProfiles/${oldKey}`).set({ redirect: key, updatedAt: Date.now() });
     }
   }
   const live = (await db3.ref(`publicProfiles/${key}`).once("value")).val();
@@ -638,17 +635,17 @@ function safeParse10(raw) {
 }
 var publish_profile_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const user = await requireUser(req);
   const body = typeof req.body === "string" ? safeParse10(req.body) : req.body || {};
   const key = String(body?.key || "").toLowerCase();
   const snapshot = body?.snapshot || {};
   const settings = body?.settings || {};
   if (!USERNAME_RE2.test(key)) return res.status(400).json({ ok: false, error: "BAD_KEY" });
-  if (snapshot.uid !== admin2.uid) return res.status(403).json({ ok: false, error: "NOT_YOUR_SNAPSHOT" });
+  if (snapshot.uid !== user.uid) return res.status(403).json({ ok: false, error: "NOT_YOUR_SNAPSHOT" });
   if (snapshot.usernameKey !== key || String(snapshot.username).toLowerCase() !== key) {
     return res.status(400).json({ ok: false, error: "KEY_MISMATCH" });
   }
-  const profile = (await rtdb().ref(`users/${admin2.uid}/profile`).once("value")).val() || {};
+  const profile = (await rtdb().ref(`users/${user.uid}/profile`).once("value")).val() || {};
   const primary = String(profile.username || "").toLowerCase();
   const held = profile.usernames && typeof profile.usernames === "object" ? Object.keys(profile.usernames) : [];
   if (primary !== key && !held.includes(key)) {
@@ -656,7 +653,7 @@ var publish_profile_default = handle(async (req, res) => {
   }
   const now = Date.now();
   const updates = {
-    [`privatePublicProfileSettings/${admin2.uid}`]: {
+    [`privatePublicProfileSettings/${user.uid}`]: {
       ...typeof settings === "object" ? settings : {},
       publishedUsername: snapshot.enabled === false ? null : key,
       updatedAt: now
@@ -668,7 +665,7 @@ var publish_profile_default = handle(async (req, res) => {
     updates[`publicProfiles/${key}`] = { ...snapshot, updatedAt: now };
   }
   await rtdb().ref().update(updates);
-  await logLedger({ type: "admin_publish_profile", target: admin2.uid, username: key, by: admin2.email || admin2.uid });
+  await logLedger({ type: "publish_profile", target: user.uid, username: key, by: user.email || user.uid });
   res.status(200).json({ ok: true, key, enabled: snapshot.enabled !== false });
 });
 
@@ -2287,6 +2284,16 @@ async function listPaymentOrders(admin2, role, body) {
   const val = snap?.val() || {};
   const names = await traderNames();
   const rows = Object.entries(val).map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const propRows = rows.filter((r) => r.kind === "prop" && r.uid).slice(0, 50);
+  await Promise.all(propRows.map(async (r) => {
+    try {
+      const ch = (await rtdb().ref(`payments/${r.uid}/${r.id}/challenge`).get()).val();
+      if (ch) r.challenge = ch;
+      const feePayer = (await rtdb().ref(`payments/${r.uid}/${r.id}/feePayer`).get()).val();
+      if (feePayer) r.feePayer = feePayer;
+    } catch {
+    }
+  }));
   return { ok: true, payments: rows };
 }
 async function getSettings(admin2, role) {

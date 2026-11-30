@@ -84,6 +84,7 @@ import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publi
 import { publishChartSnapshot } from "@/components/terminal/TradingAlertsEngine";
 import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
 import { ChartTradeOverlay } from "@/components/terminal/chart/ChartTradeOverlay";
 
@@ -2971,7 +2972,10 @@ export function PriceChart({
           }
           return (
             <img
-              src={bg}
+              // P84 — VIP custom uploads persist as `media:{hash}` ids; resolve
+              // them to the public streaming URL (direct https/data URLs pass
+              // through unchanged).
+              src={resolveProfileMediaSrc(bg) || undefined}
               alt=""
               aria-hidden
               draggable={false}
@@ -3032,6 +3036,10 @@ export function PriceChart({
           onContextMenu={(clientX, clientY, hitId) => {
             const conv = converterRef.current;
             const el = mainHostRef.current;
+            // P84 — TradingView behaviour: a right-click ALWAYS disarms the
+            // active drawing tool back to the cursor (the context menu opens
+            // as usual — the two are not exclusive).
+            setActiveTool((cur) => (cur === "cursor" ? cur : "cursor"));
             if (!conv || !el) return;
             const rect = el.getBoundingClientRect();
             const time = conv.time(clientX - rect.left);

@@ -26,7 +26,7 @@ import {
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
 } from "../../../shared/wallet";
 import { createCheckout, pay402Configured } from "./pay402";
-import { makePaymentReference, type NormalizedWebhookEvent } from "./pay402-core";
+import { makePaymentReference, type NormalizedWebhookEvent, type ProviderFeeFacts } from "./pay402-core";
 
 const APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 
@@ -199,6 +199,9 @@ export async function createPropCheckout(uid: string, body: any) {
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
+  // P84 §1 — record what the provider actually agreed to (fee_payer echo);
+  // percentages/amounts come only from the settled webhook's reporting block.
+  if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
 
   const orderRef = rtdb().ref(`orders/${uid}`).push();
   const order = {
@@ -256,14 +259,67 @@ export async function createDepositCheckout(uid: string, body: any) {
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
+  if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
   return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
 }
 
+/** P84 §5 — the user's payments (status view); pending rows carry the
+ * checkout URL so the wallet page can offer "resume checkout" safely. The
+ * URL is only exposed while the payment is still pending. */
+export async function listUserPayments(uid: string) {
+  const snap = await rtdb().ref(`payments/${uid}`).get();
+  const val = (snap.val() || {}) as Record<string, any>;
+  const rows = Object.entries(val)
+    .map(([id, p]) => ({
+      id,
+      kind: String(p?.kind || ""),
+      label: p?.label ?? null,
+      amountUsd: Math.round((Number(p?.amountUsd) || 0) * 100) / 100,
+      status: String(p?.status || "pending"),
+      reference: String(p?.reference || ""),
+      checkoutUrl: p?.status === "pending" ? String(p?.checkoutUrl || "") : "",
+      createdAt: Number(p?.createdAt) || 0,
+    }))
+    .filter((r) => r.kind === "deposit" || r.kind === "prop")
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 50);
+  return { ok: true, payments: rows };
+}
+
 /**
- * Settle a VERIFIED 402pay webhook event. Idempotent by the payment's status;
- * amount mismatches (under/overpaid) are parked as "mismatch" for manual
- * admin review — never auto-credited.
+ * Settle a VERIFIED 402pay webhook event. Idempotent by the payment's status
+ * AND by an exclusive settlement claim (P84 §4 — two concurrent deliveries of
+ * the same event must never both credit / both create an account); amount
+ * mismatches (under/overpaid) are parked as "mismatch" for manual admin
+ * review — never auto-credited.
  */
+
+/** P84 §4 — a claim older than this is a crashed attempt and may be retaken. */
+const STALE_CLAIM_MS = 10 * 60 * 1000;
+
+/** Exclusive settlement claim: exactly one concurrent delivery proceeds. */
+async function claimSettlement(payRef: { child: (k: string) => any }): Promise<boolean> {
+  const claim = await payRef.child("settleClaim").transaction((cur: any) => {
+    const at = Number(cur) || 0;
+    if (at && Date.now() - at < STALE_CLAIM_MS) return undefined; // held by a live attempt
+    return Date.now();
+  });
+  return claim.committed === true;
+}
+
+/** P84 §1 — record the fee facts the PROVIDER reported (never invented). */
+async function recordFeeFacts(db: any, paymentId: string, payRef: { child: (k: string) => any }, f: ProviderFeeFacts): Promise<void> {
+  const facts: Record<string, number> = {};
+  if (f.fee != null) facts.providerFeeUsd = f.fee;
+  if (f.transactionFee != null) facts.providerTransactionFeeUsd = f.transactionFee;
+  if (f.net != null) facts.netSettlementUsd = f.net;
+  if (f.customerFee != null) facts.customerFeeUsd = f.customerFee;
+  for (const [k, v] of Object.entries(facts)) {
+    await payRef.child(k).set(v);
+    await db.ref(`paymentIndex/${paymentId}/${k}`).set(v);
+  }
+}
+
 export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ ok: true; action: string }> {
   const db = rtdb();
   if (!event.reference) return { ok: true, action: "ignored:no-reference" };
@@ -306,6 +362,13 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? undefined, provider: "402pay" });
     return { ok: true, action: "mismatch-parked" };
   }
+
+  // P84 §4 — exactly one concurrent delivery may settle this payment (the
+  // status read above is a snapshot; the claim makes the credit exclusive)
+  const exclusive = await claimSettlement(payRef);
+  if (!exclusive) return { ok: true, action: "already-settled" };
+  // P84 §1 — the settled provider fee/net (reporting block), recorded verbatim
+  await recordFeeFacts(db, refRow.paymentId, payRef, event.feeFacts).catch(() => {});
 
   if (payment.kind === "deposit") {
     // credit atomically, then flip the status (webhook replay = no-op)

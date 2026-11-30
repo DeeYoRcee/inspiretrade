@@ -10,7 +10,7 @@
  *  - global appearance: `it_chart_settings` blob + "it_chart_settings_changed"
  *    broadcast, scale/cursor mode via "it_chart_aux_changed"
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { RotateCcw, X, Lock } from "lucide-react";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
@@ -19,6 +19,7 @@ import { applyChartSettings } from "@/lib/chart-persistence";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { authedFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { getInstrument } from "@shared/terminal";
 import {
@@ -168,6 +169,51 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
     applyChartSettings(authUser?.uid, next);
   };
   const setAux = (detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent("it_chart_aux_changed", { detail }));
+
+  // P84 — VIP custom chart background image (same pipeline as ChartToolbar:
+  // ≤1280px JPEG → content-addressed media store → `media:{hash}` id, which
+  // the server VIP-gates and the chart layer streams publicly).
+  const bgFileRef = useRef<HTMLInputElement | null>(null);
+  const [bgUploading, setBgUploading] = useState(false);
+  const uploadCustomBg = async (file: File) => {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      toast({ title: "Unsupported image", description: "Use a PNG, JPEG or WebP image (≤ 6 MB)." });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: "Image too large", description: "Maximum 6 MB — pick a smaller image." });
+      return;
+    }
+    setBgUploading(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext("2d")?.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", 0.82));
+          } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode failed")); };
+        img.src = url;
+      });
+      const res = await authedFetch<{ ok?: boolean; id?: string; error?: string }>("/api/admin?action=media-upload", { data: dataUrl });
+      if (!res?.ok || !res.id) throw new Error(res?.error || "upload failed");
+      setGlobalCfg({ bgImage: `media:${res.id}` });
+      toast({ title: "Custom background applied" });
+    } catch (e: any) {
+      toast({ title: "Upload failed", description: e?.message || "Try a different image.", variant: "destructive" });
+    } finally {
+      setBgUploading(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[80]">
@@ -346,7 +392,42 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                     </button>
                   );
                 })}
+                {/* P84 — VIP custom image tile: upload → content-addressed media id */}
+                <button
+                  key="custom-upload"
+                  disabled={!isVip}
+                  title={isVip ? "Upload a custom background image" : "VIP only — unlock on the Premium page"}
+                  onClick={() => {
+                    if (!isVip) {
+                      toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                      navigate("/premium");
+                      return;
+                    }
+                    bgFileRef.current?.click();
+                  }}
+                  className={cn(
+                    "relative h-14 overflow-hidden rounded-lg border transition-all",
+                    (global.bgImage ?? "").startsWith("media:") ? "border-primary ring-2 ring-primary/40" : "border-slate-700/60 hover:border-primary/40",
+                    !isVip && "opacity-50",
+                  )}
+                >
+                  <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">
+                    {bgUploading ? "…" : "Custom"}
+                  </span>
+                  <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-[9px] font-semibold text-white">Custom image</span>
+                </button>
               </div>
+              <input
+                ref={bgFileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void uploadCustomBg(f);
+                }}
+              />
               {(global.bgImage ?? "") !== "" && (
                 <label className="mt-2 block text-[10px] text-muted-foreground">
                   <span className="mb-0.5 flex items-center justify-between">

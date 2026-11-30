@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import crypto from "crypto";
 import {
   verifyWebhookSignature, normalizeWebhookEvent, buildCheckoutRequest,
-  parseCheckoutResponse, makePaymentReference, readPay402Config, PAY402_API_BASE,
+  parseCheckoutResponse, parseFeeFacts, makePaymentReference, readPay402Config, PAY402_API_BASE,
 } from "../api/_src/wallet/pay402-core.ts";
 import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd, formatUsdAmount,
@@ -270,6 +270,54 @@ test("checkout request: documented POST /payments shape (string amount, success_
   assert.equal(req.body.success_url, "https://inspiretrade.site/wallet");
   assert.equal(req.body.cancel_url, "https://inspiretrade.site/wallet?payment=cancelled");
   assert.deepEqual(req.body.metadata, { uid: "u1", paymentId: "p1" });
+});
+
+// ---------------------------------------------------------------------------
+// P84 §1 — business-paid fees: fee_payer=business on EVERY checkout, provider
+// fee facts are recorded verbatim (never invented)
+// ---------------------------------------------------------------------------
+
+test("P84 fee_payer: every checkout pins fee_payer=business (customer pays the product price only)", () => {
+  const cfg = { apiKey: "402s_live_k", apiUrl: PAY402_API_BASE, webhookSecret: "whsec_s" };
+  const dep = buildCheckoutRequest(cfg, { amountUsd: 100, reference: "DEP-X", description: "deposit", successUrl: "https://s/w", metadata: {} });
+  const prop = buildCheckoutRequest(cfg, { amountUsd: 100, reference: "PROP-X", description: "prop", successUrl: "https://s/w", metadata: {} });
+  // the customer must be charged exactly the product price — the platform
+  // absorbs the processing fee (documented param, default = account settings)
+  assert.equal(dep.body.fee_payer, "business");
+  assert.equal(prop.body.fee_payer, "business");
+  // the amount sent is EXACTLY the product price — never padded with a fee
+  assert.equal(dep.body.amount, "100.00");
+});
+
+test("P84 fee facts: create-response reporting block parses (nulls when absent)", () => {
+  const full = parseFeeFacts({ fee_payer: "business", customer_fee: "0.00", reporting: { amount: "100.00", fee: "8.59", transaction_fee: "0.30", customer_fee: "0.00", net: "91.11" } });
+  assert.equal(full.feePayer, "business");
+  assert.equal(full.fee, 8.59);
+  assert.equal(full.transactionFee, 0.3);
+  assert.equal(full.customerFee, 0);
+  assert.equal(full.net, 91.11);
+  // pending create: all reporting numbers are "0.00" but still parse
+  const pending = parseFeeFacts({ fee_payer: "business", reporting: { fee: "0.00", net: "0.00" } });
+  assert.equal(pending.fee, 0);
+  assert.equal(pending.net, 0);
+  assert.equal(parseFeeFacts({}).feePayer, null);
+  assert.equal(parseFeeFacts({}).fee, null);
+  assert.equal(parseFeeFacts({ reporting: { fee: "oops" } }).fee, null);
+});
+
+test("P84 webhook: the settled reporting block rides the normalized event", () => {
+  const ev = normalizeWebhookEvent({
+    id: "evt_fee1", type: "payment.succeeded",
+    data: { id: "pmt_fee1", status: "succeeded", amount: "50.00", currency: "USD", reference: "REF-FEE",
+      fee_payer: "business", reporting: { fee: "4.30", transaction_fee: "0.30", customer_fee: "0.00", net: "45.70" } },
+  });
+  assert.equal(ev.status, "paid");
+  assert.equal(ev.feeFacts.feePayer, "business");
+  assert.equal(ev.feeFacts.fee, 4.3);
+  assert.equal(ev.feeFacts.net, 45.7);
+  // a failed/other event without reporting still normalizes safely
+  const plain = normalizeWebhookEvent({ type: "payment.failed", data: { reference: "R" } });
+  assert.equal(plain.feeFacts.fee, null);
 });
 
 test("checkout response parse: documented {data:{url,id}} envelope, rejects non-URL", () => {

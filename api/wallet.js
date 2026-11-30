@@ -2362,6 +2362,7 @@ function normalizeWebhookEvent(body) {
     amountUsd: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
     currency: String(data.currency || "").toUpperCase() || null,
     overpaidUsd: Number.isFinite(overpaidNum) && overpaidNum > 0 ? overpaidNum : null,
+    feeFacts: parseFeeFacts(data),
     eventId: String(b.id || ""),
     raw: body
   };
@@ -2377,12 +2378,32 @@ function buildCheckoutRequest(cfg, args) {
     body: {
       amount,
       currency: "USD",
+      // P84 §1 — the platform absorbs the processing fee: the customer pays
+      // exactly the product price and checkout never adds a surcharge. The
+      // documented default is the account checkout settings — we pin
+      // "business" explicitly so a settings drift can never pass fees on.
+      fee_payer: "business",
       reference: String(args.reference).slice(0, 64),
       description: String(args.description).slice(0, 300),
       success_url: args.successUrl,
       ...args.cancelUrl ? { cancel_url: args.cancelUrl } : {},
       metadata: args.metadata
     }
+  };
+}
+var numOrNull = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+function parseFeeFacts(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const rep = d.reporting && typeof d.reporting === "object" ? d.reporting : {};
+  return {
+    feePayer: typeof d.fee_payer === "string" && d.fee_payer ? d.fee_payer : null,
+    customerFee: numOrNull(d.customer_fee ?? rep.customer_fee),
+    fee: numOrNull(rep.fee),
+    transactionFee: numOrNull(rep.transaction_fee),
+    net: numOrNull(rep.net)
   };
 }
 function parseCheckoutResponse(data) {
@@ -2426,7 +2447,7 @@ async function createCheckout(args) {
   if (!parsed.checkoutUrl) {
     throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
   }
-  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId };
+  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts: parseFeeFacts(data?.data ?? data) };
 }
 
 // api/_src/wallet/orders.ts
@@ -2584,6 +2605,7 @@ async function createPropCheckout(uid, body) {
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
+  if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
   const orderRef = rtdb().ref(`orders/${uid}`).push();
   const order = {
     id: orderRef.key,
@@ -2649,7 +2671,43 @@ async function createDepositCheckout(uid, body) {
   });
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
+  if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
   return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
+}
+async function listUserPayments(uid) {
+  const snap = await rtdb().ref(`payments/${uid}`).get();
+  const val = snap.val() || {};
+  const rows = Object.entries(val).map(([id, p]) => ({
+    id,
+    kind: String(p?.kind || ""),
+    label: p?.label ?? null,
+    amountUsd: Math.round((Number(p?.amountUsd) || 0) * 100) / 100,
+    status: String(p?.status || "pending"),
+    reference: String(p?.reference || ""),
+    checkoutUrl: p?.status === "pending" ? String(p?.checkoutUrl || "") : "",
+    createdAt: Number(p?.createdAt) || 0
+  })).filter((r) => r.kind === "deposit" || r.kind === "prop").sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  return { ok: true, payments: rows };
+}
+var STALE_CLAIM_MS = 10 * 60 * 1e3;
+async function claimSettlement(payRef) {
+  const claim = await payRef.child("settleClaim").transaction((cur) => {
+    const at = Number(cur) || 0;
+    if (at && Date.now() - at < STALE_CLAIM_MS) return void 0;
+    return Date.now();
+  });
+  return claim.committed === true;
+}
+async function recordFeeFacts(db2, paymentId, payRef, f) {
+  const facts = {};
+  if (f.fee != null) facts.providerFeeUsd = f.fee;
+  if (f.transactionFee != null) facts.providerTransactionFeeUsd = f.transactionFee;
+  if (f.net != null) facts.netSettlementUsd = f.net;
+  if (f.customerFee != null) facts.customerFeeUsd = f.customerFee;
+  for (const [k, v] of Object.entries(facts)) {
+    await payRef.child(k).set(v);
+    await db2.ref(`paymentIndex/${paymentId}/${k}`).set(v);
+  }
 }
 async function settle402Event(event) {
   const db2 = rtdb();
@@ -2690,6 +2748,10 @@ async function settle402Event(event) {
     await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? void 0, provider: "402pay" });
     return { ok: true, action: "mismatch-parked" };
   }
+  const exclusive = await claimSettlement(payRef);
+  if (!exclusive) return { ok: true, action: "already-settled" };
+  await recordFeeFacts(db2, refRow.paymentId, payRef, event.feeFacts).catch(() => {
+  });
   if (payment.kind === "deposit") {
     await db2.ref(`economy/${payment.uid}/coins`).transaction((cur) => Math.round(((Number(cur) || 0) + Number(payment.amountUsd)) * 100) / 100);
     await payRef.child("status").set("paid");
@@ -2825,6 +2887,8 @@ async function handler(req, res) {
         return await guardUser(req, res, createPropOrderWallet);
       case "order-checkout":
         return await guardUser(req, res, createPropCheckout);
+      case "pay-status":
+        return await guardUser(req, res, listUserPayments);
       default:
         return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
     }

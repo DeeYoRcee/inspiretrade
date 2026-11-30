@@ -8,7 +8,8 @@
  */
 import { HttpError } from "../lib/firebase";
 import {
-  readPay402Config, buildCheckoutRequest, parseCheckoutResponse,
+  readPay402Config, buildCheckoutRequest, parseCheckoutResponse, parseFeeFacts,
+  type ProviderFeeFacts,
 } from "./pay402-core";
 
 export function pay402Configured(): boolean {
@@ -17,10 +18,12 @@ export function pay402Configured(): boolean {
 
 /**
  * Create a 402pay payment for `amountUsd` with our unique `reference`.
- * Returns { checkoutUrl, providerPaymentId } — the CLIENT is never trusted:
- * settlement happens exclusively through the verified webhook. 402pay's own
- * reference idempotency additionally guarantees a retried create never makes
- * a second live payment for the same reference.
+ * Returns { checkoutUrl, providerPaymentId, feeFacts } — the CLIENT is never
+ * trusted: settlement happens exclusively through the verified webhook.
+ * 402pay's own reference idempotency additionally guarantees a retried create
+ * never makes a second live payment for the same reference. feeFacts carries
+ * what the provider REPORTED (fee_payer echo, fee rates) — recorded verbatim,
+ * never invented locally.
  */
 export async function createCheckout(args: {
   amountUsd: number;
@@ -29,7 +32,7 @@ export async function createCheckout(args: {
   successUrl: string;
   cancelUrl?: string;
   metadata: Record<string, string>;
-}): Promise<{ checkoutUrl: string; providerPaymentId: string | null }> {
+}): Promise<{ checkoutUrl: string; providerPaymentId: string | null; feeFacts: ProviderFeeFacts }> {
   const cfg = readPay402Config();
   if (!cfg) throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet — use the manual request or the wallet balance");
   const req = buildCheckoutRequest(cfg, args);
@@ -52,5 +55,5 @@ export async function createCheckout(args: {
   if (!parsed.checkoutUrl) {
     throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
   }
-  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId };
+  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts: parseFeeFacts(data?.data ?? data) };
 }

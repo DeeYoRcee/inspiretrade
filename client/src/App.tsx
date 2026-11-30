@@ -243,7 +243,7 @@ function AppLayout({ children }: { children: ReactNode }) {
   }, []);
   if (user && user.emailVerified === false) return <VerifyEmailScreen />;
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
+    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
       <ThemeBackdrop />
       <Navbar />
       {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
@@ -284,9 +284,29 @@ function DashboardPage() {
 function PremiumRoute() {
   const { user, loading } = useAuth();
   const [, navigate] = useLocation();
+  // P84 — the shell class rides this route too (AppLayout's effect unmounted
+  // with the previous route; without it the shell CSS is inert here).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("it-app-shell");
+    return () => root.classList.remove("it-app-shell");
+  }, []);
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
-  return <div className="min-h-screen flex flex-col"><Navbar /><PremiumPage onClose={() => navigate("/")} /></div>;
+  // P84 — the premium page rides the mobile app shell too: the P83 tab bar
+  // vanished on this route (it only mounts inside AppLayout), which stranded
+  // every non-VIP the background pickers route here.
+  return (
+    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
+      <Navbar />
+      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+        <PremiumPage onClose={() => navigate("/")} />
+        <div className="md:hidden mt-auto"><AppFooter /></div>
+      </main>
+      <div className="hidden md:block"><AppFooter /></div>
+      <MobileTabBar />
+    </div>
+  );
 }
 
 function NullRoute() {
@@ -304,20 +324,35 @@ function CalendarKeepAlive() {
     if (match) setMounted(true);
   }, [match]);
 
+  // P84 — the /news route also rides the mobile app shell (the P83 tab bar
+  // used to vanish here, stranding the user with only the top header).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("it-app-shell", match);
+    return () => root.classList.remove("it-app-shell");
+  }, [match]);
+
   if (loading) return match ? <LoadingScreen /> : null;
   if (!user) return match ? <AuthPage /> : null;
   if (!mounted) return null;
 
+  if (!match) {
+    // display:none keeps the widget iframe alive while other pages are open
+    return (
+      <div className="contents">
+        <div className="hidden"><NewsPage /></div>
+      </div>
+    );
+  }
   return (
-    <div className={match ? "min-h-screen flex flex-col" : "contents"}>
-      {match && <Navbar />}
-      <main className="flex-1">
-        {/* display:none keeps the widget iframe alive while other pages are open */}
-        <div className={match ? "" : "hidden"}>
-          <NewsPage />
-        </div>
+    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
+      <Navbar />
+      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+        <NewsPage />
+        <div className="md:hidden mt-auto"><AppFooter /></div>
       </main>
-      {match && <AppFooter />}
+      <div className="hidden md:block"><AppFooter /></div>
+      <MobileTabBar />
     </div>
   );
 }

@@ -79,14 +79,66 @@ interface DepositPayment {
   id: string;
   amountUsd?: number;
   kind?: string;
+  label?: string;
   status?: string;
   reference?: string;
+  /** P84 §5 — present while pending; the wallet page offers "Resume checkout" */
+  checkoutUrl?: string;
   createdAt?: number;
 }
 
 export default function WalletPage() {
   const { t } = useLanguage();
   const { toast } = useToast();
+  // P84 §5 — return-from-402pay handling: the provider redirects to
+  // /wallet?payment=success&ref=… (or ?payment=cancelled). The redirect itself
+  // NEVER credits anything — settlement happens exclusively through the
+  // verified webhook; this effect only tells the user what is happening,
+  // polls the authed pay-status endpoint until the reference settles (the
+  // webhook usually lands within seconds) and cleans the URL.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const outcome = url.searchParams.get("payment");
+    if (!outcome) return;
+    const refId = url.searchParams.get("ref") || "";
+    url.searchParams.delete("payment");
+    url.searchParams.delete("ref");
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    toast({
+      title: outcome === "success" ? t("statusPending") : t("statusCanceled"),
+      description: outcome === "success" ? t("checkoutConfirmedNote") : t("checkoutCancelledNote"),
+      variant: outcome === "success" ? "default" : "destructive",
+    });
+    if (outcome !== "success" || !refId) return;
+    let tries = 0;
+    let cancelled = false;
+    const poll = async () => {
+      while (!cancelled && tries < 15) {
+        tries += 1;
+        await new Promise((r) => setTimeout(r, 4000));
+        try {
+          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[] }>("/api/wallet?action=pay-status", {});
+          const row = res?.payments?.find((p) => p.reference === refId);
+          if (row && row.status !== "pending") {
+            if (!cancelled) {
+              setPayments((cur) => {
+                const idx = cur.findIndex((p) => p.reference === refId);
+                if (idx < 0) return cur;
+                const next = [...cur];
+                next[idx] = { ...next[idx], status: row.status };
+                return next;
+              });
+              setOrders((cur) => cur.map((o) => (o.status === "pending" ? { ...o, status: row.status === "paid" ? "paid" : o.status } : o)));
+            }
+            return; // settled — stop polling
+          }
+        } catch { /* keep polling — the endpoint may hiccup */ }
+      }
+    };
+    void poll();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Navbar "Referral" deep-link (/wallet#referral) — wouter's location does
   // not carry the hash, so watch window.location.hash directly (mount + change)
   useEffect(() => {
@@ -499,14 +551,27 @@ export default function WalletPage() {
           {payments.map((p) => (
             <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
               <div>
-                <p className="text-sm font-bold">{p.kind === "prop" ? t("purchaseHistoryTitle") : t("depositTitle")}</p>
+                <p className="text-sm font-bold">{p.label || (p.kind === "prop" ? t("purchaseHistoryTitle") : t("depositTitle"))}</p>
                 <p className="text-[11px] text-muted-foreground">
                   {formatUsdAmount(Number(p.amountUsd) || 0)} · 402pay · {p.reference?.slice(0, 18)} · {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : ""}
                 </p>
               </div>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[p.status || "pending"])}>
-                {t(`status${String(p.status || "pending").charAt(0).toUpperCase()}${String(p.status || "pending").slice(1)}`) || String(p.status)}
-              </Badge>
+              <div className="flex items-center gap-2">
+                {p.status === "pending" && p.checkoutUrl && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 rounded-full text-[10px] font-bold uppercase"
+                    onClick={() => { window.location.href = p.checkoutUrl as string; }}
+                  >
+                    <CreditCard className="me-1 h-3 w-3" />
+                    {t("resumeCheckout")}
+                  </Button>
+                )}
+                <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[p.status || "pending"])}>
+                  {t(`status${String(p.status || "pending").charAt(0).toUpperCase()}${String(p.status || "pending").slice(1)}`) || String(p.status)}
+                </Badge>
+              </div>
             </div>
           ))}
         </CardContent>

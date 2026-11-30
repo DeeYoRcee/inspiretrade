@@ -167,14 +167,10 @@ export function useSavePublicProfile() {
         },
       };
 
-      // clear a PREVIOUS published snapshot only when it is the caller's own
-      // real record — a { redirect } stub stays put so old URLs keep working
-      if (previousUsernameKey && previousUsernameKey !== saveKey) {
-        const prevVal = (await get(ref(db, `publicProfiles/${previousUsernameKey}`))).val() as any;
-        if (prevVal && typeof prevVal === "object" && prevVal.uid === user.uid) {
-          updates[`publicProfiles/${previousUsernameKey}`] = null;
-        }
-      }
+      // P84 — a PREVIOUS own snapshot is intentionally KEPT when the handle
+      // changes: every held username keeps its own public profile (owner's
+      // requirement — publishing under a new handle must never un-publish the
+      // old URL). The disable branch below still clears the LIVE snapshot.
 
       if (settings.enabled) {
         // carry the look & feel into the public snapshot: custom avatar

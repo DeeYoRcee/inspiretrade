@@ -574,7 +574,10 @@ export async function reviewReward(admin: AuthedUser, role: AdminRole, body: any
 // (server-written) lists every deposit and prop order with its status.
 // ---------------------------------------------------------------------------
 
-/** GET ?action=payment-orders — deposits + prop purchases, newest first. */
+/** GET ?action=payment-orders — deposits + prop purchases, newest first.
+ *  P84 §6 — prop rows carry the full purchased configuration (rules, leverage,
+ *  burn/keep) joined from payments/{uid}/{id} so the admin can see exactly
+ *  which account was bought, plus the provider-reported fee/net facts. */
 export async function listPaymentOrders(admin: AuthedUser, role: AdminRole, body: any) {
   assertRole(role, "users.read");
   const snap = await rtdb().ref("paymentIndex").limitToLast(200).once("value").catch(() => null);
@@ -583,6 +586,17 @@ export async function listPaymentOrders(admin: AuthedUser, role: AdminRole, body
   const rows = Object.entries(val)
     .map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null }))
     .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0));
+  // join the challenge configuration for the newest 50 prop rows (bounded —
+  // never a whole-node fan-out)
+  const propRows = rows.filter((r: any) => r.kind === "prop" && r.uid).slice(0, 50);
+  await Promise.all(propRows.map(async (r: any) => {
+    try {
+      const ch = (await rtdb().ref(`payments/${r.uid}/${r.id}/challenge`).get()).val();
+      if (ch) r.challenge = ch;
+      const feePayer = (await rtdb().ref(`payments/${r.uid}/${r.id}/feePayer`).get()).val();
+      if (feePayer) r.feePayer = feePayer;
+    } catch { /* join is best-effort */ }
+  }));
   return { ok: true, payments: rows };
 }
 

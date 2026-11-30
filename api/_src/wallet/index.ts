@@ -18,10 +18,12 @@
  *                   (pay402-core), idempotent settlement (deposits credit the
  *                   balance, prop orders create the challenge account).
  *                   Never trusts a browser success redirect.
+ * pay-status      — P84 §5 the authed user's payment rows (pending rows carry
+ *                   checkoutUrl so the wallet page can resume a checkout).
  */
 import withdraw from "./withdraw";
 import deposit from "./deposit";
-import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event } from "./orders";
+import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments } from "./orders";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent } from "./pay402-core";
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
@@ -127,6 +129,8 @@ export default async function handler(req: any, res: any) {
         return await guardUser(req, res, createPropOrderWallet);
       case "order-checkout":
         return await guardUser(req, res, createPropCheckout);
+      case "pay-status":
+        return await guardUser(req, res, listUserPayments);
       default:
         return res
           .status(400)
