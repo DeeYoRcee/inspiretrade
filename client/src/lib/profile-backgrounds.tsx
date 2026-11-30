@@ -23,14 +23,12 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   // static JPG it always was, knight as its animated castle loop), and the
   // two newest P81 gradient picks (vortex, quantum) retire. Profiles carrying
   // a retired id fall through to the plain look.
-  // P84 — knight now plays the crossed-swords knight art (sword.mp4: steel
-  // blades, armor-gold guards, traveling blade-shine, torch glow, drifting
-  // fog, rising sparks) — the "proper knight animation" the owner asked to
-  // bring back (the castle loop had no knight figure at all). void, obsidian
-  // and pulse retire per the owner; profiles carrying those ids fall through
-  // to the plain look.
-  { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #04060f, #0d1b3e 55%, #14264f)" },
-  { id: "knight", name: "Knight", src: "/videos/sword.mp4", tint: "linear-gradient(140deg, #0c0a09, #1c140c 55%, #2a1c10)" },
+  // P84.1 — the owner meant the ORIGINAL knight artwork: the armored knight
+  // in the flower field (knight.jpg) with its animated petals overlay — the
+  // exact P66 entry. The crossed-swords loop (sword.mp4) stays with the
+  // Knight THEME backdrop only. void, obsidian and pulse remain retired.
+  { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #04060f, #0d1b3e 55%, #14264f)", fx: "bg-fx-storm" },
+  { id: "knight", name: "Knight", src: "/backgrounds/knight.jpg", tint: "linear-gradient(140deg, #120a06, #3a2313 55%, #6b3d1a)", fx: "bg-fx-petals" },
   { id: "nebula", name: "Nebula", src: "/videos/nebula.mp4", tint: "linear-gradient(140deg, #0c0316, #5b1785 55%, #9b2fa8)" },
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },

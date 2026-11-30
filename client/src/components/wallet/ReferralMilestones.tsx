@@ -23,6 +23,7 @@ const CHIP_TONES = {
   sky: "bg-sky-500/10 text-sky-400",
   amber: "bg-amber-500/10 text-amber-400",
   yellow: "bg-yellow-500/10 text-yellow-500",
+  violet: "bg-violet-500/10 text-violet-400",
 } as const;
 
 /** P80 R7 — a reward chip with a VISIBLE hover/focus tooltip (pure CSS, no
@@ -144,6 +145,15 @@ export function ReferralMilestones() {
                       tip={`${tier.goldCases} Gold Case — rarer rewards, openable on the Rewards page`}
                     />
                   )}
+                  {/* P84.1 — Trading Case bonus chips (25-ref tier and up) */}
+                  {(tier as MilestoneTier & { tradingCases?: number }).tradingCases ? (
+                    <RewardChip
+                      tone="violet"
+                      icon={<Gem className="h-2.5 w-2.5" />}
+                      label={String((tier as MilestoneTier & { tradingCases?: number }).tradingCases)}
+                      tip={`${(tier as MilestoneTier & { tradingCases?: number }).tradingCases} Trading Case — the rarest rewards, openable on the Rewards page`}
+                    />
+                  ) : null}
                   {tier.insp > 0 && (
                     <RewardChip
                       tone="yellow"

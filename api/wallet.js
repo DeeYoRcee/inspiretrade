@@ -2606,6 +2606,7 @@ async function createPropCheckout(uid, body) {
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
   if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
+  await supersedeOlderPending(uid, "prop", paymentId);
   const orderRef = rtdb().ref(`orders/${uid}`).push();
   const order = {
     id: orderRef.key,
@@ -2626,6 +2627,18 @@ async function createPropCheckout(uid, body) {
   };
   await orderRef.set(order);
   return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference };
+}
+var RESUME_FRESH_MS = 60 * 60 * 1e3;
+async function supersedeOlderPending(uid, kind, currentId) {
+  try {
+    const snap = await rtdb().ref(`payments/${uid}`).get();
+    const val = snap.val() || {};
+    for (const [id, p] of Object.entries(val)) {
+      if (id === currentId || p?.kind !== kind || p?.status !== "pending" || p?.supersededBy) continue;
+      await rtdb().ref(`payments/${uid}/${id}/supersededBy`).set(currentId);
+    }
+  } catch {
+  }
 }
 async function createDepositCheckout(uid, body) {
   if (!pay402Configured()) {
@@ -2672,6 +2685,7 @@ async function createDepositCheckout(uid, body) {
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
   if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
+  await supersedeOlderPending(uid, "deposit", paymentId);
   return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
 }
 async function listUserPayments(uid) {
@@ -2684,7 +2698,10 @@ async function listUserPayments(uid) {
     amountUsd: Math.round((Number(p?.amountUsd) || 0) * 100) / 100,
     status: String(p?.status || "pending"),
     reference: String(p?.reference || ""),
-    checkoutUrl: p?.status === "pending" ? String(p?.checkoutUrl || "") : "",
+    // P84.1 — resume ONLY a fresh pending attempt that no newer attempt has
+    // superseded: a stale hosted checkout reopens a dead card session
+    checkoutUrl: p?.status === "pending" && !p?.supersededBy && (Number(p?.createdAt) || 0) > Date.now() - RESUME_FRESH_MS ? String(p?.checkoutUrl || "") : "",
+    superseded: p?.supersededBy ? true : void 0,
     createdAt: Number(p?.createdAt) || 0
   })).filter((r) => r.kind === "deposit" || r.kind === "prop").sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
   return { ok: true, payments: rows };

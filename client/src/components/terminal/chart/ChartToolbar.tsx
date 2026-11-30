@@ -273,14 +273,12 @@ export function ChartToolbar({
                 Background {!bgIsVip && <Lock className="h-3 w-3" />}
               </p>
               {[
-                { id: "", label: "None", fx: "" },
-                // P83 — five animated CSS backgrounds (always fit the chart
-                // area, no video decode); the two P78 picks are retired
-                { id: "fx:goldrain", label: "Gold Rain ✦", fx: "it-bgfx-goldrain" },
-                { id: "fx:solar", label: "Solar Wind ✦", fx: "it-bgfx-solar" },
-                { id: "fx:ocean", label: "Deep Ocean ✦", fx: "it-bgfx-ocean" },
-                { id: "fx:ember", label: "Ember Drift ✦", fx: "it-bgfx-ember" },
-                { id: "fx:violet", label: "Violet Storm ✦", fx: "it-bgfx-violet" },
+                { id: "", label: "None", video: "" },
+                // P84.1 — seamless VIDEO loops (owner: "videolroq bo'lsin");
+                // the P83 CSS-art sets are retired, legacy ids remap onto these
+                { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
+                { id: "video:knight", label: "Knight ✦", video: "/videos/sword.mp4" },
+                { id: "video:aurora", label: "Aurora ✦", video: "/videos/aurora.mp4" },
               ].map((o) => {
                 const active = readBgImage() === o.id;
                 return (
@@ -300,10 +298,10 @@ export function ChartToolbar({
                       active ? "bg-slate-800 text-primary" : "text-slate-300",
                     )}
                   >
-                    {o.fx
+                    {o.video
                       ? (
                         <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
-                          <span className={cn("it-bgfx", o.fx)} />
+                          <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}

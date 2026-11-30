@@ -33,6 +33,9 @@ test("P32 · daily cycle math unchanged (inspire/gold rhythm intact)", () => {
 test("P32 · referral milestone tiers match the product spec exactly", () => {
   assert.deepEqual(REFERRAL_MILESTONES.map((t) => t.invited), [3, 10, 25, 50, 100]);
   assert.deepEqual(REFERRAL_MILESTONES.map((t) => t.cases), [1, 3, 5, 7, 10]);
-  assert.deepEqual(REFERRAL_MILESTONES.map((t) => t.goldCases), [0, 0, 1, 3, 5]);
+  // P84.1 (owner) — 10 referrals now also grant 1 Gold Case; 25+ grant
+  // Trading Cases (1 / 1 / 2) on top of the previous rewards
+  assert.deepEqual(REFERRAL_MILESTONES.map((t) => t.goldCases), [0, 1, 1, 3, 5]);
+  assert.deepEqual(REFERRAL_MILESTONES.map((t) => t.tradingCases || 0), [0, 0, 1, 1, 2]);
   assert.deepEqual(REFERRAL_MILESTONES.map((t) => t.insp), [0, 0, 0, 5, 10]);
 });

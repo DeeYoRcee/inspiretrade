@@ -392,7 +392,7 @@ function cleanName(id: DrawingType): string {
   const activeGroup = activeTool !== "cursor" ? groupOf(activeTool)?.id ?? null : null;
 
   return (
-    <div ref={railRef} className="relative flex w-12 shrink-0 flex-col items-center gap-0.5 border-r border-slate-800 bg-[#0b1220] py-1">
+    <div ref={railRef} className="relative flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-slate-800 bg-[#0b1220] py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {/* P76 mobile compact strip: pencil · magnet · delete — tap the pencil
           to expand the full tool rail (see the compact state above) */}
       {compact && !showAll && (

@@ -66,6 +66,9 @@ export default function LevelsPage() {
 
   const statusFor = (rewardId: string, rewardLevel: number): RewardStatus => {
     const st = claims[rewardId]?.status;
+    // P84.1 — the level-20 reward is AUTO-GRANTED on claim: "granted" renders
+    // through the delivered meta (account already in the prop list)
+    if (st === "granted") return "delivered";
     if (st) return st as RewardStatus;
     return level >= rewardLevel ? "eligible" : "locked";
   };

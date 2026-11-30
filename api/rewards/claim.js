@@ -114,6 +114,10 @@ async function logLedger(entry) {
     console.error("[api] ledger write failed", e);
   }
 }
+function firestore() {
+  ensureApp();
+  return admin.firestore();
+}
 var admin, HttpError, app;
 var init_firebase = __esm({
   "api/_src/lib/firebase.ts"() {
@@ -214,6 +218,308 @@ function isVipActive(p) {
   return until === 0 || until > Date.now();
 }
 
+// api/_src/trading/store.ts
+init_firebase();
+
+// api/_src/lib/platform.ts
+init_firebase();
+
+// shared/roles.ts
+var PLATFORM_SETTINGS_DEFAULTS = {
+  maintenanceMode: false,
+  registrationOpen: true,
+  symbolsMode: "all",
+  customSymbols: [],
+  defaultAccountBalance: 1e4,
+  defaultChallenge: {
+    profitTargetPct: 10,
+    dailyLossLimitPct: 5,
+    maxDrawdownPct: 10,
+    minTradingDays: 3,
+    maxTradingDays: 30,
+    maxOpenPositions: 10
+  },
+  allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
+  defaultLeverage: 100,
+  maxLotPerOrder: null,
+  commissionPerLotUsd: 0,
+  spreadMultiplier: 1,
+  updatedAt: null,
+  updatedBy: null
+};
+var num = (v, lo, hi, fallback) => {
+  const n = Number(v);
+  if (v == null || v === "" || !Number.isFinite(n)) return fallback;
+  return Math.min(hi, Math.max(lo, n));
+};
+var optNum = (v, lo, hi) => {
+  const n = Number(v);
+  if (v == null || v === "" || !Number.isFinite(n)) return null;
+  return Math.min(hi, Math.max(lo, n));
+};
+var KNOWN_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+function sanitizePlatformSettings(raw, current) {
+  const base = current || PLATFORM_SETTINGS_DEFAULTS;
+  const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
+  const custom = Array.isArray(raw?.customSymbols) ? Array.from(new Set(raw.customSymbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean))).slice(0, 60) : base.customSymbols;
+  const dc = raw?.defaultChallenge || {};
+  return {
+    maintenanceMode: raw?.maintenanceMode === void 0 ? base.maintenanceMode : !!raw.maintenanceMode,
+    registrationOpen: raw?.registrationOpen === void 0 ? base.registrationOpen : !!raw.registrationOpen,
+    symbolsMode: raw?.symbolsMode === "custom" ? "custom" : raw?.symbolsMode === "all" ? "all" : base.symbolsMode,
+    customSymbols: custom,
+    defaultAccountBalance: num(raw?.defaultAccountBalance, 5e3, 1e6, base.defaultAccountBalance),
+    defaultChallenge: {
+      profitTargetPct: dc.profitTargetPct === void 0 ? base.defaultChallenge.profitTargetPct : optNum(dc.profitTargetPct, 0.5, 100),
+      dailyLossLimitPct: dc.dailyLossLimitPct === void 0 ? base.defaultChallenge.dailyLossLimitPct : optNum(dc.dailyLossLimitPct, 0.5, 50),
+      maxDrawdownPct: dc.maxDrawdownPct === void 0 ? base.defaultChallenge.maxDrawdownPct : optNum(dc.maxDrawdownPct, 0.5, 50),
+      minTradingDays: num(dc.minTradingDays, 0, 60, base.defaultChallenge.minTradingDays),
+      maxTradingDays: dc.maxTradingDays === void 0 ? base.defaultChallenge.maxTradingDays : optNum(dc.maxTradingDays, 0, 365),
+      maxOpenPositions: dc.maxOpenPositions === void 0 ? base.defaultChallenge.maxOpenPositions : optNum(dc.maxOpenPositions, 1, 30)
+    },
+    allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
+    defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
+    maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
+    spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
+    updatedAt: Date.now(),
+    updatedBy: null
+  };
+}
+
+// api/_src/lib/platform.ts
+var cache = null;
+var CACHE_MS = 6e4;
+async function getPlatformSettings(force = false) {
+  if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.settings;
+  let settings = PLATFORM_SETTINGS_DEFAULTS;
+  try {
+    const snap = await firestore().collection("platformSettings").doc("global").get();
+    if (snap.exists) {
+      const raw = snap.data() || {};
+      settings = sanitizePlatformSettings({ ...PLATFORM_SETTINGS_DEFAULTS, ...raw });
+    }
+  } catch (e) {
+    console.error("[api] platform settings read failed \u2014 using defaults", e);
+  }
+  cache = { at: Date.now(), settings };
+  return settings;
+}
+
+// shared/terminal.ts
+var INSTRUMENTS = [
+  // ---- Metals — SPOT prices only. Yahoo has no spot gold/silver symbol
+  // (XAUUSD=X 404s), so history comes from stooq's spot CSV (primary) with
+  // Yahoo's COMEX contract as a LAST-RESORT fallback that the badge labels
+  // explicitly as futures. The live tail is gold-api's keyless spot feed.
+  // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
+  // deliberately NOT used — they are different financial instruments.
+  { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+  // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
+  // the chart paints BID to match Dukascopy's BID-side history, execution
+  // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
+  // spot market but delayed by Yahoo's distribution — they supply history
+  // and the execution fallback for pairs TrueFX does not carry (NZDUSD).
+  { symbol: "EURUSD", name: "Euro / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "EURUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.5, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+  { symbol: "GBPUSD", name: "British Pound / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "GBPUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2.2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+  { symbol: "USDJPY", name: "U.S. Dollar / Japanese Yen", assetClass: "forex", digits: 3, pipSize: 0.01, contractSize: 1e5, quote: "JPY", feed: "quotes", yahoo: "USDJPY=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [80, 250], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+  { symbol: "AUDUSD", name: "Australian Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "AUDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.3], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+  { symbol: "NZDUSD", name: "New Zealand Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "NZDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.2], feedLabel: "Yahoo FX spot (delayed)" },
+  { symbol: "USDCAD", name: "U.S. Dollar / Canadian Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CAD", feed: "quotes", yahoo: "USDCAD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+  { symbol: "USDCHF", name: "U.S. Dollar / Swiss Franc", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CHF", feed: "quotes", yahoo: "USDCHF=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.6, 1.6], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+  // ---- Crypto — Binance is the industry-standard price venue. Binance
+  // quotes USDT pairs (BTC/USDT), the badge discloses that basis (USDT ≈ USD).
+  { symbol: "BTCUSD", name: "Bitcoin / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "BTCUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5e3, 5e5], feedLabel: "Binance \xB7 BTC/USDT (USDT \u2248 USD)" },
+  { symbol: "ETHUSD", name: "Ethereum / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "ETHUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [100, 2e4], feedLabel: "Binance \xB7 ETH/USDT (USDT \u2248 USD)" },
+  { symbol: "SOLUSD", name: "Solana / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "SOLUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5, 2e3], feedLabel: "Binance \xB7 SOL/USDT (USDT \u2248 USD)" },
+  { symbol: "XRPUSD", name: "XRP / U.S. Dollar", assetClass: "crypto", digits: 4, pipSize: 1e-4, contractSize: 1, quote: "USD", feed: "binance", binance: "XRPUSDT", underlier: "spot", session: "24/7", tickSize: 1e-4, priceBand: [0.05, 20], feedLabel: "Binance \xB7 XRP/USDT (USDT \u2248 USD)" },
+  // ---- Indices — CFD reference levels tracked from the underlying index.
+  { symbol: "NAS100", name: "US Tech 100 (NDX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^NDX", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [3e3, 4e4], feedLabel: "Yahoo index (delayed)" },
+  { symbol: "US30", name: "Wall Street 30 (DJI)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^DJI", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 1, priceBand: [1e4, 8e4], feedLabel: "Yahoo index (delayed)" },
+  { symbol: "SPX500", name: "US 500 (S&P 500)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^GSPC", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [1500, 15e3], feedLabel: "Yahoo index (delayed)" },
+  { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
+  { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
+];
+function getInstrument(symbol) {
+  return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
+}
+var SPOT_PRICE_BANDS = {
+  XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
+  XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
+};
+
+// shared/sessions.ts
+var SESSIONS = [
+  { id: "sydney", city: "Sydney", tz: "Australia/Sydney", flag: "\u{1F1E6}\u{1F1FA}", openMin: 7 * 60, closeMin: 16 * 60 },
+  { id: "tokyo", city: "Tokyo", tz: "Asia/Tokyo", flag: "\u{1F1EF}\u{1F1F5}", openMin: 9 * 60, closeMin: 18 * 60 },
+  { id: "london", city: "London", tz: "Europe/London", flag: "\u{1F1EC}\u{1F1E7}", openMin: 8 * 60, closeMin: 17 * 60 },
+  { id: "newyork", city: "New York", tz: "America/New_York", flag: "\u{1F1FA}\u{1F1F8}", openMin: 8 * 60, closeMin: 17 * 60 }
+];
+
+// shared/market-hours.ts
+var FX_OPEN_MIN = 17 * 60;
+var FX_CLOSE_MIN = 17 * 60;
+var METAL_OPEN_MIN = 18 * 60;
+var METAL_BREAK_FROM = 17 * 60;
+var METAL_BREAK_TO = 18 * 60;
+var INDEX_SESSIONS = {
+  NAS100: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+  US30: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+  SPX500: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+  GER40: { tz: "Europe/Berlin", fromMin: 9 * 60, toMin: 17 * 60 + 30 },
+  UK100: { tz: "Europe/London", fromMin: 8 * 60, toMin: 16 * 60 + 30 }
+};
+
+// shared/trading-engine.ts
+var DEFAULT_LEVERAGE = 100;
+function convQuoteToUsd(quoteCcy, prices) {
+  if (!quoteCcy || quoteCcy === "USD") return 1;
+  const px = (sym) => prices[sym] || 0;
+  switch (quoteCcy) {
+    case "JPY":
+      return px("USDJPY") ? 1 / px("USDJPY") : 0;
+    case "CHF":
+      return px("USDCHF") ? 1 / px("USDCHF") : 0;
+    case "CAD":
+      return px("USDCAD") ? 1 / px("USDCAD") : 0;
+    case "EUR":
+      return px("EURUSD");
+    case "GBP":
+      return px("GBPUSD");
+    default:
+      return 0;
+  }
+}
+function positionPnlUsd(spec, side, lots, entry, exit, prices) {
+  const diff = side === "buy" ? exit - entry : entry - exit;
+  const conv = convQuoteToUsd(spec.quote, prices);
+  const v = diff * lots * spec.contractSize * conv;
+  return Math.round(v * 100) / 100;
+}
+function marginUsdFor(spec, lots, price, prices, leverage = DEFAULT_LEVERAGE) {
+  const size = lots * spec.contractSize;
+  const notionalUsd = spec.assetClass === "forex" && spec.symbol.startsWith("USD") ? size : size * price * convQuoteToUsd(spec.quote, prices);
+  const v = notionalUsd / Math.max(1, leverage);
+  return Math.round(v * 100) / 100;
+}
+function exitPriceFor(side, q) {
+  return side === "buy" ? q.bid : q.ask;
+}
+function floatingPnlUsd(pos, q, prices) {
+  const spec = getInstrument(pos.symbol);
+  if (!spec) return 0;
+  return positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exitPriceFor(pos.side, q), prices);
+}
+function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_LEVERAGE) {
+  let floating = 0;
+  let used = 0;
+  let openCount = 0;
+  for (const p of positions) {
+    const q = quotes[p.symbol];
+    const spec = getInstrument(p.symbol);
+    if (!spec) continue;
+    openCount++;
+    used += marginUsdFor(spec, p.lots, q ? q.mid : p.entry, prices, leverage);
+    if (q) floating += floatingPnlUsd(p, q, prices);
+  }
+  const equity = balance + floating;
+  const r2 = (x) => Math.round(x * 100) / 100;
+  return {
+    balance: r2(balance),
+    floatingPnl: r2(floating),
+    equity: r2(equity),
+    usedMargin: r2(used),
+    freeMargin: r2(equity - used),
+    marginLevel: used > 0 ? r2(equity / used * 100) : null,
+    openCount
+  };
+}
+function dayKey(ts = Date.now()) {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+var DEFAULT_PROP_RULES = {
+  dailyLossLimitPct: 5,
+  maxDrawdownPct: 10,
+  profitTargetPct: 10,
+  minTradingDays: 3,
+  maxLotsTotal: 10,
+  maxLotsPerOrder: 5,
+  maxOpenPositions: 10,
+  maxTradingDays: 30
+};
+
+// api/_src/trading/prices.ts
+var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
+
+// api/_src/trading/store.ts
+var MAX_ACCOUNTS = 10;
+var ALLOWED_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+var db = () => firestore();
+var accountsCol = (uid) => db().collection("users").doc(uid).collection("accounts");
+function sanitizeRules(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const pct = (v, lo, hi) => {
+    const n = Number(v);
+    if (v == null || v === "" || !Number.isFinite(n)) return null;
+    return Math.min(hi, Math.max(lo, n));
+  };
+  const rules = {
+    dailyLossLimitPct: pct(raw.dailyLossLimitPct, 1, 50),
+    maxDrawdownPct: pct(raw.maxDrawdownPct, 1, 50),
+    profitTargetPct: pct(raw.profitTargetPct, 1, 100),
+    minTradingDays: Math.min(60, Math.max(0, Math.floor(Number(raw.minTradingDays) || 0))),
+    maxLotsTotal: pct(raw.maxLotsTotal, 0.01, 100),
+    maxLotsPerOrder: pct(raw.maxLotsPerOrder, 0.01, 100),
+    maxOpenPositions: raw.maxOpenPositions == null ? null : Math.min(30, Math.max(1, Math.floor(Number(raw.maxOpenPositions) || 1))),
+    maxTradingDays: pct(raw.maxTradingDays, 0, 365)
+  };
+  const hasAny = rules.dailyLossLimitPct != null || rules.maxDrawdownPct != null || rules.profitTargetPct != null || rules.minTradingDays > 0 || rules.maxLotsTotal != null || rules.maxLotsPerOrder != null || rules.maxOpenPositions != null || rules.maxTradingDays != null;
+  return hasAny ? rules : null;
+}
+async function createAccount(uid, label, startingBalance, opts = {}) {
+  const existing = await accountsCol(uid).get();
+  if (existing.size >= MAX_ACCOUNTS) throw new HttpError(409, "TOO_MANY_ACCOUNTS", `Maximum ${MAX_ACCOUNTS} accounts`);
+  const settings = await getPlatformSettings();
+  const balance = Math.round(Math.min(5e6, Math.max(5e3, Number(startingBalance) || settings.defaultAccountBalance)) * 100) / 100;
+  const rules = sanitizeRules(opts.rules);
+  const leverageRaw = Number(opts.leverage) || settings.defaultLeverage;
+  const allowed = settings.allowedLeverages?.length ? settings.allowedLeverages : ALLOWED_LEVERAGES;
+  const leverage = allowed.includes(leverageRaw) ? leverageRaw : allowed.includes(settings.defaultLeverage) ? settings.defaultLeverage : DEFAULT_LEVERAGE;
+  const today = dayKey();
+  const doc = {
+    label: String(label || (rules ? "CHALLENGE" : "DEMO")).slice(0, 32) || "DEMO",
+    type: rules ? "CHALLENGE" : "DEMO",
+    challengeTypeId: opts.challengeTypeId ?? null,
+    challengeName: String(opts.challengeName || "").slice(0, 60) || null,
+    balance,
+    startingBalance: balance,
+    leverage,
+    status: "active",
+    rules,
+    failedReason: null,
+    adminSuspended: false,
+    // P75 — burn-after-payout purchase option rides the account document
+    burnAfterPayout: !!opts.burnAfterPayout,
+    payoutSettled: false,
+    orderId: opts.orderId ?? null,
+    startedAt: Date.now(),
+    peakEquity: balance,
+    tradingDays: {},
+    stats: { totalTrades: 0, wins: 0, losses: 0 },
+    createdAt: Date.now(),
+    dayStart: { [today]: balance }
+  };
+  const ref = await accountsCol(uid).add(doc);
+  return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
+}
+
+// api/_src/wallet/pay402-core.ts
+import crypto from "crypto";
+function makePaymentReference(prefix) {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+}
+
 // shared/xp.ts
 var MAX_LEVEL = 1e3;
 var STEP_CAP = 5e4;
@@ -310,6 +616,48 @@ function levelTitleById(id) {
 }
 
 // api/_src/rewards/claim.ts
+async function grantLevel20Prop(uid, economy, now) {
+  const db2 = rtdb();
+  try {
+    const level = levelForXp(Number(economy?.xp) || 0);
+    if (level < 20) return;
+    const ecoRef = db2.ref(`economy/${uid}/rewardClaims/prop5000`);
+    const claim = await ecoRef.transaction((cur) => {
+      if (cur && cur.status === "granted") return void 0;
+      return { status: "granted", grantedAt: now, level };
+    });
+    if (!claim.committed) return;
+    const account = await createAccount(uid, "2-Step $5,000", 5e3, {
+      rules: { ...DEFAULT_PROP_RULES },
+      challengeName: "Level-20 Reward \u2014 2-Step $5,000",
+      burnAfterPayout: true,
+      orderId: null
+    });
+    const orderRef = db2.ref(`orders/${uid}`).push();
+    await orderRef.set({
+      id: orderRef.key,
+      uid,
+      kind: "prop",
+      label: "2-Step $5,000",
+      size: 5e3,
+      priceUsd: 20,
+      burnAfterPayout: true,
+      payWith: "reward",
+      status: "paid",
+      accountId: account.id,
+      reference: makePaymentReference("PROP"),
+      createdAt: now,
+      paidAt: now,
+      note: "level-20 reward (auto-granted)"
+    });
+    await logLedger({ type: "reward_prop5000_granted", uid, level, accountId: account.id });
+  } catch (e) {
+    await rtdb().ref(`economy/${uid}/rewardClaims/prop5000`).set(null).catch(() => {
+    });
+    await logLedger({ type: "reward_prop5000_failed", uid, error: String(e?.code || e?.message || "error") }).catch(() => {
+    });
+  }
+}
 function xpBlock(totalXp, gained, levelUp) {
   const level = levelForXp(totalXp);
   const style = levelStyleFor(level);
@@ -325,14 +673,14 @@ function xpBlock(totalXp, gained, levelUp) {
   };
 }
 async function requestPropReward(uid, body, now, res) {
-  const db = rtdb();
+  const db2 = rtdb();
   const rewardId = String(body?.rewardId || "");
   const def = levelRewardById(rewardId);
   if (!def) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
   const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 864e5)));
   const weekId = `w-${[...last7].sort()[0]}`;
   const scopedId = def.kind === "weekly_prop_eligibility" ? `${rewardId}:${weekId}` : rewardId;
-  const ecoRef = db.ref(`economy/${uid}`);
+  const ecoRef = db2.ref(`economy/${uid}`);
   const eco = (await ecoRef.get()).val() || {};
   const level = levelForXp(Number(eco.xp) || 0);
   if (level < def.level) {
@@ -342,7 +690,7 @@ async function requestPropReward(uid, body, now, res) {
   if (existing && existing.status !== "rejected") {
     return res.status(200).json({ ok: true, granted: false, reason: "already", status: existing.status });
   }
-  const requestId = db.ref("rewardRequests").push().key;
+  const requestId = db2.ref("rewardRequests").push().key;
   const result = await ecoRef.transaction((e) => {
     const x = e || {};
     if (x.rewardClaims?.[scopedId] && x.rewardClaims[scopedId].status !== "rejected") return x;
@@ -353,7 +701,7 @@ async function requestPropReward(uid, body, now, res) {
     };
   });
   if (!result.committed) throw new HttpError(409, "REWARD_CONFLICT", "Reward request conflict, retry");
-  await db.ref(`rewardRequests/${requestId}`).set({
+  await db2.ref(`rewardRequests/${requestId}`).set({
     uid,
     rewardId,
     scopedId,
@@ -455,6 +803,7 @@ var claim_default = handle(async (req, res) => {
     const caseType2 = caseTypeForCycleDay(cycleDay2);
     const vipCycleDay2 = isVip ? cycleDayOf(Math.floor(Number(economy2.vipStreak) || 1)) : 0;
     await logLedger({ type: "daily_claim_duplicate", uid: user.uid, day: today, streak: Number(economy2.streak) || 1, vip: isVip });
+    await grantLevel20Prop(user.uid, economy2, Date.now());
     return res.status(200).json({
       ok: true,
       already: true,
@@ -481,6 +830,7 @@ var claim_default = handle(async (req, res) => {
     vipCaseType: isVip ? vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold" : void 0,
     xpGained: __xpGained
   });
+  await grantLevel20Prop(user.uid, economy, Date.now());
   res.status(200).json({
     ok: true,
     economy,

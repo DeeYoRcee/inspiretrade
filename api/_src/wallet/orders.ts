@@ -202,6 +202,8 @@ export async function createPropCheckout(uid: string, body: any) {
   // P84 §1 — record what the provider actually agreed to (fee_payer echo);
   // percentages/amounts come only from the settled webhook's reporting block.
   if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
+  // P84.1 — supersede older pending prop checkouts (stale card sessions)
+  await supersedeOlderPending(uid, "prop", paymentId);
 
   const orderRef = rtdb().ref(`orders/${uid}`).push();
   const order = {
@@ -223,6 +225,26 @@ export async function createPropCheckout(uid: string, body: any) {
   };
   await orderRef.set(order);
   return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference };
+}
+
+/** P84.1 — RESUME_FRESH_MS: a pending payment's hosted checkout stays
+ * resumable for one hour. 402pay's card rail (Meld) hands the customer a
+ * session-scoped card page: once the customer starts ANOTHER attempt (or an
+ * hour passes) the old card link is dead — Meld answers "This link is no
+ * longer supported". Older pending attempts are marked supersededBy (status
+ * stays "pending": a late signed webhook for funds in flight MUST still
+ * settle) and their checkout URL is no longer offered for resume. */
+const RESUME_FRESH_MS = 60 * 60 * 1000;
+
+async function supersedeOlderPending(uid: string, kind: "deposit" | "prop", currentId: string): Promise<void> {
+  try {
+    const snap = await rtdb().ref(`payments/${uid}`).get();
+    const val = (snap.val() || {}) as Record<string, any>;
+    for (const [id, p] of Object.entries(val)) {
+      if (id === currentId || p?.kind !== kind || p?.status !== "pending" || p?.supersededBy) continue;
+      await rtdb().ref(`payments/${uid}/${id}/supersededBy`).set(currentId);
+    }
+  } catch { /* supersede is best-effort housekeeping — never block checkout */ }
 }
 
 /** 402pay deposit checkout — credits the balance ONLY on a verified webhook. */
@@ -260,6 +282,9 @@ export async function createDepositCheckout(uid: string, body: any) {
   await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
   if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
+  // P84.1 — this attempt supersedes older pending deposits: their hosted
+  // checkout (and its card session) must never be resumed again
+  await supersedeOlderPending(uid, "deposit", paymentId);
   return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
 }
 
@@ -277,7 +302,13 @@ export async function listUserPayments(uid: string) {
       amountUsd: Math.round((Number(p?.amountUsd) || 0) * 100) / 100,
       status: String(p?.status || "pending"),
       reference: String(p?.reference || ""),
-      checkoutUrl: p?.status === "pending" ? String(p?.checkoutUrl || "") : "",
+      // P84.1 — resume ONLY a fresh pending attempt that no newer attempt has
+      // superseded: a stale hosted checkout reopens a dead card session
+      checkoutUrl:
+        p?.status === "pending" && !p?.supersededBy && (Number(p?.createdAt) || 0) > Date.now() - RESUME_FRESH_MS
+          ? String(p?.checkoutUrl || "")
+          : "",
+      superseded: p?.supersededBy ? true : undefined,
       createdAt: Number(p?.createdAt) || 0,
     }))
     .filter((r) => r.kind === "deposit" || r.kind === "prop")

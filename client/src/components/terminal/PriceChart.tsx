@@ -184,24 +184,22 @@ function safeColor(v: string | undefined | null, fallback: string): string {
   return fallback;
 }
 
-// P78 — chart background picks: the static "/backgrounds/{skywalker,knight}.jpg"
-// entries are retired. Old persisted ids remap onto the animated CSS
-// replacements so no user sees a broken-image layer; arbitrary URLs still work.
-/** P83 — fx id → CSS art class (single source for the render site). */
-const CHART_BG_FX: Record<string, string> = {
-  "fx:goldrain": "it-bgfx-goldrain",
-  "fx:solar": "it-bgfx-solar",
-  "fx:ocean": "it-bgfx-ocean",
-  "fx:ember": "it-bgfx-ember",
-  "fx:violet": "it-bgfx-violet",
+// P84.1 — chart background picks: the P83 CSS-art sets are retired; the
+// picker now offers VIDEO loops (owner: "videolroq bo'lsin") + the VIP custom
+// image. Legacy ids remap onto the video sets so nobody sees an empty layer.
+/** video id → served loop (all seamless, muted, poster-free) */
+const CHART_BG_VIDEO: Record<string, string> = {
+  "video:rain": "/videos/rain.mp4",
+  "video:knight": "/videos/sword.mp4",
+  "video:aurora": "/videos/aurora.mp4",
 };
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
-  // P83 — the P78 picks are retired; legacy ids land on two of the five new
-  // animated sets (gold rain for skywalker, ember drift for knight)
-  if (id.includes("skywalker")) return "fx:goldrain";
-  if (id.includes("knight")) return "fx:ember";
+  // legacy P78 image picks + P83 CSS-art ids land on the video sets
+  if (id.includes("skywalker") || id.includes("goldrain") || id.includes("solar")) return "video:rain";
+  if (id.includes("knight") || id.includes("ember")) return "video:knight";
+  if (id.includes("ocean") || id.includes("violet") || id.includes("aurora")) return "video:aurora";
   return id;
 }
 
@@ -2959,14 +2957,21 @@ export function PriceChart({
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
           const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
-          if (bg.startsWith("fx:")) {
-            const fx = CHART_BG_FX[bg] || "";
-            if (!fx) return null;
+          // P84.1 — seamless VIDEO loops behind the candles (rain / knight
+          // swords / aurora); muted + playsInline so mobile never blocks
+          const videoSrc = CHART_BG_VIDEO[bg];
+          if (videoSrc) {
             return (
-              <div
+              <video
+                src={videoSrc}
                 aria-hidden
-                className={cn("it-bgfx pointer-events-none z-0 select-none", fx)}
+                autoPlay
+                loop
+                muted
+                playsInline
+                disablePictureInPicture
                 style={{ opacity }}
+                className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none object-cover"
               />
             );
           }

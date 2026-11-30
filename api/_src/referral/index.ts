@@ -129,6 +129,8 @@ export default handle(async (req, res) => {
           coins: (e.coins || 0) + tier.insp,
           cases: (e.cases || 0) + tier.cases,
           goldCases: (e.goldCases || 0) + tier.goldCases,
+          // P84.1 — Trading Case bonus (25-ref tier and up)
+          tradingCases: (e.tradingCases || 0) + (tier.tradingCases || 0),
           updatedAt: now,
         };
       });
@@ -137,7 +139,7 @@ export default handle(async (req, res) => {
     if (!won) {
       throw new HttpError(409, "ALREADY_CLAIMED", "This milestone reward has already been claimed");
     }
-    await logLedger({ type: "referral_milestone", uid: user.uid, tier: tierIdx, invited: tier.invited, cases: tier.cases, goldCases: tier.goldCases, insp: tier.insp });
+    await logLedger({ type: "referral_milestone", uid: user.uid, tier: tierIdx, invited: tier.invited, cases: tier.cases, goldCases: tier.goldCases, tradingCases: tier.tradingCases || 0, insp: tier.insp });
     return res.status(200).json({ ok: true, tier: tierIdx, reward: { cases: tier.cases, goldCases: tier.goldCases, insp: tier.insp } });
   }
 

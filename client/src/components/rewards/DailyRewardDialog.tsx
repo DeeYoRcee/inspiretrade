@@ -42,7 +42,7 @@ export function DailyRewardDialog() {
   // track — days 1-6 grant a Gold Case, day 7 the Trading Case (25k$).
   const isVip = premiumStatus === true || profile?.isPremium === true || profile?.ceo === true;
   const { toast } = useToast();
-  const { data: economy, isLoading } = useEconomy();
+  const { data: economy, isLoading, isFetching: economyFetching } = useEconomy();
   const invalidate = useEconomyInvalidator();
 
   // P75 — fresh counter source: the claim response's economy snapshot beats a
@@ -109,6 +109,11 @@ export function DailyRewardDialog() {
   // wrong" toasts with raw server ids (the reported "dfeb" error). Reset to
   // the ready phase whenever the economy says today is unclaimed.
   useEffect(() => {
+    // P84.1 — the reset must wait for the post-claim refetch to LAND: the
+    // economy cache still holds yesterday's lastClaimDate for a few hundred
+    // ms after the claim, and resetting on that stale value wiped the
+    // "+1 <case>" claimed screen the instant it appeared.
+    if (economyFetching) return;
     if (!claimedToday && phase === "claimed") {
       setPhase("ready");
       setGranted(null);
@@ -118,7 +123,7 @@ export function DailyRewardDialog() {
       setCaseResult(null);
       setBlackResult(null);
     }
-  }, [claimedToday, phase]);
+  }, [claimedToday, phase, economyFetching]);
 
   const claimMutation = useMutation({
     mutationFn: async () => authedFetch("/api/rewards/claim", {}) as Promise<ClaimResponse>,

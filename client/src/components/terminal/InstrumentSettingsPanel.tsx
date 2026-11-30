@@ -353,20 +353,19 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {[
-                  { id: "", label: "None", fx: "" },
-                  // P83 — five animated CSS backgrounds (P78 picks retired)
-                  { id: "fx:goldrain", label: "Gold Rain", fx: "it-bgfx-goldrain" },
-                  { id: "fx:solar", label: "Solar Wind", fx: "it-bgfx-solar" },
-                  { id: "fx:ocean", label: "Deep Ocean", fx: "it-bgfx-ocean" },
-                  { id: "fx:ember", label: "Ember Drift", fx: "it-bgfx-ember" },
-                  { id: "fx:violet", label: "Violet Storm", fx: "it-bgfx-violet" },
+                  { id: "", label: "None", video: "" },
+                  // P84.1 — seamless VIDEO loops (the P83 CSS sets are retired,
+                  // legacy persisted ids remap onto these in PriceChart)
+                  { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
+                  { id: "video:knight", label: "Knight ✦", video: "/videos/sword.mp4" },
+                  { id: "video:aurora", label: "Aurora ✦", video: "/videos/aurora.mp4" },
                 ].map((o) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (
                     <button
                       key={o.label}
                       disabled={!isVip}
-                      title={isVip ? `${o.label}${o.fx ? " (animated)" : ""}` : "VIP only — unlock on the Premium page"}
+                      title={isVip ? `${o.label}${o.video ? " (video)" : ""}` : "VIP only — unlock on the Premium page"}
                       onClick={() => {
                         if (!isVip) {
                           toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
@@ -381,13 +380,13 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                         !isVip && "opacity-50",
                       )}
                     >
-                      {o.fx ? (
-                        <span className={cn("it-bgfx", o.fx)} />
+                      {o.video ? (
+                        <video src={o.video} aria-hidden autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover" />
                       ) : (
                         <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">None</span>
                       )}
                       <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-[9px] font-semibold text-white">
-                        {o.label}{o.fx && isVip ? " ✦" : ""}
+                        {o.label}{o.video && isVip ? " ✦" : ""}
                       </span>
                     </button>
                   );

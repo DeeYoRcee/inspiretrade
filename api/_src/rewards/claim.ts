@@ -20,9 +20,64 @@
 import { handle, requireUser, assertPost, rtdb, HttpError, localDate, previousDate, logLedger } from "../lib/firebase";
 import { REWARD_CYCLE_DAYS, cycleDayOf, caseTypeForCycleDay, CASES } from "../lib/fragments";
 import { isVipActive } from "../lib/vip";
+import { createAccount } from "../trading/store";
+import { DEFAULT_PROP_RULES } from "../../../shared/trading-engine";
+import { makePaymentReference } from "../wallet/pay402-core";
 import {
   XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelRewardById, levelTitleById,
 } from "../../../shared/xp";
+
+/**
+ * P84.1 — the Level-20 reward is now AUTO-GRANTED: the moment a claim lands
+ * the trader at level 20 (or the next claim of anyone already past it), a
+ * real $5,000 2-Step challenge account (standard rules, burn-after-payout)
+ * is created in their prop list. Idempotent via an exclusive transaction on
+ * economy.rewardClaims/prop5000 — two devices can never double-grant. On an
+ * account-creation failure the flag is released so the next claim retries
+ * instead of silently eating the reward. The old pending-review request
+ * flow stays for the level-100 weekly reward only.
+ */
+async function grantLevel20Prop(uid: string, economy: any, now: number): Promise<void> {
+  const db = rtdb();
+  try {
+    const level = levelForXp(Number(economy?.xp) || 0);
+    if (level < 20) return;
+    const ecoRef = db.ref(`economy/${uid}/rewardClaims/prop5000`);
+    const claim = await ecoRef.transaction((cur: any) => {
+      if (cur && cur.status === "granted") return undefined; // already granted
+      return { status: "granted", grantedAt: now, level };
+    });
+    if (!claim.committed) return;
+    const account = await createAccount(uid, "2-Step $5,000", 5000, {
+      rules: { ...DEFAULT_PROP_RULES },
+      challengeName: "Level-20 Reward — 2-Step $5,000",
+      burnAfterPayout: true,
+      orderId: null,
+    });
+    const orderRef = db.ref(`orders/${uid}`).push();
+    await orderRef.set({
+      id: orderRef.key,
+      uid,
+      kind: "prop",
+      label: "2-Step $5,000",
+      size: 5000,
+      priceUsd: 20,
+      burnAfterPayout: true,
+      payWith: "reward",
+      status: "paid",
+      accountId: account.id,
+      reference: makePaymentReference("PROP"),
+      createdAt: now,
+      paidAt: now,
+      note: "level-20 reward (auto-granted)",
+    });
+    await logLedger({ type: "reward_prop5000_granted", uid, level, accountId: account.id });
+  } catch (e: any) {
+    // release the flag so the next claim retries; log the failure loudly
+    await rtdb().ref(`economy/${uid}/rewardClaims/prop5000`).set(null).catch(() => {});
+    await logLedger({ type: "reward_prop5000_failed", uid, error: String(e?.code || e?.message || "error") }).catch(() => {});
+  }
+}
 
 /** XP response block shared by both actions. */
 function xpBlock(totalXp: number, gained: number, levelUp: boolean) {
@@ -213,6 +268,10 @@ export default handle(async (req, res) => {
     const caseType = caseTypeForCycleDay(cycleDay);
     const vipCycleDay = isVip ? cycleDayOf(Math.floor(Number(economy.vipStreak) || 1)) : 0;
     await logLedger({ type: "daily_claim_duplicate", uid: user.uid, day: today, streak: Number(economy.streak) || 1, vip: isVip });
+    // P84.1 — level-20 auto-grant also runs on the duplicate path: a user who
+    // crossed level 20 via XP from cases gets the $5k account on their next
+    // claim even if today was already claimed
+    await grantLevel20Prop(user.uid, economy, Date.now());
     return res.status(200).json({
       ok: true,
       already: true,
@@ -236,6 +295,9 @@ export default handle(async (req, res) => {
     vipCaseType: isVip ? (vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold") : undefined,
     xpGained: __xpGained,
   });
+
+  // P84.1 — level-20 auto-grant rides every successful claim
+  await grantLevel20Prop(user.uid, economy, Date.now());
 
   res.status(200).json({
     ok: true,

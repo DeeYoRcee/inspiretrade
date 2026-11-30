@@ -330,26 +330,29 @@ export default function CertificatePage() {
                       return (
                         <div
                           key={`day-${day}`}
-                          className="relative flex flex-col items-center justify-center rounded-md border font-mono"
-                          style={
-                            pnl !== undefined
+                          // P84.1 — uniform medium cell size: rows of untraded
+                          // days used to collapse into thin pills while traded
+                          // rows grew tall; every day now occupies the same box
+                          className="relative flex flex-col items-center justify-center gap-1 rounded-md border font-mono"
+                          style={{
+                            height: 46,
+                            padding: "4px 2px",
+                            ...(pnl !== undefined
                               ? {
                                   borderColor: `${color}55`,
                                   background: profit ? "rgba(74,222,128,0.10)" : loss ? "rgba(248,113,113,0.10)" : "rgba(212,175,55,0.10)",
                                 }
                               : claimed
                                 ? { background: "linear-gradient(135deg, #d4af37, #f5e08a)", borderColor: "transparent" }
-                                : { borderColor: "rgba(212,175,55,0.15)", background: "rgba(212,175,55,0.05)" }
-                          }
+                                : { borderColor: "rgba(212,175,55,0.15)", background: "rgba(212,175,55,0.05)" }),
+                          }}
                         >
-                          <span className={pnl !== undefined ? "text-[9px] leading-none text-white/55" : claimed ? "text-sm font-bold leading-none text-black" : "text-sm leading-none text-white/45"} style={{ marginTop: pnl !== undefined ? "0" : undefined }}>
+                          <span className="text-[10px] font-bold leading-none text-white/60">
                             {day}
                           </span>
-                          {pnl !== undefined && (
-                            <span className="mt-1 text-[10px] font-bold leading-none sm:text-xs" style={{ color }}>
-                              {pnl > 0 ? "+" : ""}{pnl.toFixed(0)}$
-                            </span>
-                          )}
+                          <span className="text-[10px] font-bold leading-none sm:text-xs" style={{ color: pnl !== undefined ? color : "transparent" }}>
+                            {pnl !== undefined ? `${pnl > 0 ? "+" : ""}${pnl.toFixed(0)}$` : "·"}
+                          </span>
                           {claimed && <Gem className="absolute right-1 top-1 h-2.5 w-2.5" style={{ color: pnl !== undefined ? "#f5e08a" : "rgba(0,0,0,0.55)" }} />}
                         </div>
                       );
