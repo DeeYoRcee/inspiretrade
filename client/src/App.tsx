@@ -15,33 +15,34 @@ import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
-import TitlesPage from "@/pages/TitlesPage";
-import Dashboard from "@/pages/Dashboard";
+const TitlesPage = React.lazy(() => import("@/pages/TitlesPage"));
+const Dashboard = React.lazy(() => import("@/pages/Dashboard"));
 import AuthPage from "@/pages/AuthPage";
-import PremiumPage from "@/pages/PremiumPage";
-import NewsPage from "@/pages/NewsPage";
-import PublicProfilePage from "@/pages/PublicProfilePage";
-import { FreeTerminalLanding, FreeJournalLanding } from "@/pages/FreeLandingPages";
+const PremiumPage = React.lazy(() => import("@/pages/PremiumPage"));
+const NewsPage = React.lazy(() => import("@/pages/NewsPage"));
+const PublicProfilePage = React.lazy(() => import("@/pages/PublicProfilePage"));
+const FreeTerminalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.FreeTerminalLanding })));
+const FreeJournalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.FreeJournalLanding })));
 import {
   FreePropAccountLanding, HowToFreePropLanding, TradingRewardsLanding, FreeFundedAccountLanding,
   FundedTradingAccountLanding, FreeForexTerminalLanding, XauusdChartLanding, ForexJournalLanding,
   JournalStatsLanding, PropChallengesLanding, TwoStepChallengeLanding, InstantFundingLanding,
 } from "@/pages/SeoLandingPages";
-import PropFirmPage from "@/pages/PropFirmPage";
-import LeaderboardPage from "@/pages/LeaderboardPage";
-import RewardsPage from "@/pages/RewardsPage";
-import LevelsPage from "@/pages/LevelsPage";
-import ProfilePage from "@/pages/ProfilePage";
-import MarketPage from "@/pages/MarketPage";
-import InventoryPage from "@/pages/InventoryPage";
+const PropFirmPage = React.lazy(() => import("@/pages/PropFirmPage"));
+const LeaderboardPage = React.lazy(() => import("@/pages/LeaderboardPage"));
+const RewardsPage = React.lazy(() => import("@/pages/RewardsPage"));
+const LevelsPage = React.lazy(() => import("@/pages/LevelsPage"));
+const ProfilePage = React.lazy(() => import("@/pages/ProfilePage"));
+const MarketPage = React.lazy(() => import("@/pages/MarketPage"));
+const InventoryPage = React.lazy(() => import("@/pages/InventoryPage"));
 // Phase 23 BUG-2: lazy route — the terminal is the heaviest page (chart
 // engine + indicator suite); code-splitting it keeps every OTHER page's first
 // paint free of that download
 const TerminalPage = React.lazy(() => import("@/pages/TerminalPage"));
-import WalletPage from "@/pages/WalletPage";
-import AdminPage from "@/pages/AdminPage";
-import CertificatePage from "@/pages/CertificatePage";
-import PayoutCertificatePage from "@/pages/PayoutCertificatePage";
+const WalletPage = React.lazy(() => import("@/pages/WalletPage"));
+const AdminPage = React.lazy(() => import("@/pages/AdminPage"));
+const CertificatePage = React.lazy(() => import("@/pages/CertificatePage"));
+const PayoutCertificatePage = React.lazy(() => import("@/pages/PayoutCertificatePage"));
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { LegacyDomainBanner } from "@/components/LegacyDomainBanner";
 import { GlobalChat } from "@/components/chat/GlobalChat";

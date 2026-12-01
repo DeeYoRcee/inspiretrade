@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
@@ -307,6 +307,42 @@ export default function AdminPage() {
     },
   });
 
+  // PHASE 96 — owner payout queue (pending payout requests across all users)
+  const [payouts, setPayouts] = useState<any[]>([]);
+  const [loadingPayouts, setLoadingPayouts] = useState(false);
+  const loadPayouts = async () => {
+    setLoadingPayouts(true);
+    try {
+      const res = await authedFetch("/api/admin?action=payouts");
+      setPayouts(res.payouts || []);
+    } catch (error: any) {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    } finally {
+      setLoadingPayouts(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPayouts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const payoutMutation = useMutation({
+    mutationFn: async ({ uid, aid, payoutId, action, amountUsd }: { uid: string; aid: string; payoutId: string; action: string; amountUsd?: number }) =>
+      authedFetch("/api/admin?action=payouts", { uid, aid, payoutId, action, amountUsd }),
+    onSuccess: (_data, vars) => {
+      toast({
+        title: vars.action === "approve"
+          ? `Payout approved — $${vars.amountUsd?.toFixed ? vars.amountUsd.toFixed(2) : ""} credited to the trader's balance`
+          : "Payout request rejected",
+      });
+      loadPayouts();
+    },
+    onError: (error: any) => {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    },
+  });
+
   // Owner: unlimited self-spawn of any case type — sell them or give away.
   const spawnMutation = useMutation({
     mutationFn: async () =>
@@ -379,6 +415,7 @@ export default function AdminPage() {
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>
           <TabsTrigger value="deposits" className="gap-1.5 rounded-full"><ArrowDownToLine className="h-4 w-4" />{t("depositsTab")}</TabsTrigger>
           <TabsTrigger value="withdrawals" className="gap-1.5 rounded-full"><Clock className="h-4 w-4" />{t("withdrawalsTab")}</TabsTrigger>
+          <TabsTrigger value="payouts" className="gap-1.5 rounded-full"><Wallet className="h-4 w-4" />Payouts{payouts.length ? ` (${payouts.length})` : ""}</TabsTrigger>
           <TabsTrigger value="payments" className="gap-1.5 rounded-full"><CreditCard className="h-4 w-4" />402pay</TabsTrigger>
           <TabsTrigger value="owner" className="gap-1.5 rounded-full"><Crown className="h-4 w-4" />{t("ownerTab")}</TabsTrigger>
           <TabsTrigger value="cases" className="gap-1.5 rounded-full"><Box className="h-4 w-4" />{t("adminCasesTab")}</TabsTrigger>
@@ -1018,6 +1055,65 @@ export default function AdminPage() {
         </TabsContent>
 
         {/* Withdrawals */}
+        <TabsContent value="payouts">
+          <Card className="glass-panel border-border/50">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-lg">Prop payout requests — approve credits the trader&apos;s site balance</CardTitle>
+                <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={loadPayouts} disabled={loadingPayouts}>
+                  <RefreshCw className={cn("h-3.5 w-3.5", loadingPayouts && "animate-spin")} />
+                  {t("refresh")}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {!payouts.length && !loadingPayouts && (
+                <p className="py-6 text-center text-sm text-muted-foreground">No open payout requests.</p>
+              )}
+              {payouts.map((d) => (
+                <div key={d.payoutId + d.uid} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="font-number text-sm font-bold text-amber-400">
+                      ${Number(d.amountUsd).toFixed(2)}
+                      <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                        {d.kind === "instant" ? "Instant" : d.kind === "1step" ? "1-Step" : d.kind === "2step" ? "2-Step" : "Custom"} ·
+                        acct {String(d.aid || "").slice(0, 8)}… ·
+                        {d.trader?.email || d.trader?.name || `uid ${String(d.uid).slice(0, 8)}…`}
+                      </span>
+                    </p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      realized ${Number(d.snapshot?.realizedProfit || 0).toFixed(2)} · split {Number(d.snapshot?.splitPct || 0)}% ·
+                      {" "}{d.snapshot?.burnAfterPayout ? "Burn after payout" : "Kept after payout"} ·
+                      {" "}{new Date(Number(d.createdAt)).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[d.status] || "")}>
+                      {d.status}
+                    </Badge>
+                    <Button
+                      size="sm"
+                      className="h-8 gap-1 rounded-full bg-emerald-600 text-white hover:bg-emerald-500"
+                      disabled={payoutMutation.isPending}
+                      onClick={() => payoutMutation.mutate({ uid: d.uid, aid: d.aid, payoutId: d.payoutId, action: "approve", amountUsd: Number(d.amountUsd) })}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />Approve → balance
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1 rounded-full border-red-500/40 text-red-400 hover:bg-red-500/10"
+                      disabled={payoutMutation.isPending}
+                      onClick={() => payoutMutation.mutate({ uid: d.uid, aid: d.aid, payoutId: d.payoutId, action: "reject", amountUsd: Number(d.amountUsd) })}
+                    >
+                      <XCircle className="h-3.5 w-3.5" />{t("reject") || "Reject"}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
         <TabsContent value="withdrawals">
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">

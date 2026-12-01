@@ -455,6 +455,8 @@ function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
     if (reduced) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    // P96 perf: a hidden tab must not burn frames — the rAF loop parks itself
+    // on visibilitychange and resumes when the tab is seen again.
     type Drop = { x: number; y: number; len: number; spd: number; a: number; drift: number; ph: number };
     let raf = 0; let w = 0; let h = 0; const dpr = Math.min(2, window.devicePixelRatio || 1);
     const count = kind === "storm" ? 220 : kind === "rain" ? 150 : 90;
@@ -2974,6 +2976,14 @@ export function PriceChart({
   }, [undoDrawings, redoDrawings, selectedIds, selectedDrawingId, timeframe, commitDrawings]);
 
   // ---- fullscreen ---------------------------------------------------------------------
+  // P96 (owner): TradingView-style fullscreen — the drawing rail is hidden
+  // while fullscreen is active, the favourites strip stays at the top.
+  const [isChartFs, setIsChartFs] = useState(false);
+  useEffect(() => {
+    const onFs = () => setIsChartFs(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
   const toggleFullscreen = useCallback(() => {
     const el = wrapperRef.current;
     if (!el) return;
@@ -3059,6 +3069,7 @@ export function PriceChart({
       />
 
       <div className="flex min-h-0 min-w-0 flex-1">
+        {!isChartFs && (
         <LeftRail
           activeTool={activeTool}
           favs={favTools}
@@ -3097,6 +3108,7 @@ export function PriceChart({
           cursorMode={cursorMode}
           onCursorMode={setCursorMode}
         />
+        )}
         <div ref={chartAreaRef} className="relative min-h-0 min-w-0 flex-1">
         {/* P76 — replay selection mode hint (candle click → session start) */}
         {replaySelect && (

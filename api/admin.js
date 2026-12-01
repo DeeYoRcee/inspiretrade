@@ -441,12 +441,296 @@ function safeParse4(raw) {
   }
 }
 
+// api/_src/admin/payouts.ts
+init_firebase();
+init_firebase();
+
+// shared/prop-payout-core.ts
+var TRANSITIONS = {
+  pending: ["approved", "rejected", "cancelled", "paid"],
+  approved: ["paid", "rejected"],
+  paid: [],
+  rejected: [],
+  cancelled: []
+};
+function canTransition(from, to) {
+  return TRANSITIONS[from]?.includes(to) ?? false;
+}
+function transitionPayout(payout, to, opts) {
+  const now = Number(opts.now) || Date.now();
+  if (!canTransition(payout.status, to)) {
+    if (payout.status === "paid" && to === "paid") return { ok: false, error: "ALREADY_PAID" };
+    return { ok: false, error: "BAD_TRANSITION" };
+  }
+  if (to === "paid") {
+    const reference = String(opts.reference || "").trim();
+    if (!reference) return { ok: false, error: "REFERENCE_REQUIRED" };
+    const account = opts.account;
+    if (!account) return { ok: false, error: "ACCOUNT_REQUIRED" };
+    if (account.payoutSettled) return { ok: false, error: "LEGACY_SETTLED" };
+    if (account.status === "payout_burned") return { ok: false, error: "BURNED_ACCOUNT" };
+    const next2 = {
+      ...payout,
+      status: "paid",
+      reference,
+      note: opts.note ?? payout.note,
+      paidAt: now,
+      updatedAt: now,
+      history: [...payout.history, { at: now, from: payout.status, to, by: opts.by, note: opts.note ?? null }]
+    };
+    const burn = !!account.burnAfterPayout;
+    const accountPatch = {
+      payoutReservation: null,
+      lastPayoutAt: now,
+      payoutSettled: burn,
+      // burn accounts are one-shot (legacy-compatible)
+      ...burn ? { status: "payout_burned", burnedAt: now } : { status: "active" }
+    };
+    return { ok: true, error: null, payout: next2, accountPatch };
+  }
+  const next = {
+    ...payout,
+    status: to,
+    note: opts.note ?? payout.note,
+    updatedAt: now,
+    history: [...payout.history, { at: now, from: payout.status, to, by: opts.by, note: opts.note ?? null }]
+  };
+  return {
+    ok: true,
+    error: null,
+    payout: next,
+    // approved keeps the reservation; rejected/cancelled release it
+    accountPatch: to === "approved" ? void 0 : { payoutReservation: null }
+  };
+}
+
+// api/_src/lib/mail.ts
+init_firebase();
+var money = (v) => `$${v.toFixed(2)}`;
+function render(kind, d, name, email) {
+  const when = new Date(d.createdAt).toUTCString();
+  const rows = [
+    ["Trader", name],
+    ["Prop account type", d.kindLabel],
+    ["Account size", money(d.accountSizeUsd)],
+    ["Requested amount", money(d.amountUsd)],
+    ["Currency", "USD"],
+    ["Request ID", d.pid],
+    ["Submitted", when],
+    ["Status", d.status]
+  ];
+  const titles = {
+    payout_request_received: "Your payout request has been received.",
+    payout_approved: "Your payout request has been approved.",
+    payout_rejected: "Your payout request has been rejected.",
+    payout_paid: "Your payout has been sent."
+  };
+  const notes = {
+    payout_request_received: "We have received your payout request and it is awaiting processing. You do NOT need to do anything \u2014 this email confirms receipt only; the money has not been transferred yet.",
+    payout_approved: "Your payout request was approved and is now queued for transfer processing.",
+    payout_rejected: `Your payout request was rejected and the reserved profit has been released back to your account.${d.reference ? ` Note: ${d.reference}` : ""}`,
+    payout_paid: `Your payout has been transferred.${d.reference ? ` Transaction reference: ${d.reference}.` : ""}`
+  };
+  const subject = titles[kind];
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;background:#0b0f14;color:#e8eef5;border:1px solid #1d2733;border-radius:14px;overflow:hidden">
+  <div style="background:linear-gradient(90deg,#1a2b1f,#0b0f14);padding:20px 24px;border-bottom:1px solid #1d2733">
+    <h1 style="margin:0;font-size:19px;color:#7be495">InspireTrade \u2014 Payout</h1>
+  </div>
+  <div style="padding:22px 24px">
+    <p style="margin:0 0 14px;font-size:15px;line-height:1.5">${titles[kind]}</p>
+    <p style="margin:0 0 18px;font-size:13px;line-height:1.6;color:#9fb0c3">${notes[kind]}</p>
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
+      ${rows.map(([k, v]) => `<tr><td style="padding:7px 0;color:#9fb0c3;border-bottom:1px solid #141c26">${k}</td><td style="padding:7px 0;text-align:right;font-weight:bold;border-bottom:1px solid #141c26">${v}</td></tr>`).join("")}
+    </table>
+    <p style="margin:18px 0 0;font-size:11px;color:#5b6b7d">This is an automated message from InspireTrade. Reference: ${d.pid}</p>
+  </div>
+</div>`;
+  return { to: email, subject, html };
+}
+async function sendPayoutEmail(kind, d, name, email) {
+  try {
+    if (!email || !name || name === "Trader") {
+      const doc = await firestore().collection("users").doc(d.uid).get().catch(() => null);
+      const prof = doc?.data() || {};
+      const em = prof.email || prof.profile?.email || prof.contactEmail || "";
+      const nm = prof.displayName || prof.profile?.displayName || prof.name || "";
+      email = email || em;
+      name = !name || name === "Trader" ? nm || "Trader" : name;
+    }
+    if (!email) {
+      await rtdb().ref(`mailOutbox/pm-${d.pid}-${kind}`).update({ status: "queued", lastError: "no email on file", uid: d.uid, pid: d.pid, kind, updatedAt: Date.now() }).catch(() => {
+      });
+      return;
+    }
+    const mid = `pm-${d.pid}-${kind}`;
+    const ref = rtdb().ref(`mailOutbox/${mid}`);
+    const rendered = render(kind, d, name, email);
+    const row = { mid, kind, ...d, traderName: name, ...rendered, status: "queued", tries: 0, lastError: null, updatedAt: Date.now() };
+    await ref.set(row);
+    const key = process.env.RESEND_API_KEY;
+    if (!key) return;
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: process.env.MAIL_FROM || "InspireTrade <noreply@inspiretrade.site>", to: [email], subject: rendered.subject, html: rendered.html })
+      });
+      if (res.ok) await ref.update({ status: "sent", sentAt: Date.now(), tries: 1 });
+      else await ref.update({ status: "failed", tries: 1, lastError: `HTTP ${res.status}`, updatedAt: Date.now() });
+    } catch (e) {
+      await ref.update({ status: "failed", tries: 1, lastError: String(e?.message || e).slice(0, 200), updatedAt: Date.now() }).catch(() => {
+      });
+    }
+  } catch {
+  }
+}
+
+// api/_src/admin/payouts.ts
+var kindLabel = (k) => k === "instant" ? "Instant" : k === "1step" ? "1-Step" : k === "2step" ? "2-Step" : "Custom";
+var payouts_default = handle(async (req, res) => {
+  const admin2 = await requireAdmin(req);
+  const db3 = rtdb();
+  const fdb = firestore();
+  if (req.method === "GET") {
+    const [pend, appr] = await Promise.all([
+      fdb.collectionGroup("payouts").where("status", "==", "pending").limit(100).get(),
+      fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get()
+    ]);
+    const rows = [];
+    const seenUid = /* @__PURE__ */ new Set();
+    const profiles = {};
+    for (const d of [...pend.docs, ...appr.docs]) {
+      const v = d.data();
+      const row = { payoutId: d.id, ...v };
+      rows.push(row);
+      if (v.uid && !seenUid.has(v.uid)) seenUid.add(v.uid);
+    }
+    await Promise.all([...seenUid].map(async (uid2) => {
+      try {
+        const u = await fdb.collection("users").doc(uid2).get();
+        profiles[uid2] = { email: u.get("email") || null, name: u.get("displayName") || null };
+      } catch {
+        profiles[uid2] = { email: null, name: null };
+      }
+    }));
+    rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return res.status(200).json({ ok: true, payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) });
+  }
+  const body = typeof req.body === "string" ? safeParse5(req.body) : req.body || {};
+  const uid = String(body.uid || "");
+  const aid = String(body.aid || "");
+  const payoutId = String(body.payoutId || "");
+  const action = String(body.action || "");
+  const note = body.note ? String(body.note).slice(0, 300) : null;
+  if (!uid || !aid || !payoutId || !["approve", "reject"].includes(action)) {
+    throw new HttpError(400, "INVALID_REQUEST", "Provide uid, aid, payoutId and action (approve|reject)");
+  }
+  const payoutRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid).collection("payouts").doc(payoutId);
+  const accRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid);
+  const claim = await fdb.runTransaction(async (tx) => {
+    const snap = await tx.get(payoutRef);
+    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+    const payout2 = { id: payoutId, ...snap.data() };
+    const to = action === "approve" ? "paid" : "rejected";
+    if (payout2.status === to) throw new HttpError(409, "ALREADY_PROCESSED", `Already ${to}`);
+    if (!canTransition(payout2.status, to)) {
+      throw new HttpError(409, "BAD_TRANSITION", `Cannot go ${payout2.status} \u2192 ${to}`);
+    }
+    if (action === "approve") {
+      const accSnap = await tx.get(accRef);
+      if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+      const acc = accSnap.data();
+      const res3 = transitionPayout(payout2, "paid", {
+        by: admin2.email || admin2.uid,
+        now: Date.now(),
+        // the payout is credited internally — the reference IS the credit
+        reference: `site-balance:${payoutId}`,
+        note: note ?? "Credited to the trader's InspireTrade balance",
+        account: acc
+      });
+      if (!res3.ok) throw new HttpError(409, res3.error || "BAD_TRANSITION", "Payout cannot be paid");
+      tx.set(payoutRef, res3.payout);
+      const patch = { payoutReservation: null };
+      if (acc.burnAfterPayout) patch.status = "payout_burned";
+      tx.update(accRef, patch);
+      return { payout: payout2, account: acc, next: res3.payout };
+    }
+    const res2 = transitionPayout(payout2, "rejected", { by: admin2.email || admin2.uid, now: Date.now(), note });
+    if (!res2.ok) throw new HttpError(409, res2.error || "BAD_TRANSITION", "Payout cannot be rejected");
+    tx.set(payoutRef, res2.payout);
+    if (res2.accountPatch) tx.update(accRef, res2.accountPatch);
+    return { payout: payout2, account: null, next: res2.payout };
+  });
+  const { payout, account, next } = claim;
+  const amountUsd = Number(next.amountUsd) || 0;
+  if (action === "approve") {
+    await db3.ref(`economy/${uid}`).transaction((eco) => ({
+      ...eco || { coins: 0, cases: 0 },
+      coins: Math.round(((eco?.coins || 0) + amountUsd) * 100) / 100,
+      updatedAt: Date.now()
+    }));
+  }
+  const kind = next.kind;
+  const kindL = kindLabel(kind);
+  try {
+    const u = await fdb.collection("users").doc(uid).get();
+    const email = u.get("email") || null;
+    const name = u.get("displayName") || "Trader";
+    if (email) {
+      await sendPayoutEmail(
+        action === "approve" ? "payout_approved" : "payout_rejected",
+        {
+          uid,
+          pid: payoutId,
+          kindLabel: kindL,
+          accountSizeUsd: Number(payout.snapshot?.startingBalance) || 0,
+          amountUsd,
+          reference: next.reference || null,
+          status: action === "approve" ? "Paid" : "Rejected",
+          createdAt: Number(payout.createdAt) || Date.now()
+        },
+        name,
+        email
+      );
+    }
+  } catch {
+  }
+  const notifId = `payout_${payoutId}_${action}`;
+  try {
+    await db3.ref(`notifications/${uid}/${notifId}`).update({
+      category: "payout",
+      title: action === "approve" ? `Payout approved \u2014 $${amountUsd.toFixed(2)} credited` : `Payout request rejected \u2014 $${amountUsd.toFixed(2)}`,
+      body: action === "approve" ? `Your ${kindL} payout of $${amountUsd.toFixed(2)} was approved and credited to your InspireTrade balance.` : `Your ${kindL} payout request of $${amountUsd.toFixed(2)} was rejected.${note ? ` Note: ${note}` : ""}`,
+      url: action === "approve" ? "/wallet" : "/prop-firm",
+      at: Date.now(),
+      readAt: null
+    });
+  } catch {
+  }
+  await logLedger({
+    type: action === "approve" ? "payout_paid_credited" : "payout_rejected",
+    target: uid,
+    account: aid,
+    payoutId,
+    amount: amountUsd,
+    by: admin2.email || admin2.uid
+  });
+  res.status(200).json({ ok: true, status: next.status, amountUsd });
+});
+function safeParse5(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
 // api/_src/admin/chat-delete.ts
 init_firebase();
 var chat_delete_default = handle(async (req, res) => {
   assertPost(req);
   await requireAdmin(req);
-  const body = typeof req.body === "string" ? safeParse5(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse6(req.body) : req.body || {};
   const messageId = String(body.messageId || "").trim();
   if (!messageId || !/^[A-Za-z0-9_-]{1,64}$/.test(messageId)) {
     throw new HttpError(400, "INVALID_ID", "Provide a valid messageId");
@@ -454,7 +738,7 @@ var chat_delete_default = handle(async (req, res) => {
   await rtdb().ref(`chat/global/${messageId}`).remove();
   res.status(200).json({ ok: true });
 });
-function safeParse5(raw) {
+function safeParse6(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -467,7 +751,7 @@ init_firebase();
 var chat_send_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
-  const body = typeof req.body === "string" ? safeParse6(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse7(req.body) : req.body || {};
   const text = String(body.text || "").trim().slice(0, 300);
   if (!text) throw new HttpError(400, "EMPTY_TEXT", "Provide a message text");
   const snap = await rtdb().ref(`users/${admin2.uid}/profile`).transaction((profile) => ({
@@ -494,7 +778,7 @@ var chat_send_default = handle(async (req, res) => {
   await rtdb().ref("chat/global").push(message);
   res.status(200).json({ ok: true, message });
 });
-function safeParse6(raw) {
+function safeParse7(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -507,7 +791,7 @@ init_firebase();
 var support_default = handle(async (req, res) => {
   assertPost(req);
   await requireAdmin(req);
-  const body = typeof req.body === "string" ? safeParse7(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse8(req.body) : req.body || {};
   const op = String(body.op || "threads");
   if (op === "threads") {
     const snap = await rtdb().ref("supportInbox").get();
@@ -556,7 +840,7 @@ var support_default = handle(async (req, res) => {
   }
   throw new HttpError(400, "BAD_OP", "op must be threads|thread|reply");
 });
-function safeParse7(raw) {
+function safeParse8(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -570,7 +854,7 @@ var USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 var set_username_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
-  const body = typeof req.body === "string" ? safeParse8(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse9(req.body) : req.body || {};
   const username = String(body.username || "").trim();
   if (!USERNAME_RE.test(username)) {
     throw new HttpError(400, "INVALID_USERNAME", "3-20 chars: letters, digits, underscore");
@@ -608,7 +892,7 @@ var set_username_default = handle(async (req, res) => {
   await logLedger({ type: "owner_set_username", target: admin2.uid, username, by: admin2.email || admin2.uid });
   res.status(200).json({ ok: true, username, key });
 });
-function safeParse8(raw) {
+function safeParse9(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -643,7 +927,7 @@ async function vipEntitlement(uid) {
 var MAX_BYTES = 6 * 1024 * 1024;
 var MIME_ALLOWED = /* @__PURE__ */ new Set(["video/mp4", "image/png", "image/jpeg", "image/webp", "image/gif"]);
 var DATAURL_RE = /^data:([a-z0-9/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/i;
-function safeParse9(raw) {
+function safeParse10(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -667,7 +951,7 @@ async function mediaUpload(req, res) {
     if (!isVip) throw new HttpError(403, "VIP_ONLY", "Profile media upload is a VIP feature");
     uploader = user.uid;
   }
-  const body = typeof req.body === "string" ? safeParse9(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse10(req.body) : req.body || {};
   const data = String(body?.data || "");
   const m = DATAURL_RE.exec(data);
   if (!m) return res.status(400).json({ ok: false, error: "BAD_DATA_URL" });
@@ -704,7 +988,7 @@ async function mediaGet(req, res) {
 init_firebase();
 init_firebase();
 var USERNAME_RE2 = /^[a-zA-Z0-9_]{3,20}$/;
-function safeParse10(raw) {
+function safeParse11(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -714,7 +998,7 @@ function safeParse10(raw) {
 var publish_profile_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
-  const body = typeof req.body === "string" ? safeParse10(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse11(req.body) : req.body || {};
   const key = String(body?.key || "").toLowerCase();
   const snapshot = body?.snapshot || {};
   const settings = body?.settings || {};
@@ -753,7 +1037,7 @@ var KEY_RE = /^[a-z0-9_]{3,20}$/;
 var profile_repair_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
-  const body = typeof req.body === "string" ? safeParse11(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse12(req.body) : req.body || {};
   const uid = user.uid;
   const db3 = rtdb();
   const requested = String(body?.key || "").toLowerCase();
@@ -809,7 +1093,7 @@ var profile_repair_default = handle(async (req, res) => {
   await logLedger({ type: "profile_stub_repair", target: uid, purged, by: user.email || uid });
   res.status(200).json({ ok: true, uid, purged });
 });
-function safeParse11(raw) {
+function safeParse12(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -891,7 +1175,7 @@ var USERNAME_RE3 = /^[a-zA-Z0-9_]{3,20}$/;
 var username_market_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
-  const body = typeof req.body === "string" ? safeParse12(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse13(req.body) : req.body || {};
   const action = new URL(req.url || "/", "http://localhost").searchParams.get("action") || "";
   const db3 = rtdb();
   if (action === "usernameUnlist") {
@@ -947,7 +1231,7 @@ var username_market_default = handle(async (req, res) => {
   await logLedger({ type: "username_list", listingId: listingRef.key, usernameKey: key, price, by: admin2.email || admin2.uid });
   res.status(200).json({ ok: true, listing });
 });
-function safeParse12(raw) {
+function safeParse13(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -958,7 +1242,7 @@ function safeParse12(raw) {
 // api/_src/admin/cases.ts
 init_firebase();
 var CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
-function safeParse13(raw) {
+function safeParse14(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -966,7 +1250,7 @@ function safeParse13(raw) {
   }
 }
 function getBody(req) {
-  const body = typeof req.body === "string" ? safeParse13(req.body) : req.body;
+  const body = typeof req.body === "string" ? safeParse14(req.body) : req.body;
   return body || {};
 }
 function getAction(req) {
@@ -1337,7 +1621,7 @@ var FRAMES = FRAMES_LIST;
 var FRAME_IDS = FRAMES_LIST.map((f) => f.id);
 
 // api/_src/admin/frame.ts
-function safeParse14(raw) {
+function safeParse15(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -1345,7 +1629,7 @@ function safeParse14(raw) {
   }
 }
 function getBody2(req) {
-  const body = typeof req.body === "string" ? safeParse14(req.body) : req.body;
+  const body = typeof req.body === "string" ? safeParse15(req.body) : req.body;
   return body || {};
 }
 function getAction2(req) {
@@ -1816,9 +2100,6 @@ async function getQuotes(symbols) {
   return out;
 }
 var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
-
-// api/_src/lib/mail.ts
-init_firebase();
 
 // api/_src/trading/store.ts
 var MAX_ACCOUNTS = 10;
@@ -2431,7 +2712,7 @@ async function setRole(admin2, role, body) {
 
 // api/_src/admin/index.ts
 init_firebase();
-function safeParse15(raw) {
+function safeParse16(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -2445,7 +2726,7 @@ function getAction3(req) {
     if (q) return String(q);
   } catch {
   }
-  const body = typeof req.body === "string" ? safeParse15(req.body) : req.body;
+  const body = typeof req.body === "string" ? safeParse16(req.body) : req.body;
   return String(body?.action || "");
 }
 var PLATFORM_ACTIONS = {
@@ -2482,7 +2763,7 @@ async function handler(req, res) {
         const url = new URL(req.url || "/", "http://localhost");
         body = Object.fromEntries(url.searchParams.entries());
       } else {
-        body = typeof req.body === "string" ? safeParse15(req.body) : req.body || {};
+        body = typeof req.body === "string" ? safeParse16(req.body) : req.body || {};
       }
       return await platformEntry.run(req, res, admin2, role, body);
     } catch (e) {
@@ -2499,6 +2780,8 @@ async function handler(req, res) {
       return withdrawals_default(req, res);
     case "deposits":
       return deposits_default(req, res);
+    case "payouts":
+      return payouts_default(req, res);
     case "chat-delete":
       return chat_delete_default(req, res);
     case "chat-send":

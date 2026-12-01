@@ -20,6 +20,7 @@ import gift from "./gift";
 import grantVip from "./grant-vip";
 import withdrawals from "./withdrawals";
 import deposits from "./deposits";
+import payouts from "./payouts";
 import chatDelete from "./chat-delete";
 import chatSend from "./chat-send";
 import support from "./support";
@@ -113,6 +114,11 @@ export default async function handler(req: any, res: any) {
     case "deposits":
       // GET lists requests, POST approves (credits coins) / rejects one.
       return deposits(req, res);
+    case "payouts":
+      // PHASE 96 — owner payout queue: GET lists open payout requests across
+      // all users, POST approves (credits the site balance + burns/keeps per
+      // the purchased setting) or rejects one. See ./payouts.ts.
+      return payouts(req, res);
     case "chat-delete":
       return chatDelete(req, res);
     case "chat-send":

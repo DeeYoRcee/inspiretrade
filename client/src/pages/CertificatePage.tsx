@@ -121,7 +121,7 @@ export default function CertificatePage() {
         import("html-to-image"),
         import("jspdf"),
       ]);
-      const dataUrl = await toPng(el, { pixelRatio: 2, cacheBust: true });
+      const dataUrl = await toPng(el, { pixelRatio: 4, cacheBust: true });
       const base = mode === "cert" ? `InspireTrade-Certificate-${certId}` : `InspireTrade-Calendar-${certId}-C`;
       if (format === "png") {
         const a = document.createElement("a");

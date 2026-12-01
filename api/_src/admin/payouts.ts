@@ -1,0 +1,177 @@
+/**
+ * /api/admin?action=payouts   (owner only)
+ *
+ * PHASE 96 — the owner-side payout queue. The user-facing payout request
+ * flow (P91/P93/P95) stores rows under users/{uid}/accounts/{aid}/payouts;
+ * until now there was NO owner surface for them.
+ *
+ * GET    — list every open payout (pending | approved) across all users,
+ *          newest first, max 100, with the trader's email/name resolved.
+ * POST   — act on one payout: { uid, aid, payoutId, action, note? }.
+ *          "approve" → transitionPayout to paid, credit the EXACT requested
+ *          amount to the user's site balance (economy coins, USD-pegged —
+ *          the same balance that pays for challenges), burn the account when
+ *          it was purchased with Burn-after-payout, send the automatic
+ *          approval email and drop a site notification.
+ *          "reject"  → transitionPayout to rejected (reservation released),
+ *          email + notification.
+ *
+ * Idempotency: the status flip happens in a Firestore transaction — two
+ * concurrent approvals can never double-credit the balance (the loser gets
+ * 409 ALREADY_PROCESSED, the same race pattern as admin deposits).
+ */
+import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { firestore } from "../lib/firebase";
+import { transitionPayout, canTransition, type PayoutDoc, type PayoutAccount } from "../../../shared/prop-payout-core";
+import { sendPayoutEmail } from "../lib/mail";
+
+const kindLabel = (k: string | null | undefined) =>
+  k === "instant" ? "Instant" : k === "1step" ? "1-Step" : k === "2step" ? "2-Step" : "Custom";
+
+export default handle(async (req, res) => {
+  const admin = await requireAdmin(req);
+  const db = rtdb();
+  const fdb = firestore();
+
+  if (req.method === "GET") {
+    // two automatic single-field indexes — no composite index needed
+    const [pend, appr] = await Promise.all([
+      fdb.collectionGroup("payouts").where("status", "==", "pending").limit(100).get(),
+      fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get(),
+    ]);
+    const rows: any[] = [];
+    const seenUid = new Set<string>();
+    const profiles: Record<string, { email: string | null; name: string | null }> = {};
+    for (const d of [...pend.docs, ...appr.docs]) {
+      const v = d.data() as any;
+      const row = { payoutId: d.id, ...v };
+      rows.push(row);
+      if (v.uid && !seenUid.has(v.uid)) seenUid.add(v.uid);
+    }
+    await Promise.all([...seenUid].map(async (uid) => {
+      try {
+        const u = await fdb.collection("users").doc(uid).get();
+        profiles[uid] = { email: u.get("email") || null, name: u.get("displayName") || null };
+      } catch { profiles[uid] = { email: null, name: null }; }
+    }));
+    rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return res.status(200).json({ ok: true, payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) });
+  }
+
+  const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+  const uid = String(body.uid || "");
+  const aid = String(body.aid || "");
+  const payoutId = String(body.payoutId || "");
+  const action = String(body.action || "");
+  const note = body.note ? String(body.note).slice(0, 300) : null;
+  if (!uid || !aid || !payoutId || !["approve", "reject"].includes(action)) {
+    throw new HttpError(400, "INVALID_REQUEST", "Provide uid, aid, payoutId and action (approve|reject)");
+  }
+
+  const payoutRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid).collection("payouts").doc(payoutId);
+  const accRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid);
+
+  // ---- atomic status claim ------------------------------------------------
+  const claim = await fdb.runTransaction(async (tx: any) => {
+    const snap = await tx.get(payoutRef);
+    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+    const payout = { id: payoutId, ...(snap.data() as Omit<PayoutDoc, "id">) } as PayoutDoc;
+    const to = action === "approve" ? "paid" : "rejected";
+    if (payout.status === to) throw new HttpError(409, "ALREADY_PROCESSED", `Already ${to}`);
+    if (!canTransition(payout.status, to as any)) {
+      throw new HttpError(409, "BAD_TRANSITION", `Cannot go ${payout.status} → ${to}`);
+    }
+    if (action === "approve") {
+      const accSnap = await tx.get(accRef);
+      if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+      const acc = accSnap.data() as PayoutAccount;
+      const res = transitionPayout(payout, "paid", {
+        by: admin.email || admin.uid,
+        now: Date.now(),
+        // the payout is credited internally — the reference IS the credit
+        reference: `site-balance:${payoutId}`,
+        note: note ?? "Credited to the trader's InspireTrade balance",
+        account: acc,
+      });
+      if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", "Payout cannot be paid");
+      tx.set(payoutRef, res.payout);
+      const patch: Record<string, any> = { payoutReservation: null };
+      if (acc.burnAfterPayout) patch.status = "payout_burned"; // burn ONLY after a successful payout
+      tx.update(accRef, patch);
+      return { payout, account: acc, next: res.payout };
+    }
+    // reject — release the reservation
+    const res = transitionPayout(payout, "rejected", { by: admin.email || admin.uid, now: Date.now(), note });
+    if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", "Payout cannot be rejected");
+    tx.set(payoutRef, res.payout);
+    if (res.accountPatch) tx.update(accRef, res.accountPatch);
+    return { payout, account: null, next: res.payout };
+  });
+
+  const { payout, account, next } = claim;
+  const amountUsd = Number(next.amountUsd) || 0;
+
+  if (action === "approve") {
+    // Credit the site balance atomically, exactly once (claim winner only).
+    // economy/{uid}.coins is the USD-pegged site balance (shared/wallet.ts) —
+    // the same balance the user asked the payout to land on.
+    await db.ref(`economy/${uid}`).transaction((eco: any) => ({
+      ...(eco || { coins: 0, cases: 0 }),
+      coins: Math.round(((eco?.coins || 0) + amountUsd) * 100) / 100,
+      updatedAt: Date.now(),
+    }));
+  }
+
+  // ---- notify the trader (site notification + automatic email) ------------
+  const kind = next.kind as string | undefined;
+  const kindL = kindLabel(kind);
+  try {
+    const u = await fdb.collection("users").doc(uid).get();
+    const email = u.get("email") || null;
+    const name = u.get("displayName") || "Trader";
+    if (email) {
+      await sendPayoutEmail(
+        action === "approve" ? "payout_approved" : "payout_rejected",
+        {
+          uid, pid: payoutId, kindLabel: kindL,
+          accountSizeUsd: Number(payout.snapshot?.startingBalance) || 0,
+          amountUsd, reference: next.reference || null,
+          status: action === "approve" ? "Paid" : "Rejected",
+          createdAt: Number(payout.createdAt) || Date.now(),
+        },
+        name, email,
+      );
+    }
+  } catch { /* email is best-effort — never fail the decision */ }
+
+  const notifId = `payout_${payoutId}_${action}`;
+  try {
+    await db.ref(`notifications/${uid}/${notifId}`).update({
+      category: "payout",
+      title: action === "approve"
+        ? `Payout approved — $${amountUsd.toFixed(2)} credited`
+        : `Payout request rejected — $${amountUsd.toFixed(2)}`,
+      body: action === "approve"
+        ? `Your ${kindL} payout of $${amountUsd.toFixed(2)} was approved and credited to your InspireTrade balance.`
+        : `Your ${kindL} payout request of $${amountUsd.toFixed(2)} was rejected.${note ? ` Note: ${note}` : ""}`,
+      url: action === "approve" ? "/wallet" : "/prop-firm",
+      at: Date.now(),
+      readAt: null,
+    });
+  } catch { /* notification is best-effort */ }
+
+  await logLedger({
+    type: action === "approve" ? "payout_paid_credited" : "payout_rejected",
+    target: uid,
+    account: aid,
+    payoutId,
+    amount: amountUsd,
+    by: admin.email || admin.uid,
+  });
+
+  res.status(200).json({ ok: true, status: next.status, amountUsd });
+});
+
+function safeParse(raw: string): any {
+  try { return JSON.parse(raw); } catch { return {}; }
+}
