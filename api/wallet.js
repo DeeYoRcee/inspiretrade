@@ -3640,7 +3640,7 @@ async function payDiag(req, res) {
       const code = String(new URL(checkoutUrl).pathname).split("/").filter(Boolean).pop() || "";
       const r3 = await fetch(`${cfg.apiUrl}/checkouts`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json", "Idempotency-Key": `diag-card-${reference}` },
         body: JSON.stringify({ payment_code: code, rail: "card", email: "diag@inspiretrade.site", country: "US" }),
         signal: AbortSignal.timeout(15e3)
       });
