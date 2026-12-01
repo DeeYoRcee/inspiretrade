@@ -118,6 +118,35 @@ export async function payDiag(req: any, res: any): Promise<any> {
     const checkoutUrl: string = inner.url || inner.checkoutUrl;
     createRes.redirectTrace = await traceRedirects(checkoutUrl);
 
+    // 2b — documented POST /checkouts with rail=card: reveals the CARD
+    // PARTNER page url (card.payment_url) that the pay page's card option
+    // sends the customer to. Creating a checkout session is not a charge.
+    try {
+      const code = String(new URL(checkoutUrl).pathname).split("/").filter(Boolean).pop() || "";
+      const r = await fetch(`${cfg.apiUrl}/checkouts`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ payment_code: code, rail: "card", email: "diag@inspiretrade.site", country: "US" }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const text = await r.text();
+      let body: any = null;
+      try { body = JSON.parse(text); } catch { /* non-JSON */ }
+      const inner = body?.data ?? body ?? {};
+      const cardUrl: string | null = inner?.card?.payment_url ?? inner?.card?.paymentUrl ?? null;
+      createRes.cardCheckout = {
+        httpStatus: r.status,
+        checkoutId: inner?.id ?? null,
+        rail: inner?.rail ?? null,
+        cardPaymentUrlHost: hostOf(cardUrl),
+        cardPaymentUrlPresent: !!cardUrl,
+        errorBody: r.ok ? null : text.slice(0, 300),
+      };
+      if (cardUrl) createRes.cardCheckout.redirectTrace = await traceRedirects(cardUrl);
+    } catch (e: any) {
+      createRes.cardCheckout = { error: String(e?.message || e).slice(0, 160) };
+    }
+
     // 6 — documented cancel: the probe session must leave no residue
     try {
       const c = await fetch(`${cfg.apiUrl}/payments/${encodeURIComponent(String(inner.id))}/cancel`, {

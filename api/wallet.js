@@ -3637,6 +3637,34 @@ async function payDiag(req, res) {
     const checkoutUrl = inner.url || inner.checkoutUrl;
     createRes.redirectTrace = await traceRedirects(checkoutUrl);
     try {
+      const code = String(new URL(checkoutUrl).pathname).split("/").filter(Boolean).pop() || "";
+      const r3 = await fetch(`${cfg.apiUrl}/checkouts`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ payment_code: code, rail: "card", email: "diag@inspiretrade.site", country: "US" }),
+        signal: AbortSignal.timeout(15e3)
+      });
+      const text2 = await r3.text();
+      let body2 = null;
+      try {
+        body2 = JSON.parse(text2);
+      } catch {
+      }
+      const inner2 = body2?.data ?? body2 ?? {};
+      const cardUrl = inner2?.card?.payment_url ?? inner2?.card?.paymentUrl ?? null;
+      createRes.cardCheckout = {
+        httpStatus: r3.status,
+        checkoutId: inner2?.id ?? null,
+        rail: inner2?.rail ?? null,
+        cardPaymentUrlHost: hostOf(cardUrl),
+        cardPaymentUrlPresent: !!cardUrl,
+        errorBody: r3.ok ? null : text2.slice(0, 300)
+      };
+      if (cardUrl) createRes.cardCheckout.redirectTrace = await traceRedirects(cardUrl);
+    } catch (e) {
+      createRes.cardCheckout = { error: String(e?.message || e).slice(0, 160) };
+    }
+    try {
       const c = await fetch(`${cfg.apiUrl}/payments/${encodeURIComponent(String(inner.id))}/cancel`, {
         method: "POST",
         headers: { Authorization: `Bearer ${cfg.apiKey}` },
