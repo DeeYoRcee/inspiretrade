@@ -1,0 +1,6 @@
+== STEP 1: REST battery (session/search/snapshots/resolutions) ==
+[1] 01-servertime -> 200 0.634873
+[2] 02-session -> 401 0.764980
+STOP — auth failure (401 0.764980) after 2 requests
+REST battery failed — stopping
+P73 suite exit=1

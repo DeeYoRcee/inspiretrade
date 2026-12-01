@@ -528,6 +528,79 @@ export async function markAlertsRead(admin: AuthedUser, role: AdminRole, body: a
 }
 
 // ---------------------------------------------------------------------------
+// 5b. LEVEL REWARD REQUESTS (P74) — user request → owner review → delivered
+// Requests live in rewardRequests/{id} (server-written audit trail, no client
+// write rules); the mirrored status sits inside the server-only economy node.
+// ---------------------------------------------------------------------------
+
+/** GET ?action=reward-pending — the reward-request queue (newest first). */
+export async function listRewardRequests(admin: AuthedUser, role: AdminRole, body: any) {
+  assertRole(role, "users.read");
+  const snap = await rtdb().ref("rewardRequests").limitToLast(200).once("value").catch(() => null);
+  const val = (snap?.val() || {}) as Record<string, any>;
+  const names = await traderNames();
+  const requests = Object.entries(val)
+    .map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null }))
+    .sort((a: any, b: any) => (b.requestedAt || 0) - (a.requestedAt || 0));
+  return { ok: true, requests };
+}
+
+/** POST ?action=reward-review { requestId, decision: approved|rejected|delivered, note? } */
+export async function reviewReward(admin: AuthedUser, role: AdminRole, body: any) {
+  assertRole(role, "challenge.write");
+  const requestId = String(body?.requestId || "");
+  const decision = String(body?.decision || "");
+  if (!requestId) throw new HttpError(400, "MISSING_REQUEST", "Missing request id");
+  if (!["approved", "rejected", "delivered"].includes(decision)) throw new HttpError(400, "BAD_DECISION", "Invalid decision");
+  const ref = rtdb().ref(`rewardRequests/${requestId}`);
+  const record = (await ref.once("value")).val() as any;
+  if (!record?.uid || !record?.rewardId) throw new HttpError(404, "NOT_FOUND", "Reward request not found");
+  const now = Date.now();
+  const scopedId = String(record.scopedId || record.rewardId);
+  // economy mirror — economy is server-only-write, clients can never forge it
+  await rtdb().ref(`economy/${record.uid}/rewardClaims/${scopedId}/status`).set(decision);
+  await ref.child("status").set(decision);
+  await ref.child("history").push({ status: decision, at: now, by: admin.uid, note: String(body?.note || "") || null });
+  // audit trail (same convention as every admin mutation)
+  await db().collection("propAudit").add({
+    kind: "reward-review", adminUid: admin.uid, at: now,
+    requestId, decision, targetUid: record.uid, rewardId: scopedId,
+  });
+  return { ok: true, requestId, decision };
+}
+
+// ---------------------------------------------------------------------------
+// 5c. PAYMENTS / PROP PURCHASES (P75) — the top-level paymentIndex mirror
+// (server-written) lists every deposit and prop order with its status.
+// ---------------------------------------------------------------------------
+
+/** GET ?action=payment-orders — deposits + prop purchases, newest first.
+ *  P84 §6 — prop rows carry the full purchased configuration (rules, leverage,
+ *  burn/keep) joined from payments/{uid}/{id} so the admin can see exactly
+ *  which account was bought, plus the provider-reported fee/net facts. */
+export async function listPaymentOrders(admin: AuthedUser, role: AdminRole, body: any) {
+  assertRole(role, "users.read");
+  const snap = await rtdb().ref("paymentIndex").limitToLast(200).once("value").catch(() => null);
+  const val = (snap?.val() || {}) as Record<string, any>;
+  const names = await traderNames();
+  const rows = Object.entries(val)
+    .map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null }))
+    .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0));
+  // join the challenge configuration for the newest 50 prop rows (bounded —
+  // never a whole-node fan-out)
+  const propRows = rows.filter((r: any) => r.kind === "prop" && r.uid).slice(0, 50);
+  await Promise.all(propRows.map(async (r: any) => {
+    try {
+      const ch = (await rtdb().ref(`payments/${r.uid}/${r.id}/challenge`).get()).val();
+      if (ch) r.challenge = ch;
+      const feePayer = (await rtdb().ref(`payments/${r.uid}/${r.id}/feePayer`).get()).val();
+      if (feePayer) r.feePayer = feePayer;
+    } catch { /* join is best-effort */ }
+  }));
+  return { ok: true, payments: rows };
+}
+
+// ---------------------------------------------------------------------------
 // 6. PLATFORM SETTINGS + ROLES
 // ---------------------------------------------------------------------------
 

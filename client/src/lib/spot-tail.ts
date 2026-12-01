@@ -164,3 +164,5 @@ export function validSpotCandle(c: SpotCandle, nowSec: number, maxAgeSec = 8 * 8
   if (!Number.isFinite(c.s) || c.s < 0 || c.s > 60) return false;
   return true;
 }
+
+export { filterWickOutliers } from "../../../shared/spot-recorder-core.ts";

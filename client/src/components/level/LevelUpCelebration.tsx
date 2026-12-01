@@ -1,0 +1,296 @@
+/**
+ * Phase 78 — Level Up celebration (birthday-style).
+ *
+ * Fired ONLY on a server-confirmed level increase: economy/{uid}/xp is
+ * server-only-write (database.rules.json), and the level shown here is
+ * derived from it with the same shared progression math the server uses.
+ *
+ * Display rules (owner spec):
+ *   · exactly ONE celebration per level — the celebrated level is persisted
+ *     in RTDB users/{uid}/prefs/levelCelebrated (+ a localStorage mirror for
+ *     the instant first paint), so a refresh or re-login never replays it;
+ *   · a multi-level jump is ONE overlay: "LEVEL from → LEVEL to";
+ *   · a level gained while offline is celebrated on the next visit;
+ *   · the very first load initializes the marker to the CURRENT level — an
+ *     existing trader is never greeted by a celebration for levels they
+ *     reached months ago;
+ *   · reduced-motion users get the static glow card (no confetti);
+ *   · sound is OFF by default — a small toggle in the overlay enables a
+ *     short WebAudio chime, persisted per device.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { get, ref, set } from "firebase/database";
+import { PartyPopper, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import { db } from "@/lib/firebase";
+import { useAuth } from "@/hooks/use-auth";
+import { useEconomy } from "@/hooks/use-economy";
+import { useLanguage } from "@/lib/language-context";
+import { Button } from "@/components/ui/button";
+import { levelForXp, levelStyleFor, rewardsForLevel, unlockedTitleForLevel } from "@shared/xp";
+import { cn } from "@/lib/utils";
+
+const CONFETTI_COLORS = ["#fbbf24", "#f472b6", "#34d399", "#38bdf8", "#a78bfa", "#fb7185", "#f97316"];
+
+interface Burst { left: number; delay: number; dur: number; size: number; drift: number; color: string; round: boolean }
+
+/** deterministic pseudo-random burst layout (stable between renders) */
+function makeBursts(n: number): Burst[] {
+  let seed = 20261129;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  return Array.from({ length: n }, (_, i) => ({
+    left: 3 + rnd() * 94,
+    delay: rnd() * 0.9,
+    dur: 2.6 + rnd() * 2.2,
+    size: 6 + Math.floor(rnd() * 8),
+    drift: (rnd() - 0.5) * 120,
+    color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+    round: rnd() > 0.5,
+  }));
+}
+
+/** short ascending chime — only when the user explicitly enabled sound */
+function playChime(): void {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    for (const [i, freq] of [523.25, 659.25, 783.99].entries()) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, now + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.14 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.14 + 0.5);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.55);
+    }
+    setTimeout(() => { void ctx.close(); }, 1400);
+  } catch { /* audio unavailable — the celebration is visual anyway */ }
+}
+
+export function LevelUpWatcher() {
+  const { user } = useAuth();
+  const { data: economy } = useEconomy();
+  const { t } = useLanguage();
+  const reduced = useReducedMotion() ?? false;
+
+  const [celebrated, setCelebrated] = useState<number | null>(null);
+  const [show, setShow] = useState<{ from: number; to: number } | null>(null);
+  const [soundOn, setSoundOn] = useState(() => {
+    try { return localStorage.getItem("it_levelup_sound") === "1"; } catch { return false; }
+  });
+  const levelRef = useRef(0);
+
+  const level = useMemo(() => levelForXp(Number((economy as unknown as { xp?: number })?.xp) || 0), [economy]);
+  levelRef.current = level;
+
+  // load the celebrated marker: LS mirror first (instant), RTDB wins
+  useEffect(() => {
+    if (!user) { setCelebrated(null); return; }
+    let alive = true;
+    const lsKey = `it_level_celebrated_${user.uid}`;
+    try {
+      const cached = Number(localStorage.getItem(lsKey));
+      if (Number.isFinite(cached) && cached > 0) setCelebrated(cached);
+    } catch { /* private mode */ }
+    void (async () => {
+      try {
+        const snap = await get(ref(db, `users/${user.uid}/prefs/levelCelebrated`));
+        const remote = Number(snap.val()) || 0;
+        if (!alive) return;
+        if (remote > 0) {
+          setCelebrated(remote);
+        } else {
+          // first ever visit — never celebrate the past, mark the present
+          const current = levelRef.current || levelForXp(0);
+          await set(ref(db, `users/${user.uid}/prefs/levelCelebrated`), current);
+          setCelebrated(current);
+          try { localStorage.setItem(lsKey, String(current)); } catch { /* private mode */ }
+        }
+      } catch { /* RTDB unreachable — LS mirror keeps the dedupe */ }
+    })();
+    return () => { alive = false; };
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // fire the celebration exactly once per uncelebrated level gain
+  useEffect(() => {
+    if (celebrated === null || level <= celebrated) return;
+    setShow({ from: celebrated, to: level });
+    if (soundOn) playChime();
+  }, [celebrated, level, soundOn]);
+
+  const close = useCallback(() => {
+    if (!show || !user) { setShow(null); return; }
+    setShow(null);
+    setCelebrated(show.to);
+    void set(ref(db, `users/${user.uid}/prefs/levelCelebrated`), show.to).catch(() => {});
+    try { localStorage.setItem(`it_level_celebrated_${user.uid}`, String(show.to)); } catch { /* private mode */ }
+  }, [show, user]);
+
+  const toggleSound = () => {
+    setSoundOn((v) => {
+      const next = !v;
+      try { localStorage.setItem("it_levelup_sound", next ? "1" : "0"); } catch { /* private mode */ }
+      if (next) playChime();
+      return next;
+    });
+  };
+
+  if (!show) return null;
+  return <LevelUpOverlay from={show.from} to={show.to} onClose={close} soundOn={soundOn} onToggleSound={toggleSound} reduced={reduced} t={t} />;
+}
+
+/** exported for the dev harness — the watcher itself never mounts the overlay
+    with static props in the real app */
+export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, reduced, t }: {
+  from: number; to: number; onClose: () => void; soundOn: boolean; onToggleSound: () => void; reduced: boolean; t: (k: string) => string;
+}) {
+  const style = levelStyleFor(to);
+  const prevStyle = levelStyleFor(from);
+  const rewards = rewardsForLevel(to);
+  const title = unlockedTitleForLevel(to);
+  const prevTitle = unlockedTitleForLevel(from);
+  const newTitle = title && title.id !== prevTitle?.id ? title : null;
+  const bursts = useMemo(() => makeBursts(38), []);
+
+  return (
+    <div
+      role="dialog" aria-modal="true" aria-label={t("levelUpTitle")}
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/70 backdrop-blur-sm px-4 py-6"
+      style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
+    >
+      {/* confetti + glow (desktop-grade, skipped for reduced motion) */}
+      {!reduced && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+          {bursts.map((b, i) => (
+            <motion.span
+              key={i}
+              className={cn("absolute top-[-4%] shadow-lg", b.round ? "rounded-full" : "rounded-[2px]")}
+              style={{ left: `${b.left}%`, width: b.size, height: b.round ? b.size : b.size * 0.6, backgroundColor: b.color }}
+              initial={{ y: "-10vh", opacity: 0, rotate: 0 }}
+              animate={{ y: "110vh", x: b.drift, opacity: [0, 1, 1, 0.9, 0], rotate: 420 + i * 37 }}
+              transition={{ duration: b.dur, delay: b.delay, ease: "easeIn" }}
+            />
+          ))}
+          <motion.div
+            className="absolute left-1/2 top-1/2 h-[46vmin] w-[46vmin] -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{ background: `radial-gradient(circle, ${style.color}33 0%, transparent 65%)` }}
+            animate={{ scale: [0.9, 1.08, 0.95, 1.05], opacity: [0.5, 0.9, 0.6, 0.85] }}
+            transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+          />
+        </div>
+      )}
+
+      <motion.div
+        initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.82, y: 22 }}
+        animate={reduced ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+        exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: -14 }}
+        transition={{ type: "spring", stiffness: 220, damping: 20 }}
+        className="relative z-10 w-full max-w-sm rounded-3xl border border-border/60 bg-card/95 p-6 text-center shadow-2xl shadow-black/50 sm:p-8"
+      >
+        {/* sound + skip chrome */}
+        <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
+          <button
+            onClick={onToggleSound} aria-label={soundOn ? "Mute celebration sound" : "Play celebration sound"}
+            className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+          <button onClick={onClose} aria-label="Skip celebration" className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <motion.div
+          initial={reduced ? undefined : { rotate: -12, scale: 0.8 }}
+          animate={reduced ? undefined : { rotate: 0, scale: 1 }}
+          transition={{ delay: 0.15, type: "spring", stiffness: 260, damping: 14 }}
+          className="mx-auto mt-6 flex h-16 w-16 items-center justify-center rounded-full"
+          style={{ backgroundColor: `${style.color}1f`, border: `2px solid ${style.color}66`, boxShadow: `0 0 34px ${style.color}55` }}
+        >
+          <PartyPopper className="h-8 w-8" style={{ color: style.color }} />
+        </motion.div>
+
+        <h2 className="mt-4 font-display text-3xl font-black uppercase tracking-wide sm:text-4xl">
+          <motion.span
+            className="bg-gradient-to-r bg-clip-text text-transparent"
+            style={{ backgroundImage: `linear-gradient(90deg, ${prevStyle.color}, ${style.color}, #fbbf24, ${style.color})`, backgroundSize: "220% auto" }}
+            animate={reduced ? undefined : { backgroundPosition: ["0% center", "100% center", "0% center"] }}
+            transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+          >
+            LEVEL UP!
+          </motion.span>
+        </h2>
+        <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+          Congratulations, Trader!
+        </p>
+
+        {/* from → to transition */}
+        <div className="mt-6 flex items-center justify-center gap-3 sm:gap-4">
+          <div className="text-center">
+            <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/70">{t("levelWas")}</p>
+            <motion.p
+              initial={reduced ? undefined : { scale: 1 }}
+              animate={reduced ? undefined : { scale: [1, 1.12, 1] }}
+              transition={{ delay: 0.4, duration: 0.8 }}
+              className="font-number text-3xl font-bold text-muted-foreground line-through decoration-2"
+            >{from}</motion.p>
+          </div>
+          <motion.span
+            initial={reduced ? undefined : { x: -8, opacity: 0.4 }}
+            animate={reduced ? undefined : { x: [0, 6, 0], opacity: 1 }}
+            transition={{ delay: 0.7, duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
+            className="text-2xl font-black"
+            style={{ color: style.color }}
+          >→</motion.span>
+          <div className="text-center">
+            <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/70">{t("levelNow")}</p>
+            <motion.p
+              initial={reduced ? undefined : { scale: 0.4, opacity: 0 }}
+              animate={reduced ? undefined : { scale: 1, opacity: 1 }}
+              transition={{ delay: 0.85, type: "spring", stiffness: 300, damping: 12 }}
+              className="font-number text-5xl font-black"
+              style={{ color: style.color, textShadow: `0 0 22px ${style.color}66` }}
+            >{to}</motion.p>
+          </div>
+        </div>
+
+        {/* what the new level unlocks — only real schedule entries */}
+        {(newTitle || rewards) && (
+          <div className="mt-5 space-y-1.5 rounded-2xl border border-border/50 bg-background/40 px-3 py-3">
+            <p className="flex items-center justify-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              <Sparkles className="h-3 w-3" />{t("levelUnlocked")}
+            </p>
+            {newTitle && (
+              <p className="text-sm font-bold" style={{ color: style.color }}>
+                {newTitle.name} title & frame
+              </p>
+            )}
+            {rewards && (rewards.inspire + rewards.gold + rewards.trading > 0) && (
+              <p className="text-xs text-muted-foreground">
+                {rewards.inspire > 0 && `${rewards.inspire}× Inspire Case`}
+                {rewards.gold > 0 && `${rewards.inspire > 0 ? " · " : ""}${rewards.gold}× Gold Case`}
+                {rewards.trading > 0 && `${rewards.inspire + rewards.gold > 0 ? " · " : ""}${rewards.trading}× Trading Case`}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+          {/* P81 §9 — the inline level-color background left the label unreadable
+              on light fills (white-on-white). Theme classes guarantee contrast. */}
+          <Button onClick={onClose} className="h-11 flex-1 rounded-xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90">
+            Continue
+          </Button>
+          <Button onClick={onClose} variant="outline" className="h-11 rounded-xl">
+            Skip
+          </Button>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

@@ -18,7 +18,7 @@
  * Every live mutation hits the server; the client never touches live balances.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
 import { useTrading } from "@/hooks/use-trading";
 import { useReplay } from "@/hooks/use-replay";
 import { PriceChart, type PriceMark } from "@/components/terminal/PriceChart";
@@ -288,7 +288,7 @@ export default function TerminalPage() {
   // ---- backtest / analytics / calendar / news: full-area workspaces ---------
   if (mode === "calendar" || mode === "news") {
     return (
-      <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] sm:min-h-[640px]">
+      <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
         <Toolbar
           mode={mode} onModeChange={setMode}
           symbol={symbol} onSymbolChange={setSymbol}
@@ -322,7 +322,7 @@ export default function TerminalPage() {
     /* P42 — data-term opts the LIVE terminal into the theme remap: panel
        chrome follows the site theme, while the chart canvas keeps its own
        dark background (the [data-chart-dark] subtree is excluded in CSS) */
-    <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] sm:min-h-[640px]">
+    <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
       <Toolbar
         mode={mode} onModeChange={setMode}
         symbol={symbol} onSymbolChange={setSymbol}
@@ -462,9 +462,9 @@ function Toolbar({
   const showMarkets = mode === "live";
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5">
+    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
       {/* terminal mode switcher */}
-      <div className="flex items-center gap-0.5 rounded-md border border-sky-700/60 bg-sky-950/40 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-sky-700/60 bg-sky-950/40 p-0.5">
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -481,7 +481,7 @@ function Toolbar({
 
       {showMarkets && (
         <>
-          <div className={cn(replayLocked && "pointer-events-none opacity-60")} title={replayLocked ? "A replay session is running — exit replay to switch instrument" : undefined}>
+          <div className={cn("shrink-0", replayLocked && "pointer-events-none opacity-60")} title={replayLocked ? "A replay session is running — exit replay to switch instrument" : undefined}>
             {/* Phase 21 — the toolbar symbol button opens the full instrument
                 explorer (search, categories, favorites, live prices) */}
             <button
@@ -495,7 +495,7 @@ function Toolbar({
             </button>
           </div>
 
-          <div className={cn("flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-slate-700/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", replayLocked && "pointer-events-none opacity-60")}>
+          <div className={cn("flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-md border border-slate-700/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", replayLocked && "pointer-events-none opacity-60")}>
             {availableTimeframes(symbol).map((tf) => (
               <button
                 key={tf}
@@ -514,7 +514,7 @@ function Toolbar({
           <button
             onClick={onOpenInstrumentSettings}
             title={`Instrument settings · ${symbol}`}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 text-slate-400 transition-colors hover:border-primary/60 hover:text-primary"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-700/70 text-slate-400 transition-colors hover:border-primary/60 hover:text-primary"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
@@ -526,7 +526,7 @@ function Toolbar({
       {/* Account strip — server metrics, refreshed by the 10s heartbeat (live only) */}
       {liveOnly && account && (
         <Select value={activeId ?? undefined} onValueChange={onAccountChange}>
-          <SelectTrigger className="w-[120px] sm:w-[150px]">
+          <SelectTrigger className="w-[120px] shrink-0 sm:w-[150px]">
             <SelectValue placeholder="Account" />
           </SelectTrigger>
           <SelectContent>
@@ -542,7 +542,7 @@ function Toolbar({
           {/* P63R — phones: the 6-stat metrics block wrapped into 4+ toolbar
               rows and ate the chart height; a one-line summary keeps Equity
               and Floating P/L visible instead. Desktop keeps the full block. */}
-          <div className="flex items-center gap-x-3 text-xs sm:hidden">
+          <div className="flex shrink-0 items-center gap-x-3 text-xs sm:hidden">
             <Stat label="Equity" value={metrics ? `$${money(metrics.equity)}` : "—"} />
             <Stat
               label="Floating P/L"
@@ -573,11 +573,17 @@ function Toolbar({
         </div>
       )}
 
-      {/* P64R user request — 6-layout chart splits live in the toolbar now */}
-      <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
-      <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+      {/* P64R user request — 6-layout chart splits live in the toolbar now.
+          P77 — ONLY in live mode: in calendar/news there is no multi-chart
+          grid to split, and a dead picker read as "layouts don't work". */}
+      {liveOnly && (
+        <>
+          <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
+          <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+        </>
+      )}
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {liveOnly && (
           <>
             {/* P42 — the three account actions collapsed into ONE menu button:

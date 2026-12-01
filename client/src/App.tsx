@@ -11,6 +11,7 @@ import { LanguageProvider, useLanguage } from "@/lib/language-context";
 import { clearWhopPending } from "@/lib/whop";
 import { Navbar } from "@/components/layout/Navbar";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
+import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
@@ -21,9 +22,15 @@ import PremiumPage from "@/pages/PremiumPage";
 import NewsPage from "@/pages/NewsPage";
 import PublicProfilePage from "@/pages/PublicProfilePage";
 import { FreeTerminalLanding, FreeJournalLanding } from "@/pages/FreeLandingPages";
+import {
+  FreePropAccountLanding, HowToFreePropLanding, TradingRewardsLanding, FreeFundedAccountLanding,
+  FundedTradingAccountLanding, FreeForexTerminalLanding, XauusdChartLanding, ForexJournalLanding,
+  JournalStatsLanding, PropChallengesLanding, TwoStepChallengeLanding, InstantFundingLanding,
+} from "@/pages/SeoLandingPages";
 import PropFirmPage from "@/pages/PropFirmPage";
 import LeaderboardPage from "@/pages/LeaderboardPage";
 import RewardsPage from "@/pages/RewardsPage";
+import LevelsPage from "@/pages/LevelsPage";
 import ProfilePage from "@/pages/ProfilePage";
 import MarketPage from "@/pages/MarketPage";
 import InventoryPage from "@/pages/InventoryPage";
@@ -40,6 +47,7 @@ import { GlobalChat } from "@/components/chat/GlobalChat";
 import { AlertsEngine } from "@/components/news/AlertsEngine";
 import { TradingAlertsEngine } from "@/components/terminal/TradingAlertsEngine";
 import { DailyRewardDialog } from "@/components/rewards/DailyRewardDialog";
+import { FramesSection } from "@/components/profile/FramesSection";
 import { PremiumNudge } from "@/components/premium/PremiumNudge";
 import { MusicPlayer } from "@/components/music/MusicPlayer";
 import { useIsAdmin } from "@/hooks/use-admin";
@@ -97,8 +105,16 @@ function SettingsSync() {
           if (localRaw) base = JSON.parse(localRaw) as Record<string, unknown>;
         } catch { /* private mode */ }
         const cfg: Record<string, unknown> = { ...(cloud && typeof cloud === "object" ? cloud : {}) };
-        delete cfg.savedAt;
-        const merged = { ...base, ...cfg };
+        // P77 — NEWER-STAMP WINS. applyChartSettings stamps every local write
+        // with savedAt and the cloud write flushes on page hide; comparing the
+        // stamps here means a stale cloud copy can never resurrect an older
+        // theme over the user's latest local pick (the "theme not saved"
+        // report), while a genuinely newer cloud blob (another device) still
+        // wins. No stamps at all → the local blob wins (it is the device's
+        // last state; the next write stamps it).
+        const localSavedAt = Number(base.savedAt) || 0;
+        const cloudSavedAt = Number(cfg.savedAt) || 0;
+        const merged = cloudSavedAt > localSavedAt ? { ...base, ...cfg } : { ...cfg, ...base };
         if (magnetFlip) { merged.magnet = false; merged.magnetMode = 0; }
         persistMerged(merged);
       });
@@ -194,8 +210,9 @@ function ReferralApplier() {
 function AppFooter() {
   const { t } = useLanguage();
   const [location] = useLocation();
-  // the terminal is a focused workspace — keep the contact/ad footer out of it
-  if (location.startsWith("/terminal")) return null;
+  // P90.4 (owner) — the advertising/inquiries block shows ONLY at the bottom
+  // of the dashboard ("/"); every other page renders without it
+  if (location !== "/") return null;
   return (
     <footer className="py-8 border-t border-border/50 bg-card/30 backdrop-blur-sm">
       <div className="container mx-auto px-4 text-center">
@@ -215,16 +232,37 @@ function AppLayout({ children }: { children: ReactNode }) {
   // Phase 32: mandatory email verification — unverified accounts see the
   // verification screen instead of the app (Google accounts are verified).
   const { user } = useAuth();
+  // P83 — the mobile app shell: while the authenticated layout is mounted on
+  // a phone-width viewport, the document never scrolls (html.it-app-shell in
+  // index.css). The main content viewport between the header and the six-tab
+  // bar is the only scrolling surface, so the bottom navigation can never be
+  // dragged by page movement or URL-bar collapse. Removed on unmount so
+  // signed-out public pages keep normal document scrolling.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("it-app-shell");
+    return () => root.classList.remove("it-app-shell");
+  }, []);
   if (user && user.emailVerified === false) return <VerifyEmailScreen />;
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
       <ThemeBackdrop />
       <Navbar />
-      <main className="flex-1 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
-      <AppFooter />
+      {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
+          The tab bar is a flex sibling below it, NOT an overlay: content can
+          never hide behind it and it can never be pushed out of position.
+          The footer rides INSIDE the scroll flow on mobile and stays at the
+          document end on desktop. */}
+      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+        {children}
+        <div className="md:hidden mt-auto"><AppFooter /></div>
+      </main>
+      <div className="hidden md:block"><AppFooter /></div>
       <MobileTabBar />
       <PremiumSuccessHandler />
       <GlobalChat />
+      {/* P78 — server-confirmed level-up celebration, mounted once app-wide */}
+      <LevelUpWatcher />
     </div>
   );
 }
@@ -248,9 +286,29 @@ function DashboardPage() {
 function PremiumRoute() {
   const { user, loading } = useAuth();
   const [, navigate] = useLocation();
+  // P84 — the shell class rides this route too (AppLayout's effect unmounted
+  // with the previous route; without it the shell CSS is inert here).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("it-app-shell");
+    return () => root.classList.remove("it-app-shell");
+  }, []);
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
-  return <div className="min-h-screen flex flex-col"><Navbar /><PremiumPage onClose={() => navigate("/")} /></div>;
+  // P84 — the premium page rides the mobile app shell too: the P83 tab bar
+  // vanished on this route (it only mounts inside AppLayout), which stranded
+  // every non-VIP the background pickers route here.
+  return (
+    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
+      <Navbar />
+      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+        <PremiumPage onClose={() => navigate("/")} />
+        <div className="md:hidden mt-auto"><AppFooter /></div>
+      </main>
+      <div className="hidden md:block"><AppFooter /></div>
+      <MobileTabBar />
+    </div>
+  );
 }
 
 function NullRoute() {
@@ -268,20 +326,35 @@ function CalendarKeepAlive() {
     if (match) setMounted(true);
   }, [match]);
 
+  // P84 — the /news route also rides the mobile app shell (the P83 tab bar
+  // used to vanish here, stranding the user with only the top header).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("it-app-shell", match);
+    return () => root.classList.remove("it-app-shell");
+  }, [match]);
+
   if (loading) return match ? <LoadingScreen /> : null;
   if (!user) return match ? <AuthPage /> : null;
   if (!mounted) return null;
 
+  if (!match) {
+    // display:none keeps the widget iframe alive while other pages are open
+    return (
+      <div className="contents">
+        <div className="hidden"><NewsPage /></div>
+      </div>
+    );
+  }
   return (
-    <div className={match ? "min-h-screen flex flex-col" : "contents"}>
-      {match && <Navbar />}
-      <main className="flex-1">
-        {/* display:none keeps the widget iframe alive while other pages are open */}
-        <div className={match ? "" : "hidden"}>
-          <NewsPage />
-        </div>
+    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
+      <Navbar />
+      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+        <NewsPage />
+        <div className="md:hidden mt-auto"><AppFooter /></div>
       </main>
-      {match && <AppFooter />}
+      <div className="hidden md:block"><AppFooter /></div>
+      <MobileTabBar />
     </div>
   );
 }
@@ -305,6 +378,13 @@ function RewardsRoute() {
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
   return <AppLayout><RewardsPage /></AppLayout>;
+}
+
+function LevelsRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><LevelsPage /></AppLayout>;
 }
 
 function ProfileRoute() {
@@ -379,6 +459,23 @@ function TitlesRoute() {
   return <AppLayout><TitlesPage /></AppLayout>;
 }
 
+// P91 (owner) — FRAMES are their own section again: the gallery lives on
+// /frames (level frames + the VIP membership frame), NOT inside the Titles
+// page, and the same picker rides the profile Edit dialog.
+function FramesRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return (
+    <AppLayout>
+      <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
+        <FramesSection />
+      </div>
+    </AppLayout>
+  );
+}
+
+
 function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const { user, loading } = useAuth();
   if (!params.handle.startsWith("@")) return <NotFound />;
@@ -402,10 +499,23 @@ function Router() {
             registered BEFORE /:handle so the profile catch-all never eats them */}
         <Route path="/free-trading-terminal" component={FreeTerminalLanding} />
         <Route path="/free-trading-journal" component={FreeJournalLanding} />
+        <Route path="/free-prop-account" component={FreePropAccountLanding} />
+        <Route path="/how-to-get-a-free-prop-account" component={HowToFreePropLanding} />
+        <Route path="/trading-rewards" component={TradingRewardsLanding} />
+        <Route path="/free-funded-account" component={FreeFundedAccountLanding} />
+        <Route path="/funded-trading-account" component={FundedTradingAccountLanding} />
+        <Route path="/free-forex-trading-terminal" component={FreeForexTerminalLanding} />
+        <Route path="/xauusd-trading-chart" component={XauusdChartLanding} />
+        <Route path="/forex-trading-journal" component={ForexJournalLanding} />
+        <Route path="/free-trading-journal-stats" component={JournalStatsLanding} />
+        <Route path="/prop-firm-challenges" component={PropChallengesLanding} />
+        <Route path="/two-step-prop-challenge" component={TwoStepChallengeLanding} />
+        <Route path="/instant-funding" component={InstantFundingLanding} />
         <Route path="/prop-firm/:challengeId" component={PropFirmRoute} />
         <Route path="/prop-firm" component={PropFirmRoute} />
         <Route path="/leaderboard" component={LeaderboardRoute} />
         <Route path="/rewards" component={RewardsRoute} />
+        <Route path="/levels" component={LevelsRoute} />
         <Route path="/profile" component={ProfileRoute} />
         <Route path="/market" component={MarketRoute} />
         <Route path="/inventory" component={InventoryRoute} />
@@ -414,6 +524,7 @@ function Router() {
         <Route path="/admin" component={AdminRoute} />
         <Route path="/certificate" component={CertificateRoute} />
         <Route path="/titles"><TitlesRoute /></Route>
+        <Route path="/frames"><FramesRoute /></Route>
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>

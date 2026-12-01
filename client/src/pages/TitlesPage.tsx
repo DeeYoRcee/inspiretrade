@@ -1,11 +1,10 @@
 import { motion } from "framer-motion";
-import { Crown, Sparkles, Award, Gem, Frame } from "lucide-react";
+import { Crown, Sparkles, Award, Gem } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useUserProfile } from "@/hooks/use-premium";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
-import { FramesGallery } from "@/components/profile/FramesGallery";
 import { cn } from "@/lib/utils";
 
 /**
@@ -167,15 +166,8 @@ export default function TitlesPage() {
         </CardContent>
       </Card>
 
-      {/* P64R2 user request — TITLES and FRAMES are two SEPARATE sections:
-          the title cards stay grouped above; frames get their own section
-          (own heading card) below a clear divider. */}
-      <div className="flex items-center gap-3 pt-1" role="separator" aria-label="frames-section">
-        <span className="h-px flex-1 bg-border/40" />
-        <Frame className="h-4 w-4 text-primary/70" />
-        <span className="h-px flex-1 bg-border/40" />
-      </div>
-      <FramesGallery />
+      {/* P91 (owner) — FRAMES are their OWN section again (/frames + the
+          profile edit dialog); the Titles page lists titles only. */}
     </div>
   );
 }

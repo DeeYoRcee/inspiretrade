@@ -32,14 +32,23 @@ export default handle(async (req, res) => {
   }
 
   const requestRef = db.ref(`withdrawals/${targetUid}/${id}`);
-  const current = (await requestRef.once("value")).val();
-  if (!current) throw new HttpError(404, "NOT_FOUND", "Withdrawal request not found");
-  if (current.status !== "pending") {
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${current.status}`);
+  // P84 §5 — atomic status claim: the pending→paid/rejected flip happens in a
+  // single transaction, so two concurrent admin clicks can never BOTH refund
+  // (the read-then-update race used to allow a double refund / double pay).
+  // P92 fix — "processing" rows (legacy state the UI still surfaces buttons
+  // for) are claimable too; the atomic claim makes the flip idempotent-safe
+  const claim = await requestRef.transaction((cur: any) => {
+    if (!cur || !["pending", "processing"].includes(cur.status)) return undefined; // gone / already processed
+    return { ...cur, status: action, processedAt: Date.now(), processedBy: admin.email || admin.uid };
+  });
+  if (!claim.committed) {
+    const cur = (await requestRef.once("value")).val();
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
+  const current = claim.snapshot.val();
 
   if (action === "rejected") {
-    // Refund the reserved coins.
+    // Refund the reserved coins exactly once (only the claim winner gets here).
     await db
       .ref(`economy/${targetUid}`)
       .transaction((eco: any) => ({
@@ -49,11 +58,6 @@ export default handle(async (req, res) => {
       }));
   }
 
-  await requestRef.update({
-    status: action,
-    processedAt: Date.now(),
-    processedBy: admin.email || admin.uid,
-  });
   await logLedger({
     type: action === "paid" ? "withdraw_paid" : "withdraw_rejected",
     target: targetUid,

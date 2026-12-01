@@ -331,10 +331,13 @@ export function GlobalChat() {
 
   // Phase 35 fix: CEO messages may lack a username — resolve the handle from
   // the author's profile doc when the payload doesn't carry one.
+  // P91 — the public-profile route is /@<handle>: encode the raw handle so a
+  // stored username with URL-meaningful characters can never build a broken
+  // navigation target.
   const openProfile = async (m: ChatMessage) => {
-    if (m.username) { navigate(`/@${m.username}`); return; }
+    if (m.username) { navigate(`/@${encodeURIComponent(m.username.replace(/^@+/, ""))}`); return; }
     const media = await fetchAuthor(m.uid);
-    if (media.username) navigate(`/@${media.username}`);
+    if (media.username) navigate(`/@${encodeURIComponent(media.username.replace(/^@+/, ""))}`);
   };
 
   const deleteMessage = async (messageId: string) => {

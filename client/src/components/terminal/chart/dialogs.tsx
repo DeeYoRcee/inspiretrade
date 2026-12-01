@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Eye, EyeOff, X } from "lucide-react";
-import { INSTRUMENTS } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS as INSTRUMENTS } from "@shared/terminal";
 import {
   INDICATOR_CATALOG, INDICATOR_CATEGORY_LABELS, INDICATOR_CATEGORY_ORDER, indicatorLabel,
   sanitizeParams, sanitizeStyle, type IndicatorCategory, type IndicatorConfig, type IndicatorStyle, type IndicatorType,

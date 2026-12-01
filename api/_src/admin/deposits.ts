@@ -34,14 +34,20 @@ export default handle(async (req, res) => {
   }
 
   const requestRef = db.ref(`depositRequests/${targetUid}/${id}`);
-  const current = (await requestRef.once("value")).val();
-  if (!current) throw new HttpError(404, "NOT_FOUND", "Deposit request not found");
-  if (current.status !== "pending") {
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${current.status}`);
+  // P84 §4 — atomic status claim (same race fix as the withdrawals handler):
+  // two concurrent approvals can never double-credit the balance.
+  const claim = await requestRef.transaction((cur: any) => {
+    if (!cur || cur.status !== "pending") return undefined;
+    return { ...cur, status: action === "approve" ? "approved" : "rejected", processedAt: Date.now(), processedBy: admin.email || admin.uid };
+  });
+  if (!claim.committed) {
+    const cur = (await requestRef.once("value")).val();
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
+  const current = claim.snapshot.val();
 
   if (action === "approve") {
-    // Credit the coins atomically.
+    // Credit the coins atomically, exactly once (claim winner only).
     await db
       .ref(`economy/${targetUid}`)
       .transaction((eco: any) => ({
@@ -51,11 +57,6 @@ export default handle(async (req, res) => {
       }));
   }
 
-  await requestRef.update({
-    status: action === "approve" ? "approved" : "rejected",
-    processedAt: Date.now(),
-    processedBy: admin.email || admin.uid,
-  });
   await logLedger({
     type: action === "approve" ? "deposit_approved" : "deposit_rejected",
     target: targetUid,

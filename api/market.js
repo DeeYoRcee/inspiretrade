@@ -1,17 +1,12 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
-var admin = adminNamespace.default ?? adminNamespace;
-var HttpError = class extends Error {
-  constructor(status, code, message) {
-    super(message || code);
-    this.status = status;
-    this.code = code;
-  }
-};
-var app = null;
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -87,6 +82,16 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        try {
+          await rtdb().ref("ledger").push({
+            type: "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: String(err?.message || err).slice(0, 300),
+            stack: String(err?.stack || "").slice(0, 600),
+            at: Date.now()
+          });
+        } catch {
+        }
         res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
@@ -115,6 +120,24 @@ async function logLedger(entry) {
     console.error("[api] ledger write failed", e);
   }
 }
+var admin, HttpError, app;
+var init_firebase = __esm({
+  "api/_src/lib/firebase.ts"() {
+    "use strict";
+    admin = adminNamespace.default ?? adminNamespace;
+    HttpError = class extends Error {
+      constructor(status, code, message) {
+        super(message || code);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    app = null;
+  }
+});
+
+// api/_src/market/list.ts
+init_firebase();
 
 // shared/fragments.ts
 var FRAGMENTS = [
@@ -187,6 +210,9 @@ function getFragment(id) {
   return ALL_FRAGMENTS.find((f) => f.id === id);
 }
 
+// api/_src/lib/platform.ts
+init_firebase();
+
 // shared/roles.ts
 var ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
 
@@ -203,11 +229,70 @@ async function getAdminRole(user) {
   return null;
 }
 
+// shared/xp.ts
+var MAX_LEVEL = 1e3;
+var STEP_CAP = 5e4;
+var ANCHOR_CUM = {
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
+};
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+var CUM_TABLE = buildCumTable();
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+// shared/market-gate.ts
+var SELL_UNLOCK_LEVEL = 5;
+
 // api/_src/market/list.ts
 var CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 var list_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
+  const admin2 = await getAdminRole(user).catch(() => null);
+  if (!admin2) {
+    const xp = Number((await rtdb().ref(`economy/${user.uid}/xp`).get()).val()) || 0;
+    const level = levelForXp(xp);
+    if (level < SELL_UNLOCK_LEVEL) {
+      throw new HttpError(403, "SELL_LOCKED", `Selling unlocks at Level ${SELL_UNLOCK_LEVEL} \u2014 you are Level ${level}. Earn XP by trading to unlock the seller tools.`);
+    }
+  }
   const { fragmentId, caseId, price } = req.body || {};
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const kind = body.kind === "case" ? "case" : "fragment";
@@ -245,7 +330,7 @@ var list_default = handle(async (req, res) => {
   const priceCents = Math.round(rawPrice * 100);
   const normalizedPrice = priceCents / 100;
   if (!Number.isFinite(rawPrice) || Math.abs(rawPrice - normalizedPrice) > 1e-9 || normalizedPrice < MIN_LISTING_PRICE || normalizedPrice > MAX_LISTING_PRICE) {
-    throw new HttpError(400, "BAD_PRICE", `Price must be between ${MIN_LISTING_PRICE} and ${MAX_LISTING_PRICE} INSP (up to 2 decimals)`);
+    throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
   }
   const db = rtdb();
   const now = Date.now();
@@ -281,6 +366,9 @@ var list_default = handle(async (req, res) => {
   await logLedger({ type: "market_list", uid: user.uid, listingId: listingRef.key, kind, caseId: listing.caseId, fragmentId: listing.fragmentId, price: normalizedPrice });
   res.status(200).json({ ok: true, listing });
 });
+
+// api/_src/market/buy.ts
+init_firebase();
 
 // api/_src/lib/vip.ts
 function isVipActive(p) {
@@ -356,7 +444,7 @@ var buy_default = handle(async (req, res) => {
   const coinsAfter = payTx?.snapshot?.val?.() ?? 0;
   if (!payTx?.committed || coinsAfter >= before) {
     await revertListing();
-    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough INSP coins");
+    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough USD on the balance");
   }
   const priceCents = Math.round(totalDue * 100);
   const feeCents = Math.round(priceCents * MARKET_FEE_PERCENT / 100);
@@ -500,6 +588,7 @@ function buildUsernamesList(held, extra) {
 }
 
 // api/_src/market/cancel.ts
+init_firebase();
 var cancel_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);

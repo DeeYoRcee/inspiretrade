@@ -68,9 +68,17 @@ function dedupeSort(bars: Bar[]): Bar[] {
   const map = new Map<number, Bar>();
   // P63R — drop null/malformed elements: a null entry in a period response
   // crashed exactly like the recurring "reading 'time'" terminal error
+  // P88 — replay history now runs the same OHLC validation as the live
+  // chart (finite positive OHLC, envelope sane) and duplicate timestamps
+  // keep the bar with the WIDEST range — last-wins let a provider's phantom
+  // flat duplicate (O=H=L=C) overwrite the genuine candle in replays.
   for (const b of bars) {
     if (!b || typeof b.time !== "number" || !Number.isFinite(b.time)) continue;
-    map.set(b.time, b);
+    const v = [b.open, b.high, b.low, b.close];
+    if (!v.every((x) => typeof x === "number" && Number.isFinite(x) && x > 0)) continue;
+    if (b.high < Math.max(b.open, b.close) || b.low > Math.min(b.open, b.close) || b.high < b.low) continue;
+    const ex = map.get(b.time);
+    if (!ex || b.high - b.low > ex.high - ex.low) map.set(b.time, b);
   }
   return [...map.values()].sort((a, b) => a.time - b.time);
 }

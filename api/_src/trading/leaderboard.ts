@@ -83,36 +83,52 @@ export async function getLeaderboard(period: LeaderboardPeriod): Promise<{ enabl
     .limit(2000)
     .get();
 
-  // group fills by account, then fetch only CHALLENGE account docs
-  const byAccount = new Map<string, { uid: string; net: number; trades: number; wins: number }>();
+  // P82 §4 — group by TRADER, not by account: the owner wants one row per
+  // user with the profit AND loss of every prop account they run summed
+  // together (the reported bug: one user appeared once per account with
+  // disjoint numbers). Account docs are still fetched to keep only real
+  // CHALLENGE accounts and to carry the balance for the % math.
+  const byTrader = new Map<string, { net: number; trades: number; wins: number; aids: string[] }>();
   for (const doc of snap.docs) {
     const e = doc.data() || {};
+    const uid = String(e.uid || "");
     const aid = String(e.aid || "");
-    if (!aid) continue;
+    if (!uid || !aid) continue;
     const net = Number(e.net) || 0;
-    const cur = byAccount.get(aid) || { uid: String(e.uid || ""), net: 0, trades: 0, wins: 0 };
+    const cur = byTrader.get(uid) || { net: 0, trades: 0, wins: 0, aids: [] };
     cur.net += net;
     cur.trades += 1;
     if (net > 0) cur.wins += 1;
-    byAccount.set(aid, cur);
+    if (!cur.aids.includes(aid)) cur.aids.push(aid);
+    byTrader.set(uid, cur);
   }
 
-  const accounts: Acc[] = [];
-  const entries = [...byAccount.entries()];
+  const entries = [...byTrader.entries()];
   const db = firestore();
-  const accSnaps = await Promise.all(entries.map(([aid, e]) => db.collection("users").doc(e.uid).collection("accounts").doc(aid).get()));
+  const accSnaps = await Promise.all(
+    entries.map(([uid, agg]) => Promise.all(agg.aids.map((aid) => db.collection("users").doc(uid).collection("accounts").doc(aid).get().then((s: any) => s.data() || {})))),
+  );
+  const accounts: Acc[] = [];
   for (let i = 0; i < entries.length; i++) {
-    const data = accSnaps[i].data() || {};
-    if (data.type !== "CHALLENGE") continue;
-    const e = entries[i][1];
+    const [uid, agg] = entries[i];
+    let startingBalance = 0;
+    let challengeName: string | null = null;
+    let active = 0;
+    for (const data of accSnaps[i]) {
+      if (data.type !== "CHALLENGE") continue;
+      startingBalance += Number(data.startingBalance) || 0;
+      if (data.challengeName) challengeName = String(data.challengeName);
+      if (data.status === "active") active += 1;
+    }
+    if (startingBalance <= 0) continue; // no real challenge accounts → skip
     accounts.push({
-      uid: e.uid,
-      startingBalance: Number(data.startingBalance) || 0,
-      status: data.status || "active",
-      challengeName: data.challengeName ?? null,
-      net: Math.round(e.net * 100) / 100,
-      trades: e.trades,
-      wins: e.wins,
+      uid,
+      startingBalance,
+      status: active > 0 ? "active" : "closed",
+      challengeName,
+      net: Math.round(agg.net * 100) / 100,
+      trades: agg.trades,
+      wins: agg.wins,
     });
   }
 

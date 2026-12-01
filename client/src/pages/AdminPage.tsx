@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
+import { formatUsdAmount } from "@shared/wallet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +19,7 @@ import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserProfile } from "@/hooks/use-premium";
 import { useCustomCases, useEconomyInvalidator } from "@/hooks/use-economy";
-import { ALL_FRAGMENTS, CASES } from "@shared/fragments";
+import { ALL_FRAGMENTS, CASES, RARITY_META, type CaseType } from "@shared/fragments";
 import { cn } from "@/lib/utils";
 
 interface Withdrawal {
@@ -47,6 +48,15 @@ const STATUS_STYLES: Record<string, string> = {
   rejected: "bg-red-500/15 text-red-400 border-red-500/30",
 };
 
+/** Case factory — the drop-pool catalog: every existing fragment of the three
+ *  real cases (5k$ / 10k$ / 25k$, 9 pieces each = 27), grouped by source case.
+ *  Ids/names come straight from the shared catalog, never renamed here. */
+const CATALOG_GROUPS: { key: CaseType; label: string }[] = [
+  { key: "inspire", label: "5k$ — Inspire Case" },
+  { key: "gold", label: "10k$ — Gold Case" },
+  { key: "trading", label: "25k$ — Trading Case" },
+];
+
 export default function AdminPage() {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -71,6 +81,15 @@ export default function AdminPage() {
   const [histBusy, setHistBusy] = useState(false);
   const [histLog, setHistLog] = useState("");
   const [histCoverage, setHistCoverage] = useState("");
+  // P88 §12 — feed diagnostics (admin-only): recorder freshness, newest M1,
+  // health class, gap counts, bid↔spot offset, per-TF coverage
+  const [feedDiag, setFeedDiag] = useState("");
+  const [feedDiagBusy, setFeedDiagBusy] = useState(false);
+  // P78b — resumable deep-fill loop: symbol choice + a stop flag the async
+  // loop checks between batches (progress persists server-side, so a stop
+  // or a page reload never loses the walk cursor).
+  const [histSymbol, setHistSymbol] = useState<"XAUUSD">("XAUUSD"); // P90.5 — silver removed
+  const histStopRef = useRef(false);
 
   // Case factory — create custom cases, grant cases of any type
   const { data: customCases } = useCustomCases();
@@ -91,6 +110,45 @@ export default function AdminPage() {
   // Deposits (in-app requests)
   const [deposits, setDepositsList] = useState<DepositReq[]>([]);
   const [loadingDeposits, setLoadingDeposits] = useState(false);
+
+  // P84 §6 — payments (paymentIndex mirror + joined challenge config + fees)
+  interface AdminPayment {
+    id: string;
+    uid?: string;
+    username?: string | null;
+    kind?: string;
+    label?: string;
+    amountUsd?: number;
+    status?: string;
+    payWith?: string;
+    reference?: string;
+    providerPaymentId?: string | null;
+    providerFeeUsd?: number;
+    providerTransactionFeeUsd?: number;
+    netSettlementUsd?: number;
+    customerFeeUsd?: number;
+    feePayer?: string;
+    webhookAmountUsd?: number;
+    webhookCurrency?: string;
+    accountId?: string | null;
+    burnAfterPayout?: boolean;
+    challenge?: { typeId?: string | null; name?: string | null; leverage?: number | null; rules?: Record<string, unknown> | null };
+    createdAt?: number;
+  }
+  const [payments, setPayments] = useState<AdminPayment[]>([]);
+  const [loadingPayments, setLoadingPayments] = useState(false);
+  const [expandedPayment, setExpandedPayment] = useState<string | null>(null);
+  const loadPayments = async () => {
+    setLoadingPayments(true);
+    try {
+      const res = await authedFetch<{ ok?: boolean; payments?: AdminPayment[] }>("/api/admin?action=payment-orders");
+      setPayments(res.payments || []);
+    } catch (error: any) {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    } finally {
+      setLoadingPayments(false);
+    }
+  };
 
   const giftMutation = useMutation({
     mutationFn: async () => {
@@ -177,6 +235,31 @@ export default function AdminPage() {
 
   const pickedFragments = Object.entries(caseWeights).filter(([, w]) => Number(w) > 0);
   const totalCaseWeight = pickedFragments.reduce((s, [, w]) => s + Number(w), 0);
+  // Case factory picker — pool rows in catalog order (5k$ → 10k$ → 25k$).
+  // Membership is "explicitly added" (key exists), so a row survives clearing
+  // its weight mid-edit; zero-weight rows simply don't count / don't submit.
+  const poolRows = ALL_FRAGMENTS
+    .filter((f) => caseWeights[f.id] !== undefined)
+    .map((f) => ({
+      fragment: f,
+      qty: Math.max(1, Math.floor(Number(caseQty[f.id]) || 1)),
+    }));
+  const removeFromPool = (id: string) => {
+    setCaseWeights((p) => {
+      const next = { ...p };
+      delete next[id];
+      return next;
+    });
+    setCaseQty((p) => {
+      const next = { ...p };
+      delete next[id];
+      return next;
+    });
+  };
+  const togglePoolFragment = (id: string) => {
+    if (caseWeights[id] !== undefined) removeFromPool(id);
+    else setCaseWeights((p) => ({ ...p, [id]: "1" })); // default weight, owner tunes it below
+  };
 
   useEffect(() => {
     loadWithdrawals();
@@ -296,6 +379,7 @@ export default function AdminPage() {
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>
           <TabsTrigger value="deposits" className="gap-1.5 rounded-full"><ArrowDownToLine className="h-4 w-4" />{t("depositsTab")}</TabsTrigger>
           <TabsTrigger value="withdrawals" className="gap-1.5 rounded-full"><Clock className="h-4 w-4" />{t("withdrawalsTab")}</TabsTrigger>
+          <TabsTrigger value="payments" className="gap-1.5 rounded-full"><CreditCard className="h-4 w-4" />402pay</TabsTrigger>
           <TabsTrigger value="owner" className="gap-1.5 rounded-full"><Crown className="h-4 w-4" />{t("ownerTab")}</TabsTrigger>
           <TabsTrigger value="cases" className="gap-1.5 rounded-full"><Box className="h-4 w-4" />{t("adminCasesTab")}</TabsTrigger>
           <TabsTrigger value="prop" className="gap-1.5 rounded-full"><Briefcase className="h-4 w-4" />{t("adminPropTab")}</TabsTrigger>
@@ -315,9 +399,9 @@ export default function AdminPage() {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="space-y-1.5">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                      <Coins className="h-3.5 w-3.5 text-yellow-500" />INSP
+                      <Coins className="h-3.5 w-3.5 text-yellow-500" />USD
                     </label>
-                    <Input type="number" min={-2000000} max={2000000} value={spawnCoins} onChange={(e) => setSpawnCoins(e.target.value)} placeholder="±INSP" className="h-11 rounded-xl" />
+                    <Input type="number" min={-2000000} max={2000000} value={spawnCoins} onChange={(e) => setSpawnCoins(e.target.value)} placeholder="±USD" className="h-11 rounded-xl" />
                   </div>
                   <div className="space-y-1.5">
                     <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -349,6 +433,8 @@ export default function AdminPage() {
               </CardContent>
             </Card>
 
+            {/* P74 — level reward requests: user request → owner review → delivered */}
+            <RewardRequestsCard />
             {/* Phase 34: grant VIP to any user */}
             <Card className="glass-panel border-violet-500/30">
               <CardHeader className="pb-3">
@@ -447,45 +533,137 @@ export default function AdminPage() {
               </CardContent>
             </Card>
 
-            {/* Phase 30 — XAUUSD history deep fill: ONE resumable
-                backfill-metals step per click + live coverage readout
-                (earliest candle, count, providers). The browser self-heal
-                advances the store too; this button is the manual trigger. */}
+            {/* Phase 30/78b — XAUUSD/XAGUSD history deep fill: a LOOP of small
+                resumable batches. Root cause of the old "Request timed out
+                after 15000ms": one request ran up to ~240 day files / 18 s —
+                longer than the client fetch timeout and the serverless wall
+                clock. Now every batch is bounded (~8 day files, ≤7 s server
+                budget) and the admin UI loops it with live progress. The
+                server cursor (histState) persists after EVERY batch, so
+                stopping, cooldowns or reloads always resume — never restart. */}
             <Card className="glass-panel border-amber-500/30 lg:col-span-2">
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-lg"><History className="h-5 w-5 text-amber-400" />History deep fill (XAUUSD / XAGUSD)</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Runs one resumable Dukascopy backfill step (up to ~240 day files, 60 s budget) for the shared store, then shows live coverage. Repeat clicks (or simply leaving a chart open) keep walking deeper — progress is never restarted.
+                  Auto-batch mode: bounded ~8-day-file steps loop until the window is covered (or you press Stop). Progress is stored server-side after every batch — re-running continues from the cursor. Dukascopy-empty weekdays are repaired from AlgoSpecial in the same batches (per-day provider tags, no mixing).
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex overflow-hidden rounded-lg border border-amber-500/40">
+                    {(["XAUUSD"] as const).map((s) => (
+                      <button
+                        key={s}
+                        disabled={histBusy}
+                        onClick={() => setHistSymbol(s)}
+                        className={cn("px-3 py-1.5 text-xs font-bold transition-colors", histSymbol === s ? "bg-amber-500 text-black" : "text-muted-foreground hover:text-foreground")}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
                   <Button
                     size="sm"
                     className="rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 font-semibold text-black hover:from-amber-400 hover:to-yellow-300"
                     disabled={histBusy}
                     onClick={async () => {
                       setHistBusy(true);
-                      setHistLog("Running backfill step…");
+                      histStopRef.current = false;
+                      const sym = histSymbol;
+                      let batches = 0, written = 0, errors = 0;
+                      let oldest: number | null = null;
+                      let done = false;
+                      setHistLog("");
+                      const log = (line: string) => setHistLog((prev) => (prev ? `${prev}\n${line}` : line));
                       try {
-                        const step = await authedFetch<any>("/api/quotes?action=backfill-metals", { symbol: "XAUUSD", tf: "1m" });
-                        setHistLog(`Step: ${step?.ok ? "ok" : "failed"} · provider ${step?.provider || "?"} · written ${step?.written ?? 0} · skipped ${step?.skipped ?? 0} · oldest ${step?.oldest ? new Date(step.oldest * 1000).toISOString().slice(0, 10) : "?"}${step?.error ? ` · ${step.error}` : ""}${step?.note ? ` · ${step.note}` : ""}`);
-                      } catch (e) {
-                        setHistLog(`Step failed: ${e instanceof Error ? e.message : "network"}`);
-                      }
-                      try {
-                        const cov = await authedFetch<any>("/api/quotes?action=hist-status&symbol=XAUUSD&tfs=1m,1h,1d");
+                        while (batches < 40 && !histStopRef.current && !done) {
+                          batches++;
+                          try {
+                            const step = await authedFetch<any>("/api/quotes?action=backfill-metals", { symbol: sym, tf: "1m" }, { timeoutMs: 25000 });
+                            if (step?.reason === "cooldown") {
+                              await new Promise((r) => setTimeout(r, ((step?.retryInSec ?? 3) + 1) * 1000));
+                              batches--; // the gate fired — this iteration didn't run a batch
+                              continue;
+                            }
+                            written += Number(step?.written) || 0;
+                            if (step?.oldest != null) oldest = step.oldest;
+                            if (step?.ok === false || step?.error) errors++;
+                            log(`batch ${batches}: ${step?.ok === false ? "FAILED" : "ok"} · provider ${step?.provider || "?"} · written ${step?.written ?? 0} · oldest ${step?.oldest ? new Date(step.oldest * 1000).toISOString().slice(0, 10) : "—"}${step?.error ? ` · ${step.error}` : ""}${step?.note ? ` · ${step.note}` : ""}`);
+                            if (step?.done || step?.ok === false) done = true;
+                          } catch (e) {
+                            errors++;
+                            log(`batch ${batches}: FAILED · ${e instanceof Error ? e.message : "network"}`);
+                            if (batches >= 3 && errors >= batches) { log("stopping — every batch failed (provider unreachable?)"); done = true; }
+                          }
+                        }
+                        if (histStopRef.current) log(`stopped by you after ${batches} batches · cursor resumes next run`);
+                        const cov = await authedFetch<any>(`/api/quotes?action=hist-status&symbol=${sym}&tfs=1m,1h,1d`, undefined, { timeoutMs: 20000 });
                         const rows = (cov?.rows || []).map((r: any) => `${r.tf}: ${r.candleCount} candles, earliest ${r.earliest ? new Date(r.earliest * 1000).toISOString().slice(0, 10) : "—"}`).join(" · ");
-                        setHistCoverage(rows || "no coverage rows");
-                      } catch { /* keep previous */ }
+                        setHistCoverage(`${sym} — ${rows || "no coverage rows"} · this run: ${batches} batches, +${written} candles, ${errors} errors`);
+                      } catch (e) {
+                        setHistCoverage(`coverage read failed: ${e instanceof Error ? e.message : "network"}`);
+                      }
                       setHistBusy(false);
                     }}
                   >
-                    {histBusy ? "Working…" : "Run deep-fill step + check coverage"}
+                    {histBusy ? "Batching…" : `Run deep fill (${histSymbol}) · auto-batch`}
                   </Button>
+                  {histBusy && (
+                    <Button size="sm" variant="outline" className="rounded-xl" onClick={() => { histStopRef.current = true; }}>
+                      Stop
+                    </Button>
+                  )}
                 </div>
-                {histLog && <p className="text-[11px] font-mono leading-relaxed text-emerald-400">{histLog}</p>}
-                {histCoverage && <p className="text-[11px] font-mono leading-relaxed text-amber-300">{histCoverage}</p>}
+                {histLog && <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-emerald-400">{histLog}</pre>}
+                {histCoverage && <p className="font-mono text-[11px] leading-relaxed text-amber-300">{histCoverage}</p>}
+              </CardContent>
+            </Card>
+
+            {/* PHASE 88 §12 — admin-only XAUUSD feed diagnostics */}
+            <Card className="glass-panel border-border/50">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Activity className="h-4 w-4 text-sky-400" />XAUUSD feed diagnostics
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {["XAUUSD"].map((sym) => (
+                    <Button
+                      key={sym}
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl"
+                      disabled={feedDiagBusy}
+                      onClick={async () => {
+                        setFeedDiagBusy(true);
+                        setFeedDiag("");
+                        try {
+                          const d = await authedFetch<any>(`/api/quotes?action=feed-diag&symbol=${sym}`, undefined, { timeoutMs: 20000 });
+                          if (!d?.ok) { setFeedDiag(`${sym}: ${d?.error || "diagnostics unavailable"}`); return; }
+                          const nc = d.newestCandle;
+                          const lines = [
+                            `${sym} · provider: ${d.provider}`,
+                            `freshness: ${d.freshness?.health?.toUpperCase?.() || "?"}${d.freshness?.delaySec != null ? ` · ${d.freshness.delaySec}s behind the forming minute` : ""}`,
+                            `recorder: sampleAge ${d.recorder?.sampleAgeSec ?? "—"}s · fails ${d.recorder?.fails ?? 0}${d.recorder?.lastError ? ` · lastError: ${d.recorder.lastError}` : ""}`,
+                            `newest M1: ${nc ? `${new Date(nc.t * 1000).toISOString().slice(5, 16).replace("T", " ")} UTC · O ${nc.o} H ${nc.h} L ${nc.l} C ${nc.c} · ${nc.s} samples` : "none"}`,
+                            `gaps: ${d.gaps?.coveredMinutes ?? 0} stored minutes · ${d.gaps?.missingOpenSessionMinutes ?? 0} missing OPEN-session minutes`,
+                            d.bidSpotOffset ? `bid↔spot offset: mean ${Number(d.bidSpotOffset.mean).toFixed(2)} (n=${d.bidSpotOffset.n})` : "bid↔spot offset: not measured yet",
+                            ...(d.coverage || []).map((r: any) => `coverage ${r.tf}: ${r.candleCount} candles · earliest ${r.earliest ? new Date(r.earliest * 1000).toISOString().slice(0, 10) : "—"}`),
+                          ];
+                          setFeedDiag(lines.join("\n"));
+                        } catch (e) {
+                          setFeedDiag(`diagnostics failed: ${e instanceof Error ? e.message : "network"}`);
+                        } finally {
+                          setFeedDiagBusy(false);
+                        }
+                      }}
+                    >
+                      {feedDiagBusy ? "Reading…" : `Diagnose ${sym}`}
+                    </Button>
+                  ))}
+                </div>
+                {feedDiag && <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-sky-300">{feedDiag}</pre>}
               </CardContent>
             </Card>
           </div>
@@ -510,44 +688,105 @@ export default function AdminPage() {
                     className="h-11 rounded-xl"
                   />
                 </div>
+                {/* Fragment catalog — all 27 existing pieces, grouped by source
+                    case (5k$ / 10k$ / 25k$). Click adds to the pool with a
+                    default weight of 1; click again removes. */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Fragment catalog — click a piece to add or remove it</label>
+                  <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-border/50 bg-card/40 p-2">
+                    {CATALOG_GROUPS.map((group) => (
+                      <div key={group.key} className="space-y-1">
+                        <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{group.label}</p>
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                          {CASES[group.key].fragments.map((f) => {
+                            const inPool = caseWeights[f.id] !== undefined;
+                            const meta = RARITY_META[f.rarity];
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => togglePoolFragment(f.id)}
+                                title={`${f.name} — ${meta.label}`}
+                                aria-pressed={inPool}
+                                aria-label={`${f.name} (${meta.label})`}
+                                className={cn(
+                                  "flex items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left transition-colors",
+                                  inPool ? "border-sky-500/60 bg-sky-500/10" : "border-border/50 hover:bg-white/5",
+                                )}
+                              >
+                                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">{f.name}</span>
+                                <span
+                                  className="shrink-0 rounded-full px-1.5 py-px text-[9px] font-bold uppercase tracking-wider"
+                                  style={{ backgroundColor: `${meta.color}1f`, color: meta.color }}
+                                >
+                                  {meta.label}
+                                </span>
+                                {inPool && <Check className="h-3 w-3 shrink-0 text-sky-400" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                {/* Drop pool — the picked fragments with weight / copies inputs */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-muted-foreground">{t("adminCasePool")}</label>
-                  <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-border/50 bg-card/40 p-2">
-                    {ALL_FRAGMENTS.map((f) => {
-                      const w = caseWeights[f.id] ?? "";
-                      const active = Number(w) > 0;
-                      return (
-                        <div key={f.id} className={cn("flex items-center gap-2 rounded-lg px-2 py-1 transition-colors", active ? "bg-sky-500/10" : "hover:bg-white/5")}>
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium">{f.name}</span>
-                          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{f.rarity}</span>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={1000}
-                            step={0.5}
-                            value={w}
-                            onChange={(e) => setCaseWeights((p) => ({ ...p, [f.id]: e.target.value }))}
-                            placeholder="0"
-                            className="h-8 w-20 rounded-lg text-xs"
-                            aria-label={`${f.name} weight`}
-                          />
-                          <Input
-                            type="number"
-                            min={1}
-                            max={100}
-                            step={1}
-                            value={caseQty[f.id] ?? "1"}
-                            onChange={(e) => setCaseQty((p) => ({ ...p, [f.id]: e.target.value }))}
-                            placeholder="1"
-                            disabled={!active}
-                            className="h-8 w-14 rounded-lg text-xs"
-                            aria-label={`${f.name} copies`}
-                            title={t("adminCaseCopies")}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {poolRows.length === 0 ? (
+                    <p className="rounded-xl border border-border/50 bg-card/40 px-3 py-2 text-[11px] text-muted-foreground">Pool is empty — add fragments from the catalog above.</p>
+                  ) : (
+                    <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-border/50 bg-card/40 p-2">
+                      {poolRows.map(({ fragment: f, qty }) => {
+                        const meta = RARITY_META[f.rarity];
+                        return (
+                          <div key={f.id} className="flex items-center gap-2 rounded-lg bg-sky-500/10 px-2 py-1">
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium">{f.name}</span>
+                            <span
+                              className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider"
+                              style={{ backgroundColor: `${meta.color}1f`, color: meta.color }}
+                            >
+                              {meta.label}
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={1000}
+                              step={0.5}
+                              value={caseWeights[f.id] ?? ""}
+                              onChange={(e) => setCaseWeights((p) => ({ ...p, [f.id]: e.target.value }))}
+                              placeholder="0"
+                              className="h-8 w-20 rounded-lg text-xs"
+                              aria-label={`${f.name} weight`}
+                            />
+                            <Input
+                              type="number"
+                              min={1}
+                              max={100}
+                              step={1}
+                              value={caseQty[f.id] ?? "1"}
+                              onChange={(e) => setCaseQty((p) => ({ ...p, [f.id]: e.target.value }))}
+                              placeholder="1"
+                              className="h-8 w-14 rounded-lg text-xs"
+                              aria-label={`${f.name} copies`}
+                              title={t("adminCaseCopies")}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 shrink-0 rounded-lg text-red-400 hover:text-red-300"
+                              disabled={createCaseMutation.isPending}
+                              onClick={() => removeFromPool(f.id)}
+                              aria-label={`Remove ${f.name} from pool`}
+                              title="Remove"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <p className="text-[11px] text-muted-foreground">
                     {t("adminCasePicked").replace("{n}", String(pickedFragments.length))} · {t("adminCaseTotalWeight")}: {totalCaseWeight || "—"}
                     {pickedFragments.length > 0 && <> · {t("adminCaseCopies")}: {pickedFragments.reduce((s, [id]) => s + Math.max(1, Math.floor(Number(caseQty[id]) || 1)), 0)}</>}
@@ -739,7 +978,7 @@ export default function AdminPage() {
                 <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
                   <div className="min-w-0">
                     <p className="font-number text-sm font-bold text-amber-400">
-                      {d.amount} INSP
+                      {d.amount} USD
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
                         {d.methodLabel} · uid {d.uid.slice(0, 8)}…
                       </span>
@@ -798,7 +1037,7 @@ export default function AdminPage() {
                 <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
                   <div className="min-w-0">
                     <p className="font-number text-sm font-bold text-amber-400">
-                      {w.amount} INSP
+                      {w.amount} USD
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
                         {w.methodLabel} · uid {w.uid.slice(0, 8)}…
                       </span>
@@ -809,7 +1048,7 @@ export default function AdminPage() {
                     <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[w.status])}>
                       {w.status}
                     </Badge>
-                    {w.status === "pending" && (
+                    {["pending", "processing"].includes(w.status) && (
                       <>
                         <Button
                           size="sm"
@@ -836,7 +1075,135 @@ export default function AdminPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* P84 §6 — 402pay payments: order id, user, product + config, fees */}
+        <TabsContent value="payments">
+          <Card className="glass-panel border-border/50">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-lg">402pay — {t("purchaseHistoryTitle")}</CardTitle>
+                <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={loadPayments} disabled={loadingPayments}>
+                  <RefreshCw className={cn("h-3.5 w-3.5", loadingPayments && "animate-spin")} />
+                  {t("refresh")}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {!payments.length && !loadingPayments && (
+                <p className="py-6 text-center text-sm text-muted-foreground">{t("purchaseHistoryEmpty")}</p>
+              )}
+              {payments.map((p) => (
+                <div key={p.id} className="rounded-xl border border-border/50 bg-card/50 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button className="min-w-0 text-left" onClick={() => setExpandedPayment((cur) => (cur === p.id ? null : p.id))}>
+                      <p className="text-sm font-bold">
+                        {p.label || (p.kind === "deposit" ? t("depositTitle") : "Prop account")}
+                        <span className="ml-2 font-number text-[11px] font-normal text-muted-foreground">
+                          {formatUsdAmount(Number(p.amountUsd) || 0)}
+                          {p.username ? ` · @${p.username}` : p.uid ? ` · ${p.uid.slice(0, 8)}…` : ""}
+                        </span>
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {p.id} · {p.reference || "—"} · {p.createdAt ? new Date(p.createdAt).toLocaleString() : ""}
+                      </p>
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {p.providerFeeUsd != null && (
+                        <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                          fee {formatUsdAmount(p.providerFeeUsd)} · net {formatUsdAmount(Number(p.netSettlementUsd) || 0)}
+                        </Badge>
+                      )}
+                      {p.feePayer && (
+                        <Badge variant="outline" className="rounded-full text-[10px] font-bold uppercase">
+                          fee_payer: {p.feePayer}
+                        </Badge>
+                      )}
+                      {p.webhookAmountUsd != null && (
+                        <Badge variant="outline" className="rounded-full text-[10px] font-bold text-orange-400">
+                          {p.webhookCurrency || "USD"} {formatUsdAmount(p.webhookAmountUsd)}
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[p.status || "pending"])}>
+                        {p.status || "pending"}
+                      </Badge>
+                    </div>
+                  </div>
+                  {expandedPayment === p.id && (
+                    <div className="mt-2 space-y-1 rounded-lg bg-muted/40 p-3 text-[11px] text-muted-foreground">
+                      <p><span className="font-bold text-foreground">Order:</span> {p.id} · {p.kind || "—"} · payWith {p.payWith || "—"}</p>
+                      <p><span className="font-bold text-foreground">Provider payment:</span> {p.providerPaymentId || "—"}</p>
+                      <p><span className="font-bold text-foreground">Account:</span> {p.accountId || "not created yet"}</p>
+                      {p.kind === "prop" && (
+                        <p>
+                          <span className="font-bold text-foreground">Config:</span>{" "}
+                          {p.challenge?.name || "custom"}
+                          {p.challenge?.leverage ? ` · x${p.challenge.leverage}` : ""}
+                          {p.burnAfterPayout != null ? ` · ${p.burnAfterPayout ? "burn after payout" : "keep (+25%)"}` : ""}
+                          {p.challenge?.rules ? ` · ${JSON.stringify(p.challenge.rules)}` : ""}
+                        </p>
+                      )}
+                      <p><span className="font-bold text-foreground">Fee facts:</span> fee_payer {p.feePayer || "n/a"} · provider fee {p.providerFeeUsd != null ? formatUsdAmount(p.providerFeeUsd) : "—"} · transaction fee {p.providerTransactionFeeUsd != null ? formatUsdAmount(p.providerTransactionFeeUsd) : "—"} · net settlement {p.netSettlementUsd != null ? formatUsdAmount(p.netSettlementUsd) : "—"} (reported by 402pay, never estimated)</p>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/**
+ * P74 — level reward requests queue (GET ?action=reward-pending, POST
+ * ?action=reward-review). Mirrors the server flow: request → pending_review →
+ * approved/rejected/delivered. Nothing is paid out automatically — the owner
+ * arranges delivery after approving.
+ */
+function RewardRequestsCard() {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const { data, refetch } = useQuery({
+    queryKey: ["adminRewardRequests"],
+    queryFn: async () => authedFetch("/api/admin?action=reward-pending") as Promise<{ ok?: boolean; requests?: any[] }>,
+    refetchInterval: 30000,
+  });
+  const review = useMutation({
+    mutationFn: async (p: { requestId: string; decision: string }) =>
+      authedFetch("/api/admin?action=reward-review", p) as Promise<any>,
+    onSuccess: (res: any) => {
+      void refetch();
+      toast({ title: t("rewardStatusApproved"), description: String(res?.decision || "") });
+    },
+    onError: (e: any) => toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" }),
+  });
+  const rows = data?.requests || [];
+  const rewardLabel = (id: string) => t(id === "prop5000" ? "rewardProp5000" : id?.startsWith("prop_weekly") ? "rewardPropWeekly" : id);
+  return (
+    <Card className="glass-panel border-emerald-500/30 lg:col-span-2">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <Zap className="h-5 w-5 text-emerald-400" />{t("rewardsRoadmapTitle")} — {t("rewardStatusPending")}
+          <Button size="sm" variant="ghost" className="ml-auto h-7 rounded-lg px-2" onClick={() => void refetch()}><RefreshCw className="h-3.5 w-3.5" /></Button>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {rows.length === 0 && <p className="text-xs text-muted-foreground">{t("rewardQueueEmpty")}</p>}
+        {rows.map((r: any) => (
+          <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/40 px-3 py-2 text-xs">
+            <span className="min-w-0 truncate">
+              <span className="font-semibold">{r.username || String(r.uid || "").slice(0, 8)}</span>
+              <span className="text-muted-foreground"> · {rewardLabel(String(r.rewardId))} · Lv {r.levelAtRequest}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={review.isPending} onClick={() => review.mutate({ requestId: r.id, decision: "approved" })}>{t("rewardStatusApproved")}</Button>
+              <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={review.isPending} onClick={() => review.mutate({ requestId: r.id, decision: "rejected" })}>{t("rewardStatusRejected")}</Button>
+              <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={review.isPending} onClick={() => review.mutate({ requestId: r.id, decision: "delivered" })}>{t("statusDelivered")}</Button>
+            </span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

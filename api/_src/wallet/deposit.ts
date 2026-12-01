@@ -14,7 +14,7 @@
 import { handle, requireUser, rtdb, HttpError, logLedger } from "../lib/firebase";
 
 export const METHODS: Record<string, string> = {
-  crypto: "Crypto (USDT / INSP)",
+  crypto: "Crypto (USDT / USD)",
   other: "Other (card / manual)",
 };
 
@@ -39,8 +39,8 @@ export default handle(async (req, res) => {
   const details = String(body.details || "").trim().slice(0, 300);
 
   if (!METHODS[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a deposit method");
-  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is ${MIN_DEPOSIT} INSP`);
-  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is ${MAX_DEPOSIT} INSP`);
+  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT} (USD)`);
+  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT} (USD)`);
   if (details.length < 4) throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
 
   // Do NOT touch the balance here — coins are credited only on admin approval.

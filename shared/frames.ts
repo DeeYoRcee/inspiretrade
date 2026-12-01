@@ -22,74 +22,80 @@ export interface FrameDef {
   edge: string;
   /** subtle outer shadow color; "" = none (no glow by design) */
   glow: string;
+  /** P90.5 — nameplate text color; the label under every frame speaks the
+   *  tier's color (Rookie slate-blue, VIP gold, …) instead of hard gold */
+  labelText: string;
+  /** P90.5 — nameplate border color (matches labelText) */
+  labelBorder: string;
+  /** P90.5 — PUBG-style corner-bracket color on the card band ("" = plain
+   *  band without brackets) */
+  corners: string;
   /** exclusive frames cannot be equipped by normal users (server-enforced) */
   exclusive?: boolean;
+  /** P89 — requires an ACTIVE premium membership (server-enforced via
+   *  vipEntitlement); swept automatically when the membership expires */
+  vipOnly?: boolean;
 }
 
 const FRAMES_LIST: FrameDef[] = [
+  // --- P76 level-title progression (Rookie → Contender → Apex) ---
   {
-    id: "classic",
-    name: "Classic",
-    desc: "Clean graphite ring — quiet and professional.",
-    ring: "linear-gradient(135deg, #6b7482 0%, #313945 55%, #4c5563 100%)",
-    edge: "#1b2029",
+    id: "rookie",
+    name: "Rookie",
+    desc: "Level 10 title frame — a soft, friendly slate-blue ring for new traders.",
+    ring: "linear-gradient(135deg, #93c5fd 0%, #64748b 55%, #cbd5e1 100%)",
+    edge: "#1e293b",
     glow: "",
+    labelText: "#a5c8e8",
+    labelBorder: "rgba(148, 163, 184, 0.55)",
+    corners: "",
   },
   {
-    id: "premium",
-    name: "Premium",
-    desc: "Violet-to-magenta gradient for Premium members' profiles.",
-    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
-    edge: "#2a1e4a",
-    glow: "rgba(167, 139, 250, 0.30)",
+    id: "contender",
+    name: "Contender",
+    desc: "Level 20 title frame — warm bronze-and-amber metalwork, clearly a step up.",
+    ring: "conic-gradient(from 30deg, #fbbf24 0%, #92400e 25%, #fcd34d 50%, #92400e 75%, #fbbf24 100%)",
+    edge: "#2b1a05",
+    glow: "rgba(251, 191, 36, 0.22)",
+    labelText: "#fcd34d",
+    labelBorder: "rgba(251, 191, 36, 0.55)",
+    corners: "",
   },
   {
-    id: "elite",
-    name: "Elite",
-    desc: "Dark luxury — charcoal with a platinum highlight sweep.",
-    ring: "conic-gradient(from 210deg, #474f5e 0%, #14181f 22%, #97a1b2 46%, #14181f 72%, #474f5e 100%)",
-    edge: "#101318",
-    glow: "rgba(151, 161, 178, 0.18)",
+    id: "apex",
+    name: "Apex",
+    desc: "Level 30 title frame — violet plasma sweep over deep indigo, the top of the family.",
+    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 14%, #f0abfc 30%, #6d28d9 46%, #4c1d95 58%, #f0abfc 74%, #4c1d95 86%, #c084fc 100%)",
+    edge: "#1e1035",
+    glow: "rgba(192, 132, 252, 0.28)",
+    labelText: "#d8b4fe",
+    labelBorder: "rgba(192, 132, 252, 0.55)",
+    corners: "#e9d5ff",
   },
+  // --- P89 — membership frame: lives only while Premium is active ---
   {
-    id: "royal",
-    name: "Royal",
-    desc: "Distinctive gold — a warm metallic double sweep.",
-    ring: "conic-gradient(from 45deg, #f2d47a 0%, #8a6d1f 28%, #fde68a 52%, #8a6d1f 78%, #f2d47a 100%)",
-    edge: "#241c08",
-    glow: "rgba(242, 212, 122, 0.25)",
+    id: "vip",
+    name: "VIP",
+    desc: "Premium membership frame — stays on the profile while Premium is active and is removed automatically when it ends.",
+    ring: "linear-gradient(135deg, #fef08a 0%, #f59e0b 45%, #fde047 70%, #b45309 100%)",
+    edge: "#451a03",
+    glow: "rgba(250, 204, 21, 0.32)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.55)",
+    corners: "#fde68a",
+    vipOnly: true,
   },
-  {
-    id: "diamond",
-    name: "Diamond",
-    desc: "Icy cyan crystalline gradient with a silver inner line.",
-    ring: "linear-gradient(135deg, #a5f3fc 0%, #38bdf8 40%, #e0f2fe 62%, #0ea5e9 100%)",
-    edge: "#0b2739",
-    glow: "rgba(165, 243, 252, 0.28)",
-  },
-  {
-    id: "cyber",
-    name: "Cyber",
-    desc: "Modern tech — cyan circuit sweep on deep teal.",
-    ring: "conic-gradient(from 0deg, #22d3ee 0%, #0e7490 25%, #164e63 48%, #22d3ee 62%, #0e7490 85%, #164e63 100%)",
-    edge: "#052029",
-    glow: "rgba(34, 211, 238, 0.22)",
-  },
-  {
-    id: "legendary",
-    name: "Legendary",
-    desc: "Prestigious ember — molten orange over dark bronze.",
-    ring: "conic-gradient(from 120deg, #fb923c 0%, #7c2d12 30%, #fbbf24 50%, #7c2d12 72%, #fb923c 100%)",
-    edge: "#2a1005",
-    glow: "rgba(251, 146, 60, 0.26)",
-  },
+  // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
   {
     id: "ceo",
     name: "CEO",
     desc: "Official InspireTrade CEO frame — black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
+    ring: "conic-gradient(from 90deg, #facc15 0%, #0b0b0d 12%, #fde68a 26%, #111114 40%, #d4af37 52%, #0b0b0d 64%, #facc15 78%, #111114 90%, #facc15 100%)",
     edge: "#0a0a0c",
     glow: "rgba(250, 204, 21, 0.30)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.55)",
+    corners: "#fde68a",
     exclusive: true,
   },
 ];

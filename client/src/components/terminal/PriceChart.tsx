@@ -17,14 +17,17 @@
 import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   createChart, ColorType, CrosshairMode, LineStyle, PriceScaleMode,
+  CandlestickSeries, BarSeries, LineSeries, AreaSeries, BaselineSeries, HistogramSeries,
+  createSeriesMarkers, type ISeriesMarkersPluginApi,
   type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import {
+import { spotActiveSource, spotSanityRejects,
   loadFeed, subscribeFeed, binanceProvider, getConnectionState, markChartUpdate,
   getSpotState, spotMeasuredUpdateSec,
   type FeedStatus,
 } from "@/lib/market-data";
 import { getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
+import { findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { loadChartType, saveChartType, type ChartType } from "@/lib/chart-types";
 import { useInstrumentSettings, getInstrumentSettings } from "@/lib/instrument-settings";
@@ -82,6 +85,7 @@ import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publi
 import { publishChartSnapshot } from "@/components/terminal/TradingAlertsEngine";
 import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
 import { ChartTradeOverlay } from "@/components/terminal/chart/ChartTradeOverlay";
 
@@ -181,14 +185,23 @@ function safeColor(v: string | undefined | null, fallback: string): string {
   return fallback;
 }
 
-// P78 — chart background picks: the static "/backgrounds/{skywalker,knight}.jpg"
-// entries are retired. Old persisted ids remap onto the animated CSS
-// replacements so no user sees a broken-image layer; arbitrary URLs still work.
+// P84.1 — chart background picks: the P83 CSS-art sets are retired; the
+// picker now offers VIDEO loops + the VIP custom image.
+// P84.2 — owner trimmed the set to TWO seamless loops: Rain (slowed and
+// clarified) and Snow (matching the site's snow theme); knight and aurora
+// removed. EVERY legacy id (P78 images, P83 CSS art, P84.1 knight/aurora)
+// remaps onto Rain so nobody sees an empty layer.
+/** video id → served loop (all seamless, muted, poster-free) */
+const CHART_BG_VIDEO: Record<string, string> = {
+  "video:rain": "/videos/rain.mp4",
+  "video:storm": "/videos/rain.mp4",
+  "video:snow": "/videos/snow.mp4",
+};
+
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
-  if (id.includes("skywalker")) return "fx:aurora";
-  if (id.includes("knight")) return "fx:forge";
-  return id;
+  if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
+  return "video:rain";
 }
 
 /**
@@ -243,22 +256,22 @@ export class ChartErrorBoundary extends Component<
 
 function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: string; downColor: string }): { series: MainSeriesApi; kind: MainKind } {
   if (type === "line") {
-    return { kind: "line", series: chart.addLineSeries({ color: s.upColor, lineWidth: 2, priceLineVisible: true, lastValueVisible: true }) as MainSeriesApi };
+    return { kind: "line", series: chart.addSeries(LineSeries, { color: s.upColor, lineWidth: 2, priceLineVisible: true, lastValueVisible: true }) as MainSeriesApi };
   }
   if (type === "area") {
     return {
       kind: "area",
-      series: chart.addAreaSeries({
+      series: chart.addSeries(AreaSeries, {
         lineColor: s.upColor, topColor: hexAlpha(s.upColor, 0.26), bottomColor: "rgba(0,0,0,0)",
         lineWidth: 2, priceLineVisible: true, lastValueVisible: true,
       }) as MainSeriesApi,
     };
   }
   if (type === "bars") {
-    // Phase 34: OHLC bars — native v4 series, genuine OHLC preserved
+    // Phase 34: OHLC bars — native series, genuine OHLC preserved
     return {
       kind: "bars",
-      series: chart.addBarSeries({
+      series: chart.addSeries(BarSeries, {
         upColor: s.upColor, downColor: s.downColor, thinBars: false,
         priceLineVisible: true, lastValueVisible: true,
       }) as unknown as MainSeriesApi,
@@ -268,7 +281,7 @@ function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: strin
     // base value is re-anchored to the first loaded close in setMainData
     return {
       kind: "baseline",
-      series: chart.addBaselineSeries({
+      series: chart.addSeries(BaselineSeries, {
         baseValue: { type: "price", price: 0 },
         topLineColor: s.upColor, topFillColor1: hexAlpha(s.upColor, 0.28), topFillColor2: hexAlpha(s.upColor, 0.05),
         bottomLineColor: s.downColor, bottomFillColor1: "rgba(0,0,0,0)", bottomFillColor2: hexAlpha(s.downColor, 0.22),
@@ -279,7 +292,7 @@ function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: strin
   const hollow = type === "hollow";
   return {
     kind: type === "heikin" ? "heikin" : hollow ? "hollow" : "candle",
-    series: chart.addCandlestickSeries({
+    series: chart.addSeries(CandlestickSeries, {
       // hollow: rising candles transparent with a colored border, falling filled
       upColor: hollow ? "rgba(0,0,0,0)" : s.upColor,
       downColor: s.downColor,
@@ -288,6 +301,20 @@ function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: strin
       priceLineVisible: true, priceLineWidth: 1, lastValueVisible: true,
     }) as MainSeriesApi,
   };
+}
+
+// P74 v5 migration: series.setMarkers() moved into the createSeriesMarkers
+// plugin. Series are rebuilt on chart-type/replay changes, so one plugin is
+// kept PER SERIES INSTANCE (WeakMap — an old series never leaks markers into
+// a new one).
+const markersPlugins = new WeakMap<object, ISeriesMarkersPluginApi<Time>>();
+function setSeriesMarkers(series: ISeriesApi<any>, markers: SeriesMarker<Time>[]): void {
+  let plugin = markersPlugins.get(series);
+  if (!plugin) {
+    plugin = createSeriesMarkers(series, []);
+    markersPlugins.set(series, plugin);
+  }
+  plugin.setMarkers(markers);
 }
 
 /** Theme the main series from user settings (per kind). P55 §7: the border
@@ -411,6 +438,97 @@ interface PaneHandle {
 
 /** minimal shape we rely on from crosshair params */
 interface MouseEventParamsLite { time?: Time; point?: { x: number; y: number } }
+
+
+/* P92 — WeatherOverlay: a canvas particle layer that makes the terminal
+ * rain/snow backdrops read as real weather (depth-varied streaks with
+ * splashes, wind-swayed flakes) and adds the STORM look (heavy rain +
+ * lightning flashes). Purely decorative, pointer-transparent, pauses when
+ * the tab is hidden, respects prefers-reduced-motion. */
+function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    type Drop = { x: number; y: number; len: number; spd: number; a: number; drift: number; ph: number };
+    let raf = 0; let w = 0; let h = 0; const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const count = kind === "storm" ? 220 : kind === "rain" ? 150 : 90;
+    const resize = () => {
+      const r = canvas.getBoundingClientRect();
+      w = r.width; h = r.height;
+      canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const ro = new ResizeObserver(resize); ro.observe(canvas);
+    const mk = (): Drop => ({
+      x: Math.random() * w, y: Math.random() * h,
+      len: kind === "snow" ? 1.2 + Math.random() * 1.8 : 8 + Math.random() * 18,
+      spd: kind === "snow" ? 0.35 + Math.random() * 0.9 : (kind === "storm" ? 14 : 9) + Math.random() * (kind === "storm" ? 10 : 6),
+      a: 0.12 + Math.random() * 0.4, drift: (Math.random() - 0.5) * (kind === "snow" ? 1.4 : 0.6),
+      ph: Math.random() * Math.PI * 2,
+    });
+    const drops: Drop[] = Array.from({ length: count }, mk);
+    const splashes: Array<{ x: number; y: number; r: number; a: number }> = [];
+    let flash = 0; let nextBolt = 120 + Math.random() * 400;
+    let bolt: Array<{ x: number; y: number }> | null = null;
+    const step = () => {
+      ctx.clearRect(0, 0, w, h);
+      const snowy = kind === "snow";
+      for (const d of drops) {
+        d.y += d.spd; d.ph += 0.03;
+        if (!snowy) d.x += d.drift + (kind === "storm" ? 2.2 : 0.8);
+        else d.x += Math.sin(d.ph) * 0.6 + d.drift;
+        if (d.y > h || d.x > w + 20 || d.x < -20) { Object.assign(d, mk(), { y: -10 }); }
+        ctx.globalAlpha = d.a;
+        if (snowy) {
+          ctx.fillStyle = "#eaf2ff";
+          ctx.beginPath(); ctx.arc(d.x, d.y, d.len * 0.6, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.strokeStyle = "rgba(190, 214, 255, 0.9)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - (kind === "storm" ? 2.4 : 1), d.y - d.len); ctx.stroke();
+          if (d.y > h - 2 && Math.random() < 0.12) splashes.push({ x: d.x, y: h - 2, r: 0.5, a: 0.5 });
+        }
+      }
+      for (let i = splashes.length - 1; i >= 0; i--) {
+        const sp = splashes[i]; sp.r += 0.7; sp.a -= 0.05;
+        if (sp.a <= 0) { splashes.splice(i, 1); continue; }
+        ctx.globalAlpha = sp.a; ctx.strokeStyle = "rgba(200,220,255,0.8)";
+        ctx.beginPath(); ctx.ellipse(sp.x, sp.y, sp.r * 2.2, sp.r * 0.7, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (kind === "storm") {
+        if (--nextBolt <= 0) {
+          flash = 1; nextBolt = 160 + Math.random() * 500;
+          bolt = []; let bx = Math.random() * w; let by = 0;
+          while (by < h * (0.4 + Math.random() * 0.3)) { bolt.push({ x: bx, y: by }); by += 18 + Math.random() * 30; bx += (Math.random() - 0.5) * 60; }
+        }
+        if (flash > 0) {
+          ctx.globalAlpha = flash * 0.22; ctx.fillStyle = "#dfe9ff"; ctx.fillRect(0, 0, w, h);
+          if (bolt) {
+            ctx.globalAlpha = Math.min(1, flash * 1.4); ctx.strokeStyle = "#eef4ff"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); bolt.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+          }
+          flash -= 0.06; if (flash <= 0) bolt = null;
+        }
+      }
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(step);
+    };
+    if (document.hidden) {
+      const onVis = () => { if (!document.hidden) { raf = requestAnimationFrame(step); document.removeEventListener("visibilitychange", onVis); } };
+      document.addEventListener("visibilitychange", onVis);
+      return () => { ro.disconnect(); document.removeEventListener("visibilitychange", onVis); };
+    }
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+  }, [kind]);
+  return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-[1] h-full w-full select-none" />;
+}
 
 export function PriceChart({
   symbol,
@@ -1074,7 +1192,7 @@ export function PriceChart({
     const main = createMainSeries(chart, chartType, { upColor: settingsRef.current.upColor, downColor: settingsRef.current.downColor });
     candleRef.current = main.series;
     mainKindRef.current = main.kind;
-    const volume2 = chart.addHistogramSeries({
+    const volume2 = chart.addSeries(HistogramSeries, {
       priceScaleId: "vol",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
@@ -1137,7 +1255,7 @@ export function PriceChart({
     const main = createMainSeries(chart, chartTypeRef.current, { upColor: settingsRef.current.upColor, downColor: settingsRef.current.downColor });
     candleRef.current = main.series;
     mainKindRef.current = main.kind;
-    const volume = chart.addHistogramSeries({
+    const volume = chart.addSeries(HistogramSeries, {
       priceScaleId: "vol",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
@@ -1525,7 +1643,7 @@ export function PriceChart({
           if (!seriesMap.has(id)) {
             const style = metaC.keyStyle?.[key];
             const st = cfg.style;
-            const s = chartRef.current!.addLineSeries({
+            const s = chartRef.current!.addSeries(LineSeries, {
               color: withAlpha(metaC.keyColors?.[key] || color, st?.opacity),
               lineWidth: (st?.width ? Math.min(4, Math.max(1, Math.round(st.width))) : style?.lineWidth ?? 1) as 1 | 2 | 3 | 4,
               lineStyle: (st?.dash === "dashed" ? LineStyle.Dashed : st?.dash === "dotted" ? LineStyle.Dotted : style?.lineStyle ?? LineStyle.Solid) as LineStyle,
@@ -1647,7 +1765,7 @@ export function PriceChart({
     try {
       candleRef.current?.setData([]);
       volumeRef.current?.setData([]);
-      candleRef.current?.setMarkers([]);
+      if (candleRef.current) setSeriesMarkers(candleRef.current, []);
     } catch { /* series not created yet (first mount) */ }
     // instrument switch: the previous symbol's mid must NEVER leak into the
     // new instrument's bid/ask lines or the price bus (§3 identity guard)
@@ -1898,7 +2016,7 @@ export function PriceChart({
       const series: ISeriesApi<"Line" | "Histogram">[] = [];
       const addLine = (key: string, color: string, lineWidth: 1 | 2, opts: Record<string, unknown> = {}) => {
         const st = cfg.style;
-        const s = chart.addLineSeries({
+        const s = chart.addSeries(LineSeries, {
           color: withAlpha(color, st?.opacity),
           lineWidth: (st?.width ? Math.min(4, Math.max(1, Math.round(st.width))) : lineWidth) as 1 | 2,
           lineStyle: (st?.dash === "dashed" ? LineStyle.Dashed : st?.dash === "dotted" ? LineStyle.Dotted : LineStyle.Solid) as LineStyle,
@@ -1913,7 +2031,7 @@ export function PriceChart({
       if (cfg.type === "macd") {
         addLine("macd", "#38bdf8", 1);
         addLine("signal", "#f59e0b", 1);
-        const hist = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+        const hist = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
         (hist as any).__key = "hist";
         series.push(hist);
       }
@@ -1928,7 +2046,7 @@ export function PriceChart({
       if (cfg.type === "obv") addLine("obv", "#38bdf8", 2);
       if (cfg.type === "trix") addLine("trix", "#e879f9", 2);
       if (cfg.type === "ao") {
-        const hist = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false, color: "#f59e0b" });
+        const hist = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false, color: "#f59e0b" });
         (hist as any).__key = "ao";
         series.push(hist);
       }
@@ -2020,7 +2138,7 @@ export function PriceChart({
         });
       }
     }
-    candle.setMarkers(list);
+    setSeriesMarkers(candle, list);
   }, []);
   useEffect(() => { applyMarkers(); }, [symbol, applyMarkers]);
 
@@ -2618,13 +2736,19 @@ export function PriceChart({
         // provider cadence (mean interval between distinct prices). Binance
         // streams over WS (stamp = receipt); metals poll gold-api 1s and the
         // provider's own updatedAt lag is the honest upstream latency number.
-        const provName = inst?.spotCode ? "gold-api" : inst?.feed === "binance" ? "Binance WS" : "quotes-api";
+        // P90 — the chip reflects the ticker's REAL source (never a hardcoded
+        // one) and names the convention: metals paint the SPOT series
+        const provName = inst?.spotCode
+          ? `${spotActiveSource(inst.spotCode) ?? "gold-api"} spot`
+          : inst?.feed === "binance" ? "Binance WS" : "quotes-api";
+        const rejects = inst?.spotCode ? spotSanityRejects(inst.spotCode) : 0;
         const cadence = inst?.spotCode ? spotMeasuredUpdateSec(inst.spotCode) : null;
         tickEl.textContent = at
           ? `· upd ${new Date(at).toLocaleTimeString([], { hour12: false })} · ${age}s ago` +
             (inst?.spotCode && s.providerDelaySec != null && s.providerDelaySec > 15 ? ` · feed +${s.providerDelaySec}s` : "") +
             (cadence != null ? ` · Δ${cadence}s` : "") +
             ` · ${provName}` +
+            (rejects > 0 ? ` · off-level ${rejects}✕` : "") +
             healthTag
           : "";
         tickEl.style.color = health === "error" ? "#f87171" : health === "stale" ? "#f87171" : health === "delayed" ? "#fbbf24" : "";
@@ -2931,20 +3055,35 @@ export function PriceChart({
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
           const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
-          if (bg.startsWith("fx:")) {
-            const fx = bg === "fx:forge" ? "it-bgfx-forge" : bg === "fx:aurora" ? "it-bgfx-aurora" : "";
-            if (!fx) return null;
+          // P84.1 — seamless VIDEO loops behind the candles (rain / knight
+          // swords / aurora); muted + playsInline so mobile never blocks
+          const videoSrc = CHART_BG_VIDEO[bg];
+          // P92 — canvas weather on top of the video loop (rain/snow/storm)
+          const weather = bg === "video:storm" ? "storm" : bg === "video:rain" ? "rain" : bg === "video:snow" ? "snow" : null;
+          if (videoSrc) {
             return (
-              <div
+              <>
+              <video
+                src={videoSrc}
                 aria-hidden
-                className={cn("it-bgfx pointer-events-none z-0 select-none", fx)}
+                autoPlay
+                loop
+                muted
+                playsInline
+                disablePictureInPicture
                 style={{ opacity }}
+                className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none object-cover"
               />
+              {weather ? <WeatherOverlay kind={weather} /> : null}
+              </>
             );
           }
           return (
             <img
-              src={bg}
+              // P84 — VIP custom uploads persist as `media:{hash}` ids; resolve
+              // them to the public streaming URL (direct https/data URLs pass
+              // through unchanged).
+              src={resolveProfileMediaSrc(bg) || undefined}
               alt=""
               aria-hidden
               draggable={false}
@@ -3005,6 +3144,10 @@ export function PriceChart({
           onContextMenu={(clientX, clientY, hitId) => {
             const conv = converterRef.current;
             const el = mainHostRef.current;
+            // P84 — TradingView behaviour: a right-click ALWAYS disarms the
+            // active drawing tool back to the cursor (the context menu opens
+            // as usual — the two are not exclusive).
+            setActiveTool((cur) => (cur === "cursor" ? cur : "cursor"));
             if (!conv || !el) return;
             const rect = el.getBoundingClientRect();
             const time = conv.time(clientX - rect.left);
@@ -3363,15 +3506,18 @@ export function PriceChart({
       {/* bottom bar: timeframe shortcuts + scale mode (TV-style). The old
           1D/5D/5Y/All range buttons were replaced by the user's request with
           direct timeframe switching — same one-click row, real TF change.
-          pl-11 clears the left rail so the first TF button is never covered. */}
-      <div className="flex h-7 shrink-0 items-center gap-0.5 border-t border-slate-800 bg-slate-900/80 pl-11 pr-2">
+          pl-11 clears the left rail so the first TF button is never covered.
+          P78 — phones: the row is one hidden-scrollbar swipe strip so the
+          right-side Now/Auto/Log/% cluster stays reachable instead of being
+          clipped by the viewport. */}
+      <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-slate-800 bg-slate-900/80 pl-11 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(["1m", "5m", "15m", "1h", "4h", "1d", "1W"] as Timeframe[]).map((tf) => (
           <button
             key={tf}
             onClick={() => onTimeframeChange(tf)}
             title={`Switch the chart to the ${tf === "1W" ? "1 week" : tf} timeframe`}
             className={cn(
-              "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
+              "shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
               timeframe === tf
                 ? "bg-sky-600 text-white"
                 : "text-slate-400 hover:bg-slate-800 hover:text-slate-100",
@@ -3380,7 +3526,7 @@ export function PriceChart({
             {tf.toLowerCase()}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <button
             onClick={() => chartRef.current?.timeScale().scrollToRealTime()}
             title="Jump to the latest candle"
@@ -3516,56 +3662,6 @@ function seriesToLineData(data: Bar[], values: Point[], asHistogram = false) {
       : { time: data[i].time as UTCTimestamp, value: v });
   }
   return out;
-}
-
-function findBarIndex(data: Bar[], ts: number): number | null {
-  return findBarIndexOpt(data, ts, false, 0);
-}
-
-/**
- * Binary search: last bar whose time <= ts. `strict` mode (PHASE 65 §1) is
- * for HISTORICAL MARKERS: a trade outside the loaded range (older than the
- * first bar, or newer than one bar past the newest) returns null instead of
- * being clamped to the edge — a clamped marker renders at a FALSE historical
- * position (bar 0 / last bar) and appears to "drift" as new bars arrive or
- * history loads. Strict markers are skipped until the range covers them
- * (applyMarkers re-runs on history growth and on every appended live bar),
- * never mispositioned.
- */
-function findBarIndexOpt(data: Bar[], ts: number, strict: boolean, tfSec: number): number | null {
-  if (!data.length) return null;
-  let lo = 0;
-  let hi = data.length - 1;
-  if (ts < data[0].time) return strict ? null : 0;
-  if (ts >= data[hi].time) {
-    // one bar of tolerance covers a still-open live candle forming "now";
-    // anything beyond that would be a false anchor
-    if (strict && tfSec > 0 && ts > data[hi].time + 1.5 * tfSec) return null;
-    return hi;
-  }
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (data[mid].time === ts) return mid;
-    if (data[mid].time < ts) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return Math.max(0, hi);
-}
-
-function timeToLogical(data: Bar[], tfSec: number, time: number): number | null {
-  if (!data.length || !tfSec) return null;
-  const idx = findBarIndex(data, time);
-  if (idx == null) return null;
-  return idx + (time - data[idx].time) / tfSec;
-}
-
-function logicalToTime(data: Bar[], tfSec: number, logical: number): number | null {
-  if (!data.length || !tfSec) return null;
-  const last = data.length - 1;
-  if (logical < 0) return data[0].time + logical * tfSec;
-  if (logical >= last) return data[last].time + (logical - last) * tfSec;
-  const i = Math.round(logical);
-  return data[i].time + (logical - i) * tfSec;
 }
 
 function upsertLocal(bars: Bar[], bar: Bar): Bar[] {

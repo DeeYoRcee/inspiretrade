@@ -17,8 +17,11 @@ export function InstallPrompt() {
   const { t } = useLanguage();
 
   useEffect(() => {
-    const alreadyDismissed = localStorage.getItem("pwa-install-dismissed");
-    if (alreadyDismissed) return;
+    // P90.4 — a dismissal expires after 14 days: the install offer can come
+    // back (a permanent dismissal hid the prompt forever, even on new devices
+    // or after the app-shell redesign)
+    const dismissedAt = Number(localStorage.getItem("pwa-install-dismissed-at") || 0);
+    if (localStorage.getItem("pwa-install-dismissed") && Date.now() - dismissedAt < 14 * 86400_000) return;
 
     const isIOSDevice = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const isInStandaloneMode =
@@ -57,6 +60,7 @@ export function InstallPrompt() {
     setShow(false);
     setDismissed(true);
     localStorage.setItem("pwa-install-dismissed", "true");
+    localStorage.setItem("pwa-install-dismissed-at", String(Date.now()));
   };
 
   if (!show) return null;

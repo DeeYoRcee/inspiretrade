@@ -9,7 +9,7 @@
  * date and the official Whop management link (§7).
  */
 import { motion } from "framer-motion";
-import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Palette } from "lucide-react";
+import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Zap, Trophy as TrophyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -20,17 +20,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
 import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, type WhopPlanKey } from "@/lib/whop";
 
-// P64R user request — the perk list now sells the REAL VIP entitlements
-// (English copy per user request). Cases: the three case types (Inspire,
-// Gold, Trading) are granted once on the first Premium purchase.
+// P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
+// (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
+// media uploads, whop/welcome.ts welcome bundle) — nothing invented, nothing
+// stale (the removed Skywalker/Knight picks are gone from the copy).
+// P90.5 (owner) — sales copy: short, benefit-first one-liners. Every row
+// STILL maps to a real server-side gate (rewards/claim.ts VIP streak,
+// market/buy.ts username cap, admin/media.ts media uploads, whop/welcome.ts
+// welcome bundle) — punchier wording, nothing invented.
 const FEATURES = [
-  { icon: Gift, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "VIP rewards", desc: "Exclusive VIP-only rewards dropped on the Rewards page." },
-  { icon: FrameIcon, tint: "text-amber-400 bg-amber-500/10 border-amber-500/25", title: "VIP frame", desc: "The gold VIP frame wrapped around your avatar everywhere." },
-  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "Usernames — up to 5", desc: "Hold up to 5 collectible usernames (standard accounts hold 1)." },
-  { icon: BadgeCheck, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "VIP title", desc: "The exclusive VIP title on your profile and public page." },
-  { icon: Package, tint: "text-yellow-500 bg-yellow-500/10 border-yellow-500/25", title: "Welcome case bundle", desc: "Inspire, Gold and Trading cases — granted once on your first Premium purchase." },
-  { icon: ImageIcon, tint: "text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/25", title: "VIP profile backgrounds", desc: "The Skywalker and Knight profile backgrounds become VIP-only." },
-  { icon: Palette, tint: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25", title: "VIP themes", desc: "Formula 1, Money Rain, Cosmos, Neon Grid, Knight and CR7 themes." },
+  { icon: Gift, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "7 days — 7 prizes", desc: "The VIP streak: Gold Cases daily, then a $25,000 Trading Case on day 7. Free accounts never see this track." },
+  { icon: Package, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "Instant welcome bundle", desc: "Subscribe and Inspire + Gold + Trading cases land in your account within seconds." },
+  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "5 usernames, not 1", desc: "Collect rare usernames, switch anytime — free accounts are stuck with one." },
+  { icon: ImageIcon, tint: "text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/25", title: "Profile that stands out", desc: "Upload your own background and avatar media — a VIP-only privilege." },
+  { icon: FrameIcon, tint: "text-amber-400 bg-amber-500/10 border-amber-500/25", title: "The gold frame", desc: "A shining VIP frame around your avatar — visible everywhere in the app." },
+  { icon: BadgeCheck, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "VIP title", desc: "The badge everyone sees next to your name — profile and public page." },
+  { icon: TrophyIcon, tint: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25", title: "Leaderboard fame", desc: "Your name on the trader leaderboard and the top-trader rankings." },
+  { icon: Zap, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "Every future drop", desc: "New premium features unlock for you automatically — zero extra cost." },
 ] as const;
 
 type PlanKey = "monthly" | "yearly";

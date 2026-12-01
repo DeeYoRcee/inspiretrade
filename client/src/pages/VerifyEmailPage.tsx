@@ -66,7 +66,7 @@ export default function VerifyEmailScreen() {
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-4 bg-background">
+    <div className="flex h-dvh items-center justify-center overflow-y-auto p-4 bg-background">
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}

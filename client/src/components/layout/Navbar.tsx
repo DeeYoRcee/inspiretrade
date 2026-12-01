@@ -7,7 +7,7 @@ const QUICK_THEMES: Theme[] = ["dark", "light", "ocean", "forest", "vader", "sno
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { AllSettingsDialog } from "@/components/layout/AllSettingsDialog";
 import { Button } from "@/components/ui/button";
-import { LogOut, Send, Instagram, TriangleAlert as AlertTriangle, Palette, Crown, Settings, Newspaper, Globe as Globe2, LayoutDashboard, Activity, UserRound, Gift, Store, Coins, ChartCandlestick, Wallet, ShieldCheck, Award, User as UserIcon, Package, Users } from "lucide-react";
+import { LogOut, Send, Instagram, TriangleAlert as AlertTriangle, Palette, Crown, Settings, Newspaper, Globe as Globe2, LayoutDashboard, Activity, UserRound, Gift, Store, DollarSign, ChartCandlestick, Wallet, ShieldCheck, Award, Frame, User as UserIcon, Package, Users, Zap } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePremiumStatus } from "@/hooks/use-premium";
@@ -15,15 +15,7 @@ import { useEconomy } from "@/hooks/use-economy";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
-
-/** Phase 34b: compact balance — 12 340 → 12.3K, 1 250 000 → 1.3M.
- *  P39: fractional balances stay visible (0.03 INSP is NOT rounded away). */
-function compactINSP(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M`;
-  if (n >= 10_000) return `${(n / 1_000).toFixed(n % 1_000 ? 1 : 0)}K`;
-  const digits = n > 0 && n < 0.01 ? 4 : n > 0 && n < 1 ? 3 : 2;
-  return n.toLocaleString("en-US", { maximumFractionDigits: digits });
-}
+import { formatUsdAmount } from "@shared/wallet";
 
 export function Navbar() {
   const { logout, user } = useAuth();
@@ -74,10 +66,12 @@ export function Navbar() {
               <>
                 {/* Phase 34b: compact capsule — the raw balance pushed the
                     header pill wider on every claim; icon + compact number
-                    (full value in the tooltip / wallet page) keeps it fixed */}
-                <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-amber-400 transition-colors hover:bg-amber-400/10" aria-label={t("inspireBalance")} title={`${economy.coins.toLocaleString("en-US")} INSP`}>
-                  <Coins className="h-3.5 w-3.5 shrink-0" />
-                  <span className="font-number whitespace-nowrap tabular-nums">{compactINSP(economy.coins)}</span>
+                    (full value in the tooltip / wallet page) keeps it fixed.
+                    P75 — the account balance is displayed in USD. */}
+                <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
+                  {/* P83 — the small $ glyph is gone: the formatted amount
+                      already carries "$", so the capsule read "$ $0.00" */}
+                  <span className="font-number whitespace-nowrap tabular-nums">{formatUsdAmount(economy.coins, { compact: true })}</span>
                 </button>
               </>
             )}
@@ -146,12 +140,14 @@ export function Navbar() {
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label={t("account")} className="h-9 w-9 rounded-full p-0 md:w-auto md:px-2.5"><UserRound className="h-4 w-4 md:hidden" /><span className="hidden md:inline">{t("account")}</span></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="glass-panel w-52 border-border/60"><div className="truncate px-3 py-2 text-xs text-muted-foreground">{user.email}</div><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => navigate("/profile")} className="cursor-pointer gap-2"><UserIcon className="h-4 w-4" />{t("profile")}</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => navigate("/titles")} className="cursor-pointer gap-2"><Award className="h-4 w-4" />{t("titles")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/inventory")} className="cursor-pointer gap-2"><Package className="h-4 w-4" />{t("inventory")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/certificate")} className="cursor-pointer gap-2"><Award className="h-4 w-4" />{t("certificate")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/wallet")} className="cursor-pointer gap-2"><Wallet className="h-4 w-4" />{t("wallet")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/wallet#referral")} className="cursor-pointer gap-2"><Users className="h-4 w-4" />{t("referral")}</DropdownMenuItem>{isAdmin && <DropdownMenuItem onSelect={() => navigate("/admin")} className="cursor-pointer gap-2 text-emerald-400"><ShieldCheck className="h-4 w-4" />{t("adminPanel")}</DropdownMenuItem>}{!isPremium && <DropdownMenuItem onSelect={() => navigate("/premium")} className="cursor-pointer gap-2 text-primary"><Crown className="h-4 w-4" />{t("getPremium")}</DropdownMenuItem>}<DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setShowConfirm(true)} className="cursor-pointer gap-2 text-destructive focus:text-destructive"><LogOut className="h-4 w-4" />{t("logout")}</DropdownMenuItem></DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => navigate("/levels")} className="cursor-pointer gap-2"><Zap className="h-4 w-4" />{t("traderLevel")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/titles")} className="cursor-pointer gap-2"><Award className="h-4 w-4" />{t("titles")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/frames")} className="cursor-pointer gap-2"><Frame className="h-4 w-4" />{t("framesNavLabel")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/inventory")} className="cursor-pointer gap-2"><Package className="h-4 w-4" />{t("inventory")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/certificate")} className="cursor-pointer gap-2"><Award className="h-4 w-4" />{t("certificate")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/wallet")} className="cursor-pointer gap-2"><Wallet className="h-4 w-4" />{t("wallet")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/wallet#referral")} className="cursor-pointer gap-2"><Users className="h-4 w-4" />{t("referral")}</DropdownMenuItem>{isAdmin && <DropdownMenuItem onSelect={() => navigate("/admin")} className="cursor-pointer gap-2 text-emerald-400"><ShieldCheck className="h-4 w-4" />{t("adminPanel")}</DropdownMenuItem>}{!isPremium && <DropdownMenuItem onSelect={() => navigate("/premium")} className="cursor-pointer gap-2 text-primary"><Crown className="h-4 w-4" />{t("getPremium")}</DropdownMenuItem>}<DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setShowConfirm(true)} className="cursor-pointer gap-2 text-destructive focus:text-destructive"><LogOut className="h-4 w-4" />{t("logout")}</DropdownMenuItem></DropdownMenuContent>
             </DropdownMenu>
           </div>}
         </div>
       </header>
-      {user && <div className="social-badge"><a href="https://t.me/DeeYoRcee_Inspire" target="_blank" rel="noreferrer" className="social-badge-item text-[#0088cc]"><Send className="h-5 w-5" /><span className="text-sm font-bold text-foreground">Telegram</span></a><a href="https://instagram.com/DeeYoRcee_Inspire" target="_blank" rel="noreferrer" className="social-badge-item text-[#E1306C]"><Instagram className="h-5 w-5" /><span className="text-sm font-bold text-foreground">Instagram</span></a></div>}
+      {/* P75 user request: hide the social badge on the terminal AND the free
+          terminal surface — "/free-trading-terminal" is a separate route. */}
+      {user && !location.startsWith("/terminal") && !location.startsWith("/free-trading-terminal") && <div className="social-badge"><a href="https://t.me/DeeYoRcee_Inspire" target="_blank" rel="noreferrer" className="social-badge-item text-[#0088cc]"><Send className="h-5 w-5" /><span className="text-sm font-bold text-foreground">Telegram</span></a><a href="https://instagram.com/DeeYoRcee_Inspire" target="_blank" rel="noreferrer" className="social-badge-item text-[#E1306C]"><Instagram className="h-5 w-5" /><span className="text-sm font-bold text-foreground">Instagram</span></a></div>}
     </>
   );
 }

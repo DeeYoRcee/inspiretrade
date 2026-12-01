@@ -22,7 +22,7 @@ import {
   type FragmentDef, type CaseType,
 } from "@shared/fragments";
 import { cn } from "@/lib/utils";
-import { formatINSP } from "@/lib/number-format";
+import { formatUsdAmount } from "@shared/wallet";
 
 export default function InventoryPage() {
   const { t } = useLanguage();
@@ -241,8 +241,8 @@ export default function InventoryPage() {
           <p className="text-sm text-muted-foreground">{t("inventorySubtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
-            <Coins className="h-4 w-4" /> {formatINSP(coins)} INSP
+          <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-primary">
+            <Coins className="h-4 w-4" /> {formatUsdAmount(coins)}
           </Badge>
           <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold">
             <PackageOpen className="h-4 w-4 text-primary" /> {cases}
@@ -446,7 +446,7 @@ export default function InventoryPage() {
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 font-display"><Crown className="h-5 w-5 text-amber-400" />{t("combineTitle")}</AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground">
-              {combineConfirm === "gold" ? t("combineDescriptionGold") : combineConfirm === "trading" ? "This burns one of each 25k$ fragment (9 total) and creates a $25,000 prop-account claim for the team to review." : t("combineDescription")}
+              {combineConfirm === "gold" ? t("combineDescriptionGold") : combineConfirm === "trading" ? "This burns one of each 25k$ fragment (9 total) and grants a $25,000 2-Step prop account instantly (10% / 6% / 3% / 80%, burns after payout)." : t("combineDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

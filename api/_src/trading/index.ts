@@ -31,7 +31,8 @@
  *                                          reactivate/reset, audit log, leaderboard switch
  *   (no action)                           → health probe
  */
-import { handle, requireUser, json, assertPost, type AuthedUser } from "../lib/firebase";
+import { handle, requireUser, json, assertPost, type AuthedUser, rtdb } from "../lib/firebase";
+import { levelForXp } from "../../../shared/xp";
 import { getAdminRole, getPlatformSettings } from "../lib/platform";
 import { CHALLENGES_ENABLED } from "../../../shared/roles";
 import { HttpError } from "../lib/firebase";
@@ -120,12 +121,14 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
   },
   async create(_req, res, user, body) {
     rlGuard(user, "create");
-    // P38 — challenge purchases are temporarily switched off (pre-launch).
-    // Only CHALLENGE creation is blocked: DEMO onboarding (rules === null)
-    // keeps working, and admin-gifted challenges call store.createAccount
-    // directly (propAdmin) so they are unaffected.
-    if (!CHALLENGES_ENABLED && body.rules != null) {
-      throw new HttpError(503, "CHALLENGES_DISABLED", "Challenge purchases are temporarily unavailable — they will open at launch.");
+    // P75 — challenge purchases run through the PAID-ORDER flow
+    // (/api/wallet?action=order-prop with wallet balance, or order-checkout +
+    // webhook settlement). The free creation path is closed for CHALLENGE
+    // accounts: DEMO onboarding (rules === null) keeps working, and
+    // admin-gifted challenges + order settlement call store.createAccount
+    // directly so they are unaffected.
+    if (body.rules != null) {
+      throw new HttpError(403, "CHALLENGE_ORDER_REQUIRED", "Challenges are purchased — open the Prop Firm page or Wallet to buy one.");
     }
     json(res, 200, { account: await store.createAccount(user.uid, body.label, body.startingBalance, {
       leverage: body.leverage != null ? Number(body.leverage) : null,
@@ -150,10 +153,43 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     );
     json(res, 200, result);
   },
+  async "payout-request"(_req, res, user, body) {
+    // PHASE 91 — prop profit payout request (amount = trader USD; null = max).
+    // Ownership re-checked inside the transaction; all numbers re-derived
+    // server-side from the Firestore account doc — client values never win.
+    rlGuard(user, "create");
+    const aid = requireAccountId(body);
+    await requireAccountAccess(user, user.uid, aid);
+    const amountUsd = body.amountUsd == null ? null : Number(body.amountUsd);
+    const requestId = body.requestId ? String(body.requestId).slice(0, 64) : null;
+    json(res, 200, await store.payoutRequest(user.uid, aid, amountUsd, requestId));
+  },
+  async "payout-summary"(req, res, user) {
+    // PHASE 91 — GET ?action=payout-summary&accountId=… (read-only surface)
+    const url = new URL(req.url || "/", "http://localhost");
+    const aid = String(url.searchParams.get("accountId") || "");
+    if (!aid) throw Object.assign(new Error("accountId is required"), { status: 400 });
+    await requireAccountAccess(user, user.uid, aid);
+    json(res, 200, await store.payoutSummaryRead(user.uid, aid));
+  },
+  async "payout-cancel"(_req, res, user, body) {
+    // PHASE 91 — the user cancels their own pending payout (releases the hold)
+    rlGuard(user, "create");
+    const aid = requireAccountId(body);
+    await requireAccountAccess(user, user.uid, aid);
+    if (!body.payoutId) throw Object.assign(new Error("payoutId is required"), { status: 400 });
+    json(res, 200, await store.payoutCancel(user.uid, aid, String(body.payoutId)));
+  },
   async "close-all"(req, res, user, body) {
     rlGuard(user, "closeAll");
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     json(res, 200, await store.closeAll(user.uid, String(body.accountId)));
+  },
+  async "set-leverage"(_req, res, user, body) {
+    // P81 §1 — post-purchase leverage edit (ownership re-checked inside)
+    rlGuard(user, "modify");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await store.setLeverage(user.uid, String(body.accountId), Number(body.leverage)));
   },
   async modify(_req, res, user, body) {
     rlGuard(user, "modify");
@@ -217,13 +253,18 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
 };
 
 // ---- admin routes (role-resolved; POST unless listed in ADMIN_GET_ACTIONS) ---
-const ADMIN_GET_ACTIONS = new Set(["admin-challenge-types", "admin-accounts", "admin-account-detail", "admin-audit", "admin-trades"]);
+const ADMIN_GET_ACTIONS = new Set(["admin-challenge-types", "admin-accounts", "admin-account-detail", "admin-audit", "admin-trades", "admin-payouts"]);
 
 /** Minimum-role action per admin route (shared/roles.ts matrix, server-enforced). */
 const ADMIN_MIN_ACTION: Record<string, string> = {
   "admin-challenge-types": "settings.read",
   "admin-challenge-type-save": "challenge.write",
   "admin-challenge-type-delete": "challenge.write",
+  "admin-payout-settled": "challenge.write",
+  "admin-payouts": "challenge.read",
+  "admin-payout-approve": "challenge.write",
+  "admin-payout-reject": "challenge.write",
+  "admin-payout-paid": "challenge.write",
   "admin-accounts": "analytics.read",
   "admin-account-detail": "users.read",
   "admin-assign": "account.assign",
@@ -255,6 +296,23 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
   },
   async "admin-assign"(_req, res, admin, body) {
     json(res, 200, await propAdmin.assignChallengeAccount(admin, body));
+  },
+  async "admin-payout-settled"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutSettle(admin, body));
+  },
+  async "admin-payouts"(req, res) {
+    // PHASE 91 — the payout mirror list (RTDB propPayoutIndex), filterable
+    const url = new URL(req.url || "/", "http://localhost");
+    json(res, 200, { payouts: await propAdmin.listPayouts(url.searchParams.get("status") || "all") });
+  },
+  async "admin-payout-approve"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutApprove(admin, body));
+  },
+  async "admin-payout-reject"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutReject(admin, body));
+  },
+  async "admin-payout-paid"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutMarkPaid(admin, body));
   },
   async "admin-account-action"(_req, res, admin, body) {
     json(res, 200, await propAdmin.setAccountState(admin, body));
@@ -305,6 +363,38 @@ export default handle(async (req, res) => {
       }
     } catch { /* monitoring read is best-effort */ }
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });
+  }
+
+  // P83 §5 — public level leaderboard: traders ranked by economy.xp/level
+  // (the dashboard card moved from win-rate ranking to levels per the owner).
+  // No new Vercel function — rides the trading dispatcher (Hobby 12/12 limit).
+  if (action === "levels") {
+    const db = rtdb();
+    // Whole-node read + in-memory sort: orderByChild("xp") requires a
+    // ".indexOn": "xp" rule deployed in the DB — the 83R hotfix can't reach
+    // the rules console, so the economy node is fetched once and sorted here
+    // (same whole-node pattern the client leaderboard used on siteStats).
+    const snap = await db.ref("economy").get();
+    const val = (snap.val() || {}) as Record<string, any>;
+    const rows: Array<{ uid: string; name: string | null; level: number; xp: number }> = [];
+    for (const [uid, eco] of Object.entries(val)) {
+      if (!eco || typeof eco !== "object") continue;
+      const xp = Math.floor(Number(eco.xp) || 0);
+      const level = Math.min(Math.floor(Number(eco.level) || levelForXp(xp)) || 0, 100);
+      if (level < 1 || xp <= 0) continue;
+      rows.push({ uid, name: null, level, xp });
+    }
+    rows.sort((a, b) => b.xp - a.xp || b.level - a.level);
+    const top = rows.slice(0, 50);
+    try {
+      const namesSnap = await db.ref("usernames").once("value");
+      const map = (namesSnap.val() || {}) as Record<string, string>;
+      const byUid: Record<string, string> = {};
+      for (const [name, uid] of Object.entries(map)) if (typeof uid === "string") byUid[uid] = name;
+      for (const r of top) r.name = byUid[r.uid] || null;
+    } catch { /* anonymous rows */ }
+    res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+    return json(res, 200, { rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
   }
 
   // PHASE 62 §3 — server-authoritative trade-lifecycle evaluation entry

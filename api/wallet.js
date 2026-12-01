@@ -1,17 +1,34 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  rtdb: () => rtdb
+});
 import * as adminNamespace from "firebase-admin";
-var admin = adminNamespace.default ?? adminNamespace;
-var HttpError = class extends Error {
-  constructor(status, code, message) {
-    super(message || code);
-    this.status = status;
-    this.code = code;
-  }
-};
-var app = null;
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -74,9 +91,25 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  let flagged = false;
+  try {
+    flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+    throw new HttpError(403, "FORBIDDEN", "Owner access required");
+  }
+  return user;
+}
 function rtdb() {
   ensureApp();
   return admin.database();
+}
+function json(res, status, data) {
+  res.status(status).json(data);
 }
 function handle(fn) {
   return async (req, res) => {
@@ -87,6 +120,16 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        try {
+          await rtdb().ref("ledger").push({
+            type: "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: String(err?.message || err).slice(0, 300),
+            stack: String(err?.stack || "").slice(0, 600),
+            at: Date.now()
+          });
+        } catch {
+        }
         res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
@@ -94,6 +137,18 @@ function handle(fn) {
 }
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+}
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
 }
 async function decrementAmount(ref, amount, insufficientError) {
   if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
@@ -108,6 +163,13 @@ async function decrementAmount(ref, amount, insufficientError) {
   }
   return after;
 }
+function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
+  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
+}
+function previousDate(dateStr) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
+  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
+}
 async function logLedger(entry) {
   try {
     await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
@@ -115,32 +177,2353 @@ async function logLedger(entry) {
     console.error("[api] ledger write failed", e);
   }
 }
+function firestore() {
+  ensureApp();
+  return admin.firestore();
+}
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
+}
+var admin, HttpError, app;
+var init_firebase = __esm({
+  "api/_src/lib/firebase.ts"() {
+    "use strict";
+    admin = adminNamespace.default ?? adminNamespace;
+    HttpError = class extends Error {
+      constructor(status, code, message) {
+        super(message || code);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    app = null;
+  }
+});
+
+// shared/roles.ts
+function sanitizePlatformSettings(raw, current) {
+  const base = current || PLATFORM_SETTINGS_DEFAULTS;
+  const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
+  const custom = Array.isArray(raw?.customSymbols) ? Array.from(new Set(raw.customSymbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean))).slice(0, 60) : base.customSymbols;
+  const dc = raw?.defaultChallenge || {};
+  return {
+    maintenanceMode: raw?.maintenanceMode === void 0 ? base.maintenanceMode : !!raw.maintenanceMode,
+    registrationOpen: raw?.registrationOpen === void 0 ? base.registrationOpen : !!raw.registrationOpen,
+    symbolsMode: raw?.symbolsMode === "custom" ? "custom" : raw?.symbolsMode === "all" ? "all" : base.symbolsMode,
+    customSymbols: custom,
+    defaultAccountBalance: num(raw?.defaultAccountBalance, 5e3, 1e6, base.defaultAccountBalance),
+    defaultChallenge: {
+      profitTargetPct: dc.profitTargetPct === void 0 ? base.defaultChallenge.profitTargetPct : optNum(dc.profitTargetPct, 0.5, 100),
+      dailyLossLimitPct: dc.dailyLossLimitPct === void 0 ? base.defaultChallenge.dailyLossLimitPct : optNum(dc.dailyLossLimitPct, 0.5, 50),
+      maxDrawdownPct: dc.maxDrawdownPct === void 0 ? base.defaultChallenge.maxDrawdownPct : optNum(dc.maxDrawdownPct, 0.5, 50),
+      minTradingDays: num(dc.minTradingDays, 0, 60, base.defaultChallenge.minTradingDays),
+      maxTradingDays: dc.maxTradingDays === void 0 ? base.defaultChallenge.maxTradingDays : optNum(dc.maxTradingDays, 0, 365),
+      maxOpenPositions: dc.maxOpenPositions === void 0 ? base.defaultChallenge.maxOpenPositions : optNum(dc.maxOpenPositions, 1, 30)
+    },
+    allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
+    defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
+    maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    propPayout: {
+      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 1e4, base.propPayout.minPayoutUsd),
+      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
+      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct)
+    },
+    commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
+    spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
+    updatedAt: Date.now(),
+    updatedBy: null
+  };
+}
+var ADMIN_ROLES, PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
+var init_roles = __esm({
+  "shared/roles.ts"() {
+    "use strict";
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
+    PLATFORM_SETTINGS_DEFAULTS = {
+      maintenanceMode: false,
+      registrationOpen: true,
+      symbolsMode: "all",
+      customSymbols: [],
+      defaultAccountBalance: 1e4,
+      defaultChallenge: {
+        profitTargetPct: 10,
+        dailyLossLimitPct: 5,
+        maxDrawdownPct: 10,
+        minTradingDays: 3,
+        maxTradingDays: 30,
+        maxOpenPositions: 10
+      },
+      propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
+      allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
+      defaultLeverage: 100,
+      maxLotPerOrder: null,
+      commissionPerLotUsd: 0,
+      spreadMultiplier: 1,
+      updatedAt: null,
+      updatedBy: null
+    };
+    num = (v, lo, hi, fallback) => {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return fallback;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    optNum = (v, lo, hi) => {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return null;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    KNOWN_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+  }
+});
+
+// api/_src/lib/platform.ts
+var platform_exports = {};
+__export(platform_exports, {
+  getAdminRole: () => getAdminRole,
+  getPlatformSettings: () => getPlatformSettings,
+  invalidateSettingsCache: () => invalidateSettingsCache,
+  writeAdminAlert: () => writeAdminAlert
+});
+async function getAdminRole(user) {
+  try {
+    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
+    if (typeof role === "string" && ADMIN_ROLES.includes(role)) return role;
+  } catch {
+  }
+  const email = String(user.email || "").toLowerCase();
+  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
+  return null;
+}
+async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
+  try {
+    if (throttleKey) {
+      const stateRef = rtdb().ref(`adminAlertsState/${throttleKey.replace(/[.#$/[\]]/g, "_")}`);
+      const last = (await stateRef.once("value")).val();
+      if (typeof last === "number" && Date.now() - last < cooldownMs) return false;
+      await stateRef.set(Date.now());
+    }
+    await rtdb().ref("adminAlerts").push({ ...alert, at: Date.now(), read: false });
+    return true;
+  } catch (e) {
+    console.error("[api] admin alert write failed", e);
+    return false;
+  }
+}
+async function getPlatformSettings(force = false) {
+  if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.settings;
+  let settings = PLATFORM_SETTINGS_DEFAULTS;
+  try {
+    const snap = await firestore().collection("platformSettings").doc("global").get();
+    if (snap.exists) {
+      const raw = snap.data() || {};
+      settings = sanitizePlatformSettings({ ...PLATFORM_SETTINGS_DEFAULTS, ...raw });
+    }
+  } catch (e) {
+    console.error("[api] platform settings read failed \u2014 using defaults", e);
+  }
+  cache = { at: Date.now(), settings };
+  return settings;
+}
+function invalidateSettingsCache() {
+  cache = null;
+}
+var cache, CACHE_MS;
+var init_platform = __esm({
+  "api/_src/lib/platform.ts"() {
+    "use strict";
+    init_firebase();
+    init_roles();
+    cache = null;
+    CACHE_MS = 6e4;
+  }
+});
+
+// shared/terminal.ts
+function getInstrument(symbol) {
+  return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
+}
+var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
+var init_terminal = __esm({
+  "shared/terminal.ts"() {
+    "use strict";
+    INSTRUMENTS = [
+      // ---- Metals — SPOT prices only. Yahoo has no spot gold/silver symbol
+      // (XAUUSD=X 404s), so history comes from stooq's spot CSV (primary) with
+      // Yahoo's COMEX contract as a LAST-RESORT fallback that the badge labels
+      // explicitly as futures. The live tail is gold-api's keyless spot feed.
+      // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
+      // deliberately NOT used — they are different financial instruments.
+      { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
+      // the chart paints BID to match Dukascopy's BID-side history, execution
+      // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
+      // spot market but delayed by Yahoo's distribution — they supply history
+      // and the execution fallback for pairs TrueFX does not carry (NZDUSD).
+      { symbol: "EURUSD", name: "Euro / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "EURUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.5, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "GBPUSD", name: "British Pound / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "GBPUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2.2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "USDJPY", name: "U.S. Dollar / Japanese Yen", assetClass: "forex", digits: 3, pipSize: 0.01, contractSize: 1e5, quote: "JPY", feed: "quotes", yahoo: "USDJPY=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [80, 250], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "AUDUSD", name: "Australian Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "AUDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.3], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "NZDUSD", name: "New Zealand Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "NZDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.2], feedLabel: "Yahoo FX spot (delayed)" },
+      { symbol: "USDCAD", name: "U.S. Dollar / Canadian Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CAD", feed: "quotes", yahoo: "USDCAD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "USDCHF", name: "U.S. Dollar / Swiss Franc", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CHF", feed: "quotes", yahoo: "USDCHF=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.6, 1.6], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      // ---- Crypto — Binance is the industry-standard price venue. Binance
+      // quotes USDT pairs (BTC/USDT), the badge discloses that basis (USDT ≈ USD).
+      { symbol: "BTCUSD", name: "Bitcoin / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "BTCUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5e3, 5e5], feedLabel: "Binance \xB7 BTC/USDT (USDT \u2248 USD)" },
+      { symbol: "ETHUSD", name: "Ethereum / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "ETHUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [100, 2e4], feedLabel: "Binance \xB7 ETH/USDT (USDT \u2248 USD)" },
+      { symbol: "SOLUSD", name: "Solana / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "SOLUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5, 2e3], feedLabel: "Binance \xB7 SOL/USDT (USDT \u2248 USD)" },
+      { symbol: "XRPUSD", name: "XRP / U.S. Dollar", assetClass: "crypto", digits: 4, pipSize: 1e-4, contractSize: 1, quote: "USD", feed: "binance", binance: "XRPUSDT", underlier: "spot", session: "24/7", tickSize: 1e-4, priceBand: [0.05, 20], feedLabel: "Binance \xB7 XRP/USDT (USDT \u2248 USD)" },
+      // ---- Indices — CFD reference levels tracked from the underlying index.
+      { symbol: "NAS100", name: "US Tech 100 (NDX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^NDX", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [3e3, 4e4], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "US30", name: "Wall Street 30 (DJI)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^DJI", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 1, priceBand: [1e4, 8e4], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "SPX500", name: "US 500 (S&P 500)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^GSPC", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [1500, 15e3], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
+    ];
+    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
+    SPOT_PRICE_BANDS = {
+      XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
+      XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
+    };
+  }
+});
+
+// shared/sessions.ts
+function tzWallClock(tz, instant) {
+  const dtf = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    weekday: "short"
+  });
+  const parts = dtf.formatToParts(new Date(instant));
+  const get = (t) => parts.find((p) => p.type === t)?.value ?? "";
+  const h = Number(get("hour")) % 24;
+  return {
+    y: Number(get("year")),
+    mo: Number(get("month")),
+    d: Number(get("day")),
+    h,
+    mi: Number(get("minute")),
+    s: Number(get("second")),
+    weekday: Math.max(0, WEEKDAYS.indexOf(get("weekday")))
+  };
+}
+var SESSIONS, WEEKDAYS;
+var init_sessions = __esm({
+  "shared/sessions.ts"() {
+    "use strict";
+    SESSIONS = [
+      { id: "sydney", city: "Sydney", tz: "Australia/Sydney", flag: "\u{1F1E6}\u{1F1FA}", openMin: 7 * 60, closeMin: 16 * 60 },
+      { id: "tokyo", city: "Tokyo", tz: "Asia/Tokyo", flag: "\u{1F1EF}\u{1F1F5}", openMin: 9 * 60, closeMin: 18 * 60 },
+      { id: "london", city: "London", tz: "Europe/London", flag: "\u{1F1EC}\u{1F1E7}", openMin: 8 * 60, closeMin: 17 * 60 },
+      { id: "newyork", city: "New York", tz: "America/New_York", flag: "\u{1F1FA}\u{1F1F8}", openMin: 8 * 60, closeMin: 17 * 60 }
+    ];
+    WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  }
+});
+
+// shared/market-hours.ts
+function isHoliday(symbol, at) {
+  const days = HOLIDAYS[symbol];
+  if (!days || !days.length) return false;
+  const d = tzWallClock("UTC", at);
+  const iso = `${String(d.y).padStart(4, "0")}-${String(d.mo).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+  return days.includes(iso);
+}
+function fxWindow(inst, at) {
+  const w = tzWallClock(NY, at);
+  const mins = w.h * 60 + w.mi;
+  const metal = inst.assetClass === "metal";
+  if (w.weekday === 6) return { open: false, reason: "weekend" };
+  if (w.weekday === FX_CLOSE_DOW && mins >= FX_CLOSE_MIN) return { open: false, reason: "weekend" };
+  if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
+    return { open: false, reason: "weekend" };
+  }
+  if (metal && w.weekday >= 1 && w.weekday <= 4 && mins >= METAL_BREAK_FROM && mins < METAL_BREAK_TO) {
+    return { open: false, reason: "daily-break" };
+  }
+  return { open: true, reason: "open" };
+}
+function windowAt(symbol, inst, at) {
+  if (!inst) return { open: false, reason: "unknown" };
+  if (inst.assetClass === "crypto") return { open: true, reason: "open" };
+  if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
+  if (inst.assetClass === "index") {
+    const s = INDEX_SESSIONS[symbol];
+    if (!s) return { open: true, reason: "open" };
+    const w = tzWallClock(s.tz, at);
+    const mins = w.h * 60 + w.mi;
+    const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
+    return { open, reason: open ? "open" : "weekend" };
+  }
+  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(inst, at);
+  return { open: true, reason: "open" };
+}
+function marketHours(symbol, at = Date.now()) {
+  const inst = getInstrument(symbol);
+  const w = windowAt(symbol, inst, at);
+  return { ...w, nextOpenMs: w.open ? null : nextOpen(symbol, at) };
+}
+function nextOpen(symbol, at = Date.now()) {
+  const inst = getInstrument(symbol);
+  if (windowAt(symbol, inst, at).open) return null;
+  const step = 15 * 6e4;
+  for (let t = Math.ceil(at / step) * step, n = 0; n < 9 * 96; n++, t += step) {
+    if (windowAt(symbol, inst, t).open) return t;
+  }
+  return null;
+}
+var HOLIDAYS, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
+var init_market_hours = __esm({
+  "shared/market-hours.ts"() {
+    "use strict";
+    init_sessions();
+    init_terminal();
+    HOLIDAYS = {};
+    NY = "America/New_York";
+    FX_OPEN_DOW = 0;
+    FX_OPEN_MIN = 17 * 60;
+    FX_CLOSE_DOW = 5;
+    FX_CLOSE_MIN = 17 * 60;
+    METAL_OPEN_MIN = 18 * 60;
+    METAL_BREAK_FROM = 17 * 60;
+    METAL_BREAK_TO = 18 * 60;
+    INDEX_SESSIONS = {
+      NAS100: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+      US30: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+      SPX500: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+      GER40: { tz: "Europe/Berlin", fromMin: 9 * 60, toMin: 17 * 60 + 30 },
+      UK100: { tz: "Europe/London", fromMin: 8 * 60, toMin: 16 * 60 + 30 }
+    };
+  }
+});
+
+// shared/trading-engine.ts
+function quoteFromMid(mid, spec, source, live, time = Date.now()) {
+  const spread = (SPREAD_PIPS[spec.symbol] ?? 2) * spec.pipSize;
+  return { mid, bid: mid - spread / 2, ask: mid + spread / 2, time, source, live };
+}
+function quoteFromTwoSided(bid, ask, mult, source, live, time = Date.now()) {
+  const mid = (bid + ask) / 2;
+  const half = (ask - bid) / 2 * Math.max(1, mult);
+  return { mid, bid: mid - half, ask: mid + half, time, source, live };
+}
+function convQuoteToUsd(quoteCcy, prices) {
+  if (!quoteCcy || quoteCcy === "USD") return 1;
+  const px = (sym) => prices[sym] || 0;
+  switch (quoteCcy) {
+    case "JPY":
+      return px("USDJPY") ? 1 / px("USDJPY") : 0;
+    case "CHF":
+      return px("USDCHF") ? 1 / px("USDCHF") : 0;
+    case "CAD":
+      return px("USDCAD") ? 1 / px("USDCAD") : 0;
+    case "EUR":
+      return px("EURUSD");
+    case "GBP":
+      return px("GBPUSD");
+    default:
+      return 0;
+  }
+}
+function positionPnlUsd(spec, side, lots, entry, exit, prices) {
+  const diff = side === "buy" ? exit - entry : entry - exit;
+  const conv = convQuoteToUsd(spec.quote, prices);
+  const v = diff * lots * spec.contractSize * conv;
+  return Math.round(v * 100) / 100;
+}
+function marginUsdFor(spec, lots, price, prices, leverage = DEFAULT_LEVERAGE) {
+  const size = lots * spec.contractSize;
+  const notionalUsd = spec.assetClass === "forex" && spec.symbol.startsWith("USD") ? size : size * price * convQuoteToUsd(spec.quote, prices);
+  const v = notionalUsd / Math.max(1, leverage);
+  return Math.round(v * 100) / 100;
+}
+function exitPriceFor(side, q) {
+  return side === "buy" ? q.bid : q.ask;
+}
+function floatingPnlUsd(pos, q, prices) {
+  const spec = getInstrument(pos.symbol);
+  if (!spec) return 0;
+  return positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exitPriceFor(pos.side, q), prices);
+}
+function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_LEVERAGE) {
+  let floating = 0;
+  let used = 0;
+  let openCount = 0;
+  for (const p of positions) {
+    const q = quotes[p.symbol];
+    const spec = getInstrument(p.symbol);
+    if (!spec) continue;
+    openCount++;
+    used += marginUsdFor(spec, p.lots, q ? q.mid : p.entry, prices, leverage);
+    if (q) floating += floatingPnlUsd(p, q, prices);
+  }
+  const equity = balance + floating;
+  const r23 = (x) => Math.round(x * 100) / 100;
+  return {
+    balance: r23(balance),
+    floatingPnl: r23(floating),
+    equity: r23(equity),
+    usedMargin: r23(used),
+    freeMargin: r23(equity - used),
+    marginLevel: used > 0 ? r23(equity / used * 100) : null,
+    openCount
+  };
+}
+function checkExitTrigger(pos, q) {
+  const closePx = exitPriceFor(pos.side, q);
+  if (pos.side === "buy") {
+    if (pos.sl != null && closePx <= pos.sl) return "sl";
+    if (pos.tp != null && closePx >= pos.tp) return "tp";
+  } else {
+    if (pos.sl != null && closePx >= pos.sl) return "sl";
+    if (pos.tp != null && closePx <= pos.tp) return "tp";
+  }
+  return null;
+}
+function checkPendingTrigger(order, q) {
+  return order.side === "buy" ? order.kind === "limit" ? q.ask <= order.price : q.ask >= order.price : order.kind === "limit" ? q.bid >= order.price : q.bid <= order.price;
+}
+function validateNewOrder(args) {
+  const { spec, side, kind, lots, price, sl, tp, quote, balance, floatingPnl, usedMargin, prices } = args;
+  const leverage = args.leverage ?? DEFAULT_LEVERAGE;
+  if (!Number.isFinite(lots) || lots < MIN_LOTS) return { ok: false, error: `Minimum size is ${MIN_LOTS} lots` };
+  if (lots > MAX_LOTS) return { ok: false, error: `Maximum size is ${MAX_LOTS} lots` };
+  if (kind !== "market" && (!price || !Number.isFinite(price) || price <= 0)) {
+    return { ok: false, error: "Pending order needs a valid trigger price" };
+  }
+  const entry = kind === "market" ? side === "buy" ? quote.ask : quote.bid : price;
+  if (sl != null) {
+    if (side === "buy" && sl >= entry) return { ok: false, error: "For a BUY, Stop Loss must be below the entry price" };
+    if (side === "sell" && sl <= entry) return { ok: false, error: "For a SELL, Stop Loss must be above the entry price" };
+  }
+  if (tp != null) {
+    if (side === "buy" && tp <= entry) return { ok: false, error: "For a BUY, Take Profit must be above the entry price" };
+    if (side === "sell" && tp >= entry) return { ok: false, error: "For a SELL, Take Profit must be below the entry price" };
+  }
+  if (kind === "limit") {
+    if (side === "buy" && entry >= quote.ask) return { ok: false, error: "Buy limit must be below the current price (use Buy stop above)" };
+    if (side === "sell" && entry <= quote.bid) return { ok: false, error: "Sell limit must be above the current price (use Sell stop below)" };
+  }
+  if (kind === "stop") {
+    if (side === "buy" && entry <= quote.ask) return { ok: false, error: "Buy stop must be above the current price (use Buy limit below)" };
+    if (side === "sell" && entry >= quote.bid) return { ok: false, error: "Sell stop must be below the current price (use Sell limit below)" };
+  }
+  const margin = marginUsdFor(spec, lots, entry, prices, leverage);
+  const equity = balance + floatingPnl;
+  if (usedMargin + margin > equity) {
+    return { ok: false, error: `Not enough free margin: need $${margin.toFixed(2)}, available $${(equity - usedMargin).toFixed(2)}` };
+  }
+  return { ok: true, entry, margin };
+}
+function evaluateAccount(args) {
+  const { balance, positions, orders, quotes } = args;
+  const prices = args.prices ?? {};
+  const leverage = args.leverage ?? DEFAULT_LEVERAGE;
+  const out = { fills: [], exits: [], stopOut: false, stopOutIds: [], slUpdates: [], expired: [] };
+  const metrics = computeMetrics(balance, positions, quotes, prices, leverage);
+  if (metrics.usedMargin > 0 && metrics.marginLevel != null && metrics.marginLevel <= STOP_OUT_LEVEL_PCT) {
+    out.stopOut = true;
+    out.stopOutIds = positions.map((p) => p.id);
+    return out;
+  }
+  out.expired = orders.filter((o) => o.expiryAt != null && o.expiryAt <= Date.now()).map((o) => o.id);
+  for (const o of orders) {
+    if (o.expiryAt != null && o.expiryAt <= Date.now()) continue;
+    const q = quotes[o.symbol];
+    if (q && checkPendingTrigger(o, q)) out.fills.push({ orderId: o.id, entry: o.side === "buy" ? q.ask : q.bid, quoteTime: q.time });
+  }
+  out.slUpdates = [];
+  for (const p of positions) {
+    const q = quotes[p.symbol];
+    if (!q) continue;
+    const ts = Number(p.tsPct) || 0;
+    if (ts > 0 && ts <= 10) {
+      const candidate = Math.round((p.side === "buy" ? q.bid * (1 - ts / 100) : q.ask * (1 + ts / 100)) * 100) / 100;
+      if (trailingSlCandidate(p, candidate)) out.slUpdates.push({ positionId: p.id, sl: candidate });
+    }
+    const reason = checkExitTrigger(p, q);
+    if (reason) out.exits.push({ positionId: p.id, exit: exitPriceFor(p.side, q), reason, quoteTime: q.time });
+  }
+  return out;
+}
+function trailingSlCandidate(pos, candidate) {
+  if (!Number.isFinite(candidate) || candidate <= 0) return false;
+  if (pos.sl == null) return true;
+  return pos.side === "buy" ? candidate > pos.sl : candidate < pos.sl;
+}
+function dayKey(ts = Date.now()) {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+function nightsHeld(openedAt, now) {
+  if (!(now > openedAt)) return 0;
+  const d1 = new Date(openedAt);
+  const d2 = new Date(now);
+  const u1 = Date.UTC(d1.getUTCFullYear(), d1.getUTCMonth(), d1.getUTCDate());
+  const u2 = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), d2.getUTCDate());
+  return Math.floor((u2 - u1) / 864e5);
+}
+function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
+  const rate = SWAP_USD_PER_LOT_NIGHT[spec.symbol];
+  if (!rate) return 0;
+  const nights = nightsHeld(openedAt, now);
+  if (nights <= 0) return 0;
+  const perNight = side === "buy" ? rate.long : rate.short;
+  return Math.round(perNight * lots * nights * 100) / 100;
+}
+function evaluatePropRules(args) {
+  const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
+  const r23 = (x) => Math.round(x * 100) / 100;
+  const peakEquity = Math.max(args.peakEquity, equity);
+  const out = {
+    status: args.status,
+    failedReason: null,
+    hardBreach: false,
+    dailyBreach: false,
+    overallBreach: false,
+    targetReached: false,
+    canPass: false,
+    dailyLossUsd: 0,
+    dailyLossLimitUsd: null,
+    drawdownUsd: 0,
+    maxDrawdownUsd: null,
+    targetUsd: null,
+    tradingDays,
+    peakEquity: r23(peakEquity),
+    dailyLossUsed: 0,
+    drawdownUsed: 0,
+    targetProgress: 0
+  };
+  if (!rules) return out;
+  if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
+    const limit = r23(dayStartBalance * (rules.dailyLossLimitPct / 100));
+    const loss = r23(dayStartBalance - equity);
+    out.dailyLossUsd = loss;
+    out.dailyLossLimitUsd = limit;
+    out.dailyLossUsed = limit > 0 ? Math.max(0, loss / limit) : 0;
+    if (loss >= limit && limit > 0) {
+      out.dailyBreach = true;
+      out.failedReason = `Daily loss limit breached: -$${loss.toFixed(2)} of -$${limit.toFixed(2)} allowed today`;
+    }
+  }
+  if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
+    const limit = r23(startingBalance * (rules.maxDrawdownPct / 100));
+    const dd = r23(startingBalance - equity);
+    out.drawdownUsd = dd;
+    out.maxDrawdownUsd = limit;
+    out.drawdownUsed = limit > 0 ? Math.max(0, dd / limit) : 0;
+    if (dd >= limit && limit > 0) {
+      out.overallBreach = true;
+      out.failedReason = `Maximum drawdown breached: -$${dd.toFixed(2)} of -$${limit.toFixed(2)} allowed overall`;
+    }
+  }
+  if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
+    const tBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
+    const target = r23(tBase * (rules.profitTargetPct / 100));
+    out.targetUsd = target;
+    out.targetReached = equity >= tBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - tBase) / target) : 0;
+    out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
+  }
+  if (args.periodExpired && !out.hardBreach) {
+    out.failedReason = `Trading period expired (${rules.maxTradingDays} days) without reaching the profit target`;
+    out.status = "failed";
+    out.hardBreach = true;
+    out.canPass = false;
+    return out;
+  }
+  out.hardBreach = out.dailyBreach || out.overallBreach;
+  if (out.hardBreach) {
+    out.status = "failed";
+    out.canPass = false;
+  } else if (out.canPass && args.status !== "failed") {
+    out.status = "passed";
+  } else if (args.status !== "failed") {
+    out.status = args.status === "passed" ? "passed" : "active";
+  }
+  return out;
+}
+function periodExpired(rules, startedAt, now = Date.now()) {
+  if (!rules || rules.maxTradingDays == null || rules.maxTradingDays <= 0) return false;
+  const start = Number(startedAt) || 0;
+  if (!start) return false;
+  return now >= start + rules.maxTradingDays * 864e5;
+}
+function bumpTradeStats(stats, pnl) {
+  const s = stats && typeof stats === "object" ? { ...stats } : { totalTrades: 0, wins: 0, losses: 0 };
+  s.totalTrades = (s.totalTrades || 0) + 1;
+  if (pnl > 0) s.wins = (s.wins || 0) + 1;
+  else if (pnl < 0) s.losses = (s.losses || 0) + 1;
+  return s;
+}
+function validatePositionModify(args) {
+  const { pos, quote } = args;
+  const closePx = exitPriceFor(pos.side, quote);
+  const sl = args.sl ?? null;
+  const tp = args.tp ?? null;
+  if (sl != null && (!Number.isFinite(sl) || sl <= 0)) return { ok: false, error: "Invalid Stop Loss" };
+  if (tp != null && (!Number.isFinite(tp) || tp <= 0)) return { ok: false, error: "Invalid Take Profit" };
+  if (pos.side === "buy") {
+    if (sl != null && sl >= closePx) return { ok: false, error: "For a BUY, Stop Loss must be below the current Bid price" };
+    if (tp != null && tp <= closePx) return { ok: false, error: "For a BUY, Take Profit must be above the current Bid price" };
+  } else {
+    if (sl != null && sl <= closePx) return { ok: false, error: "For a SELL, Stop Loss must be above the current Ask price" };
+    if (tp != null && tp >= closePx) return { ok: false, error: "For a SELL, Take Profit must be below the current Ask price" };
+  }
+  return { ok: true };
+}
+function validateOrderModify(args) {
+  const { order, quote } = args;
+  const price = args.price != null ? Number(args.price) : order.price;
+  if (!Number.isFinite(price) || price <= 0) return { ok: false, error: "Invalid trigger price" };
+  if (order.kind === "limit") {
+    if (order.side === "buy" && price >= quote.ask) return { ok: false, error: "Buy limit must stay below the current price" };
+    if (order.side === "sell" && price <= quote.bid) return { ok: false, error: "Sell limit must stay above the current price" };
+  } else {
+    if (order.side === "buy" && price <= quote.ask) return { ok: false, error: "Buy stop must stay above the current price" };
+    if (order.side === "sell" && price >= quote.bid) return { ok: false, error: "Sell stop must stay below the current price" };
+  }
+  const ref = { side: order.side, entry: price };
+  const v = validatePositionModify({ pos: ref, quote, sl: args.sl ?? null, tp: args.tp ?? null });
+  return v;
+}
+function validateAgainstRules(args) {
+  const { rules } = args;
+  if (!rules) return { ok: true };
+  if (rules.maxLotsPerOrder != null && args.lots > rules.maxLotsPerOrder) {
+    return { ok: false, error: `Max lot size per order is ${rules.maxLotsPerOrder}` };
+  }
+  if (rules.maxLotsTotal != null && args.openLots + args.lots > rules.maxLotsTotal + 1e-9) {
+    return { ok: false, error: `Max combined volume is ${rules.maxLotsTotal} lots (you have ${Math.round(args.openLots * 100) / 100})` };
+  }
+  if (rules.maxOpenPositions != null && args.openPositions + args.openOrders + 1 > rules.maxOpenPositions) {
+    return { ok: false, error: `Max ${rules.maxOpenPositions} open positions/orders allowed` };
+  }
+  return { ok: true };
+}
+var SPREAD_PIPS, DEFAULT_LEVERAGE, STOP_OUT_LEVEL_PCT, MIN_LOTS, MAX_LOTS, SWAP_USD_PER_LOT_NIGHT;
+var init_trading_engine = __esm({
+  "shared/trading-engine.ts"() {
+    "use strict";
+    init_terminal();
+    SPREAD_PIPS = {
+      XAUUSD: 2.5,
+      XAGUSD: 3,
+      EURUSD: 0.8,
+      GBPUSD: 1,
+      USDJPY: 1,
+      AUDUSD: 1.2,
+      NZDUSD: 1.5,
+      USDCAD: 1.5,
+      USDCHF: 1.5,
+      BTCUSD: 12,
+      ETHUSD: 2,
+      SOLUSD: 0.5,
+      XRPUSD: 0.3,
+      NAS100: 1.5,
+      US30: 2.5,
+      SPX500: 0.5,
+      GER40: 1.5,
+      UK100: 1.5
+    };
+    DEFAULT_LEVERAGE = 100;
+    STOP_OUT_LEVEL_PCT = 20;
+    MIN_LOTS = 0.01;
+    MAX_LOTS = 100;
+    SWAP_USD_PER_LOT_NIGHT = {
+      XAUUSD: { long: -8.4, short: 1.6 },
+      XAGUSD: { long: -7.5, short: -1 },
+      EURUSD: { long: -5.3, short: 3.1 },
+      GBPUSD: { long: -3.8, short: 1.4 },
+      USDJPY: { long: 8.9, short: -13 },
+      AUDUSD: { long: -6.6, short: 4 },
+      NZDUSD: { long: -5.9, short: 2.9 },
+      USDCAD: { long: -2.1, short: -7.9 },
+      USDCHF: { long: 6.4, short: -11.2 },
+      BTCUSD: { long: -32, short: -18 },
+      ETHUSD: { long: -21, short: -12 },
+      SOLUSD: { long: -8, short: -5 },
+      XRPUSD: { long: -5, short: -3 },
+      NAS100: { long: -2.9, short: 1.1 },
+      US30: { long: -3.7, short: 1.3 },
+      SPX500: { long: -1.9, short: 0.7 },
+      GER40: { long: -1.6, short: -0.7 },
+      UK100: { long: -8.3, short: -2.4 }
+    };
+  }
+});
+
+// api/_src/lib/truefx.ts
+function parseTrueFxRow(f, ctx) {
+  if (f.length < 8) return null;
+  const pair = f[0]?.trim();
+  if (!pair || !pair.includes("/")) return null;
+  const code = pair.replace("/", "");
+  if (!TRUEFX_BIG_FIGURE_RE.test(String(f[2])) || !TRUEFX_BIG_FIGURE_RE.test(String(f[4]))) return null;
+  const bid = Number.parseFloat(String(f[2]) + String(f[3]));
+  const ask = Number.parseFloat(String(f[4]) + String(f[5]));
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) return null;
+  const last = ctx?.lastGood?.[code];
+  if (last && last > 0 && Math.abs(bid / last - 1) > 0.015) {
+    const nowMs = ctx?.nowMs ?? Date.now();
+    const acceptedAt = ctx?.lastGoodAt?.[code] ?? 0;
+    if (nowMs - acceptedAt < 3e5) return null;
+  }
+  const ts = Number(f[1]);
+  const open = Number.isFinite(Number(f[8])) ? Number(f[8]) : null;
+  return { code, quote: { bid, ask, mid: (bid + ask) / 2, ts: Number.isFinite(ts) ? ts : 0, open } };
+}
+var TRUEFX_URL, UA, TRUEFX_BIG_FIGURE_RE, CACHE_TTL_MS, cache2, inflight, truefxQuotes;
+var init_truefx = __esm({
+  "api/_src/lib/truefx.ts"() {
+    "use strict";
+    TRUEFX_URL = "https://webrates.truefx.com/rates/connect.html?f=csv";
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    TRUEFX_BIG_FIGURE_RE = /^\d+\.(?:\d{2})?$/;
+    CACHE_TTL_MS = 2e3;
+    cache2 = null;
+    inflight = null;
+    truefxQuotes = async () => {
+      const now = Date.now();
+      if (cache2 && now - cache2.at < CACHE_TTL_MS) return cache2.quotes;
+      if (inflight) return inflight;
+      inflight = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8e3);
+        try {
+          const res = await fetch(TRUEFX_URL, { headers: { "User-Agent": UA, Accept: "text/csv" }, signal: controller.signal });
+          if (!res.ok) return cache2?.quotes ?? {};
+          const text = await res.text();
+          const out = {};
+          const lg = {};
+          const lga = {};
+          for (const [code, q] of Object.entries(cache2?.quotes ?? {})) {
+            lg[code] = q.bid;
+            lga[code] = cache2?.at ?? 0;
+          }
+          for (const line of text.split("\n")) {
+            const parsed = parseTrueFxRow(line.split(","), { lastGood: lg, lastGoodAt: lga, nowMs: Date.now() });
+            if (!parsed) continue;
+            out[parsed.code] = parsed.quote;
+            lg[parsed.code] = parsed.quote.bid;
+            lga[parsed.code] = Date.now();
+          }
+          if (Object.keys(out).length) cache2 = { at: Date.now(), quotes: out };
+          return out;
+        } catch {
+          return cache2?.quotes ?? {};
+        } finally {
+          clearTimeout(timer);
+          inflight = null;
+        }
+      })();
+      return inflight;
+    };
+  }
+});
+
+// api/_src/trading/prices.ts
+async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers });
+    if (!res.ok) throw new Error(`upstream ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function fetchCryptoMids(binanceSyms) {
+  let lastErr;
+  for (let i = 0; i < BINANCE_HOSTS.length; i++) {
+    try {
+      const host = BINANCE_HOSTS[i];
+      const q = encodeURIComponent(JSON.stringify(binanceSyms));
+      const arr = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+      const out = {};
+      for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+      return out;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr ?? new Error("binance unreachable");
+}
+async function fetchSpot(code) {
+  const res = await fetchJson(`https://api.gold-api.com/price/${code}`);
+  const price = Number(res?.price);
+  if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
+  return price;
+}
+async function fetchYahooMid(yahooSym) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
+  const price = Number(meta?.regularMarketPrice);
+  if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
+  return price;
+}
+async function getMids(symbols) {
+  const out = {};
+  const now = Date.now();
+  const want = [];
+  for (const s of symbols) {
+    const cached = cache3.get(s);
+    if (cached && now - cached.time < (cached.live ? Math.min(CRYPTO_TTL, SPOT_TTL) : YAHOO_TTL)) out[s] = cached;
+    else want.push(s);
+  }
+  if (want.length) {
+    const crypto2 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const spot = want.filter((s) => GOLD_CODES[s]);
+    const yahoo = want.filter((s) => {
+      const inst = getInstrument(s);
+      return inst && inst.feed !== "binance" && !GOLD_CODES[s];
+    });
+    await Promise.all([
+      (async () => {
+        if (!crypto2.length) return;
+        const binanceSyms = crypto2.map((s) => getInstrument(s).binance);
+        const byBinance = await fetchCryptoMids(binanceSyms);
+        for (const s of crypto2) {
+          const p = byBinance[getInstrument(s).binance];
+          if (Number.isFinite(p)) {
+            out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
+            cache3.set(s, out[s]);
+          }
+        }
+      })(),
+      (async () => {
+        for (const s of spot) {
+          try {
+            const p = await fetchSpot(GOLD_CODES[s]);
+            out[s] = { mid: p, source: "gold-api", live: true, time: Date.now() };
+            cache3.set(s, out[s]);
+          } catch {
+          }
+        }
+      })(),
+      (async () => {
+        const fxSyms = yahoo.filter((s) => getInstrument(s)?.assetClass === "forex");
+        const rest = yahoo.filter((s) => !fxSyms.includes(s));
+        let tfx = {};
+        if (fxSyms.length) {
+          try {
+            tfx = await truefxQuotes();
+          } catch {
+          }
+        }
+        for (const s of fxSyms) {
+          const bare = s.replace(/=X$/i, "");
+          const t = tfx[bare];
+          if (t && t.ts > 0 && Date.now() - t.ts < 9e4 && t.ask > t.bid && t.bid > 0) {
+            out[s] = { mid: t.mid, bid: t.bid, ask: t.ask, source: "truefx", live: true, time: Date.now() };
+            cache3.set(s, out[s]);
+            continue;
+          }
+          await fetchYahooFor(s, out, true);
+        }
+        for (const s of rest) await fetchYahooFor(s, out);
+      })()
+    ]);
+  }
+  return out;
+}
+async function fetchYahooFor(sym, out, stale = false) {
+  const inst = getInstrument(sym);
+  if (!inst?.yahoo) return;
+  try {
+    const p = await fetchYahooMid(inst.yahoo);
+    const info = { mid: p, source: "yahoo", live: false, stale, time: Date.now() };
+    out[sym] = info;
+    cache3.set(sym, info);
+  } catch {
+  }
+}
+function withConversionSymbols(symbols) {
+  const set = new Set(symbols);
+  for (const s of symbols) {
+    const inst = getInstrument(s);
+    if (!inst || inst.quote === "USD") continue;
+    if (inst.quote === "EUR") set.add("EURUSD");
+    else if (inst.quote === "GBP") set.add("GBPUSD");
+    else if (inst.quote === "JPY") set.add("USDJPY");
+    else if (inst.quote === "CHF") set.add("USDCHF");
+    else if (inst.quote === "CAD") set.add("USDCAD");
+  }
+  return [...set];
+}
+async function getQuotes(symbols) {
+  const mids = await getMids(withConversionSymbols(symbols));
+  const settings = await getPlatformSettings();
+  const mult = settings.spreadMultiplier || 1;
+  const out = {};
+  for (const [sym, info] of Object.entries(mids)) {
+    const inst = getInstrument(sym);
+    if (!inst) continue;
+    let q;
+    if (info.bid != null && info.ask != null && info.ask > info.bid) {
+      q = quoteFromTwoSided(info.bid, info.ask, mult, info.source, info.live, info.time);
+    } else {
+      q = quoteFromMid(info.mid, inst, info.source, info.live, info.time);
+      if (mult !== 1) {
+        const spread = (q.ask - q.bid) * mult;
+        q.bid = q.mid - spread / 2;
+        q.ask = q.mid + spread / 2;
+      }
+    }
+    out[sym] = q;
+  }
+  return out;
+}
+var UA2, BINANCE_HOSTS, CRYPTO_TTL, SPOT_TTL, YAHOO_TTL, cache3, GOLD_CODES, ALL_SYMBOLS;
+var init_prices = __esm({
+  "api/_src/trading/prices.ts"() {
+    "use strict";
+    init_terminal();
+    init_trading_engine();
+    init_platform();
+    init_truefx();
+    UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    BINANCE_HOSTS = ["api.binance.com", "data-api.binance.vision"];
+    CRYPTO_TTL = 3e3;
+    SPOT_TTL = 5e3;
+    YAHOO_TTL = 45e3;
+    cache3 = /* @__PURE__ */ new Map();
+    GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
+    ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
+  }
+});
+
+// shared/prop-target.ts
+function phase2TargetPct(phase1Pct) {
+  return Math.round(phase1Pct * PHASE2_FACTOR * 100) / 100;
+}
+function targetInfoFor(acc, equity) {
+  const eq = equity != null && Number.isFinite(equity) ? equity : acc.balance;
+  const start = Number(acc.startingBalance) || 0;
+  const info = {
+    hasTarget: false,
+    noTargetReason: null,
+    phase: acc.phase ?? null,
+    targetPct: null,
+    targetUsd: null,
+    targetBalance: null,
+    eligibleProfit: r2(eq - start),
+    progress: 0,
+    progressClamped: 0
+  };
+  if (acc.type !== "CHALLENGE" || !acc.rules) {
+    info.noTargetReason = "config";
+    return info;
+  }
+  if (acc.status === "passed") {
+    info.noTargetReason = "funded";
+    return info;
+  }
+  const stored = Number(acc.rules.profitTargetPct);
+  if (acc.kind === "instant" || stored === 100 && acc.rules.maxTradingDays === 365) {
+    info.noTargetReason = "instant";
+    return info;
+  }
+  if (!Number.isFinite(stored) || stored <= 0) {
+    info.noTargetReason = "config";
+    return info;
+  }
+  const is2step = acc.kind === "2step";
+  const phase = is2step ? acc.phase === "phase2" ? "phase2" : "phase1" : "phase1";
+  const pct = is2step && phase === "phase2" ? phase2TargetPct(stored) : stored;
+  const targetUsd = floor2(start * (pct / 100));
+  const phaseBase = is2step && phase === "phase2" && Number(acc.phaseStartBalance) > 0 ? Number(acc.phaseStartBalance) : start;
+  const eligibleProfit = r2(eq - phaseBase);
+  const progress = targetUsd > 0 ? eligibleProfit / targetUsd : 0;
+  return {
+    hasTarget: true,
+    noTargetReason: null,
+    phase,
+    targetPct: pct,
+    targetUsd,
+    targetBalance: r2(start + targetUsd),
+    eligibleProfit,
+    progress,
+    progressClamped: Math.min(1, Math.max(0, progress))
+  };
+}
+function transitionToPhase2(acc) {
+  if (acc.kind !== "2step" || acc.phase === "phase2") return null;
+  const stored = Number(acc.rules?.profitTargetPct);
+  if (!Number.isFinite(stored) || stored <= 0) return null;
+  if (!acc.rules) return null;
+  return {
+    phase: "phase2",
+    phaseStartBalance: r2(Number(acc.balance) || 0),
+    rules: { ...acc.rules, profitTargetPct: phase2TargetPct(stored) }
+  };
+}
+var PHASE2_FACTOR, r2, floor2;
+var init_prop_target = __esm({
+  "shared/prop-target.ts"() {
+    "use strict";
+    PHASE2_FACTOR = 0.5;
+    r2 = (v) => Math.round(v * 100) / 100;
+    floor2 = (v) => Math.floor(v * 100) / 100;
+  }
+});
+
+// shared/prop-payout-core.ts
+function matchesInstantSignature(rules) {
+  return !!rules && rules.profitTargetPct === 100 && rules.maxTradingDays === 365 && rules.minTradingDays === 0;
+}
+function inferAccountKind(acc) {
+  if (acc.kind === "1step" || acc.kind === "2step" || acc.kind === "instant") return acc.kind;
+  if (acc.rules && matchesInstantSignature(acc.rules)) return "instant";
+  const label = String(acc.label || "");
+  if (label.startsWith("Instant")) return "instant";
+  if (label.startsWith("1-Step")) return "1step";
+  if (label.startsWith("2-Step")) return "2step";
+  return null;
+}
+function resolveSplitPct(acc, settings) {
+  const v = Number(acc.payoutSplitPct);
+  if (Number.isFinite(v) && v > 0) return clamp(Math.round(v), 70, 95);
+  return clamp(Math.round(Number(settings.defaultProfitSplitPct) || PAYOUT_SETTINGS_DEFAULTS.defaultProfitSplitPct), 70, 95);
+}
+function payoutSummary(acc, ledger, settings, now = Date.now()) {
+  const kind = inferAccountKind(acc);
+  const realizedProfit = r22(Number(acc.balance) - Number(acc.startingBalance));
+  const splitPct = resolveSplitPct(acc, settings);
+  const traderShare = floor22(realizedProfit * splitPct / 100);
+  const firmShare = r22(realizedProfit - traderShare);
+  const paidTotal = floor22(ledger.filter((l) => l.status === "paid").reduce((s, l) => s + Number(l.amountUsd || 0), 0));
+  const reserved = ledger.filter((l) => l.status === "pending" || l.status === "approved");
+  const reservedUsd = floor22(reserved.reduce((s, l) => s + Number(l.amountUsd || 0), 0));
+  const availableUsd = Math.max(0, floor22(traderShare - paidTotal - reservedUsd));
+  const lastPaidAt = ledger.filter((l) => l.status === "paid" && l.paidAt).reduce((m, l) => Math.max(m, Number(l.paidAt)), 0);
+  const cooldownMs = Math.max(0, Number(settings.cooldownDays) || 0) * 864e5;
+  const nextEligibleAt = lastPaidAt && cooldownMs ? lastPaidAt + cooldownMs : null;
+  let reason = null;
+  if (acc.type !== "CHALLENGE" || !acc.rules) reason = "DEMO_ACCOUNTS_NO_PAYOUT";
+  else if (acc.payoutSettled) reason = "LEGACY_SETTLED";
+  else if (acc.adminSuspended) reason = "SUSPENDED";
+  else if (acc.status === "failed") reason = "FAILED_ACCOUNT";
+  else if (acc.status === "payout_burned") reason = "BURNED_ACCOUNT";
+  else if (kind === "instant") {
+    if (acc.status !== "active") reason = "NOT_FUNDED";
+  } else if (acc.status !== "passed") {
+    reason = acc.status === "active" ? "CHALLENGE_NOT_COMPLETED" : "NOT_FUNDED";
+  }
+  if (!reason && nextEligibleAt && now < nextEligibleAt) reason = "COOLDOWN";
+  return {
+    kind,
+    eligible: reason === null,
+    reason,
+    realizedProfit,
+    splitPct,
+    traderShare,
+    firmShare,
+    paidTotal,
+    reservedUsd,
+    availableUsd,
+    minPayoutUsd: Math.max(0, Number(settings.minPayoutUsd) || 0),
+    nextEligibleAt,
+    burnAfterPayout: !!acc.burnAfterPayout
+  };
+}
+function validatePayoutRequest(summary, requestedUsd) {
+  if (!summary.eligible) return { ok: false, amountUsd: 0, error: summary.reason || "NOT_ELIGIBLE" };
+  const n = Number(requestedUsd);
+  const wantsMax = requestedUsd == null || !Number.isFinite(n);
+  if (wantsMax) {
+    const amountUsd = floor22(summary.availableUsd);
+    if (amountUsd < summary.minPayoutUsd) {
+      return { ok: false, amountUsd, error: "BELOW_MIN_PAYOUT" };
+    }
+    return { ok: true, amountUsd, error: null };
+  }
+  const usd = Math.floor(n * 100) / 100;
+  if (usd <= 0) return { ok: false, amountUsd: 0, error: "BAD_AMOUNT" };
+  if (usd > summary.availableUsd) return { ok: false, amountUsd: 0, error: "EXCEEDS_AVAILABLE" };
+  if (usd < summary.minPayoutUsd) return { ok: false, amountUsd: 0, error: "BELOW_MIN_PAYOUT" };
+  return { ok: true, amountUsd: usd, error: null };
+}
+function canTransition(from, to) {
+  return TRANSITIONS[from]?.includes(to) ?? false;
+}
+function transitionPayout(payout, to, opts) {
+  const now = Number(opts.now) || Date.now();
+  if (!canTransition(payout.status, to)) {
+    if (payout.status === "paid" && to === "paid") return { ok: false, error: "ALREADY_PAID" };
+    return { ok: false, error: "BAD_TRANSITION" };
+  }
+  if (to === "paid") {
+    const reference = String(opts.reference || "").trim();
+    if (!reference) return { ok: false, error: "REFERENCE_REQUIRED" };
+    const account = opts.account;
+    if (!account) return { ok: false, error: "ACCOUNT_REQUIRED" };
+    if (account.payoutSettled) return { ok: false, error: "LEGACY_SETTLED" };
+    if (account.status === "payout_burned") return { ok: false, error: "BURNED_ACCOUNT" };
+    const next2 = {
+      ...payout,
+      status: "paid",
+      reference,
+      note: opts.note ?? payout.note,
+      paidAt: now,
+      updatedAt: now,
+      history: [...payout.history, { at: now, from: payout.status, to, by: opts.by, note: opts.note ?? null }]
+    };
+    const burn = !!account.burnAfterPayout;
+    const accountPatch = {
+      payoutReservation: null,
+      lastPayoutAt: now,
+      payoutSettled: burn,
+      // burn accounts are one-shot (legacy-compatible)
+      ...burn ? { status: "payout_burned", burnedAt: now } : { status: "active" }
+    };
+    return { ok: true, error: null, payout: next2, accountPatch };
+  }
+  const next = {
+    ...payout,
+    status: to,
+    note: opts.note ?? payout.note,
+    updatedAt: now,
+    history: [...payout.history, { at: now, from: payout.status, to, by: opts.by, note: opts.note ?? null }]
+  };
+  return {
+    ok: true,
+    error: null,
+    payout: next,
+    // approved keeps the reservation; rejected/cancelled release it
+    accountPatch: to === "approved" ? void 0 : { payoutReservation: null }
+  };
+}
+var PAYOUT_SETTINGS_DEFAULTS, r22, floor22, clamp, TRANSITIONS;
+var init_prop_payout_core = __esm({
+  "shared/prop-payout-core.ts"() {
+    "use strict";
+    PAYOUT_SETTINGS_DEFAULTS = {
+      minPayoutUsd: 50,
+      cooldownDays: 14,
+      defaultProfitSplitPct: 80
+    };
+    r22 = (v) => Math.round(v * 100) / 100;
+    floor22 = (v) => Math.floor(v * 100) / 100;
+    clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    TRANSITIONS = {
+      pending: ["approved", "rejected", "cancelled", "paid"],
+      approved: ["paid", "rejected"],
+      paid: [],
+      rejected: [],
+      cancelled: []
+    };
+  }
+});
+
+// api/_src/trading/store.ts
+var store_exports = {};
+__export(store_exports, {
+  EXEC_STALE_MS: () => EXEC_STALE_MS,
+  cancelOrder: () => cancelOrder,
+  clearLeaderboardLog: () => clearLeaderboardLog,
+  closeAll: () => closeAll,
+  closePosition: () => closePosition,
+  createAccount: () => createAccount,
+  evaluate: () => evaluate,
+  filterExecutableQuotes: () => filterExecutableQuotes,
+  history: () => history,
+  listAccounts: () => listAccounts,
+  modifyOrder: () => modifyOrder,
+  modifyPosition: () => modifyPosition,
+  payoutCancel: () => payoutCancel,
+  payoutRequest: () => payoutRequest,
+  payoutSummaryRead: () => payoutSummaryRead,
+  placeOrder: () => placeOrder,
+  resetAccount: () => resetAccount,
+  setLeverage: () => setLeverage
+});
+function writeEventTx(tx, uid, aid, type, data = {}) {
+  tx.set(eventCol(uid, aid).doc(), {
+    type,
+    at: Date.now(),
+    ...data
+  });
+}
+async function quotesForState(state, extra = []) {
+  const symbols = withConversionSymbols([
+    ...state.positions.map((p) => p.symbol),
+    ...state.orders.map((o) => o.symbol),
+    ...extra
+  ]);
+  const quotes = await getQuotes(symbols);
+  const prices = {};
+  for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
+  return { quotes, prices };
+}
+function requireQuote(quotes, symbol) {
+  const q = quotes[symbol];
+  if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
+  return q;
+}
+function filterExecutableQuotes(quotes, now) {
+  const out = {};
+  for (const [sym, q] of Object.entries(quotes)) {
+    if (!q || !(q.mid > 0)) continue;
+    if (q.live === true && now - (q.time || 0) > EXEC_STALE_MS) continue;
+    if (q.stale === true) continue;
+    out[sym] = q;
+  }
+  return out;
+}
+function writeTradeDoc(tx, uid, aid, o) {
+  tx.set(tradeCol(uid, aid).doc(), { ...o });
+}
+function recordClose(state, tx, uid, aid, o) {
+  const commission = Math.round((o.lots || 0) * (state.commissionRate || 0) * 100) / 100;
+  if (commission > 0) {
+    o.commission = commission;
+    state.account.balance = Math.round((state.account.balance - commission) * 100) / 100;
+  }
+  writeTradeDoc(tx, uid, aid, o);
+  writeEventTx(tx, uid, aid, "position_closed", {
+    positionId: o.positionId ?? null,
+    symbol: o.symbol,
+    side: o.side,
+    lots: o.lots,
+    entry: o.entry,
+    exit: o.exit,
+    pnl: o.pnl,
+    swap: o.swap,
+    commission: o.commission ?? 0,
+    reason: o.reason,
+    openedAt: o.openedAt,
+    closedAt: o.closedAt
+  });
+  bumpTradingDay(state.account, o.closedAt);
+  state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
+  if (state.account.type === "CHALLENGE") {
+    tx.set(firestore().collection("leaderboardLog").doc(), {
+      at: o.closedAt,
+      uid,
+      aid,
+      net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100
+    });
+  }
+}
+async function clearLeaderboardLog(aid) {
+  const snap = await firestore().collection("leaderboardLog").where("aid", "==", aid).limit(500).get();
+  if (snap.empty) return;
+  const batch = firestore().batch();
+  for (const d of snap.docs) batch.delete(d.ref);
+  await batch.commit();
+}
+function settleSwap(state, pos, now) {
+  const spec = getInstrument(pos.symbol);
+  if (!spec) return pos.swapAccrued ?? 0;
+  const nights = Math.max(nightsHeld(pos.openedAt, now), 0);
+  const charged = pos.swapNights ?? 0;
+  if (nights <= charged) return pos.swapAccrued ?? 0;
+  const owed = swapForPosition(spec, pos.side, pos.lots, pos.openedAt + charged * 864e5, now);
+  state.account.balance = Math.round((state.account.balance + owed) * 100) / 100;
+  pos.swapAccrued = Math.round(((pos.swapAccrued ?? 0) + owed) * 100) / 100;
+  pos.swapNights = nights;
+  return pos.swapAccrued;
+}
+function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
+  const leverage = state.account.leverage || DEFAULT_LEVERAGE;
+  const now = Date.now();
+  const exec = filterExecutableQuotes(quotes, now);
+  const diag = { skipped: 0, delayed: 0 };
+  for (const sym of Object.keys(quotes)) {
+    if (!exec[sym]) diag.skipped++;
+  }
+  const result = evaluateAccount({
+    balance: state.account.balance,
+    positions: state.positions,
+    orders: state.orders,
+    quotes: exec,
+    prices,
+    leverage
+  });
+  const closed = [];
+  const toClose = [];
+  if (result.stopOut) {
+    for (const p of state.positions) {
+      const q = exec[p.symbol];
+      if (!q) {
+        diag.skipped++;
+        writeEventTx(tx, uid, aid, "evaluation_skipped", { positionId: p.id, symbol: p.symbol, reason: "stopout_no_quote" });
+        continue;
+      }
+      toClose.push({ pos: p, exit: exitPriceFor(p.side, q), reason: "stopout" });
+    }
+  } else {
+    for (const e of result.exits) {
+      const pos = state.positions.find((p) => p.id === e.positionId);
+      if (pos) toClose.push({ pos, exit: e.exit, reason: e.reason });
+    }
+  }
+  for (const t of toClose) {
+    if (quotes[t.pos.symbol]?.source === "yahoo") {
+      diag.delayed++;
+      void writeAdminAlert({
+        type: "engine_error",
+        severity: "warning",
+        text: `Executed ${t.reason} on a DELAYED quote for ${t.pos.symbol}`,
+        uid,
+        details: { aid, symbol: t.pos.symbol }
+      }, `delayed_execution:${t.pos.symbol}`, 30 * 6e4);
+    }
+  }
+  for (const { pos, exit, reason } of toClose) {
+    const spec = getInstrument(pos.symbol);
+    const swap = settleSwap(state, pos, now);
+    const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
+    state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+    closed.push({
+      symbol: pos.symbol,
+      side: pos.side,
+      lots: pos.lots,
+      entry: pos.entry,
+      exit,
+      pnl,
+      swap,
+      reason,
+      openedAt: pos.openedAt,
+      closedAt: now,
+      positionId: pos.id
+    });
+    tx.delete(posCol(uid, aid).doc(pos.id));
+    state.positions = state.positions.filter((p) => p.id !== pos.id);
+  }
+  for (const o of closed) {
+    recordClose(state, tx, uid, aid, o);
+  }
+  for (const u of result.slUpdates || []) {
+    const pos = state.positions.find((p) => p.id === u.positionId);
+    if (!pos || pos.sl === u.sl) continue;
+    pos.sl = u.sl;
+    pos.slModifiedAt = now;
+    tx.update(posCol(uid, aid).doc(pos.id), { sl: u.sl, slModifiedAt: now });
+    writeEventTx(tx, uid, aid, "trailing_updated", {
+      positionId: pos.id,
+      symbol: pos.symbol,
+      sl: u.sl
+    });
+  }
+  result.fills = result.fills.filter((f) => {
+    const order = state.orders.find((o) => o.id === f.orderId);
+    if (!order) return false;
+    return marketHours(order.symbol).open;
+  });
+  for (const oid of result.expired || []) {
+    const order = state.orders.find((o) => o.id === oid);
+    if (!order) continue;
+    tx.delete(ordCol(uid, aid).doc(oid));
+    writeEventTx(tx, uid, aid, "order_expired", { orderId: oid, symbol: order.symbol });
+    state.orders = state.orders.filter((o) => o.id !== oid);
+  }
+  for (const f of result.fills) {
+    const order = state.orders.find((o) => o.id === f.orderId);
+    if (!order) continue;
+    const posRef = posCol(uid, aid).doc();
+    const pos = {
+      id: posRef.id,
+      symbol: order.symbol,
+      side: order.side,
+      lots: order.lots,
+      entry: f.entry,
+      sl: order.sl,
+      tp: order.tp,
+      tsPct: order.tsPct ?? 0,
+      openedAt: now,
+      swapAccrued: 0,
+      swapNights: 0
+    };
+    tx.set(posRef, { symbol: pos.symbol, side: pos.side, lots: pos.lots, entry: pos.entry, sl: pos.sl, tp: pos.tp, tsPct: pos.tsPct, openedAt: pos.openedAt, swapAccrued: 0, swapNights: 0 });
+    tx.delete(ordCol(uid, aid).doc(order.id));
+    writeEventTx(tx, uid, aid, "pending_filled", {
+      orderId: order.id,
+      positionId: posRef.id,
+      symbol: order.symbol,
+      side: order.side,
+      lots: order.lots,
+      entry: f.entry,
+      kind: order.kind,
+      trigger: order.price
+    });
+    state.orders = state.orders.filter((o) => o.id !== order.id);
+    state.positions.push(pos);
+  }
+  for (const p of state.positions) {
+    const spec = getInstrument(p.symbol);
+    if (!spec) continue;
+    const nights = Math.max(nightsHeld(p.openedAt, now), 0);
+    if (nights > (p.swapNights ?? 0)) {
+      const chargedNights = nights - (p.swapNights ?? 0);
+      const swapBefore = p.swapAccrued ?? 0;
+      settleSwap(state, p, now);
+      tx.update(posCol(uid, aid).doc(p.id), { swapAccrued: p.swapAccrued, swapNights: p.swapNights });
+      writeEventTx(tx, uid, aid, "swap_charged", {
+        positionId: p.id,
+        symbol: p.symbol,
+        nights: chargedNights,
+        amount: Math.round(((p.swapAccrued ?? 0) - swapBefore) * 100) / 100
+      });
+    }
+  }
+  const today = dayKey();
+  const dayStart = { ...state.account.dayStart || {} };
+  if (dayStart[today] == null) {
+    const m0 = computeMetrics(state.account.balance, state.positions, exec, prices, leverage);
+    dayStart[today] = Math.round(m0.equity * 100) / 100;
+  }
+  state.account.dayStart = dayStart;
+  let rules = state.account.rules ?? null;
+  if (rules && state.account.status !== "failed") {
+    const prevStatus = state.account.status || "active";
+    const leverage2 = state.account.leverage || DEFAULT_LEVERAGE;
+    const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage2);
+    const kind2step = state.account.kind === "2step";
+    const prePhase2 = kind2step && state.account.phase !== "phase2";
+    const preRules = prePhase2 ? rules : rules;
+    const preEval = prePhase2 ? evaluatePropRules({
+      rules: preRules,
+      status: state.account.status || "active",
+      balance: state.account.balance,
+      equity: metrics.equity,
+      startingBalance: state.account.startingBalance,
+      dayStartBalance: dayStart[today] ?? state.account.balance,
+      peakEquity: state.account.peakEquity ?? state.account.balance,
+      tradingDays: Object.keys(state.account.tradingDays || {}).length,
+      openPositions: state.positions.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0),
+      periodExpired: false
+      // phase transitions never fire the expiry path
+    }) : null;
+    if (preEval?.canPass) {
+      const tr = transitionToPhase2(state.account);
+      if (tr) {
+        state.account.phase = tr.phase;
+        state.account.phaseStartBalance = tr.phaseStartBalance;
+        state.account.rules = tr.rules;
+        rules = tr.rules;
+        writeEventTx(tx, uid, aid, "phase2_entered", {
+          phase1TargetUsd: Math.round((metrics.equity - state.account.startingBalance) * 100) / 100,
+          phase2TargetPct: tr.rules.profitTargetPct,
+          phaseStartBalance: tr.phaseStartBalance
+        });
+        void writeAdminAlert({
+          type: "account_state",
+          severity: "info",
+          text: `2-Step PHASE 2 entered \u2014 account ${aid} (${uid}); target now ${tr.rules.profitTargetPct}%`
+        }).catch(() => {
+        });
+      }
+    }
+    const ruleState = evaluatePropRules({
+      rules,
+      status: state.account.status || "active",
+      balance: state.account.balance,
+      equity: metrics.equity,
+      startingBalance: state.account.startingBalance,
+      targetBaseBalance: state.account.phase === "phase2" ? state.account.phaseStartBalance || state.account.startingBalance : void 0,
+      dayStartBalance: dayStart[today] ?? state.account.balance,
+      peakEquity: state.account.peakEquity ?? state.account.balance,
+      tradingDays: Object.keys(state.account.tradingDays || {}).length,
+      openPositions: state.positions.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0),
+      periodExpired: periodExpired(rules, state.account.startedAt || state.account.createdAt, now)
+    });
+    state.account.peakEquity = ruleState.peakEquity;
+    state.account.status = ruleState.status;
+    state.account.failedReason = ruleState.status === "failed" ? ruleState.failedReason : null;
+    if (ruleState.status !== prevStatus && ruleState.status === "passed") {
+      void writeAdminAlert({
+        type: "challenge_passed",
+        severity: "info",
+        text: `Challenge PASSED \u2014 profit target reached on ${state.account.challengeName || state.account.label}`,
+        uid,
+        details: { aid, balance: state.account.balance }
+      });
+    } else if (ruleState.status !== prevStatus && ruleState.status === "failed") {
+      void writeAdminAlert({
+        type: "challenge_failed",
+        severity: "critical",
+        text: `Challenge FAILED \u2014 ${state.account.failedReason || "rule breached"}`,
+        uid,
+        details: { aid, reason: state.account.failedReason }
+      });
+    }
+    if (ruleState.hardBreach) {
+      writeEventTx(tx, uid, aid, "challenge_breached", {
+        reason: ruleState.failedReason || null,
+        status: ruleState.status
+      });
+      const remaining = [];
+      for (const p of state.positions) {
+        const q = exec[p.symbol];
+        if (!q) {
+          diag.skipped++;
+          writeEventTx(tx, uid, aid, "evaluation_skipped", { positionId: p.id, symbol: p.symbol, reason: "breach_no_quote" });
+          remaining.push(p);
+          continue;
+        }
+        const spec = getInstrument(p.symbol);
+        const swap = settleSwap(state, p, now);
+        const exit = exitPriceFor(p.side, q);
+        const pnl = positionPnlUsd(spec, p.side, p.lots, p.entry, exit, prices);
+        state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+        const outcome = {
+          symbol: p.symbol,
+          side: p.side,
+          lots: p.lots,
+          entry: p.entry,
+          exit,
+          pnl,
+          swap,
+          reason: "rule-breach",
+          openedAt: p.openedAt,
+          closedAt: now,
+          positionId: p.id
+        };
+        closed.push(outcome);
+        recordClose(state, tx, uid, aid, outcome);
+        tx.delete(posCol(uid, aid).doc(p.id));
+      }
+      state.positions = remaining;
+      for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
+      state.orders = [];
+    }
+    return { closed, filled: result.fills.length, ruleState, diag };
+  }
+  return { closed, filled: result.fills.length, ruleState: null, diag };
+}
+function bumpTradingDay(account, closedAt) {
+  const key = dayKey(closedAt);
+  const days = { ...account.tradingDays || {} };
+  days[key] = (days[key] || 0) + 1;
+  account.tradingDays = days;
+}
+function persistAccountTx(tx, uid, aid, state, quotes, prices) {
+  const leverage = state.account.leverage || DEFAULT_LEVERAGE;
+  const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
+  tx.update(accountsCol(uid).doc(aid), {
+    // PHASE 64 §12 — per-account freshness: the monitoring surface can list
+    // accounts the scheduler has not reached for too long.
+    lastEvaluatedAt: Date.now(),
+    balance: state.account.balance,
+    dayStart: state.account.dayStart,
+    status: state.account.status || "active",
+    rules: state.account.rules ?? null,
+    failedReason: state.account.failedReason ?? null,
+    peakEquity: state.account.peakEquity ?? state.account.balance,
+    tradingDays: state.account.tradingDays || {},
+    stats: state.account.stats || { totalTrades: 0, wins: 0, losses: 0 },
+    adminSuspended: !!state.account.adminSuspended,
+    startedAt: state.account.startedAt || state.account.createdAt || Date.now(),
+    challengeTypeId: state.account.challengeTypeId ?? null,
+    challengeName: state.account.challengeName ?? null,
+    balanceUpdatedAt: Date.now(),
+    metrics: { ...metrics, updatedAt: Date.now() }
+  });
+  return metrics;
+}
+async function readState(uid, aid) {
+  const accSnap = await accountsCol(uid).doc(aid).get();
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const [posSnap, ordSnap, settings] = await Promise.all([
+    posCol(uid, aid).get(),
+    ordCol(uid, aid).get(),
+    getPlatformSettings()
+  ]);
+  const positions = posSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const orders = ordSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return {
+    id: aid,
+    account: accSnap.data(),
+    positions,
+    orders,
+    commissionRate: settings.commissionPerLotUsd || 0
+  };
+}
+function payoutSettingsOf(s) {
+  return {
+    minPayoutUsd: s.propPayout?.minPayoutUsd ?? PAYOUT_SETTINGS_DEFAULTS.minPayoutUsd,
+    cooldownDays: s.propPayout?.cooldownDays ?? PAYOUT_SETTINGS_DEFAULTS.cooldownDays,
+    defaultProfitSplitPct: s.propPayout?.defaultProfitSplitPct ?? PAYOUT_SETTINGS_DEFAULTS.defaultProfitSplitPct
+  };
+}
+async function payoutLedger(uid, aid) {
+  const snap = await payoutCol(uid, aid).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+async function mirrorPayout(payout, extra = {}) {
+  await payoutMirror(payout.id).set({
+    pid: payout.id,
+    uid: payout.uid,
+    aid: payout.aid,
+    status: payout.status,
+    amountUsd: payout.amountUsd,
+    kind: payout.kind,
+    reference: payout.reference ?? null,
+    note: payout.note ?? null,
+    createdAt: payout.createdAt,
+    updatedAt: payout.updatedAt,
+    paidAt: payout.paidAt,
+    ...extra
+  }).catch(() => {
+  });
+}
+async function payoutSummaryRead(uid, aid) {
+  const [accSnap, settings] = await Promise.all([
+    accountsCol(uid).doc(aid).get(),
+    getPlatformSettings()
+  ]);
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const acc = accSnap.data() || {};
+  const ledger = await payoutLedger(uid, aid);
+  const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
+  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt) };
+}
+async function payoutRequest(uid, aid, amountUsd, requestId) {
+  const settings = await getPlatformSettings();
+  const ps = payoutSettingsOf(settings);
+  const now = Date.now();
+  const outcome = await firestore().runTransaction(async (tx) => {
+    const accRef = accountsCol(uid).doc(aid);
+    const accSnap = await tx.get(accRef);
+    if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+    const acc = accSnap.data() || {};
+    const rows = await tx.get(payoutCol(uid, aid));
+    let ledger = rows.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const legacy = acc.payoutRequest || null;
+    const hasOpenRow = ledger.some((l) => l.status === "pending" || l.status === "approved");
+    if (legacy?.status === "open" && !hasOpenRow) {
+      const legacySummary = payoutSummary(acc, ledger, ps, now);
+      const v2 = validatePayoutRequest(legacySummary, null);
+      if (v2.ok) {
+        const pid2 = payoutCol(uid, aid).doc().id;
+        const doc2 = {
+          id: pid2,
+          uid,
+          aid,
+          status: "pending",
+          amountUsd: v2.amountUsd,
+          kind: legacySummary.kind,
+          snapshot: {
+            balanceAtRequest: Number(acc.balance) || 0,
+            startingBalance: Number(acc.startingBalance) || 0,
+            realizedProfit: legacySummary.realizedProfit,
+            splitPct: legacySummary.splitPct,
+            traderShare: legacySummary.traderShare,
+            firmShare: legacySummary.firmShare,
+            availableAtRequest: legacySummary.availableUsd,
+            burnAfterPayout: !!acc.burnAfterPayout
+          },
+          requestId: null,
+          reference: null,
+          note: "migrated from the P90.5 request",
+          createdAt: Number(legacy.at) || now,
+          updatedAt: now,
+          paidAt: null,
+          history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }]
+        };
+        tx.set(payoutCol(uid, aid).doc(pid2), doc2);
+        tx.update(accRef, { payoutRequest: null, payoutReservation: { pid: pid2, amountUsd: v2.amountUsd, at: now } });
+        return { ok: true, duplicate: false, payout: doc2 };
+      }
+      tx.update(accRef, { payoutRequest: null });
+      ledger = ledger;
+    }
+    if (requestId) {
+      const dup = ledger.find((l) => l.requestId === requestId && (l.status === "pending" || l.status === "approved"));
+      if (dup) return { ok: true, duplicate: true, payout: dup };
+    }
+    const summary = payoutSummary(acc, ledger, ps, now);
+    const v = validatePayoutRequest(summary, amountUsd);
+    if (!v.ok) {
+      throw new HttpError(409, v.error || "NOT_ELIGIBLE", PAYOUT_ERROR_TEXT[v.error || "NOT_ELIGIBLE"] || "Payout not available");
+    }
+    const pid = payoutCol(uid, aid).doc().id;
+    const doc = {
+      id: pid,
+      uid,
+      aid,
+      status: "pending",
+      amountUsd: v.amountUsd,
+      kind: summary.kind,
+      snapshot: {
+        balanceAtRequest: Number(acc.balance) || 0,
+        startingBalance: Number(acc.startingBalance) || 0,
+        realizedProfit: summary.realizedProfit,
+        splitPct: summary.splitPct,
+        traderShare: summary.traderShare,
+        firmShare: summary.firmShare,
+        availableAtRequest: summary.availableUsd,
+        burnAfterPayout: !!acc.burnAfterPayout
+      },
+      requestId: requestId || null,
+      reference: null,
+      note: null,
+      createdAt: now,
+      updatedAt: now,
+      paidAt: null,
+      history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }]
+    };
+    tx.set(payoutCol(uid, aid).doc(pid), doc);
+    tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
+    return { ok: true, duplicate: false, payout: doc };
+  });
+  const payout = outcome.payout;
+  if (payout && !outcome.duplicate) {
+    await mirrorPayout(payout, { accountLabel: null });
+    await logLedger({ type: "prop_payout_request", uid, aid, pid: payout.id, amountUsd: payout.amountUsd });
+    await writeAdminAlert({
+      type: "account_state",
+      severity: "info",
+      text: `Prop payout REQUEST \u2014 $${payout.amountUsd.toLocaleString("en-US")} (account ${aid}, user ${uid})`
+    }).catch(() => {
+    });
+  }
+  return { ok: true, duplicate: outcome.duplicate, payout };
+}
+async function payoutCancel(uid, aid, pid) {
+  const settings = await getPlatformSettings();
+  void settings;
+  const now = Date.now();
+  await firestore().runTransaction(async (tx) => {
+    const ref = payoutCol(uid, aid).doc(pid);
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+    const payout = snap.data();
+    if (payout.uid !== uid) throw new HttpError(403, "FORBIDDEN", "Not your payout");
+    const accSnap = await tx.get(accountsCol(uid).doc(aid));
+    const res = transitionPayout(payout, "cancelled", { by: uid, now, account: accSnap.data() || {} });
+    if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", "This payout can no longer be cancelled");
+    tx.set(ref, res.payout);
+    if (res.accountPatch) tx.update(accountsCol(uid).doc(aid), res.accountPatch);
+  });
+  await payoutMirror(pid).child("status").set("cancelled").catch(() => {
+  });
+  await logLedger({ type: "prop_payout_cancel", uid, aid, pid });
+  return { ok: true };
+}
+async function listAccounts(uid) {
+  const snap = await accountsCol(uid).orderBy("createdAt", "asc").get();
+  const today = dayKey();
+  const out = [];
+  for (const doc of snap.docs) {
+    const state = await readState(uid, doc.id);
+    const { quotes, prices } = await quotesForState(state);
+    const leverage = state.account.leverage || DEFAULT_LEVERAGE;
+    const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
+    const acc = state.account;
+    const ruleState = acc.rules ? evaluatePropRules({
+      rules: acc.rules,
+      status: acc.status || "active",
+      balance: acc.balance,
+      equity: metrics.equity,
+      startingBalance: acc.startingBalance,
+      dayStartBalance: acc.dayStart?.[today] ?? acc.balance,
+      peakEquity: acc.peakEquity ?? acc.balance,
+      tradingDays: Object.keys(acc.tradingDays || {}).length,
+      openPositions: state.positions.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0),
+      periodExpired: periodExpired(acc.rules, acc.startedAt || acc.createdAt, Date.now())
+    }) : null;
+    out.push({
+      id: doc.id,
+      label: acc.label,
+      type: acc.type,
+      challengeTypeId: acc.challengeTypeId ?? null,
+      challengeName: acc.challengeName ?? null,
+      balance: acc.balance,
+      startingBalance: acc.startingBalance,
+      leverage: acc.leverage,
+      createdAt: acc.createdAt,
+      status: acc.status || "active",
+      rules: acc.rules ?? null,
+      failedReason: acc.failedReason ?? null,
+      adminSuspended: !!acc.adminSuspended,
+      startedAt: acc.startedAt ?? acc.createdAt ?? null,
+      phase: acc.phase ?? null,
+      phaseStartBalance: acc.phaseStartBalance ?? null,
+      targetInfo: targetInfoFor({ ...acc, balance: acc.balance }, metrics.equity),
+      peakEquity: acc.peakEquity ?? acc.balance,
+      tradingDays: Object.keys(acc.tradingDays || {}).length,
+      stats: acc.stats || { totalTrades: 0, wins: 0, losses: 0 },
+      dayStart: acc.dayStart ?? {},
+      ruleState,
+      positions: state.positions,
+      orders: state.orders,
+      metrics,
+      quotes: Object.fromEntries(Object.entries(quotes).filter(([s]) => state.positions.some((p) => p.symbol === s) || state.orders.some((o) => o.symbol === s)))
+    });
+  }
+  return out;
+}
+async function history(uid, aid, limit = 100) {
+  const snap = await tradeCol(uid, aid).orderBy("closedAt", "desc").limit(Math.min(200, Math.max(1, limit))).get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+function sanitizeRules(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const pct = (v, lo, hi) => {
+    const n = Number(v);
+    if (v == null || v === "" || !Number.isFinite(n)) return null;
+    return Math.min(hi, Math.max(lo, n));
+  };
+  const rules = {
+    dailyLossLimitPct: pct(raw.dailyLossLimitPct, 1, 50),
+    maxDrawdownPct: pct(raw.maxDrawdownPct, 1, 50),
+    profitTargetPct: pct(raw.profitTargetPct, 1, 100),
+    minTradingDays: Math.min(60, Math.max(0, Math.floor(Number(raw.minTradingDays) || 0))),
+    maxLotsTotal: pct(raw.maxLotsTotal, 0.01, 100),
+    maxLotsPerOrder: pct(raw.maxLotsPerOrder, 0.01, 100),
+    maxOpenPositions: raw.maxOpenPositions == null ? null : Math.min(30, Math.max(1, Math.floor(Number(raw.maxOpenPositions) || 1))),
+    maxTradingDays: pct(raw.maxTradingDays, 0, 365)
+  };
+  const hasAny = rules.dailyLossLimitPct != null || rules.maxDrawdownPct != null || rules.profitTargetPct != null || rules.minTradingDays > 0 || rules.maxLotsTotal != null || rules.maxLotsPerOrder != null || rules.maxOpenPositions != null || rules.maxTradingDays != null;
+  return hasAny ? rules : null;
+}
+async function createAccount(uid, label, startingBalance, opts = {}) {
+  const existing = await accountsCol(uid).get();
+  if (existing.size >= MAX_ACCOUNTS) throw new HttpError(409, "TOO_MANY_ACCOUNTS", `Maximum ${MAX_ACCOUNTS} accounts`);
+  const settings = await getPlatformSettings();
+  const balance = Math.round(Math.min(5e6, Math.max(5e3, Number(startingBalance) || settings.defaultAccountBalance)) * 100) / 100;
+  const rules = sanitizeRules(opts.rules);
+  const leverageRaw = Number(opts.leverage) || settings.defaultLeverage;
+  const allowed = settings.allowedLeverages?.length ? settings.allowedLeverages : ALLOWED_LEVERAGES;
+  const leverage = allowed.includes(leverageRaw) ? leverageRaw : allowed.includes(settings.defaultLeverage) ? settings.defaultLeverage : DEFAULT_LEVERAGE;
+  const today = dayKey();
+  const doc = {
+    label: String(label || (rules ? "CHALLENGE" : "DEMO")).slice(0, 32) || "DEMO",
+    type: rules ? "CHALLENGE" : "DEMO",
+    challengeTypeId: opts.challengeTypeId ?? null,
+    challengeName: String(opts.challengeName || "").slice(0, 60) || null,
+    balance,
+    startingBalance: balance,
+    leverage,
+    status: "active",
+    rules,
+    failedReason: null,
+    adminSuspended: false,
+    // P75 — burn-after-payout purchase option rides the account document
+    burnAfterPayout: !!opts.burnAfterPayout,
+    payoutSettled: false,
+    orderId: opts.orderId ?? null,
+    // PHASE 91 — payout-relevant purchase facts persist on the account
+    kind: opts.kind ?? null,
+    // P92 — 2-Step accounts start in phase 1 (10%); phase 2 (×0.5) unlocks
+    // via the evaluation transition
+    phase: opts.kind === "2step" ? "phase1" : null,
+    phaseStartBalance: null,
+    payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct)) ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
+    startedAt: Date.now(),
+    peakEquity: balance,
+    tradingDays: {},
+    stats: { totalTrades: 0, wins: 0, losses: 0 },
+    createdAt: Date.now(),
+    dayStart: { [today]: balance }
+  };
+  const ref = await accountsCol(uid).add(doc);
+  return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
+}
+async function setLeverage(uid, aid, leverageRaw) {
+  const accRef = accountsCol(uid).doc(aid);
+  const accSnap = await accRef.get();
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const account = accSnap.data();
+  if (account.status !== "active") {
+    throw new HttpError(409, "ACCOUNT_NOT_ACTIVE", "Leverage can only be changed on an active account");
+  }
+  const [posSnap, ordSnap] = await Promise.all([posCol(uid, aid).get(), ordCol(uid, aid).get()]);
+  if (posSnap.size || ordSnap.size) {
+    throw new HttpError(409, "ACCOUNT_BUSY", "Close all positions and pending orders before changing leverage");
+  }
+  const settings = await getPlatformSettings();
+  const allowed = settings.allowedLeverages?.length ? settings.allowedLeverages : ALLOWED_LEVERAGES;
+  const leverage = Math.floor(Number(leverageRaw));
+  if (!allowed.includes(leverage)) {
+    throw new HttpError(400, "BAD_LEVERAGE", `Leverage must be one of: ${allowed.join(", ")}`);
+  }
+  await accRef.update({ leverage, updatedAt: Date.now() });
+  return { id: aid, leverage };
+}
+async function resetAccount(uid, aid) {
+  const dbRef = db();
+  const accRef = accountsCol(uid).doc(aid);
+  await clearLeaderboardLog(aid);
+  return dbRef.runTransaction(async (tx) => {
+    const accSnap = await tx.get(accRef);
+    if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+    const [posSnap, ordSnap, tradeSnap] = await Promise.all([
+      tx.get(posCol(uid, aid)),
+      tx.get(ordCol(uid, aid)),
+      tx.get(tradeCol(uid, aid).limit(TRADE_HISTORY_KEEP + 1))
+    ]);
+    if (posSnap.size || ordSnap.size) {
+      throw new HttpError(409, "ACCOUNT_BUSY", "Close all positions and pending orders before resetting");
+    }
+    if (tradeSnap.size > TRADE_HISTORY_KEEP) throw new HttpError(409, "TOO_MANY_TRADES", "Reset keeps the last 500 trades \u2014 this account has more");
+    for (const d of tradeSnap.docs) tx.delete(d.ref);
+    const account = accSnap.data();
+    const balance = account.startingBalance;
+    tx.update(accRef, {
+      balance,
+      // a reset starts a fresh attempt: challenge status back to active
+      status: "active",
+      failedReason: null,
+      adminSuspended: false,
+      startedAt: Date.now(),
+      peakEquity: balance,
+      tradingDays: {},
+      stats: { totalTrades: 0, wins: 0, losses: 0 },
+      dayStart: { [dayKey()]: balance },
+      metrics: { ...computeMetrics(balance, [], {}, {}, account.leverage || DEFAULT_LEVERAGE), updatedAt: Date.now() },
+      balanceUpdatedAt: Date.now()
+    });
+    return { balance };
+  });
+}
+async function evaluate(uid, aid) {
+  const dbRef = db();
+  const accRef = accountsCol(uid).doc(aid);
+  return dbRef.runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, aid);
+    const { quotes, prices } = await quotesForState(state);
+    const before = state.account.balance;
+    const { closed, diag } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
+    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices);
+    return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag };
+  });
+}
+async function txGetState(tx, uid, aid) {
+  const accRef = accountsCol(uid).doc(aid);
+  const [accSnap, posSnap, ordSnap] = await Promise.all([
+    tx.get(accRef),
+    tx.get(posCol(uid, aid)),
+    tx.get(ordCol(uid, aid))
+  ]);
+  if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+  const settings = await getPlatformSettings();
+  return {
+    id: aid,
+    account: accSnap.data(),
+    positions: posSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    orders: ordSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    commissionRate: settings.commissionPerLotUsd || 0
+  };
+}
+async function placeOrder(uid, req) {
+  const spec = getInstrument(req.symbol || "");
+  if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${req.symbol}`);
+  if (req.side !== "buy" && req.side !== "sell") throw new HttpError(400, "BAD_SIDE", "side must be buy or sell");
+  const mh = marketHours(spec.symbol);
+  if (!mh.open) {
+    throw new HttpError(422, "MARKET_CLOSED", "MARKET_CLOSED: Trading is unavailable for this instrument at the moment.");
+  }
+  const kind = req.kind === "limit" || req.kind === "stop" ? req.kind : "market";
+  const dbRef = db();
+  const accRef = accountsCol(uid).doc(req.accountId);
+  const settings = await getPlatformSettings();
+  if (settings.maintenanceMode) {
+    throw new HttpError(503, "MAINTENANCE", "Trading is temporarily disabled for platform maintenance");
+  }
+  if ((await rtdb().ref(`restricted/${uid}`).once("value")).val()) {
+    throw new HttpError(403, "ACCOUNT_RESTRICTED", "Trading is restricted for this account by an administrator");
+  }
+  if (settings.symbolsMode === "custom" && !settings.customSymbols.includes(spec.symbol)) {
+    throw new HttpError(403, "SYMBOL_DISABLED", `${spec.symbol} is not enabled on the platform right now`);
+  }
+  if (settings.maxLotPerOrder != null && Number(req.lots) > settings.maxLotPerOrder) {
+    throw new HttpError(403, "LOT_LIMIT", `Max lot per order is ${settings.maxLotPerOrder}`);
+  }
+  return dbRef.runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, req.accountId);
+    const { quotes, prices } = await quotesForState(state, [spec.symbol]);
+    if (!quotes[spec.symbol]) {
+      void writeAdminAlert({
+        type: "engine_error",
+        severity: "warning",
+        text: `No executable price for ${spec.symbol}`,
+        uid,
+        details: { aid: req.accountId, symbol: spec.symbol }
+      }, `no_quote:${spec.symbol}`, 30 * 6e4);
+    }
+    applyEvaluationTx(tx, uid, req.accountId, state, quotes, prices);
+    if (req.requestId) {
+      const dup = state.orders.find((o) => o.requestId === req.requestId) ?? state.positions.find((p) => p.requestId === req.requestId);
+      if (dup) throw new HttpError(409, "DUPLICATE_REQUEST", "This exact order was already submitted moments ago \u2014 check your open positions and orders");
+      const reqKey = String(req.requestId).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 120);
+      if (reqKey && reqKey === String(req.requestId)) {
+        const reqRef = firestore().collection("requestIds").doc(`${uid}_${req.accountId}_${reqKey}`);
+        const reqSnap = await tx.get(reqRef);
+        if (reqSnap.exists && Date.now() - (reqSnap.get("at") || 0) < 7 * 864e5) {
+          throw new HttpError(409, "DUPLICATE_REQUEST", "This exact order was already submitted \u2014 check your open positions and orders");
+        }
+        tx.set(reqRef, { at: Date.now(), symbol: req.symbol, kind, lots: req.lots });
+      }
+    }
+    const leverage = state.account.leverage || DEFAULT_LEVERAGE;
+    const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
+    if (state.account.rules && state.account.status !== "active") {
+      throw new HttpError(
+        403,
+        "ACCOUNT_NOT_ACTIVE",
+        state.account.status === "failed" ? `Challenge failed: ${state.account.failedReason || "rule breached"} \u2014 trading is disabled` : "Challenge passed \u2014 trading is disabled"
+      );
+    }
+    if (state.account.rules && state.account.adminSuspended) {
+      throw new HttpError(403, "ACCOUNT_SUSPENDED", "Account suspended by an administrator \u2014 trading is disabled");
+    }
+    const lots = Number(req.lots);
+    const quote = requireQuote(quotes, spec.symbol);
+    const rules = state.account.rules ?? null;
+    const rulesCheck = validateAgainstRules({
+      rules,
+      lots,
+      openPositions: state.positions.length,
+      openOrders: state.orders.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0) + state.orders.reduce((s, o) => s + o.lots, 0)
+    });
+    if (!rulesCheck.ok) {
+      void writeAdminAlert({
+        type: "order_rejected",
+        severity: "warning",
+        text: `Order rejected by prop rules: ${rulesCheck.error}`,
+        uid,
+        details: { aid: req.accountId, symbol: spec.symbol, lots }
+      }, `order_reject:${uid}`);
+      throw new HttpError(403, "RULE_REJECTED", rulesCheck.error || "Prop rule breached");
+    }
+    const v = validateNewOrder({
+      spec,
+      side: req.side,
+      kind,
+      lots,
+      price: req.price ?? null,
+      sl: req.sl ?? null,
+      tp: req.tp ?? null,
+      quote,
+      balance: state.account.balance,
+      floatingPnl: metrics.floatingPnl,
+      usedMargin: metrics.usedMargin,
+      prices,
+      leverage
+    });
+    if (!v.ok) throw new HttpError(400, "ORDER_REJECTED", v.error || "Order rejected");
+    if (kind === "market") {
+      if (state.positions.length >= MAX_OPEN_POSITIONS) {
+        throw new HttpError(409, "TOO_MANY_POSITIONS", `Maximum ${MAX_OPEN_POSITIONS} open positions`);
+      }
+      const posRef = posCol(uid, req.accountId).doc();
+      const pos = {
+        symbol: spec.symbol,
+        side: req.side,
+        lots,
+        entry: v.entry,
+        sl: req.sl ?? null,
+        tp: req.tp ?? null,
+        openedAt: Date.now(),
+        comment: String(req.comment || "").slice(0, 120) || null,
+        swapAccrued: 0,
+        swapNights: 0,
+        requestId: req.requestId ?? null
+      };
+      tx.set(posRef, pos);
+      state.positions = [...state.positions, { id: posRef.id, ...pos }];
+      const metricsOut2 = persistAccountTx(tx, uid, req.accountId, state, quotes, prices);
+      writeEventTx(tx, uid, req.accountId, "position_opened", {
+        positionId: posRef.id,
+        symbol: spec.symbol,
+        side: req.side,
+        lots,
+        entry: v.entry,
+        sl: pos.sl,
+        tp: pos.tp,
+        requestId: req.requestId ?? null
+      });
+      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [], metrics: metricsOut2 };
+    }
+    if (state.orders.length >= MAX_PENDING_ORDERS) {
+      throw new HttpError(409, "TOO_MANY_ORDERS", `Maximum ${MAX_PENDING_ORDERS} pending orders`);
+    }
+    const ordRef = ordCol(uid, req.accountId).doc();
+    const order = {
+      symbol: spec.symbol,
+      side: req.side,
+      kind,
+      lots,
+      price: Number(req.price),
+      sl: req.sl ?? null,
+      tp: req.tp ?? null,
+      tsPct: Math.min(10, Math.max(0, Number(req.tsPct) || 0)),
+      // P54 §2 — optional expiry: "Day" dies at the end of the current UTC
+      // day; GTC omits it. Server-enforced at evaluation time.
+      expiryAt: Number.isFinite(Number(req.expiryAt)) && Number(req.expiryAt) > Date.now() ? Math.min(Number(req.expiryAt), Date.now() + 31 * 864e5) : null,
+      createdAt: Date.now(),
+      requestId: req.requestId ?? null
+    };
+    tx.set(ordRef, order);
+    const metricsOut = persistAccountTx(tx, uid, req.accountId, state, quotes, prices);
+    writeEventTx(tx, uid, req.accountId, "order_placed", {
+      orderId: ordRef.id,
+      symbol: spec.symbol,
+      side: req.side,
+      kind,
+      lots,
+      price: order.price,
+      sl: order.sl,
+      tp: order.tp,
+      expiryAt: order.expiryAt,
+      requestId: req.requestId ?? null
+    });
+    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [], metrics: metricsOut };
+  });
+}
+async function closePosition(uid, accountId, positionId, lots) {
+  const spec = getInstrument((await posCol(uid, accountId).doc(positionId).get()).data()?.symbol || "");
+  if (!spec) throw new HttpError(404, "NO_POSITION", "Position not found");
+  return db().runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, accountId);
+    const { quotes, prices } = await quotesForState(state);
+    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const pos = state.positions.find((p) => p.id === positionId);
+    if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
+    const quote = requireQuote(quotes, pos.symbol);
+    const exit = exitPriceFor(pos.side, quote);
+    const closeLots = lots == null ? pos.lots : Math.round(Number(lots) * 100) / 100;
+    if (!Number.isFinite(closeLots) || closeLots < MIN_LOTS) throw new HttpError(400, "BAD_LOTS", `Minimum close size ${MIN_LOTS}`);
+    if (closeLots > pos.lots) throw new HttpError(400, "BAD_LOTS", `Position holds ${pos.lots} lots`);
+    const lotsBefore = pos.lots;
+    const swapTotal = settleSwap(state, pos, Date.now());
+    const swapShare = closeLots === lotsBefore ? swapTotal : Math.round(swapTotal * (closeLots / lotsBefore) * 100) / 100;
+    const pnl = positionPnlUsd(spec, pos.side, closeLots, pos.entry, exit, prices);
+    state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+    const outcome = {
+      symbol: pos.symbol,
+      side: pos.side,
+      lots: closeLots,
+      entry: pos.entry,
+      exit,
+      pnl,
+      swap: swapShare,
+      reason: "manual",
+      openedAt: pos.openedAt,
+      closedAt: Date.now(),
+      positionId: pos.id
+    };
+    recordClose(state, tx, uid, accountId, outcome);
+    if (closeLots === pos.lots) {
+      tx.delete(posCol(uid, accountId).doc(pos.id));
+      state.positions = state.positions.filter((p) => p.id !== pos.id);
+    } else {
+      const remaining = Math.round((pos.lots - closeLots) * 100) / 100;
+      tx.update(posCol(uid, accountId).doc(pos.id), {
+        lots: remaining,
+        swapAccrued: Math.round((swapTotal - swapShare) * 100) / 100,
+        swapNights: pos.swapNights ?? 0
+      });
+      pos.lots = remaining;
+    }
+    const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
+    return { closed: outcome, metrics, exit, quote };
+  });
+}
+async function modifyPosition(uid, accountId, positionId, sl, tp, tsPct) {
+  return db().runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, accountId);
+    const { quotes, prices } = await quotesForState(state);
+    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const pos = state.positions.find((p) => p.id === positionId);
+    if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
+    const quote = requireQuote(quotes, pos.symbol);
+    const num2 = (x) => x == null || x === "" ? null : Number(x);
+    const slNum = sl !== void 0 ? num2(sl) : pos.sl;
+    const tpNum = tp !== void 0 ? num2(tp) : pos.tp;
+    const v = validatePositionModify({ pos, quote, sl: slNum, tp: tpNum });
+    if (!v.ok) throw new HttpError(400, "BAD_SLTP", v.error || "Invalid SL/TP");
+    const tsNum = tsPct === void 0 ? pos.tsPct ?? 0 : Number(tsPct) || 0;
+    if (!Number.isFinite(tsNum) || tsNum < 0 || tsNum > 10) {
+      throw new HttpError(400, "BAD_SLTP", "Trailing stop distance must be 0\u201310%");
+    }
+    tx.update(posCol(uid, accountId).doc(positionId), { sl: slNum, tp: tpNum, tsPct: tsNum, slModifiedAt: Date.now() });
+    const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
+    return { ok: true, sl: slNum, tp: tpNum, tsPct: tsNum, metrics };
+  });
+}
+async function modifyOrder(uid, accountId, orderId, patch) {
+  return db().runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, accountId);
+    const { quotes, prices } = await quotesForState(state);
+    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) throw new HttpError(404, "NO_ORDER", "Order not found (maybe it already filled)");
+    const spec = getInstrument(order.symbol);
+    if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${order.symbol}`);
+    const quote = requireQuote(quotes, order.symbol);
+    const num2 = (x, fallback) => x == null || x === "" ? fallback : Number(x);
+    const newPrice = patch.price != null ? Number(patch.price) : order.price;
+    const newLots = patch.lots != null ? Math.round(Number(patch.lots) * 100) / 100 : order.lots;
+    const newSl = num2(patch.sl, order.sl);
+    const newTp = num2(patch.tp, order.tp);
+    if (!Number.isFinite(newLots) || newLots < MIN_LOTS || newLots > MAX_LOTS) {
+      throw new HttpError(400, "BAD_LOTS", `Volume must be ${MIN_LOTS}\u2013${MAX_LOTS} lots`);
+    }
+    const rules = state.account.rules ?? null;
+    const othersLots = state.orders.filter((o) => o.id !== orderId).reduce((s, o) => s + o.lots, 0) + state.positions.reduce((s, p) => s + p.lots, 0);
+    const rulesCheck = validateAgainstRules({ rules, lots: newLots, openPositions: state.positions.length, openOrders: state.orders.length - 1, openLots: othersLots });
+    if (!rulesCheck.ok) throw new HttpError(403, "RULE_REJECTED", rulesCheck.error || "Prop rule breached");
+    const v = validateOrderModify({ order, quote, price: newPrice, sl: newSl, tp: newTp });
+    if (!v.ok) throw new HttpError(400, "BAD_ORDER", v.error || "Invalid order modification");
+    const newTs = patch.tsPct != null ? Math.min(10, Math.max(0, Number(patch.tsPct) || 0)) : order.tsPct ?? 0;
+    let newExpiry = order.expiryAt ?? null;
+    if (patch.expiryAt !== void 0) {
+      if (patch.expiryAt == null) newExpiry = null;
+      else {
+        const n = Number(patch.expiryAt);
+        if (!Number.isFinite(n) || n <= Date.now()) throw new HttpError(400, "BAD_EXPIRY", "Order expiry must be a future time (or empty for GTC)");
+        newExpiry = Math.min(n, Date.now() + 31 * 864e5);
+      }
+    }
+    const updated = { price: newPrice, lots: newLots, sl: newSl, tp: newTp, tsPct: newTs, expiryAt: newExpiry, modifiedAt: Date.now() };
+    tx.update(ordCol(uid, accountId).doc(orderId), updated);
+    const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
+    return { ok: true, order: { ...order, ...updated, modifiedAt: void 0 }, metrics };
+  });
+}
+async function closeAll(uid, accountId) {
+  return db().runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, accountId);
+    const { quotes, prices } = await quotesForState(state);
+    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const closed = [];
+    const now = Date.now();
+    for (const pos of [...state.positions]) {
+      const spec = getInstrument(pos.symbol);
+      const quote = requireQuote(quotes, pos.symbol);
+      const exit = exitPriceFor(pos.side, quote);
+      const swap = settleSwap(state, pos, now);
+      const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
+      state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+      const outcome = {
+        symbol: pos.symbol,
+        side: pos.side,
+        lots: pos.lots,
+        entry: pos.entry,
+        exit,
+        pnl,
+        swap,
+        reason: "manual",
+        openedAt: pos.openedAt,
+        closedAt: now,
+        positionId: pos.id
+      };
+      closed.push(outcome);
+      recordClose(state, tx, uid, accountId, outcome);
+      tx.delete(posCol(uid, accountId).doc(pos.id));
+    }
+    state.positions = [];
+    const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
+    return { closed, metrics };
+  });
+}
+async function cancelOrder(uid, accountId, orderId) {
+  return db().runTransaction(async (tx) => {
+    const state = await txGetState(tx, uid, accountId);
+    const { quotes, prices } = await quotesForState(state);
+    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) throw new HttpError(404, "NO_ORDER", "Order not found (it may have already filled, expired or been cancelled)");
+    tx.delete(ordCol(uid, accountId).doc(orderId));
+    writeEventTx(tx, uid, accountId, "order_cancelled", {
+      orderId,
+      symbol: order.symbol,
+      kind: order.kind,
+      side: order.side,
+      lots: order.lots
+    });
+    persistAccountTx(tx, uid, accountId, state, quotes, prices);
+    return { ok: true };
+  });
+}
+var MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
+var init_store = __esm({
+  "api/_src/trading/store.ts"() {
+    "use strict";
+    init_firebase();
+    init_platform();
+    init_terminal();
+    init_market_hours();
+    init_trading_engine();
+    init_prices();
+    init_prop_target();
+    init_prop_payout_core();
+    MAX_ACCOUNTS = 10;
+    MAX_OPEN_POSITIONS = 30;
+    MAX_PENDING_ORDERS = 30;
+    TRADE_HISTORY_KEEP = 500;
+    ALLOWED_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+    db = () => firestore();
+    accountsCol = (uid) => db().collection("users").doc(uid).collection("accounts");
+    posCol = (uid, aid) => accountsCol(uid).doc(aid).collection("positions");
+    ordCol = (uid, aid) => accountsCol(uid).doc(aid).collection("orders");
+    tradeCol = (uid, aid) => accountsCol(uid).doc(aid).collection("trades");
+    eventCol = (uid, aid) => accountsCol(uid).doc(aid).collection("events");
+    EXEC_STALE_MS = 12e4;
+    payoutCol = (uid, aid) => accountsCol(uid).doc(aid).collection("payouts");
+    payoutMirror = (pid) => rtdb().ref(`propPayoutIndex/${pid}`);
+    PAYOUT_ERROR_TEXT = {
+      CHALLENGE_NOT_COMPLETED: "Payout unlocks after the challenge evaluation completes (funded).",
+      NOT_FUNDED: "The account is not funded \u2014 complete the challenge first.",
+      FAILED_ACCOUNT: "Failed accounts cannot request payouts.",
+      BURNED_ACCOUNT: "This account was burned after a payout \u2014 no further payouts.",
+      SUSPENDED: "The account is suspended by an administrator.",
+      DEMO_ACCOUNTS_NO_PAYOUT: "Demo accounts carry no payout.",
+      LEGACY_SETTLED: "This account already received its one-time payout.",
+      COOLDOWN: "The next payout unlocks after the cooldown between payouts.",
+      EXCEEDS_AVAILABLE: "The requested amount exceeds the available payout.",
+      BELOW_MIN_PAYOUT: "The requested amount is below the minimum payout.",
+      BAD_AMOUNT: "Enter a valid payout amount.",
+      NOT_ELIGIBLE: "The account is not eligible for a payout yet."
+    };
+  }
+});
 
 // api/_src/wallet/withdraw.ts
-var MIN_WITHDRAW = 5;
+init_firebase();
+var MIN_WITHDRAW = 10;
 var METHODS = {
   crypto: "Crypto (USDT TRC20)",
-  telegram: "Telegram gift / stars",
-  other: "Other (agree with owner)"
+  crypto_bep20: "Crypto (USDT BEP20)",
+  card: "Card (Visa/Mastercard)"
 };
 var withdraw_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
   const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
   const amount = Math.floor(Number(body.amount) || 0);
-  const method = String(body.method || "");
+  const method = String(body.method || "crypto");
   const details = String(body.details || "").trim().slice(0, 200);
   if (!METHODS[method]) {
-    throw new HttpError(400, "INVALID_METHOD", "Choose a withdrawal method");
+    throw new HttpError(400, "INVALID_METHOD", "Choose a payout method: USDT TRC20, USDT BEP20 or Card");
   }
   if (amount < MIN_WITHDRAW) {
-    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is ${MIN_WITHDRAW} INSP`);
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is $${MIN_WITHDRAW} (USD)`);
   }
   if (!details) {
-    throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (address / contact)");
+    throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (wallet address or card number)");
   }
   const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
-  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough INSP on the balance"));
+  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough USD on the balance"));
   const requestRef = rtdb().ref(`withdrawals/${user.uid}`).push();
   const request = {
     id: requestRef.key,
@@ -165,8 +2548,9 @@ function safeParse(raw) {
 }
 
 // api/_src/wallet/deposit.ts
+init_firebase();
 var METHODS2 = {
-  crypto: "Crypto (USDT / INSP)",
+  crypto: "Crypto (USDT / USD)",
   other: "Other (card / manual)"
 };
 var MIN_DEPOSIT = 10;
@@ -186,8 +2570,8 @@ var deposit_default = handle(async (req, res) => {
   const method = String(body.method || "");
   const details = String(body.details || "").trim().slice(0, 300);
   if (!METHODS2[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a deposit method");
-  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is ${MIN_DEPOSIT} INSP`);
-  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is ${MAX_DEPOSIT} INSP`);
+  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT} (USD)`);
+  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT} (USD)`);
   if (details.length < 4) throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
   const requestRef = rtdb().ref(`depositRequests/${user.uid}`).push();
   const request = {
@@ -205,7 +2589,826 @@ var deposit_default = handle(async (req, res) => {
   res.status(200).json({ ok: true, request });
 });
 
+// api/_src/wallet/orders.ts
+init_firebase();
+init_store();
+
+// shared/xp.ts
+var MAX_LEVEL = 1e3;
+var STEP_CAP = 5e4;
+var ANCHOR_CUM = {
+  1: 100,
+  2: 220,
+  3: 360,
+  9: 1620,
+  26: 13280,
+  29: 17420
+};
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+var CUM_TABLE = buildCumTable();
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+var PROP_PURCHASE_XP = {
+  5e3: 30,
+  1e4: 50,
+  25e3: 80,
+  5e4: 150,
+  1e5: 250,
+  2e5: 400
+};
+function propXpForSize(size) {
+  const xp = PROP_PURCHASE_XP[Math.round(Number(size) || 0)];
+  return Number.isFinite(xp) ? xp : 0;
+}
+function rewardsForLevel(level) {
+  const l = Math.floor(Number(level) || 0);
+  if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
+  if (l >= 5 && l <= 9) return { inspire: 1, gold: 1, trading: 0 };
+  if (l >= 10 && l <= 14) return { inspire: 1, gold: 1, trading: 1 };
+  if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
+  if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
+  if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  return null;
+}
+var REWARD_SCHEDULE_MAX_LEVEL = 29;
+
+// api/_src/lib/xp-server.ts
+init_firebase();
+async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
+  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  const ref = db2.ref(`economy/${uid}`);
+  const result = await ref.transaction((eco) => {
+    const e = eco || {};
+    const grants = e.xpGrants || {};
+    if (gained > 0 && grants[source]?.[refKey]) return e;
+    const prevLevel = levelForXp(Number(e.xp) || 0);
+    const newXp = (Number(e.xp) || 0) + gained;
+    const newLevel = levelForXp(newXp);
+    const levelRewards = [];
+    let cases = Number(e.cases) || 0;
+    let goldCases = Number(e.goldCases) || 0;
+    let tradingCases = Number(e.tradingCases) || 0;
+    const levelRewardMarkers = { ...grants.levelRewards || {} };
+    for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) {
+      if (levelRewardMarkers[L]) continue;
+      const bundle = rewardsForLevel(L);
+      if (!bundle) continue;
+      cases += bundle.inspire;
+      goldCases += bundle.gold;
+      tradingCases += bundle.trading;
+      levelRewardMarkers[L] = { at: now };
+      levelRewards.push({ level: L, ...bundle });
+    }
+    const nextGrants = { ...grants };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
+    return {
+      ...e,
+      coins: e.coins || 0,
+      cases,
+      goldCases,
+      tradingCases,
+      xp: newXp,
+      level: newLevel,
+      xpGrants: nextGrants,
+      updatedAt: now,
+      __xpGained: gained,
+      __levelUp: newLevel > prevLevel
+    };
+  });
+  if (!result?.committed) {
+    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
+  }
+  const raw = result.snapshot.val() || {};
+  const gainedActual = Number(raw.__xpGained) || 0;
+  const out = {
+    granted: gainedActual > 0,
+    gained: gainedActual,
+    xp: Number(raw.xp) || 0,
+    level: levelForXp(Number(raw.xp) || 0),
+    levelUp: raw.__levelUp === true,
+    levelRewards: [],
+    reason: gainedActual === 0 ? "already_granted" : void 0
+  };
+  if (out.granted && log) {
+    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
+    });
+  }
+  if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
+    await grantFreePropLevel(db2, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
+  }
+  return out;
+}
+var FREE_PROP_LEVEL = 30;
+async function grantFreePropLevel(db2, uid, now) {
+  const markerRef = db2.ref(`economy/${uid}/xpGrants/freeProp30`);
+  const existing = await markerRef.get();
+  if (existing.exists()) return;
+  await markerRef.set({ at: now, pending: true });
+  const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+  const account = await createAccount2(uid, "Level 30 Reward", 5e3, {
+    rules: {
+      profitTargetPct: 10,
+      maxDrawdownPct: 6,
+      dailyLossLimitPct: 3,
+      minTradingDays: null,
+      maxLotsTotal: null,
+      maxLotsPerOrder: null,
+      maxOpenPositions: null,
+      maxTradingDays: null
+    },
+    challengeName: "Level 30 reward \u2014 free 2-Step",
+    burnAfterPayout: true
+  });
+  await markerRef.set({ at: now, accountId: account.id });
+  await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL }).catch(() => {
+  });
+}
+
+// shared/wallet.ts
+var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5];
+var PROP_PRICE_TABLES = {
+  "2step": { 5e3: 20, 1e4: 40, 25e3: 100, 5e4: 189, 1e5: 350, 2e5: 650 },
+  "1step": { 5e3: 40, 1e4: 75, 25e3: 180, 5e4: 300, 1e5: 550, 2e5: 1e3 },
+  instant: { 5e3: 109, 1e4: 199, 25e3: 439, 5e4: 859, 1e5: 1489, 2e5: 2899 }
+};
+var BURN_SURCHARGE_PCT = 25;
+var MIN_DEPOSIT_USD = 10;
+var MAX_DEPOSIT_USD = 1e5;
+var CUSTOM_RULE_BASELINE = {
+  profitTargetPct: 10,
+  maxDrawdownPct: 6,
+  dailyDrawdownPct: 3,
+  profitSplitPct: 80
+};
+var RULE_SENSITIVITY = {
+  maxDrawdownPct: 0.025,
+  // ±2.5% price per ±1% Max DD (range 4–10 → ±10%)
+  dailyDrawdownPct: 0.04,
+  // ±4% price per ±1% Daily DD (range 2–6 → ±12%)
+  profitTargetPct: 0.015,
+  // ∓1.5% price per ±1% target (easier = pricier)
+  profitSplitPct: 75e-4
+  // ±0.75% price per ±1% split (range 70–95 → ±11%)
+};
+var RULE_FACTOR_CLAMP = {
+  maxDrawdownPct: [0.85, 1.3],
+  dailyDrawdownPct: [0.82, 1.3],
+  profitTargetPct: [0.85, 1.2],
+  profitSplitPct: [0.9, 1.15]
+};
+var TOTAL_FACTOR_CLAMP = [0.7, 1.6];
+var round2 = (v) => Math.round(v * 100) / 100;
+var clamp2 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function ruleFactor(value, baseline, sensitivity, clampRange, label, skip, inverted) {
+  const v = Number(value);
+  if (skip || !Number.isFinite(v) || v === baseline) return { factor: 1, modifier: null };
+  const delta = v - baseline;
+  const raw = 1 + (inverted ? -1 : 1) * delta * sensitivity;
+  const factor = clamp2(raw, clampRange[0], clampRange[1]);
+  const pct = Math.round((factor - 1) * 1e3) / 10;
+  const sign = factor >= 1 ? "+" : "";
+  return { factor, modifier: `${label} ${v}% (baseline ${baseline}%) ${sign}${pct}%` };
+}
+function computePropPriceUsd(spec) {
+  const size = Math.round(Number(spec.size) || 0);
+  const base = PROP_PRICE_TABLES[spec.kind]?.[size] ?? 0;
+  const pinned = Number(spec.challengeTypePriceUsd);
+  const effectiveBase = Number.isFinite(pinned) && pinned > 0 ? pinned : base;
+  const isInstant = spec.kind === "instant";
+  const parts = [
+    ruleFactor(spec.maxDrawdownPct, CUSTOM_RULE_BASELINE.maxDrawdownPct, RULE_SENSITIVITY.maxDrawdownPct, RULE_FACTOR_CLAMP.maxDrawdownPct, "Max. Drawdown", false, false),
+    ruleFactor(spec.dailyDrawdownPct, CUSTOM_RULE_BASELINE.dailyDrawdownPct, RULE_SENSITIVITY.dailyDrawdownPct, RULE_FACTOR_CLAMP.dailyDrawdownPct, "Daily Drawdown", false, false),
+    ruleFactor(spec.profitTargetPct, CUSTOM_RULE_BASELINE.profitTargetPct, RULE_SENSITIVITY.profitTargetPct, RULE_FACTOR_CLAMP.profitTargetPct, "Profit Target", isInstant, true),
+    ruleFactor(spec.profitSplitPct, CUSTOM_RULE_BASELINE.profitSplitPct, RULE_SENSITIVITY.profitSplitPct, RULE_FACTOR_CLAMP.profitSplitPct, "Profit Split", false, false)
+  ];
+  const rawFactor = parts.reduce((acc, p) => acc * p.factor, 1);
+  const factor = clamp2(Math.round(rawFactor * 1e4) / 1e4, TOTAL_FACTOR_CLAMP[0], TOTAL_FACTOR_CLAMP[1]);
+  const modifiers = parts.map((p) => p.modifier).filter((m) => m != null);
+  if (factor !== 1) modifiers.unshift(`Custom rules \xD7${factor.toFixed(2)}`);
+  const ruledBase = round2(effectiveBase * factor);
+  const burnSurchargeUsd = spec.burnAfterPayout ? 0 : round2(ruledBase * (BURN_SURCHARGE_PCT / 100));
+  const priceUsd = effectiveBase > 0 ? Math.max(5, round2(ruledBase + burnSurchargeUsd)) : 0;
+  if (burnSurchargeUsd > 0) modifiers.push(`Keep after payout +${BURN_SURCHARGE_PCT}%`);
+  return { baseUsd: effectiveBase, factor, modifiers, priceUsd, burnSurchargeUsd };
+}
+function validatePropSpec(spec) {
+  const size = Math.round(Number(spec?.size));
+  if (!PROP_SIZES.includes(size)) return { ok: false, error: "BAD_SIZE" };
+  const kind = String(spec?.kind || "");
+  if (!["2step", "1step", "instant"].includes(kind)) return { ok: false, error: "BAD_KIND" };
+  if (typeof spec?.burnAfterPayout !== "boolean") return { ok: false, error: "BAD_BURN_CHOICE" };
+  const clampRule = (v, lo, hi) => v == null ? null : Math.min(hi, Math.max(lo, Number(v)));
+  const split = clampRule(spec?.profitSplitPct, 70, 95);
+  const dd = clampRule(spec?.maxDrawdownPct, 4, 10);
+  const dailyDd = clampRule(spec?.dailyDrawdownPct, 2, 6);
+  const target = clampRule(spec?.profitTargetPct, 5, 20);
+  const pinned = spec?.challengeTypePriceUsd == null ? null : Math.min(1e5, Math.max(0, Number(spec.challengeTypePriceUsd)));
+  return {
+    ok: true,
+    value: {
+      size,
+      kind,
+      profitTargetPct: target,
+      maxDrawdownPct: dd,
+      dailyDrawdownPct: dailyDd,
+      profitSplitPct: split,
+      challengeTypePriceUsd: pinned,
+      burnAfterPayout: spec.burnAfterPayout
+    }
+  };
+}
+function amountsMatchUsd(a, b, toleranceUsd = 0.01) {
+  return Math.abs(Number(a) - Number(b)) <= toleranceUsd;
+}
+
+// api/_src/wallet/pay402.ts
+init_firebase();
+
+// api/_src/wallet/pay402-core.ts
+import crypto from "crypto";
+var PAY402_API_BASE = "https://api.402pay.co/api/v1";
+function readPay402Config(env = process.env) {
+  const apiKey = String(env.PAY402_SECRET_KEY || env.PAY402_API_KEY || "");
+  const apiUrl = String(env.PAY402_API_URL || PAY402_API_BASE).replace(/\/+$/, "");
+  const webhookSecret = String(env.PAY402_WEBHOOK_SECRET || "");
+  if (!apiKey || !webhookSecret) return null;
+  return { apiKey, apiUrl, webhookSecret };
+}
+function verifyWebhookSignature(rawBody, signatureHeader, secret, webhookId, webhookTimestamp) {
+  if (!rawBody || !signatureHeader || !secret || !webhookId || !webhookTimestamp) return false;
+  const signedContent = `${webhookId}.${webhookTimestamp}.${rawBody}`;
+  const expected = crypto.createHmac("sha256", secret).update(signedContent, "utf8").digest("base64");
+  const provided = String(signatureHeader);
+  for (const candidate of provided.split(/[,\s]+/)) {
+    const sig = candidate.trim().replace(/^v1,/, "");
+    if (!sig) continue;
+    const a = Buffer.from(sig, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  return false;
+}
+var PAID_TYPES = /* @__PURE__ */ new Set(["payment.succeeded"]);
+var FAILED_TYPES = /* @__PURE__ */ new Set(["payment.canceled", "payment.cancelled", "payment.expired", "payment.failed"]);
+function normalizeWebhookEvent(body) {
+  const b = body && typeof body === "object" ? body : {};
+  const data = b.data && typeof b.data === "object" ? b.data : {};
+  const type = String(b.type || "").toLowerCase().trim();
+  let status = "pending";
+  if (PAID_TYPES.has(type)) status = "paid";
+  else if (FAILED_TYPES.has(type)) status = "failed";
+  const statusField = String(data.status || "").toLowerCase();
+  if (statusField === "succeeded") status = "paid";
+  else if (["canceled", "cancelled", "expired", "failed"].includes(statusField)) status = "failed";
+  const overpaidRaw = data.method?.overpaid_amount ?? data.overpaid_amount;
+  const overpaidNum = Number(overpaidRaw);
+  return {
+    status,
+    reference: String(data.reference || ""),
+    paymentId: String(data.id || ""),
+    amountUsd: Number.isFinite(Number(data.amount)) ? Number(data.amount) : null,
+    currency: String(data.currency || "").toUpperCase() || null,
+    overpaidUsd: Number.isFinite(overpaidNum) && overpaidNum > 0 ? overpaidNum : null,
+    feeFacts: parseFeeFacts(data),
+    eventId: String(b.id || ""),
+    raw: body
+  };
+}
+function buildCheckoutRequest(cfg, args) {
+  const amount = (Math.round(args.amountUsd * 100) / 100).toFixed(2);
+  return {
+    url: `${cfg.apiUrl}/payments`,
+    headers: {
+      Authorization: `Bearer ${cfg.apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: {
+      amount,
+      currency: "USD",
+      // P84 §1 — the platform absorbs the processing fee: the customer pays
+      // exactly the product price and checkout never adds a surcharge. The
+      // documented default is the account checkout settings — we pin
+      // "business" explicitly so a settings drift can never pass fees on.
+      fee_payer: "business",
+      reference: String(args.reference).slice(0, 64),
+      description: String(args.description).slice(0, 300),
+      success_url: args.successUrl,
+      ...args.cancelUrl ? { cancel_url: args.cancelUrl } : {},
+      metadata: args.metadata
+    }
+  };
+}
+var numOrNull = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+function parseFeeFacts(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const rep = d.reporting && typeof d.reporting === "object" ? d.reporting : {};
+  return {
+    feePayer: typeof d.fee_payer === "string" && d.fee_payer ? d.fee_payer : null,
+    customerFee: numOrNull(d.customer_fee ?? rep.customer_fee),
+    fee: numOrNull(rep.fee),
+    transactionFee: numOrNull(rep.transaction_fee),
+    net: numOrNull(rep.net)
+  };
+}
+function parseCheckoutResponse(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const inner = d.data && typeof d.data === "object" ? d.data : d;
+  const url = inner.url || inner.checkoutUrl || inner.paymentUrl || null;
+  const paymentId = inner.id || inner.paymentId || null;
+  return {
+    checkoutUrl: typeof url === "string" && /^https:\/\//i.test(url) ? url : null,
+    paymentId: paymentId == null ? null : String(paymentId)
+  };
+}
+function makePaymentReference(prefix) {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+}
+function feeArrangementProblem(f) {
+  if (!f) return null;
+  if (f.customerFee != null && f.customerFee > 0) return "customer-fee-charged";
+  if (f.feePayer && f.feePayer !== "business") return `payer-echo-${f.feePayer}`;
+  return null;
+}
+function pickCheckoutSettings(data) {
+  const s = (data && typeof data === "object" && data.data && typeof data.data === "object" ? data.data : data) || {};
+  return {
+    card_available: s.card_available ?? null,
+    accepted_rails: Array.isArray(s.accepted_rails) ? s.accepted_rails : null,
+    fee_payer: s.fee_payer ?? null,
+    fees_waived: s.fees_waived ?? null,
+    quote_minutes: s.quote_minutes ?? null,
+    direct_crypto_enabled: s.direct_crypto_enabled ?? null,
+    p2p_enabled: s.p2p_enabled ?? null
+  };
+}
+
+// api/_src/wallet/pay402.ts
+function pay402Configured() {
+  return readPay402Config() != null;
+}
+async function createCheckout(args) {
+  const cfg = readPay402Config();
+  if (!cfg) throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the manual request or the wallet balance");
+  const req = buildCheckoutRequest(cfg, args);
+  let res;
+  try {
+    res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body) });
+  } catch {
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider is unreachable, try again shortly");
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", "Payment provider rejected the request");
+  }
+  const parsed = parseCheckoutResponse(data);
+  if (!parsed.checkoutUrl) {
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
+  }
+  const feeFacts = parseFeeFacts(data?.data ?? data);
+  if (feeFacts.feePayer && feeFacts.feePayer !== "business") {
+    try {
+      await logLedger({
+        type: "fee_payer_echo_create",
+        reference: String(args.reference),
+        paymentId: parsed.paymentId,
+        feePayerEcho: feeFacts.feePayer,
+        customerFee: feeFacts.customerFee,
+        provider: "402pay"
+      });
+    } catch {
+    }
+  }
+  return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts };
+}
+
+// api/_src/wallet/orders.ts
+var APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
+async function resolveChallenge(body) {
+  const typeId = String(body.challengeTypeId || "").trim();
+  if (typeId) {
+    throw new HttpError(403, "CUSTOM_ONLY", "Standard challenges are not purchasable \u2014 build your challenge in the Custom builder");
+  }
+  const rules = body.rules && typeof body.rules === "object" ? body.rules : null;
+  const spec = validatePropSpec({
+    ...body,
+    profitTargetPct: body.profitTargetPct ?? rules?.profitTargetPct ?? null,
+    dailyDrawdownPct: body.dailyDrawdownPct ?? rules?.dailyLossLimitPct ?? null
+  });
+  if (!spec.ok) throw new HttpError(400, spec.error, "Invalid challenge configuration");
+  const kindLabel = spec.value.kind === "instant" ? "Instant" : spec.value.kind === "1step" ? "1-Step" : "2-Step";
+  return {
+    label: `${kindLabel} $${spec.value.size.toLocaleString("en-US")}`,
+    size: spec.value.size,
+    leverage: Number(body.leverage) || null,
+    rules,
+    challengeTypeId: null,
+    challengeName: null,
+    priceSpec: spec.value
+  };
+}
+async function orderKeyGuard(uid, orderKey) {
+  if (!orderKey) return;
+  const ref = rtdb().ref(`orderKeys/${uid}/${orderKey}`);
+  const existing = (await ref.get()).val();
+  if (existing) throw new HttpError(409, "ORDER_EXISTS", "This order was already submitted");
+  await ref.set({ at: Date.now() });
+}
+async function createPropOrderWallet(uid, body) {
+  const orderKey = String(body.orderKey || "").slice(0, 64);
+  await orderKeyGuard(uid, orderKey);
+  const challenge = await resolveChallenge(body);
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
+  await decrementAmount(
+    rtdb().ref(`economy/${uid}/coins`),
+    price.priceUsd,
+    new HttpError(400, "INSUFFICIENT_BALANCE", `Not enough funds \u2014 this challenge costs $${price.priceUsd.toFixed(2)}`)
+  );
+  const opts = {
+    leverage: challenge.leverage,
+    rules: challenge.rules,
+    challengeTypeId: challenge.challengeTypeId,
+    challengeName: challenge.challengeName,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    // PHASE 91 — the payout engine needs the purchased kind + split stored
+    kind: challenge.priceSpec.kind,
+    profitSplitPct: challenge.priceSpec.profitSplitPct ?? null
+  };
+  const account = await createAccount(uid, challenge.label, challenge.size, opts);
+  const orderRef = rtdb().ref(`orders/${uid}`).push();
+  const order = {
+    id: orderRef.key,
+    uid,
+    orderKey: orderKey || null,
+    kind: "prop",
+    label: challenge.label,
+    challengeTypeId: challenge.challengeTypeId,
+    size: challenge.size,
+    priceUsd: price.priceUsd,
+    burnSurchargeUsd: price.burnSurchargeUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    payWith: "wallet",
+    status: "paid",
+    accountId: account.id,
+    reference: makePaymentReference("PROP"),
+    createdAt: Date.now(),
+    paidAt: Date.now()
+  };
+  await orderRef.set(order);
+  await rtdb().ref(`paymentIndex/${order.id}`).set({
+    uid,
+    kind: "prop",
+    label: challenge.label,
+    amountUsd: price.priceUsd,
+    status: "paid",
+    payWith: "wallet",
+    burnAfterPayout: order.burnAfterPayout,
+    accountId: account.id,
+    reference: order.reference,
+    createdAt: order.createdAt
+  });
+  await logLedger({
+    type: "prop_order",
+    uid,
+    priceUsd: price.priceUsd,
+    payWith: "wallet",
+    accountId: account.id,
+    size: challenge.size,
+    burnAfterPayout: order.burnAfterPayout
+  });
+  const purchaseXp = propXpForSize(challenge.size);
+  if (purchaseXp > 0) {
+    await grantXpOnce(rtdb(), uid, "prop_purchase", order.id, purchaseXp, Date.now(), (e) => logLedger(e)).catch(() => {
+    });
+  } else {
+    await logLedger({ type: "prop_xp_unlisted", uid, orderId: order.id, size: challenge.size }).catch(() => {
+    });
+  }
+  return { ok: true, order, account, checkoutUrl: null };
+}
+async function createPropCheckout(uid, body) {
+  if (!pay402Configured()) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the wallet balance");
+  }
+  const orderKey = String(body.orderKey || "").slice(0, 64);
+  await orderKeyGuard(uid, orderKey);
+  const challenge = await resolveChallenge(body);
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key;
+  const reference = makePaymentReference("PROP");
+  const payment = {
+    id: paymentId,
+    uid,
+    kind: "prop",
+    label: challenge.label,
+    size: challenge.size,
+    amountUsd: price.priceUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage, kind: challenge.priceSpec.kind, profitSplitPct: challenge.priceSpec.profitSplitPct ?? null },
+    provider: "402pay",
+    reference,
+    status: "pending",
+    createdAt: Date.now()
+  };
+  await paymentRef.set(payment);
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "prop", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid,
+    kind: "prop",
+    label: payment.label,
+    amountUsd: price.priceUsd,
+    status: "pending",
+    payWith: "402pay",
+    burnAfterPayout: payment.burnAfterPayout,
+    reference,
+    createdAt: payment.createdAt
+  });
+  const checkout = await createCheckout({
+    amountUsd: price.priceUsd,
+    reference,
+    description: `InspireTrade ${challenge.label} challenge`,
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
+    metadata: { uid, paymentId }
+  });
+  await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
+  if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
+  if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
+  await supersedeOlderPending(uid, "prop", paymentId);
+  const orderRef = rtdb().ref(`orders/${uid}`).push();
+  const order = {
+    id: orderRef.key,
+    uid,
+    orderKey: orderKey || null,
+    kind: "prop",
+    label: challenge.label,
+    challengeTypeId: challenge.challengeTypeId,
+    size: challenge.size,
+    priceUsd: price.priceUsd,
+    burnSurchargeUsd: price.burnSurchargeUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    payWith: "402pay",
+    status: "pending",
+    paymentId,
+    reference,
+    createdAt: Date.now()
+  };
+  await orderRef.set(order);
+  return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference };
+}
+var RESUME_FRESH_MS = 60 * 60 * 1e3;
+async function supersedeOlderPending(uid, kind, currentId) {
+  try {
+    const snap = await rtdb().ref(`payments/${uid}`).get();
+    const val = snap.val() || {};
+    for (const [id, p] of Object.entries(val)) {
+      if (id === currentId || p?.kind !== kind || p?.status !== "pending" || p?.supersededBy) continue;
+      await rtdb().ref(`payments/${uid}/${id}/supersededBy`).set(currentId);
+    }
+  } catch {
+  }
+}
+async function createDepositCheckout(uid, body) {
+  if (!pay402Configured()) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the manual request");
+  }
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT_USD}`);
+  }
+  if (amount > MAX_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT_USD.toLocaleString("en-US")}`);
+  }
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key;
+  const reference = makePaymentReference("DEP");
+  await paymentRef.set({
+    id: paymentId,
+    uid,
+    kind: "deposit",
+    amountUsd: amount,
+    provider: "402pay",
+    reference,
+    status: "pending",
+    createdAt: Date.now()
+  });
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "deposit", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid,
+    kind: "deposit",
+    amountUsd: amount,
+    status: "pending",
+    payWith: "402pay",
+    reference,
+    createdAt: Date.now()
+  });
+  const checkout = await createCheckout({
+    amountUsd: amount,
+    reference,
+    description: "InspireTrade wallet deposit",
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
+    metadata: { uid, paymentId }
+  });
+  await paymentRef.child("checkoutUrl").set(checkout.checkoutUrl);
+  if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
+  if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
+  await supersedeOlderPending(uid, "deposit", paymentId);
+  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
+}
+async function listUserPayments(uid) {
+  const snap = await rtdb().ref(`payments/${uid}`).get();
+  const val = snap.val() || {};
+  const rows = Object.entries(val).map(([id, p]) => ({
+    id,
+    kind: String(p?.kind || ""),
+    label: p?.label ?? null,
+    amountUsd: Math.round((Number(p?.amountUsd) || 0) * 100) / 100,
+    status: String(p?.status || "pending"),
+    reference: String(p?.reference || ""),
+    // P84.1 — resume ONLY a fresh pending attempt that no newer attempt has
+    // superseded: a stale hosted checkout reopens a dead card session
+    checkoutUrl: p?.status === "pending" && !p?.supersededBy && (Number(p?.createdAt) || 0) > Date.now() - RESUME_FRESH_MS ? String(p?.checkoutUrl || "") : "",
+    superseded: p?.supersededBy ? true : void 0,
+    createdAt: Number(p?.createdAt) || 0
+  })).filter((r) => r.kind === "deposit" || r.kind === "prop").sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  return { ok: true, payments: rows };
+}
+var STALE_CLAIM_MS = 10 * 60 * 1e3;
+async function claimSettlement(payRef) {
+  const claim = await payRef.child("settleClaim").transaction((cur) => {
+    const at = Number(cur) || 0;
+    if (at && Date.now() - at < STALE_CLAIM_MS) return void 0;
+    return Date.now();
+  });
+  return claim.committed === true;
+}
+async function recordFeeFacts(db2, paymentId, payRef, f) {
+  const facts = {};
+  if (f.fee != null) facts.providerFeeUsd = f.fee;
+  if (f.transactionFee != null) facts.providerTransactionFeeUsd = f.transactionFee;
+  if (f.net != null) facts.netSettlementUsd = f.net;
+  if (f.customerFee != null) facts.customerFeeUsd = f.customerFee;
+  for (const [k, v] of Object.entries(facts)) {
+    await payRef.child(k).set(v);
+    await db2.ref(`paymentIndex/${paymentId}/${k}`).set(v);
+  }
+}
+async function settle402Event(event) {
+  const db2 = rtdb();
+  if (!event.reference) return { ok: true, action: "ignored:no-reference" };
+  const refRow = (await db2.ref(`payRefs/${event.reference}`).get()).val();
+  if (!refRow?.uid || !refRow?.paymentId) return { ok: true, action: "ignored:unknown-reference" };
+  const payRef = db2.ref(`payments/${refRow.uid}/${refRow.paymentId}`);
+  const payment = (await payRef.get()).val();
+  if (!payment) return { ok: true, action: "ignored:unknown-payment" };
+  if (payment.status === "paid") return { ok: true, action: "already-settled" };
+  const setIndexStatus = async (status, extra = {}) => {
+    await db2.ref(`paymentIndex/${refRow.paymentId}/status`).set(status);
+    for (const [k, v] of Object.entries(extra)) await db2.ref(`paymentIndex/${refRow.paymentId}/${k}`).set(v);
+  };
+  if (event.status === "failed") {
+    await payRef.child("status").set("failed");
+    await payRef.child("failedAt").set(Date.now());
+    await setIndexStatus("failed");
+    await logLedger({ type: "payment_failed", uid: payment.uid, reference: event.reference, provider: "402pay", paymentId: event.paymentId });
+    return { ok: true, action: "marked-failed" };
+  }
+  if (event.status !== "paid") return { ok: true, action: "ignored:pending" };
+  const expected = Number(payment.amountUsd);
+  if (event.currency != null && event.currency !== "USD") {
+    await payRef.child("status").set("mismatch");
+    await payRef.child("webhookCurrency").set(event.currency);
+    await payRef.child("webhookAt").set(Date.now());
+    await setIndexStatus("mismatch", { webhookCurrency: event.currency });
+    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider: "402pay" });
+    return { ok: true, action: "currency-mismatch-parked" };
+  }
+  if (event.amountUsd != null && !amountsMatchUsd(event.amountUsd, expected)) {
+    await payRef.child("status").set("mismatch");
+    await payRef.child("webhookAmountUsd").set(event.amountUsd);
+    await payRef.child("webhookAt").set(Date.now());
+    if (event.overpaidUsd != null) await payRef.child("webhookOverpaidUsd").set(event.overpaidUsd);
+    await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
+    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? void 0, provider: "402pay" });
+    return { ok: true, action: "mismatch-parked" };
+  }
+  const exclusive = await claimSettlement(payRef);
+  if (!exclusive) return { ok: true, action: "already-settled" };
+  await recordFeeFacts(db2, refRow.paymentId, payRef, event.feeFacts).catch(() => {
+  });
+  const feeProblem = feeArrangementProblem(event.feeFacts);
+  if (feeProblem) {
+    if (event.feeFacts.customerFee != null && event.feeFacts.customerFee > 0) {
+      await payRef.child("customerFeeUsd").set(event.feeFacts.customerFee);
+    }
+    await payRef.child("feeReview").set(feeProblem);
+    await logLedger({
+      type: feeProblem === "customer-fee-charged" ? "fee_customer_charged" : "fee_payer_echo",
+      uid: payment.uid,
+      reference: event.reference,
+      paymentId: event.paymentId,
+      customerFee: event.feeFacts.customerFee ?? void 0,
+      feePayerEcho: event.feeFacts.feePayer,
+      provider: "402pay"
+    });
+  }
+  if (payment.kind === "deposit") {
+    await db2.ref(`economy/${payment.uid}/coins`).transaction((cur) => Math.round(((Number(cur) || 0) + Number(payment.amountUsd)) * 100) / 100);
+    await payRef.child("status").set("paid");
+    await payRef.child("settledAt").set(Date.now());
+    if (event.paymentId) await payRef.child("providerPaymentId").set(event.paymentId);
+    await setIndexStatus("paid", { accountId: null, providerPaymentId: event.paymentId || null });
+    await logLedger({ type: "deposit_settled", uid: payment.uid, amountUsd: payment.amountUsd, reference: event.reference, provider: "402pay", providerPaymentId: event.paymentId });
+    return { ok: true, action: "deposit-credited" };
+  }
+  if (payment.kind === "prop") {
+    const ch = payment.challenge || {};
+    const account = await createAccount(payment.uid, payment.label || "CHALLENGE", payment.size, {
+      leverage: ch.leverage ?? null,
+      rules: ch.rules ?? null,
+      challengeTypeId: ch.typeId ?? null,
+      challengeName: ch.name ?? null,
+      burnAfterPayout: !!payment.burnAfterPayout,
+      kind: ch.kind ?? null,
+      profitSplitPct: ch.profitSplitPct ?? null
+    });
+    await payRef.child("status").set("paid");
+    await payRef.child("settledAt").set(Date.now());
+    await payRef.child("accountId").set(account.id);
+    if (event.paymentId) await payRef.child("providerPaymentId").set(event.paymentId);
+    const ordersSnap = await db2.ref(`orders/${payment.uid}`).orderByChild("paymentId").equalTo(refRow.paymentId).once("value").catch(() => null);
+    const rows = ordersSnap?.val() || {};
+    for (const [id, row] of Object.entries(rows)) {
+      await db2.ref(`orders/${payment.uid}/${id}/status`).set("paid");
+      await db2.ref(`orders/${payment.uid}/${id}/accountId`).set(account.id);
+      await db2.ref(`orders/${payment.uid}/${id}/paidAt`).set(Date.now());
+      void row;
+    }
+    await setIndexStatus("paid", { accountId: account.id, providerPaymentId: event.paymentId || null });
+    await logLedger({ type: "prop_order", uid: payment.uid, priceUsd: payment.amountUsd, payWith: "402pay", accountId: account.id, size: payment.size, burnAfterPayout: !!payment.burnAfterPayout });
+    const settleXp = propXpForSize(payment.size);
+    if (settleXp > 0) {
+      await grantXpOnce(db2, payment.uid, "prop_purchase", refRow.paymentId, settleXp, Date.now(), (e) => logLedger(e)).catch(() => {
+      });
+    } else {
+      await logLedger({ type: "prop_xp_unlisted", uid: payment.uid, paymentId: refRow.paymentId, size: payment.size }).catch(() => {
+      });
+    }
+    return { ok: true, action: "prop-created" };
+  }
+  return { ok: true, action: "ignored:unknown-kind" };
+}
+
 // api/_src/wallet/index.ts
+init_firebase();
 function safeParse3(raw) {
   try {
     return JSON.parse(raw);
@@ -223,15 +3426,109 @@ function getAction(req) {
   const body = typeof req.body === "string" ? safeParse3(req.body) : req.body;
   return String(body?.action || "withdraw");
 }
+async function readRawBody(req) {
+  try {
+    if (typeof req.body === "string" && req.body) return req.body;
+    if (req.body === void 0 || req.body === null) {
+      if (req.readableEnded) return null;
+      const chunks = [];
+      for await (const ch of req) chunks.push(ch);
+      return Buffer.concat(chunks).toString("utf8");
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+async function handlePayWebhook(req, res) {
+  const cfg = readPay402Config();
+  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "Payment provider is not configured" });
+  const raw = await readRawBody(req);
+  const candidates = [];
+  if (raw) candidates.push(raw);
+  if (req.body && typeof req.body === "object") {
+    const s = JSON.stringify(req.body);
+    if (s && !candidates.includes(s)) candidates.push(s);
+  }
+  const webhookId = String(req.headers?.["webhook-id"] || "");
+  const webhookTs = String(req.headers?.["webhook-timestamp"] || "");
+  const sigHeader = String(req.headers?.["webhook-signature"] || "");
+  const verified = candidates.some((c) => verifyWebhookSignature(c, sigHeader, cfg.webhookSecret, webhookId, webhookTs));
+  if (!verified) {
+    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
+  }
+  const event = normalizeWebhookEvent(safeParse3(raw || JSON.stringify(req.body || {})));
+  if (event.eventId) {
+    const evRef = rtdb().ref(`payEvents/${event.eventId}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {
+    });
+  }
+  const result = await settle402Event(event);
+  return res.status(200).json({ ok: true, action: result.action });
+}
+async function guardUser(req, res, run) {
+  assertPost(req);
+  const user = await requireUser(req);
+  const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
+  const result = await run(user.uid, body);
+  return res.status(200).json(result);
+}
+async function paySettingsProbe(req, res) {
+  const { HttpError: HttpError2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const { getAdminRole: getAdminRole2 } = await Promise.resolve().then(() => (init_platform(), platform_exports));
+  const user = await requireUser(req);
+  if (await getAdminRole2(user) !== "super_admin") {
+    throw new HttpError2(403, "FORBIDDEN", "Owner only");
+  }
+  const cfg = readPay402Config();
+  if (!cfg) throw new HttpError2(503, "PAYMENT_UNAVAILABLE", "Payments not configured");
+  let data = null;
+  try {
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, {
+      headers: { Authorization: `Bearer ${cfg.apiKey}` },
+      signal: AbortSignal.timeout(1e4)
+    });
+    data = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`settings ${r.status}`);
+  } catch {
+    throw new HttpError2(502, "PAYMENT_PROVIDER_ERROR", "Could not read checkout settings");
+  }
+  return res.status(200).json({ ok: true, checkout: pickCheckoutSettings(data) });
+}
 async function handler(req, res) {
   const action = getAction(req);
-  switch (action) {
-    case "withdraw":
-      return withdraw_default(req, res);
-    case "deposit":
-      return deposit_default(req, res);
-    default:
-      return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit)" });
+  if (action === "pay-webhook") {
+    try {
+      return await handlePayWebhook(req, res);
+    } catch (e) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
+  try {
+    switch (action) {
+      case "withdraw":
+        return await withdraw_default(req, res);
+      case "deposit":
+        return await deposit_default(req, res);
+      case "checkout":
+        return await guardUser(req, res, createDepositCheckout);
+      case "order-prop":
+        return await guardUser(req, res, createPropOrderWallet);
+      case "order-checkout":
+        return await guardUser(req, res, createPropCheckout);
+      case "pay-status":
+        return await guardUser(req, res, listUserPayments);
+      case "pay-settings":
+        return await paySettingsProbe(req, res);
+      default:
+        return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
+    }
+  } catch (e) {
+    const status = e?.status || e?.statusCode || (String(e?.message || "").includes("token") ? 401 : 500);
+    return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
   }
 }
 export {

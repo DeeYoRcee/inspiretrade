@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AtSign, Briefcase, Coins, Crown, Store, Tag, XCircle, ShoppingBag, Info, Gem, Box } from "lucide-react";
+import { AtSign, Briefcase, DollarSign, Crown, Store, Tag, XCircle, ShoppingBag, Info, Gem, Box } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +17,9 @@ import { useIsAdmin } from "@/hooks/use-admin";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
 import { ALL_FRAGMENTS, getFragment, CASES, MARKET_FEE_PERCENT, MIN_LISTING_PRICE, MAX_LISTING_PRICE, sellerReceives, type FragmentDef } from "@shared/fragments";
 import { cn } from "@/lib/utils";
-import { formatINSP } from "@/lib/number-format";
+import { formatUsdAmount } from "@shared/wallet";
+import { levelForXp } from "@shared/xp";
+import { SELL_UNLOCK_LEVEL } from "@shared/market-gate";
 
 export default function MarketPage() {
   const { t } = useLanguage();
@@ -44,6 +46,12 @@ export default function MarketPage() {
     () => ALL_FRAGMENTS.filter((f) => (inventory?.[f.id] || 0) >= 1),
     [inventory],
   );
+
+  // P80 §5 — the trader level drives the seller gate (server re-validates;
+  // a tampered client just sees the same refusal from the API). xp rides the
+  // economy row but is not typed on the client Economy interface.
+  const sellLevel = levelForXp(Number((economy as any)?.xp) || 0);
+  const sellLocked = sellLevel < SELL_UNLOCK_LEVEL;
 
   // owned cases of every kind: the two built-ins + the owner's custom cases
   const ownedCases: { caseId: string; name: string; count: number; isGold: boolean; def?: CustomCaseDef }[] = useMemo(() => {
@@ -140,7 +148,7 @@ export default function MarketPage() {
 
   const myListings = (listings || []).filter((listing) => listing.isOwn && listing.kind !== "username");
 
-  // Prices are decimal INSP with up to 2 decimals (e.g. 0.03).
+  // Prices are USD amounts with up to 2 decimals (e.g. 0.03).
   const rawPrice = Number(sellPrice);
   const parsedPrice = Math.round(rawPrice * 100) / 100;
   const priceValid =
@@ -165,10 +173,10 @@ export default function MarketPage() {
           <p className="text-sm text-muted-foreground">{t("marketSubtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
-            <Coins className="h-4 w-4" /> {formatINSP(coins)} INSP
+          <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-primary">
+            <DollarSign className="h-4 w-4" /> {formatUsdAmount(coins)}
           </Badge>
-          <span className="text-xs text-muted-foreground">1 INSP = $1</span>
+          <span className="text-xs text-muted-foreground">USD account balance</span>
         </div>
       </div>
 
@@ -197,7 +205,7 @@ export default function MarketPage() {
                       <div className="mt-3 w-full space-y-2 text-left">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
                           <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                          <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} INSP</span>
+                          <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                         </div>
                         <ListingAction
                           listing={listing}
@@ -215,7 +223,7 @@ export default function MarketPage() {
                         <div className="mt-3 w-full space-y-2 text-left">
                           <div className="flex items-center justify-between text-xs text-muted-foreground">
                             <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                            <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} INSP</span>
+                            <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                           </div>
                           <ListingAction
                             listing={listing}
@@ -260,7 +268,7 @@ export default function MarketPage() {
                     <div className="mt-2 w-full space-y-2 text-left">
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                        <span className="font-number font-bold text-amber-400">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} INSP</span>
+                        <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                       </div>
                       {isAdmin ? (
                         <Button
@@ -331,7 +339,13 @@ export default function MarketPage() {
               <CardTitle className="flex items-center gap-2 text-lg"><Tag className="h-5 w-5 text-primary" />{t("sellTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {ownedSellable.length === 0 && ownedCases.length === 0 ? (
+              {/* P80 §5 — selling unlocks at Level 5 (server-enforced too);
+                  buying stays open to every level */}
+              {sellLocked ? (
+                <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[12px] font-medium leading-snug text-amber-300">
+                  {t("sellLockedLevel5").replace("{level}", String(sellLevel))}
+                </p>
+              ) : ownedSellable.length === 0 && ownedCases.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("nothingToSell")}</p>
               ) : (
                 <>
@@ -383,7 +397,7 @@ export default function MarketPage() {
                   </div>
                   <div className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-4 py-2.5 text-sm">
                     <span className="flex items-center gap-1.5 text-muted-foreground"><Info className="h-4 w-4" />{t("youReceive")}</span>
-                    <span className="font-number font-bold text-amber-400">{receive || "—"} INSP</span>
+                    <span className="font-number font-bold text-primary">{receive || "—"} </span>
                   </div>
                   <p className="text-xs text-muted-foreground">{t("marketFeeNote").replace("{fee}", String(MARKET_FEE_PERCENT))}</p>
                   <Button
@@ -415,7 +429,7 @@ export default function MarketPage() {
                     <div key={listing.id} className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-4 py-2.5">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{label}</p>
-                        <p className="font-number text-xs text-amber-400">{listing.price} INSP</p>
+                        <p className="font-number text-xs text-primary">{listing.price} USD</p>
                       </div>
                       <Button
                         variant="outline"
@@ -515,7 +529,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
             className="h-8 w-20 rounded-lg text-xs"
             aria-label="quantity"
           />
-          <span className="text-[11px] text-muted-foreground">× {listing.price} INSP = <b className="text-amber-400">{total}</b></span>
+          <span className="text-[11px] text-muted-foreground">× {listing.price} USD = <b className="text-primary">{total}</b></span>
         </div>
       )}
       <Button
@@ -524,7 +538,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
         disabled={insufficient || buyMutation.isPending}
         onClick={() => buyMutation.mutate({ listingId: listing.id, quantity: qty })}
       >
-        {insufficient ? t("insufficientCoins") : <><Coins className="mr-1.5 h-4 w-4" />{t("buyButton")}{avail > 1 ? ` (${qty})` : ""}</>}
+        {insufficient ? t("insufficientCoins") : <><DollarSign className="mr-1.5 h-4 w-4" />{t("buyButton")}{avail > 1 ? ` (${qty})` : ""}</>}
       </Button>
     </div>
   );

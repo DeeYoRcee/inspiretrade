@@ -14,6 +14,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -44,6 +45,126 @@ function StatusBadge({ row }: { row: AdminAccountRow }) {
     <Badge variant="outline" className={cn("gap-1 rounded-full text-[10px] font-bold uppercase", map.cls)}>
       <Icon className="h-3 w-3" />{map.label}
     </Badge>
+  );
+}
+
+/** PHASE 91 — prop payout management: the operator reviews each request,
+ *  approves/rejects it and marks PAID only with a real external transfer
+ *  reference (manual processing — no provider pretense). */
+function PayoutAdminCard({ invalidate }: { invalidate: () => void }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [filter, setFilter] = useState("pending");
+  const [paidFor, setPaidFor] = useState<{ pid: string; uid: string; aid: string; amountUsd: number } | null>(null);
+  const [reference, setReference] = useState("");
+  const [noteFor, setNoteFor] = useState<{ pid: string; uid: string; aid: string; kind: "reject" } | null>(null);
+  const [note, setNote] = useState("");
+
+  const q = useQuery({
+    queryKey: ["admin-pf-payouts", filter],
+    queryFn: () => propApi.adminListPayouts(filter),
+    staleTime: 15_000,
+  });
+  const act = useMutation({
+    mutationFn: (v: { kind: "approve" | "reject" | "paid"; uid: string; aid: string; pid: string; reference?: string; note?: string }) =>
+      v.kind === "approve" ? propApi.adminPayoutApprove(v)
+        : v.kind === "reject" ? propApi.adminPayoutReject({ uid: v.uid, aid: v.aid, pid: v.pid, note: v.note || "" })
+        : propApi.adminPayoutPaid({ uid: v.uid, aid: v.aid, pid: v.pid, reference: v.reference || "", note: v.note }),
+    onSuccess: (_d, v) => {
+      toast({ title: v.kind === "paid" ? "Marked PAID (idempotent — a second mark is refused)" : v.kind === "approve" ? "Approved" : "Rejected — reservation released" });
+      setPaidFor(null); setNoteFor(null); setReference(""); setNote("");
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ["admin-pf-payouts"] });
+    },
+    onError: (e: any) => toast({ title: "Action failed", description: String(e?.message || "").slice(0, 160), variant: "destructive" }),
+  });
+  const rows = q.data || [];
+  const chips = ["pending", "approved", "paid", "rejected", "cancelled", "all"];
+  const chipCls = (c: string) => c === filter ? "bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground";
+  const stateCls = (st: string) =>
+    st === "paid" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+    : st === "pending" || st === "approved" ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+    : st === "rejected" ? "border-red-500/40 bg-red-500/15 text-red-300"
+    : "border-border/60 bg-card/60 text-muted-foreground";
+
+  return (
+    <Card className="glass-panel border-amber-500/30">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-lg">
+          <span>Prop payouts — manual processing</span>
+          <div className="flex flex-wrap gap-1">
+            {chips.map((c) => (
+              <button key={c} onClick={() => setFilter(c)} className={cn("rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors", chipCls(c))}>{c}</button>
+            ))}
+          </div>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {q.isLoading ? (
+          <p className="py-4 text-center text-sm text-muted-foreground">…</p>
+        ) : rows.length === 0 ? (
+          <p className="py-3 text-center text-sm text-muted-foreground">No payout requests in this view.</p>
+        ) : rows.map((p) => (
+          <div key={p.id} className="rounded-xl border border-border/50 bg-card/40 p-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase", stateCls(p.status))}>{p.status}</span>
+              <b className="font-number">${(Number(p.amountUsd) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+              <span className="font-mono text-[11px] text-muted-foreground">{p.kind || "?"}</span>
+              <span className="text-[11px] text-muted-foreground">{p.uid.slice(0, 8)}… · {p.aid.slice(0, 8)}…</span>
+              <span className="text-[11px] text-muted-foreground">{new Date(p.createdAt).toLocaleString()}</span>
+              {p.reference ? <span className="max-w-[240px] truncate font-mono text-[10px] text-muted-foreground">ref: {p.reference}</span> : null}
+              {p.note ? <span className="max-w-[240px] truncate text-[11px] text-muted-foreground">note: {p.note}</span> : null}
+              <span className="ms-auto flex gap-1.5">
+                {p.status === "pending" && (
+                  <>
+                    <Button size="sm" variant="outline" className="h-7 rounded-full border-emerald-500/40 text-emerald-400" disabled={act.isPending} onClick={() => act.mutate({ kind: "approve", uid: p.uid, aid: p.aid, pid: p.id })}>Approve</Button>
+                    <Button size="sm" variant="outline" className="h-7 rounded-full border-red-500/40 text-red-400" disabled={act.isPending} onClick={() => { setNoteFor({ pid: p.id, uid: p.uid, aid: p.aid, kind: "reject" }); setNote(""); }}>Reject</Button>
+                  </>
+                )}
+                {(p.status === "pending" || p.status === "approved") && (
+                  <Button size="sm" className="h-7 rounded-full bg-amber-500 text-black hover:bg-amber-400" disabled={act.isPending} onClick={() => { setPaidFor({ pid: p.id, uid: p.uid, aid: p.aid, amountUsd: p.amountUsd }); setReference(""); }}>
+                    Mark Paid…
+                  </Button>
+                )}
+              </span>
+            </div>
+          </div>
+        ))}
+        <p className="text-[10px] leading-relaxed text-muted-foreground">
+          Manual processing only — mark PAID exclusively after the external transfer is verified, and record its reference. Burning (accounts bought with Burn=YES) fires inside the PAID transition, never on request.
+        </p>
+      </CardContent>
+
+      {/* mark-paid dialog — reference required (real transfer proof) */}
+      <Dialog open={!!paidFor} onOpenChange={(o: boolean) => !o && setPaidFor(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Mark payout as PAID</DialogTitle></DialogHeader>
+          <div className="space-y-2 text-sm">
+            <p>Amount: <b className="font-number">${paidFor ? paidFor.amountUsd.toLocaleString("en-US", { minimumFractionDigits: 2 }) : ""}</b></p>
+            <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="External transaction reference (tx id, bank ref…)" />
+            <p className="text-[11px] text-muted-foreground">Only after the transfer is verified. Burning (Burn=YES accounts) happens here; Keep accounts return to active for a fresh cycle. A second PAID mark is refused.</p>
+            <Button className="w-full rounded-xl bg-amber-500 text-black hover:bg-amber-400" disabled={!reference.trim() || act.isPending}
+              onClick={() => paidFor && act.mutate({ kind: "paid", uid: paidFor.uid, aid: paidFor.aid, pid: paidFor.pid, reference: reference.trim() })}>
+              Confirm PAID
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* reject dialog — note required */}
+      <Dialog open={!!noteFor} onOpenChange={(o: boolean) => !o && setNoteFor(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Reject payout request</DialogTitle></DialogHeader>
+          <div className="space-y-2 text-sm">
+            <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason shown to the trader (required)" />
+            <Button className="w-full rounded-xl" disabled={!note.trim() || act.isPending}
+              onClick={() => noteFor && act.mutate({ kind: "reject", uid: noteFor.uid, aid: noteFor.aid, pid: noteFor.pid, note: note.trim() })}>
+              Reject (releases the reserved amount)
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </Card>
   );
 }
 
@@ -144,6 +265,17 @@ export function PropFirmAdmin() {
     onSuccess: (_d, v) => {
       toast({ title: v.action === "suspend" ? t("adminSuspendedDone") : v.action === "reset" ? t("adminResetDone") : t("adminReactivatedDone") });
       setConfirmReset(null); invalidate();
+    },
+    onError: err,
+  });
+
+  // P90.5 — settle a requested payout (server flips payoutSettled + optional
+  // burn-after-payout; the row re-reads from the invalidated list)
+  const payoutSettle = useMutation({
+    mutationFn: (v: { uid: string; aid: string }) => propApi.adminPayoutSettled(v),
+    onSuccess: () => {
+      toast({ title: "Payout settled" });
+      invalidate();
     },
     onError: err,
   });
@@ -405,12 +537,25 @@ export function PropFirmAdmin() {
                   <Button variant="outline" size="sm" className="h-8 gap-1 rounded-full border-red-500/40 text-red-400" disabled={accountAction.isPending} onClick={() => setConfirmReset(row)}>
                     <RotateCcw className="h-3.5 w-3.5" />{t("adminReset")}
                   </Button>
+                  {/* P90.5 — payout flow: the requested amount is visible here */}
+                  {row.payoutRequest?.status === "open" && !row.payoutSettled && (
+                    <Button size="sm" className="h-8 gap-1 rounded-full bg-amber-500 text-black hover:bg-amber-400" disabled={payoutSettle.isPending} onClick={() => payoutSettle.mutate({ uid: row.uid, aid: row.aid })}>
+                      <CircleCheck className="h-3.5 w-3.5" />
+                      Settle {typeof row.payoutRequest.profit === "number" ? `$${Math.round(row.payoutRequest.profit).toLocaleString("en-US")}` : "payout"}
+                    </Button>
+                  )}
+                  {row.payoutSettled && (
+                    <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-bold text-emerald-300">settled ✓</span>
+                  )}
                 </div>
               </div>
             </div>
           ))}
         </CardContent>
       </Card>
+
+      {/* ---- PHASE 91 — prop payout management ---- */}
+      <PayoutAdminCard invalidate={invalidate} />
 
       {/* ---- account detail ---- */}
       {detail && (

@@ -97,10 +97,10 @@ export default function CertificatePage() {
     return cells;
   }, [calYear, calMonth]);
 
+  // P90.4 (owner) — the certificate presents the trader's NICKNAME (display
+  // name), never the raw @username
   const name =
-    profile?.username
-      ? `@${profile.username}`
-      : user?.displayName || user?.email?.split("@")[0] || "Trader";
+    profile?.displayName || user?.displayName || user?.email?.split("@")[0] || "Trader";
 
   const certId = useMemo(() => {
     if (!user) return "INSP-XXXXXXXX";
@@ -213,7 +213,21 @@ export default function CertificatePage() {
               {/* presented to */}
               <div className="text-center">
                 <p className="text-[11px] uppercase tracking-[0.3em] text-white/50">{t("certificatePresentedTo")}</p>
-                <p className="mt-1 text-2xl font-bold text-white sm:text-3xl">{name}</p>
+                {/* the recipient's name — elegant serif italic in the same
+                    gold gradient as the title (system fonts only, no network
+                    font downloads) */}
+                <p
+                  className="mt-1 text-3xl italic text-transparent sm:text-4xl"
+                  style={{
+                    fontFamily: "Georgia, 'Times New Roman', serif",
+                    letterSpacing: "0.06em",
+                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
+                    WebkitBackgroundClip: "text",
+                    backgroundClip: "text",
+                  }}
+                >
+                  {name}
+                </p>
                 <div className="mx-auto mt-2 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
               </div>
 
@@ -244,10 +258,10 @@ export default function CertificatePage() {
                       className="text-xl italic text-[#f5e08a]"
                       style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
                     >
-                      DeeYoRcee_Inspire
+                      Deeyorcee
                     </p>
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder · InspireTrade</p>
+                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>
                 </div>
               </div>
@@ -330,26 +344,29 @@ export default function CertificatePage() {
                       return (
                         <div
                           key={`day-${day}`}
-                          className="relative flex flex-col items-center justify-center rounded-md border font-mono"
-                          style={
-                            pnl !== undefined
+                          // P84.1 — uniform medium cell size: rows of untraded
+                          // days used to collapse into thin pills while traded
+                          // rows grew tall; every day now occupies the same box
+                          className="relative flex flex-col items-center justify-center gap-1 rounded-md border font-mono"
+                          style={{
+                            height: 46,
+                            padding: "4px 2px",
+                            ...(pnl !== undefined
                               ? {
                                   borderColor: `${color}55`,
                                   background: profit ? "rgba(74,222,128,0.10)" : loss ? "rgba(248,113,113,0.10)" : "rgba(212,175,55,0.10)",
                                 }
                               : claimed
                                 ? { background: "linear-gradient(135deg, #d4af37, #f5e08a)", borderColor: "transparent" }
-                                : { borderColor: "rgba(212,175,55,0.15)", background: "rgba(212,175,55,0.05)" }
-                          }
+                                : { borderColor: "rgba(212,175,55,0.15)", background: "rgba(212,175,55,0.05)" }),
+                          }}
                         >
-                          <span className={pnl !== undefined ? "text-[9px] leading-none text-white/55" : claimed ? "text-sm font-bold leading-none text-black" : "text-sm leading-none text-white/45"} style={{ marginTop: pnl !== undefined ? "0" : undefined }}>
+                          <span className="text-[10px] font-bold leading-none text-white/60">
                             {day}
                           </span>
-                          {pnl !== undefined && (
-                            <span className="mt-1 text-[10px] font-bold leading-none sm:text-xs" style={{ color }}>
-                              {pnl > 0 ? "+" : ""}{pnl.toFixed(0)}$
-                            </span>
-                          )}
+                          <span className="text-[10px] font-bold leading-none sm:text-xs" style={{ color: pnl !== undefined ? color : "transparent" }}>
+                            {pnl !== undefined ? `${pnl > 0 ? "+" : ""}${pnl.toFixed(0)}$` : "·"}
+                          </span>
                           {claimed && <Gem className="absolute right-1 top-1 h-2.5 w-2.5" style={{ color: pnl !== undefined ? "#f5e08a" : "rgba(0,0,0,0.55)" }} />}
                         </div>
                       );
@@ -368,18 +385,28 @@ export default function CertificatePage() {
                 <div className="flex items-end justify-between">
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificatePresentedTo")}</p>
-                    <p className="text-lg font-bold text-white">{name}</p>
-                    <p className="mt-1 text-[11px] text-[#f5e08a]">{t("certClaimedDays").replace("{n}", String(claimedDays.size))}</p>
+                    <p
+                      className="text-xl italic text-transparent"
+                      style={{
+                        fontFamily: "Georgia, 'Times New Roman', serif",
+                        letterSpacing: "0.06em",
+                        background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
+                        WebkitBackgroundClip: "text",
+                        backgroundClip: "text",
+                      }}
+                    >
+                      {name}
+                    </p>
                   </div>
                   <div className="text-center">
                     <p
                       className="text-xl italic text-[#f5e08a]"
                       style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
                     >
-                      DeeYoRcee_Inspire
+                      Deeyorcee
                     </p>
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder · InspireTrade</p>
+                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>
                 </div>
               </div>

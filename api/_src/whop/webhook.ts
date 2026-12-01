@@ -19,6 +19,8 @@
  */
 import Whop from "@whop/sdk";
 import { rtdb, logLedger } from "../lib/firebase";
+import { grantXpOnce, } from "../lib/xp-server";
+import { XP_RULES } from "../../../shared/xp";
 import { grantVipWelcomeBundle } from "./welcome";
 import {
   PREMIUM_PRODUCT_ID, decideEntitlement, isPremiumMembership,
@@ -166,6 +168,10 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     await logLedger({ type: "whop_entitlement", action: "grant", uid, membershipId: m.id, status: decision.status, planKey: decision.planKey, event: lastEvent, at: Date.now() });
     // P64R — one-time welcome bundle (Inspire + Gold + Trading case) on the first grant
     await grantVipWelcomeBundle(uid, m.id).catch(() => { /* bundle must never break the entitlement write */ });
+    // P76 — FIRST successful VIP purchase grants +500 XP (lifetime marker in
+    // xpGrants/vip_first persists through revocations, so a refund→re-buy can
+    // never farm the XP again; renewals grant 0)
+    await grantXpOnce(db, uid, "vip_first", "first", XP_RULES.vipFirst.xp, Date.now(), (e) => logLedger(e as any)).catch(() => { /* XP must never break the entitlement write */ });
   } else {
     // revoke — journal/trades/personal data live on separate nodes and are
     // NOT touched; only the premium flags flip off

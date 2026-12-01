@@ -376,7 +376,11 @@ export function useReplay() {
         }
       }
       if (!w) w = newReplayWallet(100000);
-      cur = Math.max(0, Math.min(windowOffset + savedCur, res.bars.length - 1));
+      // P88 — the saved cursor is an ABSOLUTE index into this same loaded
+      // array (it already includes the pre-window): adding windowOffset again
+      // made every restore jump ~300 bars and trade from the wrong candle.
+      void windowOffset;
+      cur = Math.max(0, Math.min(savedCur, res.bars.length - 1));
       setSession(meta);
       sessionRef.current = meta;
       setBars(res.bars);

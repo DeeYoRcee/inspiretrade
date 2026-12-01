@@ -21,6 +21,7 @@ import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { authedFetch } from "@/lib/api";
 
 
 
@@ -105,6 +106,57 @@ export function ChartToolbar({
       next = { ...prev, bgImage: id, bgOpacity: opacity ?? (typeof prev.bgOpacity === "number" ? prev.bgOpacity : 0.45) } as ChartSettings;
     } catch { next = { bgImage: id, bgOpacity: opacity ?? 0.45 } as ChartSettings; }
     applyChartSettings(user?.uid, next); // P64R4 — cloud-save included
+  };
+
+  // P84 — VIP custom chart background image: resized to ≤1280px JPEG and
+  // stored through the content-addressed media store (`media:{hash}`), which
+  // is VIP-gated server-side and streams publicly to the chart layer.
+  const bgFileRef = useRef<HTMLInputElement | null>(null);
+  const [bgUploading, setBgUploading] = useState(false);
+  const uploadCustomBg = async (file: File) => {
+    if (!bgIsVip) {
+      toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+      navigate("/premium");
+      return;
+    }
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      toast({ title: "Unsupported image", description: "Use a PNG, JPEG or WebP image (≤ 6 MB)." });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: "Image too large", description: "Maximum 6 MB — pick a smaller image." });
+      return;
+    }
+    setBgUploading(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext("2d")?.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", 0.82));
+          } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode failed")); };
+        img.src = url;
+      });
+      const res = await authedFetch<{ ok?: boolean; id?: string; error?: string }>("/api/admin?action=media-upload", { data: dataUrl });
+      if (!res?.ok || !res.id) throw new Error(res?.error || "upload failed");
+      applyBgImage(`media:${res.id}`);
+      toast({ title: "Custom background applied" });
+    } catch (e: any) {
+      toast({ title: "Upload failed", description: e?.message || "Try a different image.", variant: "destructive" });
+    } finally {
+      setBgUploading(false);
+      setBgOpen(false);
+    }
   };
 
   /** Apply an appearance preset globally and persist EVERYWHERE — local
@@ -221,11 +273,11 @@ export function ChartToolbar({
                 Background {!bgIsVip && <Lock className="h-3 w-3" />}
               </p>
               {[
-                { id: "", label: "None", fx: "" },
-                // P78 user request — static skywalker/knight JPGs retired;
-                // two animated CSS backgrounds (always fit the chart area)
-                { id: "fx:forge", label: "Knight Forge ✦", fx: "it-bgfx-forge" },
-                { id: "fx:aurora", label: "Night Aurora ✦", fx: "it-bgfx-aurora" },
+                { id: "", label: "None", video: "" },
+                // P84.1 — seamless VIDEO loops (owner: "videolroq bo'lsin");
+                // the P83 CSS-art sets are retired, legacy ids remap onto these
+                { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
+                { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
               ].map((o) => {
                 const active = readBgImage() === o.id;
                 return (
@@ -245,10 +297,10 @@ export function ChartToolbar({
                       active ? "bg-slate-800 text-primary" : "text-slate-300",
                     )}
                   >
-                    {o.fx
+                    {o.video
                       ? (
                         <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
-                          <span className={cn("it-bgfx", o.fx)} />
+                          <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
@@ -256,6 +308,38 @@ export function ChartToolbar({
                   </button>
                 );
               })}
+              {/* P84 — VIP custom image: upload → content-addressed media id */}
+              <button
+                key="custom-upload"
+                onClick={() => {
+                  if (!bgIsVip) {
+                    toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                    navigate("/premium");
+                    return;
+                  }
+                  bgFileRef.current?.click();
+                }}
+                className={cn(
+                  "mt-1 flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                  readBgImage().startsWith("media:") ? "bg-slate-800 text-primary" : "text-slate-300",
+                )}
+              >
+                <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700 bg-slate-800">
+                  {readBgImage().startsWith("media:") && <span className="block h-full w-full bg-gradient-to-br from-amber-500/60 to-purple-500/60" />}
+                </span>
+                {bgUploading ? "Uploading…" : "Custom image…"}
+              </button>
+              <input
+                ref={bgFileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void uploadCustomBg(f);
+                }}
+              />
               {readBgImage() && (
                 <label className="mt-1 block px-2 pb-1 pt-0.5 text-[10px] text-slate-400">
                   <span className="mb-0.5 flex items-center justify-between">

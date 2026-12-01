@@ -19,16 +19,19 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   { id: "gold", name: "Gold", src: "/videos/gold.mp4", tint: "linear-gradient(140deg, #0d0703, #7a4a08 55%, #b3730f)" },
   // "ocean" removed per user request (P66) — profiles still carrying the id
   // fall through getProfileBackground() to the plain look
-  // P66 user request: image picks with animated overlays
-  { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #050507, #17171d 55%, #0a0a0c)", fx: "bg-fx-storm" },
+  // P83 — the two ORIGINAL picks return by owner request (skywalker as the
+  // static JPG it always was, knight as its animated castle loop), and the
+  // two newest P81 gradient picks (vortex, quantum) retire. Profiles carrying
+  // a retired id fall through to the plain look.
+  // P84.1 — the owner meant the ORIGINAL knight artwork: the armored knight
+  // in the flower field (knight.jpg) with its animated petals overlay — the
+  // exact P66 entry. The crossed-swords loop (sword.mp4) stays with the
+  // Knight THEME backdrop only. void, obsidian and pulse remain retired.
+  { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #04060f, #0d1b3e 55%, #14264f)", fx: "bg-fx-storm" },
   { id: "knight", name: "Knight", src: "/backgrounds/knight.jpg", tint: "linear-gradient(140deg, #120a06, #3a2313 55%, #6b3d1a)", fx: "bg-fx-petals" },
   { id: "nebula", name: "Nebula", src: "/videos/nebula.mp4", tint: "linear-gradient(140deg, #0c0316, #5b1785 55%, #9b2fa8)" },
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },
-  // "frost" removed per user request — profiles already carrying the id fall
-  // through getProfileBackground() to the plain (no-video) look
-  // Phase 29-UI request: a Formula-1 pick for the gallery (the sword pick was
-  // removed per user request — anyone still storing it falls back to none)
   { id: "f1", name: "Formula 1", src: "/videos/f1.mp4", tint: "linear-gradient(140deg, #120404, #7a1414 55%, #b3270f)" },
 ];
 

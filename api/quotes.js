@@ -100,6 +100,16 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        try {
+          await rtdb().ref("ledger").push({
+            type: "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: String(err?.message || err).slice(0, 300),
+            stack: String(err?.stack || "").slice(0, 600),
+            at: Date.now()
+          });
+        } catch {
+        }
         res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
@@ -169,7 +179,7 @@ function aggregateBars(bars, factorMinutes, anchorSec) {
   if (cur) out.push(cur);
   return out;
 }
-var INSTRUMENTS, SPOT_PRICE_BANDS;
+var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
 var init_terminal = __esm({
   "shared/terminal.ts"() {
     "use strict";
@@ -181,7 +191,7 @@ var init_terminal = __esm({
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
       { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
       // the chart paints BID to match Dukascopy's BID-side history, execution
       // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -207,6 +217,7 @@ var init_terminal = __esm({
       { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
       { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
     ];
+    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
     SPOT_PRICE_BANDS = {
       XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
       XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
@@ -410,6 +421,7 @@ function providerMinuteBucket(minute, nowSec, providerAtSec) {
     bucket = skewed ? Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60 : localBucket;
   }
   if (minute && bucket < minute.t) return null;
+  if (bucket < Math.floor(nowSec / 60) * 60 - 60) return null;
   return bucket;
 }
 function foldSample(cur, price, bucket, samples = 1) {
@@ -426,6 +438,14 @@ function foldSample(cur, price, bucket, samples = 1) {
   }
   return { t: bucket, o: p, h: p, l: p, c: p, s: Math.min(60, Math.max(1, samples)) };
 }
+function healthFromDelay(delaySec, fails) {
+  if (Number.isFinite(fails) && fails >= 3) return "error";
+  const d = typeof delaySec === "number" && Number.isFinite(delaySec) ? delaySec : null;
+  if (d == null) return "live";
+  if (d <= SPOT_LIVE_MAX_DELAY_SEC) return "live";
+  if (d <= SPOT_STALE_MIN_DELAY_SEC) return "delayed";
+  return "stale";
+}
 function computeBidSpotOffset(samples) {
   const deltas = samples.map((s) => s.spotClose - s.bidClose).filter((d) => Number.isFinite(d) && Math.abs(d) < 500);
   if (deltas.length < MIN_OVERLAP_SAMPLES) return null;
@@ -435,11 +455,39 @@ function computeBidSpotOffset(samples) {
   const variance = deltas.reduce((s, x) => s + (x - mean) * (x - mean), 0) / deltas.length;
   return { mean, median, stdev: Math.sqrt(variance), n: deltas.length };
 }
-var MAX_STAMP_SKEW_SEC, MIN_OVERLAP_SAMPLES;
+function filterWickOutliers(candles) {
+  const n = candles.length;
+  if (n < 7) return candles;
+  const range = (c) => Math.max(0, c.h - c.l);
+  const body = (c) => Math.max(0, Math.abs(c.c - c.o));
+  const ranges = candles.map(range);
+  const med = (arr) => {
+    const sorted = [...arr].sort((a, b) => a - b);
+    return sorted[sorted.length >> 1];
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const c = candles[i];
+    const from = Math.max(0, i - 5);
+    const to = Math.min(n, i + 6);
+    const neighbours = ranges.slice(from, to).filter((_, k) => from + k !== i);
+    const medR = med(neighbours.length ? neighbours : [range(c)]);
+    const upper = c.h - Math.max(c.o, c.c);
+    const lower = Math.min(c.o, c.c) - c.l;
+    const wick = Math.max(upper, lower);
+    if (wick > 6 * medR && wick > 3 * body(c)) continue;
+    if (range(c) > 6 * medR && body(c) > 6 * medR) continue;
+    out.push(c);
+  }
+  return out;
+}
+var MAX_STAMP_SKEW_SEC, SPOT_LIVE_MAX_DELAY_SEC, SPOT_STALE_MIN_DELAY_SEC, MIN_OVERLAP_SAMPLES;
 var init_spot_recorder_core = __esm({
   "shared/spot-recorder-core.ts"() {
     "use strict";
     MAX_STAMP_SKEW_SEC = 120;
+    SPOT_LIVE_MAX_DELAY_SEC = 15;
+    SPOT_STALE_MIN_DELAY_SEC = 90;
     MIN_OVERLAP_SAMPLES = 8;
   }
 });
@@ -608,22 +656,30 @@ function validateBars(bars) {
   const out = [];
   let invalid = 0;
   let repaired = 0;
+  const maxTimeSec = Date.now() / 1e3 + 300;
   for (const b of bars) {
+    if (typeof b?.time === "number" && Number.isFinite(b.time) && b.time > maxTimeSec) {
+      invalid++;
+      continue;
+    }
     const check = checkBar(b);
     if (!check.ok) {
       invalid++;
       continue;
     }
+    const vol = Number(b?.volume);
+    const normVol = b?.volume != null && !Number.isFinite(vol) ? 0 : b?.volume;
     if (check.repaired) {
       repaired++;
       out.push({
         ...b,
         high: Math.max(b.high, b.open, b.close),
-        low: Math.min(b.low, b.open, b.close)
+        low: Math.min(b.low, b.open, b.close),
+        volume: normVol
       });
       continue;
     }
-    out.push(b);
+    out.push(normVol === b?.volume ? b : { ...b, volume: normVol });
   }
   return { bars: out, invalid, repaired };
 }
@@ -930,6 +986,101 @@ init_spot_recorder_core();
 // api/_src/lib/hist.ts
 init_firebase();
 init_terminal();
+
+// shared/algospecial-core.ts
+var ALGO_TF_MAP = {
+  "1m": "M1",
+  "5m": "M5",
+  "15m": "M15",
+  "30m": "M30",
+  "1h": "H1",
+  "4h": "H4",
+  "1d": "D1",
+  "1W": "W1",
+  "1M": "MN1"
+};
+var ALGO_SYMBOLS = {
+  XAUUSD: "XAUUSD"
+};
+function parseAlgoSpecialTimestamp(ts) {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})[ \-](\d{2}):(\d{2}):(\d{2})$/.exec(String(ts || "").trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s] = m.map(Number);
+  const sec = Date.UTC(y, mo - 1, d, h, mi, s) / 1e3;
+  return Number.isFinite(sec) ? sec : null;
+}
+function usDstOffsetSec(unixSec) {
+  const d = new Date(unixSec * 1e3);
+  const year = d.getUTCFullYear();
+  const nthSundayUtc = (month, n) => {
+    const first = new Date(Date.UTC(year, month, 1, 7, 0, 0));
+    return Date.UTC(year, month, 1 + (7 - first.getUTCDay()) % 7 + (n - 1) * 7, 7);
+  };
+  const dstStart = nthSundayUtc(2, 2);
+  const dstEnd = nthSundayUtc(10, 1);
+  const inDst = unixSec * 1e3 >= dstStart && unixSec * 1e3 < dstEnd;
+  return inDst ? 3 * 3600 : 2 * 3600;
+}
+function detectOffsetByOverlap(algoPseudoTimes, realUtcTimes) {
+  const real = new Set(realUtcTimes);
+  let best = null;
+  let bestCount = 0;
+  for (let h = -1; h <= 14; h++) {
+    let count = 0;
+    for (const t of algoPseudoTimes) if (real.has(t - h * 3600)) count++;
+    if (count > bestCount) {
+      bestCount = count;
+      best = h * 3600;
+    }
+  }
+  return bestCount >= 3 ? best : null;
+}
+function parseAlgoSpecialBars(payload, offsetSec, maxBars = 2e5) {
+  const rows = Array.isArray(payload) ? payload : payload && typeof payload === "object" && Array.isArray(payload.data) ? payload.data : [];
+  const out = [];
+  for (const r of rows) {
+    if (!r || typeof r !== "object") continue;
+    const pseudo = parseAlgoSpecialTimestamp(String(r.Timestamp ?? ""));
+    if (pseudo == null) continue;
+    const o = Number(r.Open), h = Number(r.High), l = Number(r.Low), c = Number(r.Close);
+    if (![o, h, l, c].every(Number.isFinite)) continue;
+    if (o <= 0 || c <= 0) continue;
+    if (h < Math.max(o, c) || l > Math.min(o, c)) continue;
+    if (l <= 0) continue;
+    const t = pseudo - offsetSec;
+    if (!Number.isFinite(t) || t <= 0) continue;
+    const v = Number(r.TickVolume ?? r.Volume ?? 0);
+    out.push({ time: t, open: o, high: h, low: l, close: c, volume: Number.isFinite(v) && v > 0 ? v : 0 });
+    if (out.length >= maxBars) break;
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+function algoRequestWindows(days) {
+  const sorted = [...new Set(days)].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const windows = [];
+  let start = null;
+  let prev = null;
+  const dayDiff = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+  for (const d of sorted) {
+    if (start == null) {
+      start = d;
+      prev = d;
+      continue;
+    }
+    if (dayDiff(prev, d) > 1 || dayDiff(start, d) >= 366) {
+      windows.push({ from: start, to: prev });
+      start = d;
+    }
+    prev = d;
+  }
+  if (start != null && prev != null) windows.push({ from: start, to: prev });
+  return windows;
+}
+function isWeekendDay(dayIso) {
+  const dow = (/* @__PURE__ */ new Date(`${dayIso}T00:00:00Z`)).getUTCDay();
+  return dow === 0 || dow === 6;
+}
 
 // api/_src/lib/hist-sessions.ts
 function inMarketHours(tSec, assetClass) {
@@ -1274,7 +1425,7 @@ async function tdWalkM1(apiKey, tdSym, startSec, endSec, maxPages, spentToday) {
   bars.sort((a, b) => a.time - b.time);
   return { bars, pages, oldest: bars.length ? bars[0].time : null, exhausted };
 }
-async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, deadlineMs = 45e3) {
+async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, deadlineMs = 45e3, skip = null) {
   const dukaSym = DUKA_MAP[code] ?? DUKA_METALS[code];
   if (!dukaSym) throw new Error("NOT_ON_DUKA");
   const startedAt = Date.now();
@@ -1282,21 +1433,31 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
   let files = 0;
   let oldest = null;
   let timedOut = false;
+  const spanDays = Math.ceil((toSec - fromSec) / 86400) + 1;
+  const listCap = skip ? Math.min(Math.max(maxDays, spanDays), 400) : maxDays;
   const days = [];
-  for (let day = Math.floor(toSec / 86400) * 86400; day >= fromSec && days.length < maxDays; day -= 86400) days.push(new Date(day * 1e3));
+  for (let day = Math.floor(toSec / 86400) * 86400; day >= fromSec && days.length < listCap; day -= 86400) {
+    if (skip && skip.has(new Date(day * 1e3).toISOString().slice(0, 10))) continue;
+    days.push(new Date(day * 1e3));
+  }
+  const emptyDays = [];
   for (let i = 0; i < days.length && fileUsed + files < fileBudget; i += 5) {
     if (Date.now() - startedAt > deadlineMs) {
       timedOut = true;
       break;
     }
     const chunk = days.slice(i, i + 5);
-    const bufs = await Promise.all(chunk.map((d) => fetchDukaDay(dukaSym, d, 14e3)));
+    const bufs = await Promise.all(chunk.map((d) => fetchDukaDay(dukaSym, d, 7e3)));
     if (oldest == null && files === 0 && bufs.every((b) => b == null) && i >= 5) break;
     for (let k = 0; k < chunk.length; k++) {
       const buf = bufs[k];
-      if (!buf) continue;
+      if (!buf) {
+        emptyDays.push(chunk[k].toISOString().slice(0, 10));
+        continue;
+      }
       files++;
       const decoded = await decodeDukaDay(buf, code, chunk[k]);
+      if (!decoded.length) emptyDays.push(chunk[k].toISOString().slice(0, 10));
       for (const b of decoded) {
         if (b.t < fromSec || b.t > toSec) continue;
         bars.push({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
@@ -1305,7 +1466,72 @@ async function dukaWalkM1(code, fromSec, toSec, maxDays, fileBudget, fileUsed, d
     }
   }
   bars.sort((a, b) => a.time - b.time);
-  return { bars, files, oldest, timedOut };
+  return { bars, files, oldest, timedOut, emptyDays };
+}
+var ALGO_ENDPOINT = "https://www.algospecial.com/api/ohlc.php";
+async function fetchAlgoSpecialBars(symbol, tf, fromIso, toIso, offsetSec) {
+  const algoTf = ALGO_TF_MAP[tf];
+  if (!algoTf || !ALGO_SYMBOLS[symbol]) return [];
+  const u = `${ALGO_ENDPOINT}?symbol=${encodeURIComponent(ALGO_SYMBOLS[symbol])}&tf=${algoTf}&from=${fromIso}&to=${toIso}&format=json`;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 14e3);
+  try {
+    const res = await fetch(u, { signal: controller.signal, headers: { "User-Agent": "InspireTrade/1.0 (backfill)" } });
+    clearTimeout(abortTimer);
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    if (!json) return null;
+    return parseAlgoSpecialBars(json, offsetSec);
+  } catch {
+    clearTimeout(abortTimer);
+    return null;
+  }
+}
+async function algoSpecialGapFill(symbol, tf, emptyDays, referenceBars, force, deadlineAt, maxRequests = 2) {
+  const weekdays = emptyDays.filter((d) => !isWeekendDay(d));
+  if (!weekdays.length || !ALGO_SYMBOLS[symbol] || !ALGO_TF_MAP[tf]) {
+    return { written: 0, skipped: 0, rejected: 0, requests: 0, failed: 0, note: "" };
+  }
+  let offsetSec = null;
+  if (referenceBars.length) {
+    const lastRef = referenceBars[referenceBars.length - 1];
+    const refDay = new Date(lastRef.time * 1e3).toISOString().slice(0, 10);
+    const fromIso = new Date((/* @__PURE__ */ new Date(`${refDay}T00:00:00Z`)).getTime() - 2 * 864e5).toISOString().slice(0, 10);
+    const toIso = refDay;
+    const probePseudo = await fetchAlgoSpecialBars(symbol, "1m", fromIso, toIso, 0);
+    const detected = detectOffsetByOverlap(
+      (probePseudo ?? []).map((b) => b.time),
+      referenceBars.slice(-800).map((b) => b.time)
+    );
+    if (detected != null) offsetSec = detected;
+  }
+  if (offsetSec == null) offsetSec = usDstOffsetSec(Date.now() / 1e3);
+  const windows = algoRequestWindows(weekdays).slice(0, maxRequests);
+  let written = 0, skipped = 0, rejected = 0, requests = 0, failed = 0;
+  for (const w of windows) {
+    if (Date.now() > deadlineAt) break;
+    if (requests > 0) await new Promise((r) => setTimeout(r, 1100));
+    const bars = await fetchAlgoSpecialBars(symbol, tf, w.from, w.to, offsetSec);
+    requests++;
+    if (bars === null) {
+      failed++;
+      continue;
+    }
+    if (!bars.length) continue;
+    const sh = await writeShards(symbol, tf, bars, "algospecial", { force });
+    written += sh.written;
+    skipped += sh.skipped;
+    rejected += sh.rejected;
+    try {
+      const hourBars = aggregateBars(bars, 60);
+      const dayBars = aggregateBars(bars, 1440);
+      await writeShards(symbol, "1h", hourBars, "algospecial-fold", { force });
+      await writeShards(symbol, "1d", dayBars, "algospecial-fold", { force });
+    } catch {
+    }
+  }
+  const failNote = failed > 0 && written === 0 ? ` \xB7 algospecial UNREACHABLE (${failed}/${requests} requests failed)` : "";
+  return { written, skipped, rejected, requests, failed, note: written > 0 ? ` \xB7 algospecial gap-fill +${written} (${requests} req)` : failNote };
 }
 async function runBackfillStep(req) {
   const { symbol, tf } = req;
@@ -1326,17 +1552,46 @@ async function runBackfillStep(req) {
         const used = Number((await usageRef.once("value")).val() || 0);
         if (used >= 1200) return { ...base, ok: false, provider: "dukascopy", error: "daily-file-cap" };
         const top = state.oldest != null ? Math.min(state.oldest, now - 2 * 86400) : now - 2 * 86400;
-        const walk = await dukaWalkM1(symbol, covered, top, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3);
+        const metaDaysM = await rtdb().ref(`histMeta/${symbol}/${tf}`).once("value");
+        const storedDaysM = new Set(Object.keys(metaDaysM.val() || {}).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+        const recentTopM = now - 2 * 86400;
+        void top;
+        const cdnFailsPrev = Number(state.cdnFails || 0);
+        const cdnCooldownUntil = Number(state.cdnCooldownUntil || 0);
+        const cdnSkipped = Date.now() < cdnCooldownUntil;
+        let walk = { bars: [], files: 0, oldest: null, timedOut: false, emptyDays: [] };
+        if (cdnSkipped) {
+          const unstored = [];
+          for (let t = covered; t <= recentTopM; t += 86400) {
+            const iso = new Date(t * 1e3).toISOString().slice(0, 10);
+            if (!storedDaysM.has(iso)) unstored.push(iso);
+          }
+          walk.emptyDays = unstored;
+        } else {
+          walk = await dukaWalkM1(symbol, covered, recentTopM, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysM);
+        }
+        const cdnFails = !cdnSkipped && walk.files === 0 ? cdnFailsPrev + 1 : walk.files > 0 ? 0 : cdnFailsPrev;
+        const cdnCooldownUntilNew = cdnFails >= 2 ? Date.now() + 10 * 6e4 : cdnCooldownUntil;
         const sh2 = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
+        let algoNote = "";
+        let algoWritten = 0;
+        let algoFailed = 0;
+        try {
+          const gap = await algoSpecialGapFill(symbol, tf, walk.emptyDays ?? [], walk.bars, req.force, Date.now() + 5e3);
+          algoWritten = gap.written;
+          algoNote = gap.note;
+          algoFailed = gap.failed ?? 0;
+        } catch {
+        }
         let foldedNote = "";
         try {
-          if (walk.bars.length) {
+          if (walk.bars.length || algoWritten) {
             const hourBars = aggregateBars(walk.bars, 60);
             const dayBars = aggregateBars(walk.bars, 1440);
             const hs = await writeShards(symbol, "1h", hourBars, "dukascopy-bid-fold", { force: req.force });
             const ds = await writeShards(symbol, "1d", dayBars, "dukascopy-bid-fold", { force: req.force });
-            foldedNote = ` \xB7 folds 1h+${hs.written}/1d+${ds.written}`;
+            foldedNote = ` \xB7 folds 1h+${hs.written}/1d+${ds.written}${algoNote}`;
           }
         } catch {
         }
@@ -1353,13 +1608,23 @@ async function runBackfillStep(req) {
           written: (state.written ?? 0) + sh2.written,
           rejected: (state.rejected ?? 0) + sh2.rejected,
           updatedAt: Date.now(),
-          error: null
+          error: null,
+          // P79 — CDN health tracking (drives the 10-minute cooldown)
+          cdnFails,
+          cdnCooldownUntil: cdnCooldownUntilNew
         });
         if (sh2.written > 0 || done) {
-          return { ...base, provider: "dukascopy-bid", written: sh2.written, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files${walk.timedOut ? " \xB7 wall-clock budget reached \u2014 resume to continue" : ""}${foldedNote}` };
+          return { ...base, provider: algoWritten > 0 ? "dukascopy-bid+algospecial" : "dukascopy-bid", written: sh2.written + algoWritten, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${cdnSkipped ? "Dukascopy cooldown \u2014 AlgoSpecial-only step \xB7 " : ""}${walk.files} day files${walk.timedOut ? " \xB7 wall-clock budget reached \u2014 resume to continue" : ""}${foldedNote}` };
         }
         if (walk.files === 0) {
-          return { ...base, ok: false, provider: "dukascopy-bid", error: "CDN_UNREACHABLE", note: "Dukascopy returned 0 day files (429/503 rate-limit or network block) \u2014 depth resumes when the CDN answers; TwelveData fallback needs a stored key" };
+          return {
+            ...base,
+            ok: false,
+            provider: algoWritten > 0 ? "algospecial" : "dukascopy-bid",
+            written: algoWritten,
+            error: "CDN_UNREACHABLE",
+            note: `Dukascopy returned 0 day files (429/503 rate-limit or network block)${cdnFails >= 2 ? " \u2014 CDN walk paused for 10 minutes (AlgoSpecial repair continues)" : ""}; ${algoFailed > 0 && algoWritten === 0 ? `AlgoSpecial is ALSO unreachable (${algoFailed} failed requests) \u2014 historical repair is fully blocked until a free provider answers` : algoWritten > 0 ? `AlgoSpecial repaired +${algoWritten} candles this step` : "AlgoSpecial answered no data for the gap windows"}`
+          };
         }
         return { ...base, provider: "dukascopy-bid", written: 0, skipped: sh2.skipped, rejected: sh2.rejected, oldest: newOldest, cursor: newOldest, done, timedOut: walk.timedOut, note: `${walk.files} day files fetched, ${sh2.skipped} already stored \u2014 no new days in this window (resume walks deeper)${foldedNote}` };
       }
@@ -1392,7 +1657,11 @@ async function runBackfillStep(req) {
         const used = Number((await usageRef.once("value")).val() || 0);
         if (used >= 1200) return { ...base, ok: false, provider: "dukascopy", error: "daily-file-cap" };
         const top = state.oldest != null ? Math.min(state.oldest, now - 2 * 86400) : now - 2 * 86400;
-        const walk = await dukaWalkM1(symbol, covered, top, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3);
+        const metaDaysF = await rtdb().ref(`histMeta/${symbol}/${tf}`).once("value");
+        const storedDaysF = new Set(Object.keys(metaDaysF.val() || {}).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+        const recentTopF = now - 2 * 86400;
+        void top;
+        const walk = await dukaWalkM1(symbol, covered, recentTopF, req.maxDays ?? 240, 900, used, req.deadlineMs ?? 18e3, storedDaysF);
         const sh2 = await writeShards(symbol, tf, walk.bars, "dukascopy-bid", { force: req.force });
         await usageRef.set(used + walk.files);
         let foldedNote = "";
@@ -1650,7 +1919,19 @@ async function readRange(symbol, tf, fromSec, toSec) {
       if (agg.src === "1m" && toSec - fromSec > MAX_1M_FOLD_WINDOW_SEC) continue;
       const src = await readShards(symbol, agg.src, fromSec, toSec);
       if (!src.bars.length) continue;
-      const folded = aggregateBars(src.bars, agg.factorMin);
+      const nowSec2 = Math.floor(Date.now() / 1e3);
+      const minCount = agg.factorMin >= 43200 ? 25 : agg.factorMin >= 10080 ? 4 : 0;
+      const counts = /* @__PURE__ */ new Map();
+      for (const b of src.bars) {
+        const key = agg.factorMin >= 10080 ? bucketStart(b.time, agg.factorMin) : Math.floor(b.time / (agg.factorMin * 60)) * (agg.factorMin * 60);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      const folded = aggregateBars(src.bars, agg.factorMin).filter((b) => {
+        const n = counts.get(b.time) || 0;
+        if (n >= minCount) return true;
+        return b.time + agg.factorMin * 60 > nowSec2;
+      });
+      if (!folded.length) continue;
       const out = repairOutlierExtremes(folded).bars;
       const providers = {};
       for (const [p, n] of Object.entries(src.providers)) providers[`${p}\u2192${tf}-fold`] = n;
@@ -1902,7 +2183,8 @@ async function fetchSpot(code) {
     spotCache.set(code, { at: Date.now(), price });
     return price;
   } catch {
-    return cached?.price ?? null;
+    if (cached && Date.now() - cached.at <= SPOT_MAX_AGE_MS) return cached.price;
+    return null;
   }
 }
 var FXLIVE_MAX_AGE_SEC = 3 * 86400;
@@ -1928,13 +2210,22 @@ async function fxLiveMinutes(code) {
   fxLiveCache.set(code, { at: nowMs, minutes });
   return minutes;
 }
-async function recordFxLiveBids(bids) {
-  const t = Math.floor(Date.now() / 1e3 / 60) * 60;
+async function recordFxLiveBids(bids, providerTsMs) {
   const touched = [];
+  let latestBucket = Math.floor(Date.now() / 1e3 / 60) * 60;
   try {
     for (const [code, bidRaw] of Object.entries(bids)) {
       const bid = Number(bidRaw);
       if (!DUKA_MAP[code] || !(bid > 0)) continue;
+      const nowSec = Math.floor(Date.now() / 1e3);
+      const nowBucket = Math.floor(nowSec / 60) * 60;
+      let t = nowBucket;
+      if (providerTsMs && Number.isFinite(providerTsMs) && providerTsMs > 0) {
+        const providerAtSec = Math.floor(providerTsMs / 1e3);
+        const skewed = Math.abs(nowSec - providerAtSec) <= MAX_STAMP_SKEW_SEC;
+        if (skewed) t = Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60;
+      }
+      if (t < nowBucket - 60) continue;
       if (!marketHours(code).open) continue;
       await rtdb().ref(`fxLive/${code}/${t}`).transaction((cur) => {
         const o = Number(cur?.o), h = Number(cur?.h), l = Number(cur?.l), s = Number(cur?.s || 1);
@@ -1944,6 +2235,7 @@ async function recordFxLiveBids(bids) {
         return { o: bid, c: bid, h: bid, l: bid, s: 1 };
       });
       touched.push(code);
+      latestBucket = t;
       try {
         const minutes = await fxLiveMinutes(code);
         const ex = minutes.get(t);
@@ -1953,7 +2245,7 @@ async function recordFxLiveBids(bids) {
       }
     }
     if (touched.length && Math.random() < 0.05) {
-      const cutoff = String(t - FXLIVE_MAX_AGE_SEC);
+      const cutoff = String(latestBucket - FXLIVE_MAX_AGE_SEC);
       for (const code of touched) {
         void rtdb().ref(`fxLive/${code}`).orderByKey().endAt(cutoff).limitToFirst(2e3).remove().catch(() => {
         });
@@ -2036,6 +2328,7 @@ var quotes_default = handle(async (req, res) => {
     const minT = tfSec > 60 ? 0 : now - 65 * 86400;
     let rawCandles = Object.entries(obj).map(([t, c]) => ({ t: Number(t), o: Number(c?.o), h: Number(c?.h), l: Number(c?.l), c: Number(c?.c), s: Number(c?.s || 0), time: Number(t) })).filter((c) => Number.isFinite(c.t) && Number.isFinite(c.o) && c.t >= minT && c.t <= now).sort((a, b) => a.t - b.t);
     rawCandles = filterClosedCandles(code === "XAU" ? "XAUUSD" : "XAGUSD", rawCandles);
+    rawCandles = filterWickOutliers(rawCandles.map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, s: c.s }))).map((c) => ({ ...c, time: c.t }));
     const checked = validateBars(rawCandles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.s })));
     if (tfSec > 60) {
       const agg = aggregateBars(checked.bars, tfSec / 60);
@@ -2170,31 +2463,23 @@ var quotes_default = handle(async (req, res) => {
         if (![c.o, c.h, c.l, c.c].every((v) => Number.isFinite(v) && v > 0)) return false;
         if (c.h < Math.max(c.o, c.c) || c.l > Math.min(c.o, c.c) || c.h < c.l) return false;
         if (c.o < loBand || c.o > hiBand || c.c < loBand || c.c > hiBand) return false;
+        if (c.h > hiBand || c.l < loBand) return false;
         if (!Number.isFinite(c.s) || c.s < 1 || c.s > 60) return false;
         return true;
       });
       if (!incoming.length) continue;
-      const ref = rtdb().ref(`spotTicks/${code}`);
-      const snap = await ref.once("value");
-      const existing = snap.val() || {};
-      const update = {};
-      for (const inc of incoming) {
-        const ex = existing[String(inc.t)];
-        if (!ex) {
-          update[String(inc.t)] = { o: inc.o, h: inc.h, l: inc.l, c: inc.c, s: inc.s };
-          accepted += 1;
-          continue;
-        }
-        update[String(inc.t)] = Number(ex.s || 0) === 0 && inc.s < 3 ? { o: Number(ex.o) || inc.o, c: Number(ex.c) || inc.c, h: Math.max(inc.h, Number(ex.h) || inc.h), l: Math.min(inc.l, Number(ex.l) || inc.l), s: Math.max(inc.s, Number(ex.s || 0)) } : {
-          o: Number(ex.o) || inc.o,
-          c: inc.c,
-          h: Math.max(inc.h, Number(ex.h) || inc.h),
-          l: Math.min(inc.l, Number(ex.l) || inc.l),
-          s: Math.max(inc.s, Number(ex.s || 0))
-        };
-        accepted += 1;
+      const fresh = incoming.filter((c) => c.t >= minuteNow);
+      if (!fresh.length) continue;
+      for (const inc of fresh) {
+        const tx = await rtdb().ref(`spotTicks/${code}/${inc.t}`).transaction((cur) => {
+          const exO = Number(cur?.o), exH = Number(cur?.h), exL = Number(cur?.l), exC = Number(cur?.c), exS = Number(cur?.s || 0);
+          if (cur && [exO, exH, exL, exC].every(Number.isFinite) && exO > 0) {
+            return exS === 0 && inc.s < 3 ? { o: exO, c: exC, h: Math.max(inc.h, exH), l: Math.min(inc.l, exL), s: Math.max(inc.s, exS) } : { o: exO, c: inc.c, h: Math.max(inc.h, exH), l: Math.min(inc.l, exL), s: Math.max(inc.s, exS) };
+          }
+          return { o: inc.o, h: inc.h, l: inc.l, c: inc.c, s: inc.s };
+        });
+        if (tx.committed) accepted += 1;
       }
-      if (Object.keys(update).length) await ref.update(update);
     }
     return res.json({ ok: true, accepted });
   }
@@ -2385,17 +2670,62 @@ var quotes_default = handle(async (req, res) => {
     const gateRef = rtdb().ref(`config/metalsBackfillAt/${symbol}/${tf}`);
     const lastAt = Number((await gateRef.once("value")).val() || 0);
     const nowMs = Date.now();
-    if (nowMs - lastAt < 3e4) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e4 - (nowMs - lastAt)) / 1e3) });
+    if (nowMs - lastAt < 3e3) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e3 - (nowMs - lastAt)) / 1e3) });
     await gateRef.set(nowMs);
     const step = await runBackfillStep({
       symbol,
       tf,
       months: raw?.months != null ? Number(raw.months) : 240,
       // full genuine Dukascopy depth
-      maxDays: raw?.maxDays != null ? Number(raw.maxDays) : 240
-      // Phase 28: deeper per step
+      // P78b — SMALL BATCH: every request is bounded (~8 day files, 7 s wall
+      // clock) so a step always finishes INSIDE the client's 15 s fetch
+      // timeout and the serverless limit. The cursor persists after each
+      // step — the admin UI loops calls and the walk simply resumes.
+      maxDays: Math.min(Number(raw?.maxDays) || 240, 8),
+      deadlineMs: Math.min(Number(raw?.deadlineMs) || 7e3, 7e3)
     });
     return res.json(step);
+  }
+  if (action === "feed-probe" && req.method === "POST") {
+    const adminUser = await requireAdmin(req);
+    if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
+    const probe = async (url2) => {
+      const t0 = Date.now();
+      try {
+        const r = await fetch(url2, { signal: AbortSignal.timeout(9e3), headers: { "User-Agent": "InspireTrade/1.0 (feed-probe)" } });
+        const ms = Date.now() - t0;
+        if (!r.ok) return { ok: false, status: r.status, ms };
+        return { ok: true, ms, json: await r.json() };
+      } catch (err) {
+        return { ok: false, error: String(err?.message || err).slice(0, 120), ms: Date.now() - t0 };
+      }
+    };
+    const [gold, biq, algo] = await Promise.all([
+      probe("https://api.gold-api.com/price/XAU"),
+      probe("https://biquote.io/api/XAUUSD"),
+      probe("https://www.algospecial.com/api/ohlc.php?symbol=XAUUSD&tf=D1&from=2026-11-20&to=2026-11-29&format=json")
+    ]);
+    const goldPrice = gold.ok ? Math.round(Number(gold.json?.price) * 100) / 100 : null;
+    const goldAt = gold.ok ? Date.parse(gold.json?.updatedAt || "") || null : null;
+    const biqMid = biq.ok ? Math.round(Number(biq.json?.mid) * 100) / 100 : null;
+    const biqAt = biq.ok ? Date.parse(biq.json?.timestamp || "") || null : null;
+    const algoRows = algo.ok && Array.isArray(algo.json?.data) ? algo.json.data : [];
+    const algoLast = algoRows.length ? algoRows[algoRows.length - 1] : null;
+    const out = {
+      ok: true,
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      marketOpen: marketHours("XAUUSD").open,
+      "gold-api": gold.ok ? { priceUsd: goldPrice, updatedAt: gold.json?.updatedAt ?? null, ageSec: goldAt ? Math.round((Date.now() - goldAt) / 1e3) : null, ms: gold.ms } : { ...gold },
+      biquote: biq.ok ? { bid: biq.json?.bid ?? null, ask: biq.json?.ask ?? null, mid: biqMid, timestamp: biq.json?.timestamp ?? null, ageSec: biqAt ? Math.round((Date.now() - biqAt) / 1e3) : null, marketState: biq.json?.marketState ?? null, stale: biq.json?.stale ?? null, ms: biq.ms } : { ...biq },
+      "algospecial-D1": algo.ok ? { lastBar: algoLast ? { timestamp: algoLast.Timestamp, close: Number(algoLast.Close) } : null, rows: algoRows.length, ms: algo.ms } : { ...algo }
+    };
+    if (goldPrice != null && biqMid != null) {
+      out.deltas = {
+        "biquote-minus-goldapi-usd": Math.round((biqMid - goldPrice) * 100) / 100,
+        "biquote-minus-goldapi-pct": Math.round((biqMid - goldPrice) / goldPrice * 1e5) / 1e3
+      };
+    }
+    return res.json(out);
   }
   if (action === "backfill-deep" && req.method === "POST") {
     const user = await requireUser(req);
@@ -2409,9 +2739,9 @@ var quotes_default = handle(async (req, res) => {
     const gateRef = rtdb().ref(`config/deepBackfillAt/${symbol}/${tf}`);
     const lastAt = Number((await gateRef.once("value")).val() || 0);
     const nowMs = Date.now();
-    if (nowMs - lastAt < 3e4) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e4 - (nowMs - lastAt)) / 1e3) });
+    if (nowMs - lastAt < 3e3) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e3 - (nowMs - lastAt)) / 1e3) });
     await gateRef.set(nowMs);
-    const step = tf === "1m" ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: raw?.maxDays != null ? Number(raw.maxDays) : 240 }) : await foldBackfillStep({ symbol, tf, force: !!raw?.force });
+    const step = tf === "1m" ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: Math.min(Number(raw?.maxDays) || 240, 8), deadlineMs: Math.min(Number(raw?.deadlineMs) || 7e3, 7e3) }) : await foldBackfillStep({ symbol, tf, force: !!raw?.force });
     return res.json(step);
   }
   if (action === "hist-backfill" && req.method === "POST") {
@@ -2447,6 +2777,91 @@ var quotes_default = handle(async (req, res) => {
     if (!sym) return res.json({ ok: false, error: "symbol required" });
     const rows = await coverageReport(sym, tfs);
     return res.json({ ok: true, symbol: sym, rows });
+  }
+  if (action === "feed-diag") {
+    const adminUser = await requireAdmin(req);
+    if (!adminUser) return res.status(403).json({ ok: false, error: "admin-only" });
+    const sym = (symbols || bareCode).toUpperCase().replace(/=X$/i, "") || "XAUUSD";
+    const code = sym === "XAGUSD" ? "XAG" : "XAU";
+    const now = Math.floor(Date.now() / 1e3);
+    const [diagSnap, tailSnap, offsetSnap, coverage] = await Promise.all([
+      rtdb().ref(`diag/spotRecorder/${code}`).get(),
+      rtdb().ref(`spotTicks/${code}`).orderByKey().limitToLast(1440).get(),
+      rtdb().ref(`diag/spotOffset/${sym}`).get(),
+      coverageReport(sym, ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]).catch(() => [])
+    ]);
+    const diag = diagSnap.val() || {};
+    const tail = tailSnap.val() || {};
+    const keys = Object.keys(tail).map(Number).sort((a, b) => a - b);
+    const newestKey = keys.length ? keys[keys.length - 1] : null;
+    const raw = newestKey != null ? tail[String(newestKey)] : null;
+    const newest = raw ? { t: newestKey, o: Number(raw.o), h: Number(raw.h), l: Number(raw.l), c: Number(raw.c), s: Number(raw.s || 0) } : null;
+    const delaySec = newest ? Math.max(0, now - newest.t - 60) : null;
+    const windowFrom = keys.length ? keys[0] : now;
+    const closed = closedIntervals(sym, windowFrom, now);
+    let missing = 0;
+    if (keys.length) {
+      const seen = new Set(keys);
+      for (let t = windowFrom; t <= now; t += 60) {
+        if (seen.has(t)) continue;
+        let lo = 0, hi = closed.length - 1, isClosed = false;
+        while (lo <= hi) {
+          const mid = lo + hi >> 1;
+          const iv = closed[mid];
+          if (t < iv.from) hi = mid - 1;
+          else if (t >= iv.to) lo = mid + 1;
+          else {
+            isClosed = true;
+            break;
+          }
+        }
+        if (!isClosed) missing += 1;
+      }
+    }
+    let convention = null;
+    try {
+      const [gaRes, bqRes] = await Promise.all([
+        fetch("https://api.gold-api.com/price/XAU", { signal: AbortSignal.timeout(6e3) }),
+        fetch("https://biquote.io/api/XAUUSD", { headers: { "User-Agent": UA3 }, signal: AbortSignal.timeout(6e3) })
+      ]);
+      const gaJ = gaRes.ok ? await gaRes.json() : null;
+      const bqJ = bqRes.ok ? await bqRes.json() : null;
+      const spot = Number(gaJ?.price);
+      const bqMid = Number(bqJ?.mid);
+      if (Number.isFinite(spot) && Number.isFinite(bqMid) && spot > 0) {
+        const devPct = (bqMid - spot) / spot * 100;
+        convention = {
+          goldApiSpot: spot,
+          goldApiStamp: typeof gaJ?.updatedAt === "string" ? gaJ.updatedAt : null,
+          biquoteMid: bqMid,
+          biquoteStamp: typeof bqJ?.timestamp === "string" ? bqJ.timestamp : null,
+          deltaPct: Math.round(devPct * 1e3) / 1e3,
+          biquoteUsable: Math.abs(devPct) <= 0.5,
+          // the client gate threshold
+          note: Math.abs(devPct) > 0.5 ? "biquote sits outside the 0.5% level gate \u2014 its ticks are rejected and gold-api stays the sole chart convention" : "biquote within the level gate (fallback eligible)"
+        };
+      }
+    } catch {
+    }
+    return res.json({
+      ok: true,
+      symbol: sym,
+      provider: "gold-api (spot)",
+      convention,
+      recorder: {
+        lastSampleAt: Number(diag.lastSampleAt) || null,
+        sampleAgeSec: diag.lastSampleAt ? Math.max(0, Math.round((Date.now() - Number(diag.lastSampleAt)) / 1e3)) : null,
+        fails: Number(diag.fails) || 0,
+        lastError: diag.lastError ?? null,
+        lastGlitchAt: diag.lastGlitchAt ?? null
+      },
+      newestCandle: newest,
+      freshness: { delaySec, health: healthFromDelay(delaySec, Number(diag.fails) || 0) },
+      gaps: { coveredMinutes: keys.length, missingOpenSessionMinutes: missing, windowFromSec: keys.length ? keys[0] : null },
+      bidSpotOffset: offsetSnap.val() ?? null,
+      coverage,
+      generatedAt: Date.now()
+    });
   }
   if (action === "purge-weekend" && req.method === "POST") {
     const adminUser = await requireAdmin(req);
@@ -2654,7 +3069,7 @@ var quotes_default = handle(async (req, res) => {
     if (!list.length) return res.status(200).json({ ok: true, quotes: [] });
     const payload = await cachedPayload(batchCache, list.slice().sort().join(","), BATCH_FRESH_MS, BATCH_STALE_MS, async () => {
       const tfx = await truefxQuotes();
-      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])));
+      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || void 0);
       const quotes = await Promise.all(
         list.map(async (sym) => {
           const t = tfx[sym.replace(/=X$/, "")];
@@ -2784,10 +3199,10 @@ var quotes_default = handle(async (req, res) => {
     let live = false;
     if (DUKA_MAP[bareCode] && !periodMode) {
       const t = (await truefxQuotes())[bareCode];
-      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid });
+      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
       if (t && marketHours(bareCode).open && mergeSpotBars(bars, t.bid, interval)) live = true;
     }
-    if (DUKA_MAP[bareCode] && interval === "1m" && bars.length > 20) {
+    if (DUKA_MAP[bareCode] && bars.length > 20) {
       const flat = bars.filter((b) => b.open === b.high && b.high === b.low && b.low === b.close).length;
       if (flat / bars.length >= (interval === "1m" ? 0.25 : 0.9)) {
         throw new Error(`FLAT_FX_OHLC: ${Math.round(100 * flat / bars.length)}% of ${symbols} 1m bars are O=H=L=C \u2014 close-only series, not candles`);
@@ -2836,12 +3251,15 @@ var quotes_default = handle(async (req, res) => {
     const spotCode2 = SPOT_API_MAP[symbols];
     if (spotCode2 && !periodMode && last && marketHours(symbols).open) {
       const spot = await fetchSpot(spotCode2);
-      if (spot != null && mergeSpotBars(capped, spot, si === "d" ? "1d" : interval === "5m" ? "5m" : interval)) live = true;
+      if (spot != null && si !== "d" && mergeSpotBars(capped, spot, interval === "5m" ? "5m" : interval)) live = true;
     }
     return {
       source: live ? "spot+stooq" : "stooq",
       delayed: !live,
-      delaySec: live ? 0 : void 0,
+      // P88 — measured staleness (newest bar age): `undefined` read as 0 in
+      // the chain's freshness test and let a day-old tail win over a
+      // 45-min-delayed but HONEST Yahoo payload
+      delaySec: live ? 0 : last ? Math.max(0, Math.floor(Date.now() / 1e3) - Number(last.time)) : void 0,
       identity: "spot",
       symbol: symbols,
       currency: null,
@@ -2940,7 +3358,7 @@ var quotes_default = handle(async (req, res) => {
     let live = false;
     if (!periodMode) {
       const t = (await truefxQuotes())[bareCode];
-      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid });
+      if (t && marketHours(bareCode).open) void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
       if (t && marketHours(bareCode).open && mergeSpotBars(bars, t.bid, interval)) live = true;
     }
     const last = bars[bars.length - 1];
@@ -3094,13 +3512,13 @@ var quotes_default = handle(async (req, res) => {
         const t = (await truefxQuotes())[bareCode];
         const bidConsistent = typeof final.source === "string" && final.source.startsWith("fx-store");
         if (t?.bid > 0 && bidConsistent && marketLive) {
-          void recordFxLiveBids({ [bareCode]: t.bid });
+          void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
           const bars2 = final.bars.slice();
           if (mergeSpotBars(bars2, t.bid, interval)) {
             final = { ...final, bars: bars2, at: Date.now(), liveTail: "truefx" };
           }
         } else if (t?.bid > 0 && marketLive) {
-          void recordFxLiveBids({ [bareCode]: t.bid });
+          void recordFxLiveBids({ [bareCode]: t.bid }, t.ts || void 0);
         }
       } catch {
       }

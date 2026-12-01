@@ -186,6 +186,51 @@
     "avatarVideo": {
      ".validate": "newData.isString() && newData.val().length <= 300"
     },
+    "media": {
+     ".validate": "newData.hasChildren()",
+     "$id": {
+      ".validate": "newData.hasChildren(['kind', 'src', 'at'])",
+      "kind": {
+       ".validate": "newData.isString() && newData.val().length <= 10"
+      },
+      "src": {
+       ".validate": "newData.isString() && newData.val().length <= 210000"
+      },
+      "trimStart": {
+       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+      },
+      "trimEnd": {
+       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+      },
+      "duration": {
+       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7200"
+      },
+      "at": {
+       ".validate": "newData.isNumber()"
+      },
+      "$other": {
+       ".validate": false
+      }
+     }
+    },
+    "traderLevel": {
+     ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"
+    },
+    "traderXp": {
+     ".validate": "newData.isNumber() && newData.val() >= 0"
+    },
+    "avatarVideoTrim": {
+     ".validate": "newData.hasChildren(['trimStart', 'trimEnd'])",
+     "trimStart": {
+      ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+     },
+     "trimEnd": {
+      ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+     },
+     "$other": {
+      ".validate": false
+     }
+    },
     "social": {
      ".validate": "newData.hasChildren()",
      "instagram": {
@@ -285,6 +330,18 @@
    }
   },
   "withdrawals": {
+   "$uid": {
+    ".read": "$uid === auth.uid",
+    ".write": false
+   }
+  },
+  "orders": {
+   "$uid": {
+    ".read": "$uid === auth.uid",
+    ".write": false
+   }
+  },
+  "payments": {
    "$uid": {
     ".read": "$uid === auth.uid",
     ".write": false

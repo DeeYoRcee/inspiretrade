@@ -7,6 +7,10 @@
       "destination": "/api/alerts-cron"
     },
     {
+      "source": "/api/leaderboard",
+      "destination": "/api/trading?action=levels"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     },

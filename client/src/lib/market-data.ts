@@ -230,7 +230,7 @@ class BinanceProvider {
     let changed = false;
     for (const b of recentRaw) {
       const prev = bars.find((x) => x.time === b.time);
-      if (!prev || prev.close !== b.close || prev.high !== b.high || prev.low !== b.low || prev.volume !== b.volume) changed = true;
+      if (!prev || prev.open !== b.open || prev.close !== b.close || prev.high !== b.high || prev.low !== b.low || prev.volume !== b.volume) changed = true;
       bars = upsert(bars, b, 20000);
     }
     if (!changed) return;
@@ -610,12 +610,13 @@ class QuotesProvider {
       // 13:30–15:59 data into the "12:00" H2 candle and split sessions
       // mid-hour. Align the bucket grid to the FIRST bar of the base series
       // (UTC-aligned feeds yield offset 0 → identical behavior as before).
-      const baseSec = TF_SECONDS[agg as Timeframe];
       const targetSec = TF_SECONDS[tf];
-      const anchorSec = inst.assetClass === "index" && baseSec && targetSec > baseSec && bars.length
-        ? bars[0].time % targetSec
-        : undefined;
-      bars = aggregateBars(bars, targetSec / 60, anchorSec);
+      // P88 — the old session-anchored grid (anchor = first bar of the
+      // CURRENT window) re-labelled every historical H2/H4 candle each time
+      // the window rolled or DST shifted the open. Pure UTC epoch floors are
+      // deterministic: the same history always aggregates to the same buckets.
+      void inst;
+      bars = aggregateBars(bars, targetSec / 60);
     }
     bars = dedupSort(bars);
     const merged = this.mergeExtended(key, bars); // Phase 24 D3: scroll-back survives the 2s poll
@@ -717,12 +718,19 @@ class QuotesProvider {
           return;
         }
         if (tf !== "1d") {
-          // bridging fill-forward is capped at 5 buckets for recorded data:
-          // beyond that the missing minutes stay an honest gap on the axis.
+          // bridging fill-forward cap for recorded data: beyond it the missing
+          // minutes stay an honest gap on the axis. P76 — raised 5 → 30: the
+          // 5-bucket cap made EVERY tick a rejection after a throttled
+          // background tab or device sleep, so recovery waited on the 30s
+          // resync and the tail sat minutes behind (the documented
+          // "~3-minute delay" recurrence). 30 buckets ≈ 30 minutes of
+          // catch-up while keeping multi-minute holes honest gaps.
           // PHASE 67 §6: the live bucket aligns to the PROVIDER stamp (gold-api
           // updatedAt) — a user clock minutes off can no longer misalign the
           // tail grid; no stamp → the local clock (unchanged behavior).
-          const merged = mergeSpotTail(bars, price, sec, 5, providerAt ? providerAt / 1000 : undefined);
+          // P88 — maxFill 0: NO bridging filler candles (the invented flat
+          // bars vanished again at the next store resync — fabrication).
+          const merged = mergeSpotTail(bars, price, sec, 0, providerAt ? providerAt / 1000 : undefined);
           if (merged) {
             this.history.set(key, merged);
             statsState.delaySec = getSpotState().providerDelaySec;
@@ -839,9 +847,11 @@ class QuotesProvider {
         const fromQ = full ? "" : `&from=${Math.max(0, (cached && cached.length ? cached[cached.length - 1].t : now) - 180)}`;
         const res = await authedFetch<any>(`/api/quotes?action=spot-history&code=${code}${fromQ}`);
         if (res?.ok && Array.isArray(res.candles)) {
-          const incoming = (res.candles as SpotCandle[])
+          // P90 — poisoned-wick rows are dropped on READ (honest gap), never
+          // redrawn: the tall-thin-bar class dies at the assembly layer
+          const incoming = filterWickOutliers((res.candles as SpotCandle[])
             .filter((c: any) => c && Number.isFinite(c.t))
-            .filter((c: SpotCandle) => validSpotCandle(c, now, 30 * 86400));
+            .filter((c: SpotCandle) => validSpotCandle(c, now, 30 * 86400)));
           const providerBars = incoming.filter((c: SpotCandle) => c.s === 0).length;
           if (providerBars > 0) this.spotProviderBars.set(code, providerBars);
           if (full || !cached) {
@@ -1013,14 +1023,10 @@ class QuotesProvider {
       const deepFrom = deepBars.length ? deepBars[0].time : (m1.length ? m1[0].time : now);
       const deepThresh = sec >= 3600 ? now - 85 * 86400 : now - 40 * 86400;
       if (deepFrom > deepThresh) maybeFireDeepHeal(symbol, sec >= 3600 ? tf : "1m");
-      const foldPair = (a: Bar, b: Bar, t: number): Bar => ({
-        time: t,
-        open: a.open,
-        close: b.close,
-        high: Math.max(a.high, b.high),
-        low: Math.min(a.low, b.low),
-        volume: (a.volume ?? 0) + (b.volume ?? 0),
-      });
+      // P88 — cross-source hybrid candles removed: folding stooq daily into
+      // a store daily (open from A, close from B, volumes summed) minted a
+      // candle NO provider ever printed. Later layers overwrite (deepest
+      // source first → recorded wins), same policy as the intraday class.
       const recAgg = aggregateBars(m1, sec / 60) as Bar[];
       let final: Bar[];
       if (sec < 3600) {
@@ -1039,13 +1045,13 @@ class QuotesProvider {
         for (const b of [...stooqDaily, ...serverAgg, ...recAgg]) {
           const t = bucketStart(b.time, 86400);
           const ex = dailyByTime.get(t);
-          dailyByTime.set(t, ex ? foldPair(ex, b, t) : { ...b, time: t });
+          void ex; dailyByTime.set(t, { ...b, time: t }); // P88 later-wins
         }
         const dailyMerged = repairOutlierExtremes([...dailyByTime.values()].sort((a, b) => a.time - b.time)).bars;
         for (const b of dailyMerged) {
           const t = bucketStart(b.time, sec);
           const ex = target.get(t);
-          target.set(t, ex ? foldPair(ex, b, t) : { ...b, time: t });
+          void ex; target.set(t, { ...b, time: t }); // P88 later-wins
         }
         final = [...target.values()].sort((a, b) => a.time - b.time);
       } else if (sec >= 86400) {
@@ -1057,7 +1063,7 @@ class QuotesProvider {
         for (const b of [...stooqDaily, ...deepBars, ...serverAgg, ...recAgg]) {
           const t = bucketStart(b.time, 86400);
           const ex = dailyByTime.get(t);
-          dailyByTime.set(t, ex ? foldPair(ex, b, t) : { ...b, time: t });
+          void ex; dailyByTime.set(t, { ...b, time: t }); // P88 later-wins
         }
         final = repairOutlierExtremes([...dailyByTime.values()].sort((a, b) => a.time - b.time)).bars;
       } else {
@@ -1097,7 +1103,8 @@ class QuotesProvider {
 // ---------------------------------------------------------------------------
 // Live spot tail — see client/src/lib/spot-tail.ts (pure, unit-tested module).
 // ---------------------------------------------------------------------------
-import { mergeSpotTail, recordSpotTick, mergeSpotSeries, validSpotCandle, providerMinuteBucket, healthFromDelay, type SpotCandle } from "@/lib/spot-tail";
+import { mergeSpotTail, recordSpotTick, mergeSpotSeries, validSpotCandle, filterWickOutliers, providerMinuteBucket, healthFromDelay, type SpotCandle } from "@/lib/spot-tail";
+import { offConvention } from "@shared/spot-recorder-core";
 import { marketHours, filterClosedCandles, closedIntervals } from "@shared/market-hours";
 export { mergeSpotTail };
 
@@ -1169,16 +1176,100 @@ const spotTicker = new Map<string, {
   lastPrice: number;
   lastChangeAt: number;
   intervals: number[];
+  tailFilled: boolean;
+  lastSource?: "biquote" | "gold-api";
+  /** P90 — freshest gold-api observation: the anchor the biquote fallback
+   *  is sanity-gated against (level-convention guard) */
+  lastGaSpot?: { price: number; at: number } | null;
+  /** P90 — off-convention fallback ticks rejected by the gate */
+  sanityRejects?: number;
 }>();
+
+/**
+ * P78b — source-switch logging (owner spec: interruptions, source switching
+ * and price differences must be logged). Capped ring buffer + console —
+ * also exposed as window.__spotFeedDiag for a quick production check.
+ */
+const spotFeedDiag: { switches: { at: string; from: string; to: string; priceDelta: number }[]; lastSource: string; lastPollAt: string } = {
+  switches: [], lastSource: "none", lastPollAt: "none",
+};
+function logSourceSwitch(code: string, from: "biquote" | "gold-api" | undefined, to: "biquote" | "gold-api", priceDelta: number): void {
+  spotFeedDiag.lastSource = `${code}:${to}`;
+  spotFeedDiag.lastPollAt = new Date().toISOString();
+  if (from && from !== to) {
+    const rec = { at: new Date().toISOString(), from: `${code}:${from}`, to: `${code}:${to}`, priceDelta: Math.round(priceDelta * 100) / 100 };
+    spotFeedDiag.switches.push(rec);
+    if (spotFeedDiag.switches.length > 20) spotFeedDiag.switches.shift();
+    console.info(`[spot-feed] source switch ${rec.from} → ${rec.to} (Δ $${rec.priceDelta})`);
+  }
+}
+if (typeof window !== "undefined") {
+  (window as unknown as { __spotFeedDiag?: unknown }).__spotFeedDiag = spotFeedDiag;
+}
+
+/**
+ * P78b — THE "chart N minutes behind TradingView" ROOT-CAUSE FIX.
+ *
+ * While no chart was open, candles were only recorded by the server cron
+ * hops (minutes apart), and the client recorder only folds the CURRENT
+ * minute — so on open/reconnect the tail ended 2-4+ minutes in the past and
+ * looked "behind" the live market. biquote.io serves REAL observed ticks
+ * (`GET /api/{symbol}/history?count=` — newest → oldest, up to 1000), so on
+ * every fresh subscribe the tail is back-filled from those ticks through
+ * the SAME recorder semantics (recordSpot: provider minute bucket, session
+ * gate, out-of-order/idempotence protection — a finished minute is never
+ * rewritten, a closed market records nothing). The 1s poller then keeps the
+ * tail live, so the chart starts continuous up to NOW.
+ */
+async function fillTailFromBiquoteHistory(code: string): Promise<void> {
+  const symbol = code === "XAG" ? "XAGUSD" : code === "XAU" ? "XAUUSD" : code;
+  const tick = code === "XAG" ? 0.001 : 0.01;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(`https://biquote.io/api/${encodeURIComponent(symbol)}/history?count=1000`, { signal: controller.signal });
+    clearTimeout(abortTimer);
+    if (!res.ok) return;
+    const rows: any[] = await res.json();
+    if (!Array.isArray(rows) || !rows.length) return;
+    // P90 — LEVEL GATE: biquote history folds only when its newest tick sits
+    // within 0.5% of the live gold-api spot. An off-level biquote episode
+    // back-filling 1000 minutes at a $25-wrong level poisoned whole chart
+    // segments (the owner's flat bands + tall wicks) — refuse and keep the
+    // recorded store instead.
+    try {
+      const anchor = await fetchGoldApiSpot(code);
+      const newest = Number(rows[0]?.mid ?? rows[0]?.last);
+      if (anchor && Number.isFinite(newest) && Math.abs(newest - anchor.price) / anchor.price > 0.005) {
+        console.info(`[spot-feed] ${code}: biquote history back-fill REFUSED — newest ${newest} is ${(((newest - anchor.price) / anchor.price) * 100).toFixed(2)}% off gold-api ${anchor.price}`);
+        return;
+      }
+    } catch { /* anchor unavailable — the recorded store still guards buckets */ }
+    const chronological = [...rows].reverse(); // newest → oldest served
+    let folded = 0;
+    for (const r of chronological) {
+      const price = Math.round(Number(r?.mid ?? r?.last) / tick) * tick;
+      const ts = Date.parse(r?.timestamp || "");
+      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(ts)) continue;
+      recordSpot(code, price, Math.floor(ts / 1000));
+      folded++;
+    }
+    if (folded) console.info(`[spot-feed] ${code}: tail back-filled from ${folded} biquote history ticks`);
+  } catch {
+    clearTimeout(abortTimer);
+    // biquote history unavailable — the recorded store + 1s poller carry on
+  }
+}
 
 function spotTickerOn(code: string, key: string, handler: SpotHandler): () => void {
   let e = spotTicker.get(code);
   if (!e) {
-    e = { handlers: new Map(), timer: null, inflight: false, fails: 0, lastPrice: 0, lastChangeAt: 0, intervals: [] };
+    e = { handlers: new Map(), timer: null, inflight: false, fails: 0, lastPrice: 0, lastChangeAt: 0, intervals: [], tailFilled: false, lastGaSpot: null as { price: number; at: number } | null, sanityRejects: 0 };
     spotTicker.set(code, e);
   }
   e.handlers.set(key, handler);
   if (!e.timer) {
+    void fillTailFromBiquoteHistory(code); // close the pre-open recording gap FIRST
     void spotPoll(code); // immediate first observation
     e.timer = setInterval(() => void spotPoll(code), 1000);
     // Phase 59: the 1s cadence is fixed — backoff instead is applied INSIDE
@@ -1194,6 +1285,117 @@ function spotTickerOn(code: string, key: string, handler: SpotHandler): () => vo
   };
 }
 
+/**
+ * PHASE 78 — biquote.io primary tick source (free, no key, CORS open).
+ * `GET /api/{symbol}` returns bid/ask/mid + an ISO-UTC `timestamp`, a
+ * `marketState` flag and a `stale` marker. The MID is the single price the
+ * docs recommend for FX/metals. Any failure (network, 429, parse, bad price)
+ * returns null so spotPoll falls back to gold-api — the proven Phase 16/67
+ * source stays the safety net and nothing new can starve the chart.
+ */
+async function fetchBiquoteSpot(code: string): Promise<{ price: number; providerAt: number } | null> {
+  const symbol = code === "XAG" ? "XAGUSD" : code === "XAU" ? "XAUUSD" : code;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(`https://biquote.io/api/${encodeURIComponent(symbol)}`, { signal: controller.signal });
+    clearTimeout(abortTimer);
+    if (!res.ok) return null;
+    const d: any = await res.json();
+    const tick = code === "XAG" ? 0.001 : 0.01;
+    // mid is the honest single price for FX/metals (last/volume are always 0 there)
+    const price = Math.round(Number(d?.mid) / tick) * tick;
+    const providerAt = Date.parse(d?.timestamp || "") || 0;
+    if (!Number.isFinite(price) || price <= 0 || !providerAt) return null;
+    // a stale-flagged quote still rides its own timestamp — the shared
+    // providerDelaySec gate (>600s) turns it into the frozen-market path,
+    // so a weekend quote can never be painted as a fresh update
+    if (d?.stale === true) return { price, providerAt };
+    if (Number(d?.quoteAgeSeconds) > 300 && !d?.stale) return { price, providerAt };
+    return { price, providerAt };
+  } catch {
+    clearTimeout(abortTimer);
+    return null;
+  }
+}
+
+/** Shared downstream of both spot sources: latency math, recorder fold,
+ *  handler dispatch. Extracted verbatim from the old gold-api-only poll. */
+function applySpotTick(
+  e: { lastPrice: number; lastChangeAt: number; intervals: number[]; fails: number; handlers: Map<string, SpotHandler>; lastSource?: "biquote" | "gold-api"; lastGaSpot?: { price: number; at: number } | null; sanityRejects?: number },
+  code: string,
+  price: number,
+  providerAt: number,
+  source: "biquote" | "gold-api",
+): boolean {
+  // P90 — CROSS-SOURCE SANITY GATE: a fallback tick is only accepted while
+  // it sits within 0.5% of the freshest gold-api anchor. biquote's live
+  // off-level episodes ($22-30 on XAUUSD) must never reach a candle, the
+  // current-price line or the recorder — rejected ticks are counted for the
+  // diagnostics chip. With NO fresh anchor (gold-api down) the fallback rides
+  // ungated: a consistent-level fallback beats a frozen chart.
+  if (source === "biquote" && e.lastGaSpot && Date.now() - e.lastGaSpot.at <= 120_000) {
+    const dev = Math.abs(price - e.lastGaSpot.price) / e.lastGaSpot.price;
+    if (offConvention(price, e.lastGaSpot.price)) {
+      e.sanityRejects = (e.sanityRejects || 0) + 1;
+      if (e.sanityRejects === 1 || e.sanityRejects % 25 === 0) {
+        console.info(`[spot-feed] ${code}: biquote tick ${price} rejected — ${ (dev * 100).toFixed(2) }% off the gold-api anchor ${e.lastGaSpot.price} (rejects: ${e.sanityRejects})`);
+      }
+      return false;
+    }
+  }
+  logSourceSwitch(code, e.lastSource, source, e.lastPrice ? price - e.lastPrice : 0);
+  e.lastSource = source;
+  const providerDelaySec = providerAt ? Math.max(0, Math.round((Date.now() - providerAt) / 1000)) : null;
+  if (providerDelaySec != null && providerDelaySec > 600) {
+    // the provider stamp is minutes/hours old — the market is CLOSED
+    // (weekend FX/metals). The feed is reachable, so the badge state is
+    // "live" with the honest delay (the chart appends "MARKET CLOSED"),
+    // but this is NOT a market update: nothing is recorded, no candle and
+    // no handler sees the frozen price again.
+    e.fails = 0;
+    setSpotState({ state: "live", lastTickAt: getSpotState().lastTickAt, providerDelaySec, health: healthFromDelay(providerDelaySec, e.fails) });
+    return false;
+  }
+  const now = Date.now();
+  if (e.lastPrice && price !== e.lastPrice && e.lastChangeAt) {
+    e.intervals.push(now - e.lastChangeAt);
+    if (e.intervals.length > 24) e.intervals.shift();
+  }
+  if (price !== e.lastPrice) { e.lastPrice = price; e.lastChangeAt = now; }
+  // record the observed price into the self-built candle set (every
+  // timeframe benefits — the recorder is timeframe-independent)
+  // PHASE 67 §6: the PROVIDER stamp rides along — the minute bucket comes
+  // from the provider's own clock, not the user's (see recordSpot).
+  recordSpot(code, price, providerAt ? Math.floor(providerAt / 1000) : null);
+  e.fails = 0;
+  setSpotState({ state: "live", lastTickAt: now, providerDelaySec, health: healthFromDelay(providerDelaySec, 0) });
+  for (const h of e.handlers.values()) h(price, providerAt);
+  return true;
+}
+
+/** P90 — gold-api spot fetch extracted from the poll loop so the tail
+ *  back-fill gate can reuse the SAME anchor. Null on any failure. */
+async function fetchGoldApiSpot(code: string): Promise<{ price: number; providerAt: number } | null> {
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(`https://api.gold-api.com/price/${code}`, { signal: controller.signal });
+    clearTimeout(abortTimer);
+    if (!res.ok) return null;
+    const data: any = await res.json();
+    // P77 — float32 artifacts (3565.199951) round to the instrument tick
+    const tick = code === "XAG" ? 0.001 : 0.01;
+    const price = Math.round(Number(data?.price) / tick) * tick;
+    const providerAt = Date.parse(data?.updatedAt || "") || 0;
+    if (!Number.isFinite(price) || price <= 0 || !providerAt) return null;
+    return { price, providerAt };
+  } catch {
+    clearTimeout(abortTimer);
+    return null;
+  }
+}
+
 async function spotPoll(code: string): Promise<void> {
   const e = spotTicker.get(code);
   if (!e || e.inflight) return;
@@ -1207,48 +1409,27 @@ async function spotPoll(code: string): Promise<void> {
   }
   e.inflight = true;
   try {
-    const controller = new AbortController();
-    const abortTimer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`https://api.gold-api.com/price/${code}`, { signal: controller.signal });
-    clearTimeout(abortTimer);
-    if (!res.ok) throw new Error(`gold-api ${res.status}`);
-    const data: any = await res.json();
-    // P77 — the provider serves float32 artifacts (3565.199951); every use
-    // below gets the price rounded to the instrument tick (XAU 0.01, XAG 0.001)
-    const tick = code === "XAG" ? 0.001 : 0.01;
-    const price = Math.round(Number(data?.price) / tick) * tick;
-    // the provider stamps its own price — that stamp is the honest latency
-    // number the badge reports (not our poll round-trip)
-    const providerAt = Date.parse(data?.updatedAt || "") || 0;
-    if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
-    const providerDelaySec = providerAt ? Math.max(0, Math.round((Date.now() - providerAt) / 1000)) : null;
-    if (providerDelaySec != null && providerDelaySec > 600) {
-      // Phase 27 §4: the provider stamp is minutes/hours old — the market is
-      // CLOSED (weekend FX/metals). The feed is reachable, so the badge state
-      // is "live" with the honest delay (the chart appends "MARKET CLOSED"),
-      // but this is NOT a market update: nothing is recorded, no candle and
-      // no handler sees the frozen price again.
-      e.fails = 0;
-      // keep lastTickAt UNCHANGED: the price did not update — the badge must
-      // keep displaying the last genuine observation ("Upd HH:MM:SS · Ns ago"
-      // honestly grows) instead of re-stamping a frozen quote every second
-      setSpotState({ state: "live", lastTickAt: getSpotState().lastTickAt, providerDelaySec, health: healthFromDelay(providerDelaySec, e.fails) });
+    // P90 — gold-api is the PRIMARY tick: it is the SAME convention as the
+    // quote panel (execution mids) and the server recorder, so the chart and
+    // the panel can never disagree by a provider level gap. Live proof
+    // 2026-11-30 16:05 UTC: biquote XAUUSD mid 3640.4 vs gold-api spot 3662.7
+    // vs COMEX GC=F 3670.0 — biquote sat $22-30 below BOTH while claiming a
+    // fresh stamp; its old primary role minted the tall thin candles and the
+    // multi-dollar chart-vs-quote mismatch the owner reported.
+    const ga = await fetchGoldApiSpot(code);
+    if (ga) {
+      e.lastGaSpot = { price: ga.price, at: Date.now() };
+      applySpotTick(e, code, ga.price, ga.providerAt, "gold-api");
       return;
     }
-    const now = Date.now();
-    if (e.lastPrice && price !== e.lastPrice && e.lastChangeAt) {
-      e.intervals.push(now - e.lastChangeAt);
-      if (e.intervals.length > 24) e.intervals.shift();
+    // gold-api unreachable → biquote as the FALLBACK, gated by the freshest
+    // gold-api anchor (see applySpotTick) so an off-level feed can never fold
+    const bi = await fetchBiquoteSpot(code);
+    if (bi) {
+      applySpotTick(e, code, bi.price, bi.providerAt, "biquote");
+      return;
     }
-    if (price !== e.lastPrice) { e.lastPrice = price; e.lastChangeAt = now; }
-    // record the observed price into the self-built candle set (every
-    // timeframe benefits — the recorder is timeframe-independent)
-    // PHASE 67 §6: the PROVIDER stamp rides along — the minute bucket comes
-    // from gold-api's own clock, not the user's (see recordSpot).
-    recordSpot(code, price, providerAt ? Math.floor(providerAt / 1000) : null);
-    e.fails = 0;
-    setSpotState({ state: "live", lastTickAt: now, providerDelaySec, health: healthFromDelay(providerDelaySec, 0) });
-    for (const h of e.handlers.values()) h(price, providerAt);
+    throw new Error("both spot providers failed");
   } catch {
     e.fails += 1;
     e.lastFailAt = Date.now(); // Phase 59: backoff clock starts at the failure
@@ -1256,6 +1437,16 @@ async function spotPoll(code: string): Promise<void> {
   } finally {
     e.inflight = false;
   }
+}
+
+/** P90 — the ticker's ACTIVE provider (the chip must never hardcode one). */
+export function spotActiveSource(code: string): string | null {
+  return spotTicker.get(code)?.lastSource ?? null;
+}
+
+/** P90 — rejected off-convention fallback ticks this session (diagnostics). */
+export function spotSanityRejects(code: string): number {
+  return spotTicker.get(code)?.sanityRejects ?? 0;
 }
 
 /** Measured mean interval (s) between DISTINCT provider prices — null until
@@ -1584,7 +1775,7 @@ const SNAP_TTL_MS = 180_000; // 3 min — older snapshots are ignored entirely
 const SNAP_BARS = 400;       // the chart opens on ~130 bars; 400 is plenty
 const snapRefreshing = new Set<string>();
 
-function snapRead(key: string): Bar[] | null {
+function snapRead(key: string, tfSec: number): Bar[] | null {
   try {
     const raw = localStorage.getItem(SNAP_PREFIX + key);
     if (!raw) return null;
@@ -1602,7 +1793,17 @@ function snapRead(key: string): Bar[] | null {
         return null;
       }
     }
-    return parsed.bars as Bar[];
+    // P88 — a bar whose bucket CLOSED while the snapshot sat in storage
+    // (closed after `at`, still past by now) carries a stale partial close:
+    // drop those instead of painting a wrong "closed" candle. Bars still
+    // forming stay (the live feed keeps updating them).
+    const at = parsed.at ?? 0;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const trimmed = (parsed.bars as Bar[]).filter((b) => {
+      const closes = b.time + tfSec;
+      return !(closes > at && closes <= nowSec);
+    });
+    return trimmed.length ? trimmed : null;
   } catch { return null; }
 }
 
@@ -1619,7 +1820,7 @@ export async function loadFeed(symbol: string, tf: Timeframe): Promise<LoadResul
   const inst = getInstrument(symbol);
   if (!inst) throw new Error(`Unknown instrument: ${symbol}`);
   const key = `${symbol}:${tf}`;
-  const snap = snapRead(key);
+const snap = snapRead(key, TF_SECONDS[tf]);
   if (snap) {
     if (!snapRefreshing.has(key)) {
       snapRefreshing.add(key);

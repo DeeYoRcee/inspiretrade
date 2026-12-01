@@ -7,7 +7,9 @@ import { FRAMES, FRAME_IDS, getFrame } from "../shared/frames.ts";
 import { ALL_FRAGMENTS, expandCasePool } from "../shared/fragments.ts";
 
 test("frames: catalog is complete and unique", () => {
-  assert.equal(FRAMES.length, 8);
+  // P89 (owner) — trimmed to the level progression + the VIP membership
+  // frame + the exclusive CEO bezel; the seven retired directions are gone
+  assert.equal(FRAMES.length, 5);
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
     assert.ok(f.id.length >= 3 && f.id.length <= 40);
@@ -15,10 +17,11 @@ test("frames: catalog is complete and unique", () => {
     assert.ok(f.ring.includes("gradient") || f.ring.includes("conic"), `${f.id} must carry a CSS gradient`);
     assert.ok(f.desc.length >= 10);
   }
-  // the seven regular directions + the exclusive CEO frame
-  for (const id of ["classic", "premium", "elite", "royal", "diamond", "cyber", "legendary", "ceo"]) {
+  for (const id of ["rookie", "contender", "apex", "vip", "ceo"]) {
     assert.ok(FRAME_IDS.includes(id), `missing frame ${id}`);
   }
+  // the VIP frame is the ONE membership-gated frame
+  assert.deepEqual(FRAMES.filter((f) => f.vipOnly).map((f) => f.id), ["vip"]);
 });
 
 test("frames: exactly one exclusive frame and it is the CEO", () => {
@@ -28,7 +31,10 @@ test("frames: exactly one exclusive frame and it is the CEO", () => {
 });
 
 test("frames: getFrame resolves known ids and rejects junk", () => {
-  assert.equal(getFrame("royal")?.name, "Royal");
+  // P89 — retired ids resolve to null (a profile holding one renders frameless)
+  assert.equal(getFrame("royal"), null);
+  assert.equal(getFrame("classic"), null);
+  assert.equal(getFrame("vip")?.vipOnly, true);
   assert.equal(getFrame("ceo")?.exclusive, true);
   assert.equal(getFrame("not-a-frame"), null);
   assert.equal(getFrame(null), null);

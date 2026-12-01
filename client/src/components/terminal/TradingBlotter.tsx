@@ -133,6 +133,10 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
       }
       const saved = autoSavedRef.current!;
       let dirty = false;
+      // P82 §3c — only PROP (CHALLENGE) accounts auto-journal: the owner wants
+      // demo fills out of the journal (they were flooding real statistics).
+      // Manual "journal" buttons stay available on every account.
+      if (account?.type !== "CHALLENGE") return;
       for (const tr of trades) {
         // server trade id is stable across devices; the derived key only as a
         // fallback for historical records without an id
@@ -168,7 +172,7 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
   const saveToJournal = async (tr: ServerTrade, silent = false, dedupeKey?: string) => {
     if (!auth.currentUser) return;
     try {
-      await push(ref(db, `trades/${auth.currentUser.uid}`), {
+      const pushed = await push(ref(db, `trades/${auth.currentUser.uid}`), {
         assetName: getInstrument(tr.symbol)?.name ?? tr.symbol,
         entryPrice: tr.entry,
         exitPrice: tr.exit,
@@ -188,6 +192,7 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
         ...(account?.id ? { propAccountId: account.id } : {}),
         propAccountLabel: account?.label ?? "DEMO",
       });
+      // P77 — journal XP was retired; the journal save itself is unchanged
       // manual saves mark the same key so the auto-sync never double-journals
       if (dedupeKey && autoSavedRef.current) {
         autoSavedRef.current.add(dedupeKey);
@@ -684,12 +689,23 @@ function StatsTab({
             value={rule.drawdownUsed}
             tone="danger"
           />
-          <RuleStateBar
-            label="Profit target"
-            detail={rule.targetUsd != null ? `$${Math.max(0, metrics.equity - account.startingBalance).toFixed(2)} / $${rule.targetUsd.toFixed(2)}` : "off"}
-            value={rule.targetProgress}
-            tone="good"
-          />
+          {/* P92 — instant accounts have NO challenge target: say so instead
+              of rendering a misleading progress bar */}
+          {account.targetInfo && !account.targetInfo.hasTarget ? (
+            <RuleStateBar
+              label="Profit target"
+              detail={account.targetInfo.noTargetReason === "instant" ? "no challenge target" : account.targetInfo.noTargetReason === "funded" ? "funded" : "off"}
+              value={0}
+              tone="good"
+            />
+          ) : (
+            <RuleStateBar
+              label={"Profit target" + (account.targetInfo?.phase === "phase2" ? " · P2" : account.targetInfo?.phase === "phase1" ? " · P1" : "")}
+              detail={account.targetInfo?.hasTarget ? `$${Math.max(0, account.targetInfo.eligibleProfit).toFixed(2)} / $${(account.targetInfo.targetUsd ?? 0).toFixed(2)}` : rule.targetUsd != null ? `$${Math.max(0, metrics.equity - account.startingBalance).toFixed(2)} / $${rule.targetUsd.toFixed(2)}` : "off"}
+              value={account.targetInfo?.hasTarget ? account.targetInfo.progressClamped : rule.targetProgress}
+              tone="good"
+            />
+          )}
           <RuleStateBar
             label="Trading days"
             detail={`${account.tradingDays} / ${account.rules.minTradingDays} min`}

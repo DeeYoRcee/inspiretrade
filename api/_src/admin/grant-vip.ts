@@ -36,6 +36,13 @@ export default handle(async (req, res) => {
     targetEmail = String((await rtdb().ref(`users/${targetUid}/email`).once("value")).val() || "");
   } catch { /* email is optional info for the ledger */ }
 
+  // P89 — revoking VIP takes the membership frame with it, immediately
+  if (!vip) {
+    try {
+      const frSnap = await rtdb().ref(`frames/${targetUid}`).get();
+      if (frSnap.val()?.frame === "vip") await rtdb().ref(`frames/${targetUid}`).remove();
+    } catch { /* frame sweep is best-effort */ }
+  }
   await rtdb().ref(`users/${targetUid}/profile`).update({
     isPremium: vip,
     premiumPlan: vip ? plan : null,

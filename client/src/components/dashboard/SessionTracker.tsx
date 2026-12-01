@@ -121,7 +121,9 @@ export function SessionTracker() {
       : t("sessionWaiting");
 
   return (
-    <div className="mb-6 rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2.5 sm:px-4">
+    /* P77 — the old mb-6 became the parent grid's gap: the tracker now sits
+       in a 4/5 column next to the TraderLevelCard */
+    <div className="h-full rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2.5 sm:px-4">
       {/* Compact header: title · status · UTC clock */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex items-center gap-1.5 text-primary">

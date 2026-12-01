@@ -1,17 +1,34 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  rtdb: () => rtdb
+});
 import * as adminNamespace from "firebase-admin";
-var admin = adminNamespace.default ?? adminNamespace;
-var HttpError = class extends Error {
-  constructor(status, code, message) {
-    super(message || code);
-    this.status = status;
-    this.code = code;
-  }
-};
-var app = null;
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -91,6 +108,9 @@ function rtdb() {
   ensureApp();
   return admin.database();
 }
+function json(res, status, data) {
+  res.status(status).json(data);
+}
 function handle(fn) {
   return async (req, res) => {
     try {
@@ -100,6 +120,16 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        try {
+          await rtdb().ref("ledger").push({
+            type: "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: String(err?.message || err).slice(0, 300),
+            stack: String(err?.stack || "").slice(0, 600),
+            at: Date.now()
+          });
+        } catch {
+        }
         res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
@@ -107,6 +137,38 @@ function handle(fn) {
 }
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+}
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+async function decrementAmount(ref, amount, insufficientError) {
+  if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= amount ? v - amount : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
+  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
+}
+function previousDate(dateStr) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
+  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
 }
 async function logLedger(entry) {
   try {
@@ -119,8 +181,28 @@ function firestore() {
   ensureApp();
   return admin.firestore();
 }
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
+}
+var admin, HttpError, app;
+var init_firebase = __esm({
+  "api/_src/lib/firebase.ts"() {
+    "use strict";
+    admin = adminNamespace.default ?? adminNamespace;
+    HttpError = class extends Error {
+      constructor(status, code, message) {
+        super(message || code);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    app = null;
+  }
+});
 
 // api/_src/admin/gift.ts
+init_firebase();
 var gift_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
@@ -185,6 +267,7 @@ function safeParse(raw) {
 }
 
 // api/_src/admin/grant-vip.ts
+init_firebase();
 var grant_vip_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
@@ -208,6 +291,13 @@ var grant_vip_default = handle(async (req, res) => {
   try {
     targetEmail = String((await rtdb().ref(`users/${targetUid}/email`).once("value")).val() || "");
   } catch {
+  }
+  if (!vip) {
+    try {
+      const frSnap = await rtdb().ref(`frames/${targetUid}`).get();
+      if (frSnap.val()?.frame === "vip") await rtdb().ref(`frames/${targetUid}`).remove();
+    } catch {
+    }
   }
   await rtdb().ref(`users/${targetUid}/profile`).update({
     isPremium: vip,
@@ -238,6 +328,7 @@ function safeParse2(raw) {
 }
 
 // api/_src/admin/withdrawals.ts
+init_firebase();
 var withdrawals_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -261,11 +352,15 @@ var withdrawals_default = handle(async (req, res) => {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (paid|rejected)");
   }
   const requestRef = db3.ref(`withdrawals/${targetUid}/${id}`);
-  const current = (await requestRef.once("value")).val();
-  if (!current) throw new HttpError(404, "NOT_FOUND", "Withdrawal request not found");
-  if (current.status !== "pending") {
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${current.status}`);
+  const claim = await requestRef.transaction((cur) => {
+    if (!cur || !["pending", "processing"].includes(cur.status)) return void 0;
+    return { ...cur, status: action, processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
+  });
+  if (!claim.committed) {
+    const cur = (await requestRef.once("value")).val();
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
+  const current = claim.snapshot.val();
   if (action === "rejected") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },
@@ -273,11 +368,6 @@ var withdrawals_default = handle(async (req, res) => {
       updatedAt: Date.now()
     }));
   }
-  await requestRef.update({
-    status: action,
-    processedAt: Date.now(),
-    processedBy: admin2.email || admin2.uid
-  });
   await logLedger({
     type: action === "paid" ? "withdraw_paid" : "withdraw_rejected",
     target: targetUid,
@@ -295,6 +385,7 @@ function safeParse3(raw) {
 }
 
 // api/_src/admin/deposits.ts
+init_firebase();
 var deposits_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -318,11 +409,15 @@ var deposits_default = handle(async (req, res) => {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (approve|reject)");
   }
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
-  const current = (await requestRef.once("value")).val();
-  if (!current) throw new HttpError(404, "NOT_FOUND", "Deposit request not found");
-  if (current.status !== "pending") {
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${current.status}`);
+  const claim = await requestRef.transaction((cur) => {
+    if (!cur || cur.status !== "pending") return void 0;
+    return { ...cur, status: action === "approve" ? "approved" : "rejected", processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
+  });
+  if (!claim.committed) {
+    const cur = (await requestRef.once("value")).val();
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
+  const current = claim.snapshot.val();
   if (action === "approve") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },
@@ -330,11 +425,6 @@ var deposits_default = handle(async (req, res) => {
       updatedAt: Date.now()
     }));
   }
-  await requestRef.update({
-    status: action === "approve" ? "approved" : "rejected",
-    processedAt: Date.now(),
-    processedBy: admin2.email || admin2.uid
-  });
   await logLedger({
     type: action === "approve" ? "deposit_approved" : "deposit_rejected",
     target: targetUid,
@@ -352,6 +442,7 @@ function safeParse4(raw) {
 }
 
 // api/_src/admin/chat-delete.ts
+init_firebase();
 var chat_delete_default = handle(async (req, res) => {
   assertPost(req);
   await requireAdmin(req);
@@ -372,6 +463,7 @@ function safeParse5(raw) {
 }
 
 // api/_src/admin/chat-send.ts
+init_firebase();
 var chat_send_default = handle(async (req, res) => {
   assertPost(req);
   const admin2 = await requireAdmin(req);
@@ -411,6 +503,7 @@ function safeParse6(raw) {
 }
 
 // api/_src/admin/support.ts
+init_firebase();
 var support_default = handle(async (req, res) => {
   assertPost(req);
   await requireAdmin(req);
@@ -472,6 +565,7 @@ function safeParse7(raw) {
 }
 
 // api/_src/admin/set-username.ts
+init_firebase();
 var USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 var set_username_default = handle(async (req, res) => {
   assertPost(req);
@@ -501,7 +595,6 @@ var set_username_default = handle(async (req, res) => {
     const oldSnap = await db3.ref(`publicProfiles/${oldKey}`).once("value");
     if (oldSnap.exists()) {
       await db3.ref(`publicProfiles/${key}`).set({ ...oldSnap.val(), username: key, usernameKey: key, ceo: true, updatedAt: Date.now() });
-      await db3.ref(`publicProfiles/${oldKey}`).set({ redirect: key, updatedAt: Date.now() });
     }
   }
   const live = (await db3.ref(`publicProfiles/${key}`).once("value")).val();
@@ -524,6 +617,7 @@ function safeParse8(raw) {
 }
 
 // api/_src/admin/media.ts
+init_firebase();
 import { createHash } from "crypto";
 
 // api/_src/lib/vip.ts
@@ -533,6 +627,16 @@ function isVipActive(p) {
   if (p.isPremium !== true) return false;
   const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
   return until === 0 || until > Date.now();
+}
+async function vipEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  return isAdmin || isVipActive(profile);
 }
 
 // api/_src/admin/media.ts
@@ -597,6 +701,8 @@ async function mediaGet(req, res) {
 }
 
 // api/_src/admin/publish-profile.ts
+init_firebase();
+init_firebase();
 var USERNAME_RE2 = /^[a-zA-Z0-9_]{3,20}$/;
 function safeParse10(raw) {
   try {
@@ -607,17 +713,17 @@ function safeParse10(raw) {
 }
 var publish_profile_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const user = await requireUser(req);
   const body = typeof req.body === "string" ? safeParse10(req.body) : req.body || {};
   const key = String(body?.key || "").toLowerCase();
   const snapshot = body?.snapshot || {};
   const settings = body?.settings || {};
   if (!USERNAME_RE2.test(key)) return res.status(400).json({ ok: false, error: "BAD_KEY" });
-  if (snapshot.uid !== admin2.uid) return res.status(403).json({ ok: false, error: "NOT_YOUR_SNAPSHOT" });
+  if (snapshot.uid !== user.uid) return res.status(403).json({ ok: false, error: "NOT_YOUR_SNAPSHOT" });
   if (snapshot.usernameKey !== key || String(snapshot.username).toLowerCase() !== key) {
     return res.status(400).json({ ok: false, error: "KEY_MISMATCH" });
   }
-  const profile = (await rtdb().ref(`users/${admin2.uid}/profile`).once("value")).val() || {};
+  const profile = (await rtdb().ref(`users/${user.uid}/profile`).once("value")).val() || {};
   const primary = String(profile.username || "").toLowerCase();
   const held = profile.usernames && typeof profile.usernames === "object" ? Object.keys(profile.usernames) : [];
   if (primary !== key && !held.includes(key)) {
@@ -625,7 +731,7 @@ var publish_profile_default = handle(async (req, res) => {
   }
   const now = Date.now();
   const updates = {
-    [`privatePublicProfileSettings/${admin2.uid}`]: {
+    [`privatePublicProfileSettings/${user.uid}`]: {
       ...typeof settings === "object" ? settings : {},
       publishedUsername: snapshot.enabled === false ? null : key,
       updatedAt: now
@@ -637,11 +743,12 @@ var publish_profile_default = handle(async (req, res) => {
     updates[`publicProfiles/${key}`] = { ...snapshot, updatedAt: now };
   }
   await rtdb().ref().update(updates);
-  await logLedger({ type: "admin_publish_profile", target: admin2.uid, username: key, by: admin2.email || admin2.uid });
+  await logLedger({ type: "publish_profile", target: user.uid, username: key, by: user.email || user.uid });
   res.status(200).json({ ok: true, key, enabled: snapshot.enabled !== false });
 });
 
 // api/_src/admin/profile-repair.ts
+init_firebase();
 var KEY_RE = /^[a-z0-9_]{3,20}$/;
 var profile_repair_default = handle(async (req, res) => {
   assertPost(req);
@@ -709,6 +816,9 @@ function safeParse11(raw) {
     return {};
   }
 }
+
+// api/_src/admin/username-market.ts
+init_firebase();
 
 // shared/fragments.ts
 var FRAGMENTS = [
@@ -803,7 +913,7 @@ var username_market_default = handle(async (req, res) => {
   const priceCents = Math.round(rawPrice * 100);
   const price = priceCents / 100;
   if (!Number.isFinite(rawPrice) || Math.abs(rawPrice - price) > 1e-9 || price < MIN_LISTING_PRICE || price > MAX_LISTING_PRICE) {
-    throw new HttpError(400, "BAD_PRICE", `Price must be between ${MIN_LISTING_PRICE} and ${MAX_LISTING_PRICE} INSP (up to 2 decimals)`);
+    throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
   }
   const ownerUid = (await db3.ref(`usernames/${key}`).get()).val() || null;
   if (ownerUid && ownerUid !== admin2.uid) {
@@ -846,6 +956,7 @@ function safeParse12(raw) {
 }
 
 // api/_src/admin/cases.ts
+init_firebase();
 var CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 function safeParse13(raw) {
   try {
@@ -963,6 +1074,12 @@ var cases_default = handle(async (req, res) => {
   throw new HttpError(400, "BAD_ACTION", "Unknown case action (use caseCreate|caseDelete|caseGrant)");
 });
 
+// api/_src/admin/frame.ts
+init_firebase();
+
+// api/_src/lib/platform.ts
+init_firebase();
+
 // shared/roles.ts
 var ROLE_RANK = {
   analyst: 1,
@@ -1025,6 +1142,7 @@ var PLATFORM_SETTINGS_DEFAULTS = {
     maxTradingDays: 30,
     maxOpenPositions: 10
   },
+  propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
   allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
   defaultLeverage: 100,
   maxLotPerOrder: null,
@@ -1066,6 +1184,11 @@ function sanitizePlatformSettings(raw, current) {
     allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
     defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
     maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    propPayout: {
+      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 1e4, base.propPayout.minPayoutUsd),
+      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
+      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct)
+    },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
     updatedAt: Date.now(),
@@ -1149,69 +1272,64 @@ function invalidateSettingsCache() {
 
 // shared/frames.ts
 var FRAMES_LIST = [
+  // --- P76 level-title progression (Rookie → Contender → Apex) ---
   {
-    id: "classic",
-    name: "Classic",
-    desc: "Clean graphite ring \u2014 quiet and professional.",
-    ring: "linear-gradient(135deg, #6b7482 0%, #313945 55%, #4c5563 100%)",
-    edge: "#1b2029",
-    glow: ""
+    id: "rookie",
+    name: "Rookie",
+    desc: "Level 10 title frame \u2014 a soft, friendly slate-blue ring for new traders.",
+    ring: "linear-gradient(135deg, #93c5fd 0%, #64748b 55%, #cbd5e1 100%)",
+    edge: "#1e293b",
+    glow: "",
+    labelText: "#a5c8e8",
+    labelBorder: "rgba(148, 163, 184, 0.55)",
+    corners: ""
   },
   {
-    id: "premium",
-    name: "Premium",
-    desc: "Violet-to-magenta gradient for Premium members' profiles.",
-    ring: "linear-gradient(135deg, #a78bfa 0%, #7c3aed 45%, #e879f9 100%)",
-    edge: "#2a1e4a",
-    glow: "rgba(167, 139, 250, 0.30)"
+    id: "contender",
+    name: "Contender",
+    desc: "Level 20 title frame \u2014 warm bronze-and-amber metalwork, clearly a step up.",
+    ring: "conic-gradient(from 30deg, #fbbf24 0%, #92400e 25%, #fcd34d 50%, #92400e 75%, #fbbf24 100%)",
+    edge: "#2b1a05",
+    glow: "rgba(251, 191, 36, 0.22)",
+    labelText: "#fcd34d",
+    labelBorder: "rgba(251, 191, 36, 0.55)",
+    corners: ""
   },
   {
-    id: "elite",
-    name: "Elite",
-    desc: "Dark luxury \u2014 charcoal with a platinum highlight sweep.",
-    ring: "conic-gradient(from 210deg, #474f5e 0%, #14181f 22%, #97a1b2 46%, #14181f 72%, #474f5e 100%)",
-    edge: "#101318",
-    glow: "rgba(151, 161, 178, 0.18)"
+    id: "apex",
+    name: "Apex",
+    desc: "Level 30 title frame \u2014 violet plasma sweep over deep indigo, the top of the family.",
+    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 14%, #f0abfc 30%, #6d28d9 46%, #4c1d95 58%, #f0abfc 74%, #4c1d95 86%, #c084fc 100%)",
+    edge: "#1e1035",
+    glow: "rgba(192, 132, 252, 0.28)",
+    labelText: "#d8b4fe",
+    labelBorder: "rgba(192, 132, 252, 0.55)",
+    corners: "#e9d5ff"
   },
+  // --- P89 — membership frame: lives only while Premium is active ---
   {
-    id: "royal",
-    name: "Royal",
-    desc: "Distinctive gold \u2014 a warm metallic double sweep.",
-    ring: "conic-gradient(from 45deg, #f2d47a 0%, #8a6d1f 28%, #fde68a 52%, #8a6d1f 78%, #f2d47a 100%)",
-    edge: "#241c08",
-    glow: "rgba(242, 212, 122, 0.25)"
+    id: "vip",
+    name: "VIP",
+    desc: "Premium membership frame \u2014 stays on the profile while Premium is active and is removed automatically when it ends.",
+    ring: "linear-gradient(135deg, #fef08a 0%, #f59e0b 45%, #fde047 70%, #b45309 100%)",
+    edge: "#451a03",
+    glow: "rgba(250, 204, 21, 0.32)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.55)",
+    corners: "#fde68a",
+    vipOnly: true
   },
-  {
-    id: "diamond",
-    name: "Diamond",
-    desc: "Icy cyan crystalline gradient with a silver inner line.",
-    ring: "linear-gradient(135deg, #a5f3fc 0%, #38bdf8 40%, #e0f2fe 62%, #0ea5e9 100%)",
-    edge: "#0b2739",
-    glow: "rgba(165, 243, 252, 0.28)"
-  },
-  {
-    id: "cyber",
-    name: "Cyber",
-    desc: "Modern tech \u2014 cyan circuit sweep on deep teal.",
-    ring: "conic-gradient(from 0deg, #22d3ee 0%, #0e7490 25%, #164e63 48%, #22d3ee 62%, #0e7490 85%, #164e63 100%)",
-    edge: "#052029",
-    glow: "rgba(34, 211, 238, 0.22)"
-  },
-  {
-    id: "legendary",
-    name: "Legendary",
-    desc: "Prestigious ember \u2014 molten orange over dark bronze.",
-    ring: "conic-gradient(from 120deg, #fb923c 0%, #7c2d12 30%, #fbbf24 50%, #7c2d12 72%, #fb923c 100%)",
-    edge: "#2a1005",
-    glow: "rgba(251, 146, 60, 0.26)"
-  },
+  // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
   {
     id: "ceo",
     name: "CEO",
     desc: "Official InspireTrade CEO frame \u2014 black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #111114 18%, #fde68a 38%, #111114 58%, #facc15 78%, #111114 100%)",
+    ring: "conic-gradient(from 90deg, #facc15 0%, #0b0b0d 12%, #fde68a 26%, #111114 40%, #d4af37 52%, #0b0b0d 64%, #facc15 78%, #111114 90%, #facc15 100%)",
     edge: "#0a0a0c",
     glow: "rgba(250, 204, 21, 0.30)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.55)",
+    corners: "#fde68a",
     exclusive: true
   }
 ];
@@ -1259,6 +1377,18 @@ var frame_default = handle(async (req, res) => {
     const id = String(body?.frame || "");
     const def = FRAMES.find((f) => f.id === id);
     if (!def) throw new HttpError(400, "BAD_FRAME", "Unknown frame");
+    if (def.vipOnly && !await vipEntitlement(user.uid)) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Non-VIP attempted to equip the membership-only "${def.id}" frame`
+        },
+        `frame-${def.id}-${user.uid}`
+      );
+      throw new HttpError(403, "FRAME_FORBIDDEN", "This frame requires an active Premium membership");
+    }
     if (def.exclusive) {
       const role = await getAdminRole(user);
       if (role !== "super_admin") {
@@ -1284,14 +1414,19 @@ var frame_default = handle(async (req, res) => {
 var frame_default2 = frame_default;
 
 // api/_src/admin/platform.ts
+init_firebase();
 import * as adminNamespace2 from "firebase-admin";
 
 // api/_src/admin/platform-guard.ts
+init_firebase();
 function assertRole(role, action) {
   if (!role || !can(role, action)) {
     throw new HttpError(403, "FORBIDDEN", `Action "${action}" requires elevated admin permissions`);
   }
 }
+
+// api/_src/trading/store.ts
+init_firebase();
 
 // shared/terminal.ts
 var INSTRUMENTS = [
@@ -1302,7 +1437,7 @@ var INSTRUMENTS = [
   // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
   // deliberately NOT used — they are different financial instruments.
   { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+  { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
   // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
   // the chart paints BID to match Dukascopy's BID-side history, execution
   // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -1328,6 +1463,7 @@ var INSTRUMENTS = [
   { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
   { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
 ];
+var VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
 function getInstrument(symbol) {
   return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
 }
@@ -1561,8 +1697,8 @@ async function fetchSpot(code) {
 }
 async function fetchYahooMid(yahooSym) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
-  const json = await fetchJson(url, 8e3, { "User-Agent": UA2 });
-  const meta = json?.chart?.result?.[0]?.meta;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
   const price = Number(meta?.regularMarketPrice);
   if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
   return price;
@@ -1728,6 +1864,17 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     rules,
     failedReason: null,
     adminSuspended: false,
+    // P75 — burn-after-payout purchase option rides the account document
+    burnAfterPayout: !!opts.burnAfterPayout,
+    payoutSettled: false,
+    orderId: opts.orderId ?? null,
+    // PHASE 91 — payout-relevant purchase facts persist on the account
+    kind: opts.kind ?? null,
+    // P92 — 2-Step accounts start in phase 1 (10%); phase 2 (×0.5) unlocks
+    // via the evaluation transition
+    phase: opts.kind === "2step" ? "phase1" : null,
+    phaseStartBalance: null,
+    payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct)) ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),
     peakEquity: balance,
     tradingDays: {},
@@ -1745,7 +1892,7 @@ var MAX_LIST_USERS = 1e3;
 function db2() {
   return firestore();
 }
-function adminAuth() {
+function adminAuth2() {
   return adminPkg.auth();
 }
 async function traderNames() {
@@ -1776,7 +1923,7 @@ async function fetchAuthUsers() {
   const out = [];
   let pageToken;
   for (let page = 0; page < 3 && out.length < MAX_LIST_USERS; page++) {
-    const res = await adminAuth().listUsers(1e3, pageToken);
+    const res = await adminAuth2().listUsers(1e3, pageToken);
     out.push(...res.users);
     pageToken = res.pageToken;
     if (!pageToken) break;
@@ -1856,7 +2003,7 @@ async function userDetail(admin2, role, body) {
   if (!uid) throw new HttpError(400, "MISSING_UID", "uid is required");
   const showFull = role !== "analyst";
   const [authRec, profileSnap, ecoSnap, accSnap, notesSnap, ledgerSnap, names] = await Promise.all([
-    adminAuth().getUser(uid).catch(() => null),
+    adminAuth2().getUser(uid).catch(() => null),
     rtdb().ref(`users/${uid}/profile`).once("value"),
     rtdb().ref(`economy/${uid}`).once("value"),
     db2().collection(`users/${uid}/accounts`).get(),
@@ -1934,7 +2081,7 @@ async function setUserState(admin2, role, body) {
   if (uid === admin2.uid) throw new HttpError(400, "SELF_ACTION", "Administrators cannot change their own access state");
   if (action === "suspend" || action === "reactivate") {
     const disabled = action === "suspend";
-    await adminAuth().updateUser(uid, { disabled });
+    await adminAuth2().updateUser(uid, { disabled });
     await rtdb().ref(`restricted/${uid}`).set(disabled);
     await writeAdminAlert({
       type: "user_state",
@@ -2172,6 +2319,57 @@ async function markAlertsRead(admin2, role, body) {
   if (Object.keys(updates).length) await rtdb().ref("adminAlerts").update(Object.fromEntries(Object.keys(updates).map((id) => [`${id}/read`, true])));
   return { ok: true, marked: Object.keys(updates).length };
 }
+async function listRewardRequests(admin2, role, body) {
+  assertRole(role, "users.read");
+  const snap = await rtdb().ref("rewardRequests").limitToLast(200).once("value").catch(() => null);
+  const val = snap?.val() || {};
+  const names = await traderNames();
+  const requests = Object.entries(val).map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null })).sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0));
+  return { ok: true, requests };
+}
+async function reviewReward(admin2, role, body) {
+  assertRole(role, "challenge.write");
+  const requestId = String(body?.requestId || "");
+  const decision = String(body?.decision || "");
+  if (!requestId) throw new HttpError(400, "MISSING_REQUEST", "Missing request id");
+  if (!["approved", "rejected", "delivered"].includes(decision)) throw new HttpError(400, "BAD_DECISION", "Invalid decision");
+  const ref = rtdb().ref(`rewardRequests/${requestId}`);
+  const record = (await ref.once("value")).val();
+  if (!record?.uid || !record?.rewardId) throw new HttpError(404, "NOT_FOUND", "Reward request not found");
+  const now = Date.now();
+  const scopedId = String(record.scopedId || record.rewardId);
+  await rtdb().ref(`economy/${record.uid}/rewardClaims/${scopedId}/status`).set(decision);
+  await ref.child("status").set(decision);
+  await ref.child("history").push({ status: decision, at: now, by: admin2.uid, note: String(body?.note || "") || null });
+  await db2().collection("propAudit").add({
+    kind: "reward-review",
+    adminUid: admin2.uid,
+    at: now,
+    requestId,
+    decision,
+    targetUid: record.uid,
+    rewardId: scopedId
+  });
+  return { ok: true, requestId, decision };
+}
+async function listPaymentOrders(admin2, role, body) {
+  assertRole(role, "users.read");
+  const snap = await rtdb().ref("paymentIndex").limitToLast(200).once("value").catch(() => null);
+  const val = snap?.val() || {};
+  const names = await traderNames();
+  const rows = Object.entries(val).map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const propRows = rows.filter((r) => r.kind === "prop" && r.uid).slice(0, 50);
+  await Promise.all(propRows.map(async (r) => {
+    try {
+      const ch = (await rtdb().ref(`payments/${r.uid}/${r.id}/challenge`).get()).val();
+      if (ch) r.challenge = ch;
+      const feePayer = (await rtdb().ref(`payments/${r.uid}/${r.id}/feePayer`).get()).val();
+      if (feePayer) r.feePayer = feePayer;
+    } catch {
+    }
+  }));
+  return { ok: true, payments: rows };
+}
 async function getSettings(admin2, role) {
   assertRole(role, "settings.read");
   const snap = await db2().collection("platformSettings").doc("global").get();
@@ -2229,6 +2427,7 @@ async function setRole(admin2, role, body) {
 }
 
 // api/_src/admin/index.ts
+init_firebase();
 function safeParse15(raw) {
   try {
     return JSON.parse(raw);
@@ -2260,7 +2459,12 @@ var PLATFORM_ACTIONS = {
   "admin-account-create": { GET: false, run: (_q, res, a, r, b) => createAccount2(a, r, b).then((x) => res.json(x)) },
   "admin-alerts-read": { GET: false, run: (_q, res, a, r, b) => markAlertsRead(a, r, b).then((x) => res.json(x)) },
   "admin-settings-save": { GET: false, run: (_q, res, a, r, b) => saveSettings(a, r, b).then((x) => res.json(x)) },
-  "admin-roles-set": { GET: false, run: (_q, res, a, r, b) => setRole(a, r, b).then((x) => res.json(x)) }
+  "admin-roles-set": { GET: false, run: (_q, res, a, r, b) => setRole(a, r, b).then((x) => res.json(x)) },
+  // P74 — level reward requests: queue + owner review (approved/rejected/delivered)
+  "reward-pending": { GET: true, run: (_q, res, a, r, b) => listRewardRequests(a, r, b).then((x) => res.json(x)) },
+  "reward-review": { GET: false, run: (_q, res, a, r, b) => reviewReward(a, r, b).then((x) => res.json(x)) },
+  // P75 — deposits + prop purchases (server-written paymentIndex mirror)
+  "payment-orders": { GET: true, run: (_q, res, a, r, b) => listPaymentOrders(a, r, b).then((x) => res.json(x)) }
 };
 async function handler(req, res) {
   const action = getAction3(req);

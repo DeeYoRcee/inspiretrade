@@ -68,6 +68,11 @@ const PLATFORM_ACTIONS: Record<string, { GET: boolean; run: (req: any, res: any,
   "admin-alerts-read": { GET: false, run: (_q, res, a, r, b) => platform.markAlertsRead(a, r, b).then((x) => res.json(x)) },
   "admin-settings-save": { GET: false, run: (_q, res, a, r, b) => platform.saveSettings(a, r, b).then((x) => res.json(x)) },
   "admin-roles-set": { GET: false, run: (_q, res, a, r, b) => platform.setRole(a, r, b).then((x) => res.json(x)) },
+  // P74 — level reward requests: queue + owner review (approved/rejected/delivered)
+  "reward-pending": { GET: true, run: (_q, res, a, r, b) => platform.listRewardRequests(a, r, b).then((x) => res.json(x)) },
+  "reward-review": { GET: false, run: (_q, res, a, r, b) => platform.reviewReward(a, r, b).then((x) => res.json(x)) },
+  // P75 — deposits + prop purchases (server-written paymentIndex mirror)
+  "payment-orders": { GET: true, run: (_q, res, a, r, b) => platform.listPaymentOrders(a, r, b).then((x) => res.json(x)) },
 };
 
 export default async function handler(req: any, res: any) {

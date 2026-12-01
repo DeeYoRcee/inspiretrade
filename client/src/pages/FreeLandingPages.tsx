@@ -19,9 +19,9 @@ import { CandlestickChart, BookOpen, ArrowRight, CheckCircle2, ShieldCheck, Smar
 
 const SITE = "https://inspiretrade.site";
 
-interface FaqItem { q: string; a: string }
+export interface FaqItem { q: string; a: string }
 
-function LandingShell({
+export function LandingShell({
   path,
   title,
   description,
@@ -114,7 +114,7 @@ function LandingShell({
   );
 }
 
-function Feature({ children }: { children: React.ReactNode }) {
+export function Feature({ children }: { children: React.ReactNode }) {
   return (
     <li className="flex items-start gap-2.5">
       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
@@ -123,7 +123,7 @@ function Feature({ children }: { children: React.ReactNode }) {
   );
 }
 
-function H2({ children }: { children: React.ReactNode }) {
+export function H2({ children }: { children: React.ReactNode }) {
   return <h2 className="font-display text-2xl font-semibold tracking-tight">{children}</h2>;
 }
 
@@ -135,7 +135,7 @@ const TERMINAL_FAQ: FaqItem[] = [
   { q: "Which markets can I chart?", a: "Forex majors and minors, metals (a self-recorded Spot Gold and Spot Silver engine), crypto from Binance and stock indices — all from real market data providers." },
   { q: "Is the market data real-time?", a: "Crypto streams live from Binance. Forex majors poll at a 2-second cadence with the measured provider delay shown honestly on the status badge — some providers are deliberately labelled as delayed rather than pretending to be tick-real-time." },
   { q: "Do I need to install anything?", a: "No. The terminal runs in the browser on any device. If you like it, you can install it as an app (PWA) on Android, iOS and desktop." },
-  { q: "Can I practice prop firm challenges here?", a: "You can track practice challenges with the free prop firm tools. InspireTrade does not sell challenge accounts and does not offer free funded accounts — any purchase option shown is clearly marked as a demo until it launches." },
+  { q: "Can I practice prop firm challenges here?", a: "Yes. You can practice on free demo accounts, buy challenge accounts from the balance you top up (2-Step from $20, 1-Step from $40, Instant funding from $109 — prices depend on the rules you pick), and two reward paths grant challenge accounts for free: reaching Level 30 awards one free $5,000 2-Step account, and combining nine case fragments grants an account from the case you collected." },
 ];
 
 export function FreeTerminalLanding() {
@@ -183,7 +183,7 @@ export function FreeTerminalLanding() {
       <section className="mt-10">
         <H2>Prop firm tools — free tracking, honest about the rest</H2>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          You can track practice prop firm challenges for free with monitoring dashboards and trade-level breakdowns. InspireTrade does not sell funded challenges today (purchase flows are marked "demo — coming soon") and does not offer free funded accounts. We only target what genuinely exists.
+          You can practice prop challenges for free on demo accounts, with monitoring dashboards and trade-level breakdowns. Challenge accounts can be purchased from your wallet balance (2-Step from $20, 1-Step from $40, Instant from $109 — the price moves with the rules you choose), and two free paths exist: the Level 30 reward grants a $5,000 2-Step account, and combining nine fragments from a case grants that case's account size. Profit payouts are reviewed and paid by the operator — nothing is automatic and nothing is guaranteed.
         </p>
       </section>
 
