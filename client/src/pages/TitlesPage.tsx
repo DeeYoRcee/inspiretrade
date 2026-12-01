@@ -5,7 +5,6 @@ import { Badge } from "@/components/ui/badge";
 import { useUserProfile } from "@/hooks/use-premium";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
-import { FramesSection } from "@/components/profile/FramesSection";
 import { cn } from "@/lib/utils";
 
 /**
@@ -167,10 +166,8 @@ export default function TitlesPage() {
         </CardContent>
       </Card>
 
-      {/* P89 (owner) — FRAMES live INSIDE the Titles page again: the gallery
-          section (level frames + VIP membership frame) renders below the
-          title cards; the separate page is gone. */}
-      <FramesSection />
+      {/* P91 (owner) — FRAMES are their OWN section again (/frames + the
+          profile edit dialog); the Titles page lists titles only. */}
     </div>
   );
 }

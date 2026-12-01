@@ -19,6 +19,7 @@ import {
 } from "@/lib/trading-api";
 import { useLanguage } from "@/lib/language-context";
 import { CustomAccountBuilder } from "@/components/prop/CustomAccountBuilder";
+import { TraderIdentity, handleFromName } from "@/components/leaderboard/TraderIdentity";
 import { cn } from "@/lib/utils";
 
 type Phase6Type = {
@@ -106,7 +107,10 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
               {rows.map((r, i) => (
                 <tr key={`${r.name}-${i}`} className="border-t border-border/40">
                   <td className="px-4 py-2.5 font-number font-bold text-muted-foreground">{i + 1}</td>
-                  <td className="px-4 py-2.5 font-semibold">{r.name}</td>
+                  <td className="px-4 py-2.5">
+                    {/* avatar + @handle — click opens the trader's public profile */}
+                    <TraderIdentity username={handleFromName(r.name)} fallback={r.name} />
+                  </td>
                   <td className={cn("px-4 py-2.5 font-number font-bold", r.profitUsd >= 0 ? "text-emerald-400" : "text-red-400")}>
                     {r.profitUsd >= 0 ? "+" : "−"}{money2(Math.abs(r.profitUsd))}
                   </td>
@@ -233,6 +237,78 @@ function StatusBadge({ account, t }: { account: ServerAccount; t: (k: string) =>
     <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold uppercase tracking-wide", s.cls)}>
       <Icon className="h-3.5 w-3.5" />{s.label}
     </span>
+  );
+}
+
+/** My-challenges switcher groups — account state → collapsible section.
+ *  Order: Active challenges, Funded, Finished. */
+const CHALLENGE_GROUPS: { id: string; label: string; statuses: ServerAccount["status"][] }[] = [
+  { id: "active", label: "Active challenges", statuses: ["active"] },
+  { id: "funded", label: "Funded", statuses: ["passed"] },
+  { id: "finished", label: "Finished", statuses: ["failed", "payout_burned"] },
+];
+
+/** Account switcher with many challenges rendered as one messy button wall —
+ *  buttons are now grouped by account state into collapsible sections (Active
+ *  expanded by default, Funded/Finished collapsed), newest first inside each.
+ *  The buttons themselves (content + selection behavior) are unchanged. */
+function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
+  challenges: ServerAccount[];
+  selected: ServerAccount | null;
+  onSelect: (id: string) => void;
+  t: (k: string) => string;
+}) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ active: false, funded: true, finished: true });
+
+  const groups = useMemo(
+    () => CHALLENGE_GROUPS
+      .map((g) => ({
+        ...g,
+        accounts: challenges
+          .filter((a) => g.statuses.includes(a.status))
+          .sort((a, b) => b.createdAt - a.createdAt),
+      }))
+      .filter((g) => g.accounts.length > 0),
+    [challenges],
+  );
+
+  return (
+    <div className="space-y-2">
+      {groups.map((g) => {
+        const isCollapsed = collapsed[g.id] ?? true;
+        return (
+          <div key={g.id}>
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !isCollapsed }))}
+              aria-expanded={!isCollapsed}
+              className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isCollapsed && "-rotate-90")} />
+              {g.label}
+              <span className="rounded-full bg-secondary/60 px-1.5 py-0.5 text-[10px] font-number font-bold">{g.accounts.length}</span>
+            </button>
+            {!isCollapsed && (
+              <div className="mt-1 flex flex-wrap gap-2">
+                {g.accounts.map((a) => (
+                  <button
+                    key={a.id} onClick={() => onSelect(a.id)}
+                    className={cn(
+                      "flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors",
+                      selected?.id === a.id ? "border-primary/50 bg-primary/10" : "border-border/60 bg-card/50 hover:border-primary/30",
+                    )}
+                  >
+                    <span className="font-semibold">{a.challengeName || a.label}</span>
+                    <span className="text-muted-foreground">{money(a.startingBalance)}</span>
+                    <StatusBadge account={a} t={t} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -528,11 +604,21 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
       <div className="grid gap-2.5 sm:grid-cols-3">
         <Card className="border-border/60 bg-card/60"><CardContent className="space-y-2 p-3">
           <div className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 text-muted-foreground"><Target className="h-3.5 w-3.5 text-primary" />{t("pfTargetProgress")}</span>
-            <span className="font-number font-semibold">{targetUsd != null ? `${Math.round((rs?.targetProgress ?? 0) * 100)}%` : "—"}</span>
+            <span className="flex items-center gap-1.5 text-muted-foreground"><Target className="h-3.5 w-3.5 text-primary" />{t("pfTargetProgress")}{account.targetInfo?.phase === "phase2" ? ` · ${t("pfPhase2")}` : account.targetInfo?.phase === "phase1" ? ` · ${t("pfPhase1")}` : ""}</span>
+            {/* P92 — one server-authoritative source (targetInfo): the client
+               never derives a target, and a no-target account NEVER shows 0% */}
+            <span className="font-number font-semibold">
+              {account.targetInfo?.hasTarget ? `${Math.round((account.targetInfo.progressClamped ?? 0) * 100)}%` : "—"}
+            </span>
           </div>
-          <FillBar value={rs?.targetProgress ?? 0} tone="primary" />
-          <p className="text-[11px] text-muted-foreground">{targetUsd != null ? `${money2(account.startingBalance + targetUsd)} · +${money2(targetUsd)}` : "—"}</p>
+          <FillBar value={account.targetInfo?.hasTarget ? (account.targetInfo.progressClamped ?? 0) : 0} tone="primary" />
+          <p className="text-[11px] text-muted-foreground">
+            {account.targetInfo?.hasTarget
+              ? `${money2(account.targetInfo.targetBalance ?? 0)} · +${money2(account.targetInfo.targetUsd ?? 0)}`
+              : account.targetInfo?.noTargetReason === "instant" ? t("pfNoTargetInstant")
+              : account.targetInfo?.noTargetReason === "funded" ? t("pfNoTargetFunded")
+              : "—"}
+          </p>
         </CardContent></Card>
         <Card className="border-border/60 bg-card/60"><CardContent className="space-y-2 p-3">
           <div className="flex items-center justify-between text-xs">
@@ -833,22 +919,8 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
             </CardContent></Card>
           ) : (
             <div className="space-y-4">
-              {/* account switcher */}
-              <div className="flex flex-wrap gap-2">
-                {challenges.map((a) => (
-                  <button
-                    key={a.id} onClick={() => setSelectedId(a.id)}
-                    className={cn(
-                      "flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors",
-                      selected?.id === a.id ? "border-primary/50 bg-primary/10" : "border-border/60 bg-card/50 hover:border-primary/30",
-                    )}
-                  >
-                    <span className="font-semibold">{a.challengeName || a.label}</span>
-                    <span className="text-muted-foreground">{money(a.startingBalance)}</span>
-                    <StatusBadge account={a} t={t} />
-                  </button>
-                ))}
-              </div>
+              {/* account switcher — collapsible groups by account state */}
+              <ChallengeSwitcher challenges={challenges} selected={selected} onSelect={setSelectedId} t={t} />
               {selected && (
                 <div key={selected.id}>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

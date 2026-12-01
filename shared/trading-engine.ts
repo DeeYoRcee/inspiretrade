@@ -498,6 +498,9 @@ export function evaluatePropRules(args: {
   openLots: number;
   /** precomputed: the challenge period (maxTradingDays) has elapsed */
   periodExpired?: boolean;
+  /** P92 — 2-Step phase 2: profit base for the TARGET only (the phase-2
+   *  start balance). Drawdowns stay anchored to `startingBalance` always. */
+  targetBaseBalance?: number;
 }): RuleEvaluation {
   const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
   const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -552,11 +555,15 @@ export function evaluatePropRules(args: {
   }
 
   // profit target (needs the book flat and the minimum trading days to pass)
+  // P92 — the target bases on `targetBaseBalance` (phase-2 start) while the
+  // DRAWDOWN limits above remain anchored to the original starting balance
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const target = r2(startingBalance * (rules.profitTargetPct / 100));
+    const tBase = Number.isFinite(args.targetBaseBalance) && (args.targetBaseBalance as number) > 0
+      ? (args.targetBaseBalance as number) : startingBalance;
+    const target = r2(tBase * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= startingBalance + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - startingBalance) / target) : 0;
+    out.targetReached = equity >= tBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - tBase) / target) : 0;
     out.canPass = out.targetReached
       && tradingDays >= Math.max(0, rules.minTradingDays)
       && openPositions === 0;
@@ -578,7 +585,10 @@ export function evaluatePropRules(args: {
   } else if (out.canPass && args.status !== "failed") {
     out.status = "passed";
   } else if (args.status !== "failed") {
-    out.status = "active";
+    // P92 — a FUNDED account is never demoted back to "active" by an
+    // evaluation (it was previously demoted when the book was not flat);
+    // funded stays funded — trading is disabled there by the product rule
+    out.status = args.status === "passed" ? "passed" : "active";
   }
   return out;
 }

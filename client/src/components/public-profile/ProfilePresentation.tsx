@@ -51,8 +51,11 @@ function StatCell({ label, value, tone, icon: Icon, iconTone, ring, ringTone }: 
 
 export function ProfilePresentation({ profile }: { profile: PublicProfileSnapshot }) {
   const { t } = useLanguage();
+  // P91 — older / fallback snapshots can miss displayName; reading .split on
+  // it crashed the whole public profile ("broken page" right after clicking a
+  // nickname). Fall back to the handle before building the initials.
   const initials =
-    profile.displayName
+    (profile.displayName || profile.username || "?")
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)

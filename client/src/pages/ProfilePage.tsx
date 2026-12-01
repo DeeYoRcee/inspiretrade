@@ -12,7 +12,7 @@ import {
 import type { PublicProfileSettings } from "@/lib/public-profile";
 import { titlesForProfile, TitleStrip } from "@/pages/TitlesPage";
 import {
-  Camera, Clapperboard, Copy, Crown, Instagram, Loader2, Pencil, Send, Trash2, Twitter, Video, Activity, Target, TrendingUp, TrendingDown, CalendarDays,
+  Camera, Clapperboard, Copy, Crown, Frame, Instagram, Loader2, Pencil, Send, Trash2, Twitter, Video, Activity, Target, TrendingUp, TrendingDown, CalendarDays,
   X, History, StickyNote, BarChart3, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,10 +29,12 @@ import { usePublicProfileSettings, useSavePublicProfile } from "@/hooks/use-publ
 import { authedFetch } from "@/lib/api";
 import { UsernameDialog } from "@/components/dashboard/UsernameDialog";
 import { BackgroundPickerDialog } from "@/components/profile/BackgroundPickerDialog";
+import { FramePickerDialog } from "@/components/profile/FramePickerDialog";
 import { createPublicProfileSnapshot, createDefaultPublicProfileSettings } from "@/lib/public-profile";
 import { ProfilePresentation } from "@/components/public-profile/ProfilePresentation";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
 import { useEquippedFrame } from "@/hooks/use-frame";
+import { getFrame } from "@shared/frames";
 
 const USERNAME_TEST = /^[a-zA-Z0-9_]{3,20}$/;
 import { getProfileBackground, PROFILE_BACKGROUNDS, BackgroundVideo } from "@/lib/profile-backgrounds";
@@ -192,6 +194,8 @@ export default function ProfilePage() {
   const heroVideoRef = useRef<HTMLVideoElement | null>(null);
   const editVideoRef = useRef<HTMLVideoElement | null>(null);
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
+  // P91 (owner) — the profile-frame picker rides the Edit dialog too
+  const [framePickerOpen, setFramePickerOpen] = useState(false);
   const [igDraft, setIgDraft] = useState("");
   const [tgDraft, setTgDraft] = useState("");
   const [xDraft, setXDraft] = useState("");
@@ -1069,6 +1073,25 @@ export default function ProfilePage() {
               </span>
             </button>
 
+            {/* P91 (owner) — profile frame row: opens the same frame picker
+                the /frames gallery uses (same catalog + equip endpoints) */}
+            <button
+              type="button"
+              onClick={() => {
+                setEditOpen(false);
+                setFramePickerOpen(true);
+              }}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/60 px-3 py-2.5 text-left transition hover:bg-accent/40"
+            >
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <Frame className="h-4 w-4 text-primary" />
+                {t("framesNavLabel")}
+              </span>
+              <span className="truncate text-sm font-medium text-[#3390ec]">
+                {getFrame(equippedFrame)?.name ?? "None"}
+              </span>
+            </button>
+
             {/* Social handles — Instagram / Telegram / X */}
             <div className="w-full space-y-2 rounded-xl border border-border/60 px-3 py-2.5">
               <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("socialLinks")}</p>
@@ -1139,6 +1162,18 @@ export default function ProfilePage() {
           profile={profile ?? null}
           onSaved={onBackgroundSaved}
           publishPublic={(bg) => publishBackgroundSettings(bg).then(() => undefined)}
+        />
+      )}
+
+      {/* Profile frame picker (P91) — same server-validated equip endpoints
+          as the /frames gallery; republish so the public page follows at once */}
+      {user && (
+        <FramePickerDialog
+          open={framePickerOpen}
+          onOpenChange={setFramePickerOpen}
+          uid={user.uid}
+          profile={profile ?? null}
+          publishPublic={async () => { await republishIfEnabled(); }}
         />
       )}
           <MediaLightbox

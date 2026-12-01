@@ -12,6 +12,7 @@ import { propApi, type LeaderboardRow } from "@/lib/trading-api";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
 import { cn } from "@/lib/utils";
+import { TraderIdentity, handleFromName } from "@/components/leaderboard/TraderIdentity";
 
 const PERIODS = ["daily", "weekly", "monthly", "all"] as const;
 type Period = (typeof PERIODS)[number];
@@ -116,8 +117,9 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
                         )}
                       </td>
                       <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-foreground">{r.name}</p>
-                        {r.challengeName && <p className="text-[11px] text-muted-foreground">{r.challengeName} · ${r.size.toLocaleString("en-US")}</p>}
+                        {/* avatar + @handle — click opens the public profile */}
+                        <TraderIdentity username={handleFromName(r.name)} fallback={r.name} />
+                        {r.challengeName && <p className="mt-0.5 text-[11px] text-muted-foreground">{r.challengeName} · ${r.size.toLocaleString("en-US")}</p>}
                       </td>
                       <td className={cn("py-2.5 pr-3 font-bold", r.profitPct >= 0 ? "text-emerald-400" : "text-red-400")}>
                         <span className="inline-flex items-center gap-1">

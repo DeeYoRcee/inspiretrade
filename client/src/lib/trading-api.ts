@@ -6,6 +6,7 @@
  */
 import { authedFetch } from "@/lib/api";
 import type { Quote, Side, OrderKind, PropRules, RuleEvaluation, AccountStatus } from "@shared/trading-engine";
+import type { TargetInfo } from "@shared/prop-target";
 
 export interface TradingMetrics {
   balance: number;
@@ -88,6 +89,10 @@ export interface ServerAccount {
   payoutReservation?: { pid: string; amountUsd: number; at: number } | null;
   lastPayoutAt?: number | null;
   paidTotal?: number | null;
+  /** P92 — 2-Step phase machine + server-authoritative target info */
+  phase?: "phase1" | "phase2" | null;
+  phaseStartBalance?: number | null;
+  targetInfo?: TargetInfo;
 }
 
 /** PHASE 91 — server-authoritative payout surface for one account */

@@ -1356,14 +1356,14 @@ function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_L
     if (q) floating += floatingPnlUsd(p, q, prices);
   }
   const equity = balance + floating;
-  const r22 = (x) => Math.round(x * 100) / 100;
+  const r23 = (x) => Math.round(x * 100) / 100;
   return {
-    balance: r22(balance),
-    floatingPnl: r22(floating),
-    equity: r22(equity),
-    usedMargin: r22(used),
-    freeMargin: r22(equity - used),
-    marginLevel: used > 0 ? r22(equity / used * 100) : null,
+    balance: r23(balance),
+    floatingPnl: r23(floating),
+    equity: r23(equity),
+    usedMargin: r23(used),
+    freeMargin: r23(equity - used),
+    marginLevel: used > 0 ? r23(equity / used * 100) : null,
     openCount
   };
 }
@@ -1470,7 +1470,7 @@ function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
 }
 function evaluatePropRules(args) {
   const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
-  const r22 = (x) => Math.round(x * 100) / 100;
+  const r23 = (x) => Math.round(x * 100) / 100;
   const peakEquity = Math.max(args.peakEquity, equity);
   const out = {
     status: args.status,
@@ -1486,15 +1486,15 @@ function evaluatePropRules(args) {
     maxDrawdownUsd: null,
     targetUsd: null,
     tradingDays,
-    peakEquity: r22(peakEquity),
+    peakEquity: r23(peakEquity),
     dailyLossUsed: 0,
     drawdownUsed: 0,
     targetProgress: 0
   };
   if (!rules) return out;
   if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
-    const limit2 = r22(dayStartBalance * (rules.dailyLossLimitPct / 100));
-    const loss = r22(dayStartBalance - equity);
+    const limit2 = r23(dayStartBalance * (rules.dailyLossLimitPct / 100));
+    const loss = r23(dayStartBalance - equity);
     out.dailyLossUsd = loss;
     out.dailyLossLimitUsd = limit2;
     out.dailyLossUsed = limit2 > 0 ? Math.max(0, loss / limit2) : 0;
@@ -1504,8 +1504,8 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
-    const limit2 = r22(startingBalance * (rules.maxDrawdownPct / 100));
-    const dd = r22(startingBalance - equity);
+    const limit2 = r23(startingBalance * (rules.maxDrawdownPct / 100));
+    const dd = r23(startingBalance - equity);
     out.drawdownUsd = dd;
     out.maxDrawdownUsd = limit2;
     out.drawdownUsed = limit2 > 0 ? Math.max(0, dd / limit2) : 0;
@@ -1515,10 +1515,11 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const target = r22(startingBalance * (rules.profitTargetPct / 100));
+    const tBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
+    const target = r23(tBase * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= startingBalance + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - startingBalance) / target) : 0;
+    out.targetReached = equity >= tBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - tBase) / target) : 0;
     out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
   }
   if (args.periodExpired && !out.hardBreach) {
@@ -1535,7 +1536,7 @@ function evaluatePropRules(args) {
   } else if (out.canPass && args.status !== "failed") {
     out.status = "passed";
   } else if (args.status !== "failed") {
-    out.status = "active";
+    out.status = args.status === "passed" ? "passed" : "active";
   }
   return out;
 }
@@ -1891,6 +1892,81 @@ var init_prices = __esm({
   }
 });
 
+// shared/prop-target.ts
+function phase2TargetPct(phase1Pct) {
+  return Math.round(phase1Pct * PHASE2_FACTOR * 100) / 100;
+}
+function targetInfoFor(acc, equity) {
+  const eq = equity != null && Number.isFinite(equity) ? equity : acc.balance;
+  const start = Number(acc.startingBalance) || 0;
+  const info = {
+    hasTarget: false,
+    noTargetReason: null,
+    phase: acc.phase ?? null,
+    targetPct: null,
+    targetUsd: null,
+    targetBalance: null,
+    eligibleProfit: r2(eq - start),
+    progress: 0,
+    progressClamped: 0
+  };
+  if (acc.type !== "CHALLENGE" || !acc.rules) {
+    info.noTargetReason = "config";
+    return info;
+  }
+  if (acc.status === "passed") {
+    info.noTargetReason = "funded";
+    return info;
+  }
+  const stored = Number(acc.rules.profitTargetPct);
+  if (acc.kind === "instant" || stored === 100 && acc.rules.maxTradingDays === 365) {
+    info.noTargetReason = "instant";
+    return info;
+  }
+  if (!Number.isFinite(stored) || stored <= 0) {
+    info.noTargetReason = "config";
+    return info;
+  }
+  const is2step = acc.kind === "2step";
+  const phase = is2step ? acc.phase === "phase2" ? "phase2" : "phase1" : "phase1";
+  const pct = is2step && phase === "phase2" ? phase2TargetPct(stored) : stored;
+  const targetUsd = floor2(start * (pct / 100));
+  const phaseBase = is2step && phase === "phase2" && Number(acc.phaseStartBalance) > 0 ? Number(acc.phaseStartBalance) : start;
+  const eligibleProfit = r2(eq - phaseBase);
+  const progress = targetUsd > 0 ? eligibleProfit / targetUsd : 0;
+  return {
+    hasTarget: true,
+    noTargetReason: null,
+    phase,
+    targetPct: pct,
+    targetUsd,
+    targetBalance: r2(start + targetUsd),
+    eligibleProfit,
+    progress,
+    progressClamped: Math.min(1, Math.max(0, progress))
+  };
+}
+function transitionToPhase2(acc) {
+  if (acc.kind !== "2step" || acc.phase === "phase2") return null;
+  const stored = Number(acc.rules?.profitTargetPct);
+  if (!Number.isFinite(stored) || stored <= 0) return null;
+  if (!acc.rules) return null;
+  return {
+    phase: "phase2",
+    phaseStartBalance: r2(Number(acc.balance) || 0),
+    rules: { ...acc.rules, profitTargetPct: phase2TargetPct(stored) }
+  };
+}
+var PHASE2_FACTOR, r2, floor2;
+var init_prop_target = __esm({
+  "shared/prop-target.ts"() {
+    "use strict";
+    PHASE2_FACTOR = 0.5;
+    r2 = (v) => Math.round(v * 100) / 100;
+    floor2 = (v) => Math.floor(v * 100) / 100;
+  }
+});
+
 // shared/prop-payout-core.ts
 function matchesInstantSignature(rules) {
   return !!rules && rules.profitTargetPct === 100 && rules.maxTradingDays === 365 && rules.minTradingDays === 0;
@@ -1911,14 +1987,14 @@ function resolveSplitPct(acc, settings) {
 }
 function payoutSummary(acc, ledger, settings, now = Date.now()) {
   const kind = inferAccountKind(acc);
-  const realizedProfit = r2(Number(acc.balance) - Number(acc.startingBalance));
+  const realizedProfit = r22(Number(acc.balance) - Number(acc.startingBalance));
   const splitPct = resolveSplitPct(acc, settings);
-  const traderShare = floor2(realizedProfit * splitPct / 100);
-  const firmShare = r2(realizedProfit - traderShare);
-  const paidTotal = floor2(ledger.filter((l) => l.status === "paid").reduce((s, l) => s + Number(l.amountUsd || 0), 0));
+  const traderShare = floor22(realizedProfit * splitPct / 100);
+  const firmShare = r22(realizedProfit - traderShare);
+  const paidTotal = floor22(ledger.filter((l) => l.status === "paid").reduce((s, l) => s + Number(l.amountUsd || 0), 0));
   const reserved = ledger.filter((l) => l.status === "pending" || l.status === "approved");
-  const reservedUsd = floor2(reserved.reduce((s, l) => s + Number(l.amountUsd || 0), 0));
-  const availableUsd = Math.max(0, floor2(traderShare - paidTotal - reservedUsd));
+  const reservedUsd = floor22(reserved.reduce((s, l) => s + Number(l.amountUsd || 0), 0));
+  const availableUsd = Math.max(0, floor22(traderShare - paidTotal - reservedUsd));
   const lastPaidAt = ledger.filter((l) => l.status === "paid" && l.paidAt).reduce((m, l) => Math.max(m, Number(l.paidAt)), 0);
   const cooldownMs = Math.max(0, Number(settings.cooldownDays) || 0) * 864e5;
   const nextEligibleAt = lastPaidAt && cooldownMs ? lastPaidAt + cooldownMs : null;
@@ -1955,7 +2031,7 @@ function validatePayoutRequest(summary, requestedUsd) {
   const n = Number(requestedUsd);
   const wantsMax = requestedUsd == null || !Number.isFinite(n);
   if (wantsMax) {
-    const amountUsd = floor2(summary.availableUsd);
+    const amountUsd = floor22(summary.availableUsd);
     if (amountUsd < summary.minPayoutUsd) {
       return { ok: false, amountUsd, error: "BELOW_MIN_PAYOUT" };
     }
@@ -2017,7 +2093,7 @@ function transitionPayout(payout, to, opts) {
     accountPatch: to === "approved" ? void 0 : { payoutReservation: null }
   };
 }
-var PAYOUT_SETTINGS_DEFAULTS, r2, floor2, clamp, TRANSITIONS;
+var PAYOUT_SETTINGS_DEFAULTS, r22, floor22, clamp, TRANSITIONS;
 var init_prop_payout_core = __esm({
   "shared/prop-payout-core.ts"() {
     "use strict";
@@ -2026,8 +2102,8 @@ var init_prop_payout_core = __esm({
       cooldownDays: 14,
       defaultProfitSplitPct: 80
     };
-    r2 = (v) => Math.round(v * 100) / 100;
-    floor2 = (v) => Math.floor(v * 100) / 100;
+    r22 = (v) => Math.round(v * 100) / 100;
+    floor22 = (v) => Math.floor(v * 100) / 100;
     clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
     TRANSITIONS = {
       pending: ["approved", "rejected", "cancelled", "paid"],
@@ -2298,17 +2374,55 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     dayStart[today] = Math.round(m0.equity * 100) / 100;
   }
   state.account.dayStart = dayStart;
-  const rules = state.account.rules ?? null;
+  let rules = state.account.rules ?? null;
   if (rules && state.account.status !== "failed") {
     const prevStatus = state.account.status || "active";
     const leverage2 = state.account.leverage || DEFAULT_LEVERAGE;
     const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage2);
+    const kind2step = state.account.kind === "2step";
+    const prePhase2 = kind2step && state.account.phase !== "phase2";
+    const preRules = prePhase2 ? rules : rules;
+    const preEval = prePhase2 ? evaluatePropRules({
+      rules: preRules,
+      status: state.account.status || "active",
+      balance: state.account.balance,
+      equity: metrics.equity,
+      startingBalance: state.account.startingBalance,
+      dayStartBalance: dayStart[today] ?? state.account.balance,
+      peakEquity: state.account.peakEquity ?? state.account.balance,
+      tradingDays: Object.keys(state.account.tradingDays || {}).length,
+      openPositions: state.positions.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0),
+      periodExpired: false
+      // phase transitions never fire the expiry path
+    }) : null;
+    if (preEval?.canPass) {
+      const tr = transitionToPhase2(state.account);
+      if (tr) {
+        state.account.phase = tr.phase;
+        state.account.phaseStartBalance = tr.phaseStartBalance;
+        state.account.rules = tr.rules;
+        rules = tr.rules;
+        writeEventTx(tx, uid, aid, "phase2_entered", {
+          phase1TargetUsd: Math.round((metrics.equity - state.account.startingBalance) * 100) / 100,
+          phase2TargetPct: tr.rules.profitTargetPct,
+          phaseStartBalance: tr.phaseStartBalance
+        });
+        void writeAdminAlert({
+          type: "account_state",
+          severity: "info",
+          text: `2-Step PHASE 2 entered \u2014 account ${aid} (${uid}); target now ${tr.rules.profitTargetPct}%`
+        }).catch(() => {
+        });
+      }
+    }
     const ruleState = evaluatePropRules({
       rules,
       status: state.account.status || "active",
       balance: state.account.balance,
       equity: metrics.equity,
       startingBalance: state.account.startingBalance,
+      targetBaseBalance: state.account.phase === "phase2" ? state.account.phaseStartBalance || state.account.startingBalance : void 0,
       dayStartBalance: dayStart[today] ?? state.account.balance,
       peakEquity: state.account.peakEquity ?? state.account.balance,
       tradingDays: Object.keys(state.account.tradingDays || {}).length,
@@ -2628,6 +2742,9 @@ async function listAccounts(uid) {
       failedReason: acc.failedReason ?? null,
       adminSuspended: !!acc.adminSuspended,
       startedAt: acc.startedAt ?? acc.createdAt ?? null,
+      phase: acc.phase ?? null,
+      phaseStartBalance: acc.phaseStartBalance ?? null,
+      targetInfo: targetInfoFor({ ...acc, balance: acc.balance }, metrics.equity),
       peakEquity: acc.peakEquity ?? acc.balance,
       tradingDays: Object.keys(acc.tradingDays || {}).length,
       stats: acc.stats || { totalTrades: 0, wins: 0, losses: 0 },
@@ -2693,6 +2810,10 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     orderId: opts.orderId ?? null,
     // PHASE 91 — payout-relevant purchase facts persist on the account
     kind: opts.kind ?? null,
+    // P92 — 2-Step accounts start in phase 1 (10%); phase 2 (×0.5) unlocks
+    // via the evaluation transition
+    phase: opts.kind === "2step" ? "phase1" : null,
+    phaseStartBalance: null,
     payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct)) ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),
     peakEquity: balance,
@@ -3133,6 +3254,7 @@ var init_store = __esm({
     init_market_hours();
     init_trading_engine();
     init_prices();
+    init_prop_target();
     init_prop_payout_core();
     MAX_ACCOUNTS = 10;
     MAX_OPEN_POSITIONS = 30;

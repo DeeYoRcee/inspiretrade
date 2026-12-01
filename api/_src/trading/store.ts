@@ -20,6 +20,7 @@ import {
   type PropRules, type AccountStatus, type RuleEvaluation, type TradeStats,
 } from "../../../shared/trading-engine";
 import { getQuotes, withConversionSymbols } from "./prices";
+import { transitionToPhase2, targetInfoFor, type TargetAccount, type TargetInfo } from "../../../shared/prop-target";
 import {
   payoutSummary, validatePayoutRequest, transitionPayout,
   PAYOUT_SETTINGS_DEFAULTS, PROP_PAYOUT_STATES,
@@ -77,6 +78,10 @@ interface AccountDoc {
   failedReason: string | null;
   /** admin freeze — trading is blocked while set; rules still evaluate */
   adminSuspended: boolean;
+  /** P92 — 2-Step phase machine ("phase1" → "phase2"); null = n/a */
+  phase?: "phase1" | "phase2" | null;
+  /** P92 — balance when phase 2 began (phase-2 eligible-profit base) */
+  phaseStartBalance?: number | null;
   /** challenge period start (resets on reset) */
   startedAt: number;
   /** high-water mark for stats */
@@ -388,17 +393,58 @@ function applyEvaluationTx(
   state.account.dayStart = dayStart;
 
   // ---- prop-rule enforcement ----------------------------------------------
-  const rules = state.account.rules ?? null;
+  let rules = state.account.rules ?? null;
   if (rules && state.account.status !== "failed") {
     const prevStatus = state.account.status || "active";
     const leverage2 = state.account.leverage || DEFAULT_LEVERAGE;
     const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage2);
+    // P92 — 2-Step phase machine: reaching the PHASE-1 target (flat book,
+    // min days) moves the account to PHASE 2 (target ×0.5, profit re-based)
+    // instead of passing; only phase 2 can pass and fund the account.
+    const kind2step = (state.account as any).kind === "2step";
+    const prePhase2 = kind2step && (state.account as any).phase !== "phase2";
+    const preRules = prePhase2 ? rules : rules;
+    const preEval = prePhase2 ? evaluatePropRules({
+      rules: preRules,
+      status: state.account.status || "active",
+      balance: state.account.balance,
+      equity: metrics.equity,
+      startingBalance: state.account.startingBalance,
+      dayStartBalance: dayStart[today] ?? state.account.balance,
+      peakEquity: state.account.peakEquity ?? state.account.balance,
+      tradingDays: Object.keys(state.account.tradingDays || {}).length,
+      openPositions: state.positions.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0),
+      periodExpired: false, // phase transitions never fire the expiry path
+    }) : null;
+    if (preEval?.canPass) {
+      const tr = transitionToPhase2(state.account as TargetAccount);
+      if (tr) {
+        state.account.phase = tr.phase;
+        state.account.phaseStartBalance = tr.phaseStartBalance;
+        state.account.rules = tr.rules;
+        rules = tr.rules;
+        writeEventTx(tx, uid, aid, "phase2_entered", {
+          phase1TargetUsd: Math.round((metrics.equity - state.account.startingBalance) * 100) / 100,
+          phase2TargetPct: tr.rules.profitTargetPct,
+          phaseStartBalance: tr.phaseStartBalance,
+        });
+        void writeAdminAlert({
+          type: "account_state", severity: "info",
+          text: `2-Step PHASE 2 entered — account ${aid} (${uid}); target now ${tr.rules.profitTargetPct}%`,
+        }).catch(() => {});
+      }
+    }
+
     const ruleState = evaluatePropRules({
       rules,
       status: state.account.status || "active",
       balance: state.account.balance,
       equity: metrics.equity,
       startingBalance: state.account.startingBalance,
+      targetBaseBalance: (state.account as any).phase === "phase2"
+        ? (state.account as any).phaseStartBalance || state.account.startingBalance
+        : undefined,
       dayStartBalance: dayStart[today] ?? state.account.balance,
       peakEquity: state.account.peakEquity ?? state.account.balance,
       tradingDays: Object.keys(state.account.tradingDays || {}).length,
@@ -753,6 +799,9 @@ export async function listAccounts(uid: string) {
       failedReason: acc.failedReason ?? null,
       adminSuspended: !!acc.adminSuspended,
       startedAt: acc.startedAt ?? acc.createdAt ?? null,
+      phase: (acc as any).phase ?? null,
+      phaseStartBalance: (acc as any).phaseStartBalance ?? null,
+      targetInfo: targetInfoFor({ ...(acc as TargetAccount), balance: acc.balance }, metrics.equity),
       peakEquity: acc.peakEquity ?? acc.balance,
       tradingDays: Object.keys(acc.tradingDays || {}).length,
       stats: acc.stats || { totalTrades: 0, wins: 0, losses: 0 },
@@ -846,6 +895,10 @@ export async function createAccount(uid: string, label?: string, startingBalance
     orderId: opts.orderId ?? null,
     // PHASE 91 — payout-relevant purchase facts persist on the account
     kind: opts.kind ?? null,
+    // P92 — 2-Step accounts start in phase 1 (10%); phase 2 (×0.5) unlocks
+    // via the evaluation transition
+    phase: opts.kind === "2step" ? ("phase1" as const) : null,
+    phaseStartBalance: null,
     payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct))
       ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),

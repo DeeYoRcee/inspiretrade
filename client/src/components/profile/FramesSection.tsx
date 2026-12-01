@@ -1,7 +1,8 @@
 /**
- * P89 — the frame gallery lives INSIDE the Titles page (owner: separate page
- * removed). Self-contained: big preview band + the catalog grid + equip/
- * remove through the server-validated frame endpoints.
+ * P91 (owner) — FRAMES are their OWN section again: the gallery mounts on
+ * /frames (and the same picker rides the profile Edit dialog), no longer
+ * inside the Titles page. Self-contained: big preview band + the catalog
+ * grid + equip/remove through the server-validated frame endpoints.
  *
  * Catalog (owner-trimmed): Rookie / Contender / Apex unlock with their title
  * level; VIP requires an ACTIVE premium membership (server-enforced via
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
 import { useAuth } from "@/hooks/use-auth";
 import { useEconomy } from "@/hooks/use-economy";
-import { usePremiumStatus } from "@/hooks/use-premium";
+import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useEquippedFrame } from "@/hooks/use-frame";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
@@ -33,9 +34,16 @@ export function FramesSection() {
   const { t } = useLanguage();
   const { toast } = useToast();
   const { data: economy } = useEconomy();
-  // server truth — this hook calls /api/whop?action=verify, the same endpoint
-  // whose expiry sweep removes the VIP frame when a grant ends
-  const isPremium = usePremiumStatus().data === true;
+  const { data: profile } = useUserProfile();
+  // server truth — usePremiumStatus calls /api/whop?action=verify, the same
+  // endpoint whose expiry sweep removes the VIP frame when a grant ends.
+  // P91 — that verify result alone is NOT enough: the endpoint needs the
+  // Authorization bearer token and can 401/degrade, and its `false` answer
+  // then LOCKED the membership frame for paying VIPs. Every other VIP gate
+  // (daily rewards, backgrounds, rewards page) ORs in the server-persisted
+  // entitlement flags — the gate uses the SAME composite flag here.
+  const isPremium =
+    usePremiumStatus().data === true || profile?.isPremium === true || profile?.ceo === true;
   const equipped = useEquippedFrame(user?.uid);
   const [previewFrame, setPreviewFrame] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
@@ -146,13 +154,9 @@ export function FramesSection() {
                   {t("frameEquipped")}
                 </span>
               )}
-              {/* P90.5 — the frame NAME under every tile, in the tier's color */}
-              <span
-                className="mt-2.5 block text-center text-[11px] font-black uppercase tracking-[0.22em]"
-                style={{ color: f.labelText, textShadow: `0 0 8px ${f.labelBorder}` }}
-              >
-                {f.name}
-              </span>
+              {/* P90.5 cleanup — the tile caption was removed: the frame name
+                  already sits on the band's metal nameplate (ProfileFrame),
+                  so a second label under the tile read as a duplicate */}
             </button>
           );
         })}

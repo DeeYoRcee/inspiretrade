@@ -13,6 +13,9 @@ import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { levelStyleFor, totalXpForLevel } from "@shared/xp";
 import { useLanguage } from "@/lib/language-context";
+import { TraderIdentity } from "@/components/leaderboard/TraderIdentity";
+
+interface LevelRow { name: string | null; level: number; xp: number }
 
 interface LevelRow { name: string | null; level: number; xp: number }
 
@@ -89,18 +92,13 @@ export function Leaderboard() {
                 {MEDAL[i] || <span className="text-xs text-muted-foreground font-bold">{i + 1}</span>}
               </span>
 
-              {/* Name / anonymous */}
+              {/* Avatar + name — both open the trader's public profile */}
               <div className="flex-1 min-w-0">
-                {entry.name ? (
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-sm truncate">@{entry.name}</span>
-                    {i === 0 && <Crown className="w-3.5 h-3.5 shrink-0 text-primary" aria-hidden="true" />}
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="text-sm italic">{t("anonymousTrader")}</span>
-                  </div>
-                )}
+                <TraderIdentity
+                  username={entry.name}
+                  fallback={t("anonymousTrader")}
+                  trailing={i === 0 ? <Crown className="w-3.5 h-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
+                />
                 <p className="text-xs text-muted-foreground font-number tabular-nums">{entry.xp.toLocaleString("en-US")} XP</p>
               </div>
 

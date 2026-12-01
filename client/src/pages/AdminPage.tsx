@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
@@ -19,7 +19,7 @@ import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserProfile } from "@/hooks/use-premium";
 import { useCustomCases, useEconomyInvalidator } from "@/hooks/use-economy";
-import { ALL_FRAGMENTS, CASES } from "@shared/fragments";
+import { ALL_FRAGMENTS, CASES, RARITY_META, type CaseType } from "@shared/fragments";
 import { cn } from "@/lib/utils";
 
 interface Withdrawal {
@@ -47,6 +47,15 @@ const STATUS_STYLES: Record<string, string> = {
   paid: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
   rejected: "bg-red-500/15 text-red-400 border-red-500/30",
 };
+
+/** Case factory — the drop-pool catalog: every existing fragment of the three
+ *  real cases (5k$ / 10k$ / 25k$, 9 pieces each = 27), grouped by source case.
+ *  Ids/names come straight from the shared catalog, never renamed here. */
+const CATALOG_GROUPS: { key: CaseType; label: string }[] = [
+  { key: "inspire", label: "5k$ — Inspire Case" },
+  { key: "gold", label: "10k$ — Gold Case" },
+  { key: "trading", label: "25k$ — Trading Case" },
+];
 
 export default function AdminPage() {
   const { t } = useLanguage();
@@ -226,6 +235,31 @@ export default function AdminPage() {
 
   const pickedFragments = Object.entries(caseWeights).filter(([, w]) => Number(w) > 0);
   const totalCaseWeight = pickedFragments.reduce((s, [, w]) => s + Number(w), 0);
+  // Case factory picker — pool rows in catalog order (5k$ → 10k$ → 25k$).
+  // Membership is "explicitly added" (key exists), so a row survives clearing
+  // its weight mid-edit; zero-weight rows simply don't count / don't submit.
+  const poolRows = ALL_FRAGMENTS
+    .filter((f) => caseWeights[f.id] !== undefined)
+    .map((f) => ({
+      fragment: f,
+      qty: Math.max(1, Math.floor(Number(caseQty[f.id]) || 1)),
+    }));
+  const removeFromPool = (id: string) => {
+    setCaseWeights((p) => {
+      const next = { ...p };
+      delete next[id];
+      return next;
+    });
+    setCaseQty((p) => {
+      const next = { ...p };
+      delete next[id];
+      return next;
+    });
+  };
+  const togglePoolFragment = (id: string) => {
+    if (caseWeights[id] !== undefined) removeFromPool(id);
+    else setCaseWeights((p) => ({ ...p, [id]: "1" })); // default weight, owner tunes it below
+  };
 
   useEffect(() => {
     loadWithdrawals();
@@ -654,44 +688,105 @@ export default function AdminPage() {
                     className="h-11 rounded-xl"
                   />
                 </div>
+                {/* Fragment catalog — all 27 existing pieces, grouped by source
+                    case (5k$ / 10k$ / 25k$). Click adds to the pool with a
+                    default weight of 1; click again removes. */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Fragment catalog — click a piece to add or remove it</label>
+                  <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-border/50 bg-card/40 p-2">
+                    {CATALOG_GROUPS.map((group) => (
+                      <div key={group.key} className="space-y-1">
+                        <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{group.label}</p>
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                          {CASES[group.key].fragments.map((f) => {
+                            const inPool = caseWeights[f.id] !== undefined;
+                            const meta = RARITY_META[f.rarity];
+                            return (
+                              <button
+                                key={f.id}
+                                type="button"
+                                onClick={() => togglePoolFragment(f.id)}
+                                title={`${f.name} — ${meta.label}`}
+                                aria-pressed={inPool}
+                                aria-label={`${f.name} (${meta.label})`}
+                                className={cn(
+                                  "flex items-center justify-between gap-1 rounded-lg border px-2 py-1.5 text-left transition-colors",
+                                  inPool ? "border-sky-500/60 bg-sky-500/10" : "border-border/50 hover:bg-white/5",
+                                )}
+                              >
+                                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">{f.name}</span>
+                                <span
+                                  className="shrink-0 rounded-full px-1.5 py-px text-[9px] font-bold uppercase tracking-wider"
+                                  style={{ backgroundColor: `${meta.color}1f`, color: meta.color }}
+                                >
+                                  {meta.label}
+                                </span>
+                                {inPool && <Check className="h-3 w-3 shrink-0 text-sky-400" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                {/* Drop pool — the picked fragments with weight / copies inputs */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-muted-foreground">{t("adminCasePool")}</label>
-                  <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-border/50 bg-card/40 p-2">
-                    {ALL_FRAGMENTS.map((f) => {
-                      const w = caseWeights[f.id] ?? "";
-                      const active = Number(w) > 0;
-                      return (
-                        <div key={f.id} className={cn("flex items-center gap-2 rounded-lg px-2 py-1 transition-colors", active ? "bg-sky-500/10" : "hover:bg-white/5")}>
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium">{f.name}</span>
-                          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{f.rarity}</span>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={1000}
-                            step={0.5}
-                            value={w}
-                            onChange={(e) => setCaseWeights((p) => ({ ...p, [f.id]: e.target.value }))}
-                            placeholder="0"
-                            className="h-8 w-20 rounded-lg text-xs"
-                            aria-label={`${f.name} weight`}
-                          />
-                          <Input
-                            type="number"
-                            min={1}
-                            max={100}
-                            step={1}
-                            value={caseQty[f.id] ?? "1"}
-                            onChange={(e) => setCaseQty((p) => ({ ...p, [f.id]: e.target.value }))}
-                            placeholder="1"
-                            disabled={!active}
-                            className="h-8 w-14 rounded-lg text-xs"
-                            aria-label={`${f.name} copies`}
-                            title={t("adminCaseCopies")}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {poolRows.length === 0 ? (
+                    <p className="rounded-xl border border-border/50 bg-card/40 px-3 py-2 text-[11px] text-muted-foreground">Pool is empty — add fragments from the catalog above.</p>
+                  ) : (
+                    <div className="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-border/50 bg-card/40 p-2">
+                      {poolRows.map(({ fragment: f, qty }) => {
+                        const meta = RARITY_META[f.rarity];
+                        return (
+                          <div key={f.id} className="flex items-center gap-2 rounded-lg bg-sky-500/10 px-2 py-1">
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium">{f.name}</span>
+                            <span
+                              className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider"
+                              style={{ backgroundColor: `${meta.color}1f`, color: meta.color }}
+                            >
+                              {meta.label}
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={1000}
+                              step={0.5}
+                              value={caseWeights[f.id] ?? ""}
+                              onChange={(e) => setCaseWeights((p) => ({ ...p, [f.id]: e.target.value }))}
+                              placeholder="0"
+                              className="h-8 w-20 rounded-lg text-xs"
+                              aria-label={`${f.name} weight`}
+                            />
+                            <Input
+                              type="number"
+                              min={1}
+                              max={100}
+                              step={1}
+                              value={caseQty[f.id] ?? "1"}
+                              onChange={(e) => setCaseQty((p) => ({ ...p, [f.id]: e.target.value }))}
+                              placeholder="1"
+                              className="h-8 w-14 rounded-lg text-xs"
+                              aria-label={`${f.name} copies`}
+                              title={t("adminCaseCopies")}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 shrink-0 rounded-lg text-red-400 hover:text-red-300"
+                              disabled={createCaseMutation.isPending}
+                              onClick={() => removeFromPool(f.id)}
+                              aria-label={`Remove ${f.name} from pool`}
+                              title="Remove"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <p className="text-[11px] text-muted-foreground">
                     {t("adminCasePicked").replace("{n}", String(pickedFragments.length))} · {t("adminCaseTotalWeight")}: {totalCaseWeight || "—"}
                     {pickedFragments.length > 0 && <> · {t("adminCaseCopies")}: {pickedFragments.reduce((s, [id]) => s + Math.max(1, Math.floor(Number(caseQty[id]) || 1)), 0)}</>}

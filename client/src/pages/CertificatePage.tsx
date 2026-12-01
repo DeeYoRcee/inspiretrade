@@ -213,7 +213,21 @@ export default function CertificatePage() {
               {/* presented to */}
               <div className="text-center">
                 <p className="text-[11px] uppercase tracking-[0.3em] text-white/50">{t("certificatePresentedTo")}</p>
-                <p className="mt-1 text-2xl font-bold text-white sm:text-3xl">{name}</p>
+                {/* the recipient's name — elegant serif italic in the same
+                    gold gradient as the title (system fonts only, no network
+                    font downloads) */}
+                <p
+                  className="mt-1 text-3xl italic text-transparent sm:text-4xl"
+                  style={{
+                    fontFamily: "Georgia, 'Times New Roman', serif",
+                    letterSpacing: "0.06em",
+                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
+                    WebkitBackgroundClip: "text",
+                    backgroundClip: "text",
+                  }}
+                >
+                  {name}
+                </p>
                 <div className="mx-auto mt-2 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
               </div>
 
@@ -371,7 +385,18 @@ export default function CertificatePage() {
                 <div className="flex items-end justify-between">
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificatePresentedTo")}</p>
-                    <p className="text-lg font-bold text-white">{name}</p>
+                    <p
+                      className="text-xl italic text-transparent"
+                      style={{
+                        fontFamily: "Georgia, 'Times New Roman', serif",
+                        letterSpacing: "0.06em",
+                        background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
+                        WebkitBackgroundClip: "text",
+                        backgroundClip: "text",
+                      }}
+                    >
+                      {name}
+                    </p>
                   </div>
                   <div className="text-center">
                     <p

@@ -35,8 +35,10 @@ export default handle(async (req, res) => {
   // P84 §5 — atomic status claim: the pending→paid/rejected flip happens in a
   // single transaction, so two concurrent admin clicks can never BOTH refund
   // (the read-then-update race used to allow a double refund / double pay).
+  // P92 fix — "processing" rows (legacy state the UI still surfaces buttons
+  // for) are claimable too; the atomic claim makes the flip idempotent-safe
   const claim = await requestRef.transaction((cur: any) => {
-    if (!cur || cur.status !== "pending") return undefined; // gone / already processed
+    if (!cur || !["pending", "processing"].includes(cur.status)) return undefined; // gone / already processed
     return { ...cur, status: action, processedAt: Date.now(), processedBy: admin.email || admin.uid };
   });
   if (!claim.committed) {

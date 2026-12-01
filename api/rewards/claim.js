@@ -512,6 +512,10 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     orderId: opts.orderId ?? null,
     // PHASE 91 — payout-relevant purchase facts persist on the account
     kind: opts.kind ?? null,
+    // P92 — 2-Step accounts start in phase 1 (10%); phase 2 (×0.5) unlocks
+    // via the evaluation transition
+    phase: opts.kind === "2step" ? "phase1" : null,
+    phaseStartBalance: null,
     payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct)) ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),
     peakEquity: balance,

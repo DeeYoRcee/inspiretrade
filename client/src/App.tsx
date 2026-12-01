@@ -47,6 +47,7 @@ import { GlobalChat } from "@/components/chat/GlobalChat";
 import { AlertsEngine } from "@/components/news/AlertsEngine";
 import { TradingAlertsEngine } from "@/components/terminal/TradingAlertsEngine";
 import { DailyRewardDialog } from "@/components/rewards/DailyRewardDialog";
+import { FramesSection } from "@/components/profile/FramesSection";
 import { PremiumNudge } from "@/components/premium/PremiumNudge";
 import { MusicPlayer } from "@/components/music/MusicPlayer";
 import { useIsAdmin } from "@/hooks/use-admin";
@@ -458,6 +459,22 @@ function TitlesRoute() {
   return <AppLayout><TitlesPage /></AppLayout>;
 }
 
+// P91 (owner) — FRAMES are their own section again: the gallery lives on
+// /frames (level frames + the VIP membership frame), NOT inside the Titles
+// page, and the same picker rides the profile Edit dialog.
+function FramesRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return (
+    <AppLayout>
+      <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
+        <FramesSection />
+      </div>
+    </AppLayout>
+  );
+}
+
 
 function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const { user, loading } = useAuth();
@@ -507,6 +524,7 @@ function Router() {
         <Route path="/admin" component={AdminRoute} />
         <Route path="/certificate" component={CertificateRoute} />
         <Route path="/titles"><TitlesRoute /></Route>
+        <Route path="/frames"><FramesRoute /></Route>
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>

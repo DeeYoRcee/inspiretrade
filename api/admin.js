@@ -353,7 +353,7 @@ var withdrawals_default = handle(async (req, res) => {
   }
   const requestRef = db3.ref(`withdrawals/${targetUid}/${id}`);
   const claim = await requestRef.transaction((cur) => {
-    if (!cur || cur.status !== "pending") return void 0;
+    if (!cur || !["pending", "processing"].includes(cur.status)) return void 0;
     return { ...cur, status: action, processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
   });
   if (!claim.committed) {
@@ -1870,6 +1870,10 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     orderId: opts.orderId ?? null,
     // PHASE 91 — payout-relevant purchase facts persist on the account
     kind: opts.kind ?? null,
+    // P92 — 2-Step accounts start in phase 1 (10%); phase 2 (×0.5) unlocks
+    // via the evaluation transition
+    phase: opts.kind === "2step" ? "phase1" : null,
+    phaseStartBalance: null,
     payoutSplitPct: opts.profitSplitPct != null && Number.isFinite(Number(opts.profitSplitPct)) ? Math.min(95, Math.max(70, Math.round(Number(opts.profitSplitPct)))) : null,
     startedAt: Date.now(),
     peakEquity: balance,

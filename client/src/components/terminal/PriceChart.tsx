@@ -194,12 +194,13 @@ function safeColor(v: string | undefined | null, fallback: string): string {
 /** video id → served loop (all seamless, muted, poster-free) */
 const CHART_BG_VIDEO: Record<string, string> = {
   "video:rain": "/videos/rain.mp4",
+  "video:storm": "/videos/rain.mp4",
   "video:snow": "/videos/snow.mp4",
 };
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
-  if (id === "video:rain" || id === "video:snow") return id;
+  if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
   return "video:rain";
 }
 
@@ -437,6 +438,97 @@ interface PaneHandle {
 
 /** minimal shape we rely on from crosshair params */
 interface MouseEventParamsLite { time?: Time; point?: { x: number; y: number } }
+
+
+/* P92 — WeatherOverlay: a canvas particle layer that makes the terminal
+ * rain/snow backdrops read as real weather (depth-varied streaks with
+ * splashes, wind-swayed flakes) and adds the STORM look (heavy rain +
+ * lightning flashes). Purely decorative, pointer-transparent, pauses when
+ * the tab is hidden, respects prefers-reduced-motion. */
+function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    type Drop = { x: number; y: number; len: number; spd: number; a: number; drift: number; ph: number };
+    let raf = 0; let w = 0; let h = 0; const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const count = kind === "storm" ? 220 : kind === "rain" ? 150 : 90;
+    const resize = () => {
+      const r = canvas.getBoundingClientRect();
+      w = r.width; h = r.height;
+      canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const ro = new ResizeObserver(resize); ro.observe(canvas);
+    const mk = (): Drop => ({
+      x: Math.random() * w, y: Math.random() * h,
+      len: kind === "snow" ? 1.2 + Math.random() * 1.8 : 8 + Math.random() * 18,
+      spd: kind === "snow" ? 0.35 + Math.random() * 0.9 : (kind === "storm" ? 14 : 9) + Math.random() * (kind === "storm" ? 10 : 6),
+      a: 0.12 + Math.random() * 0.4, drift: (Math.random() - 0.5) * (kind === "snow" ? 1.4 : 0.6),
+      ph: Math.random() * Math.PI * 2,
+    });
+    const drops: Drop[] = Array.from({ length: count }, mk);
+    const splashes: Array<{ x: number; y: number; r: number; a: number }> = [];
+    let flash = 0; let nextBolt = 120 + Math.random() * 400;
+    let bolt: Array<{ x: number; y: number }> | null = null;
+    const step = () => {
+      ctx.clearRect(0, 0, w, h);
+      const snowy = kind === "snow";
+      for (const d of drops) {
+        d.y += d.spd; d.ph += 0.03;
+        if (!snowy) d.x += d.drift + (kind === "storm" ? 2.2 : 0.8);
+        else d.x += Math.sin(d.ph) * 0.6 + d.drift;
+        if (d.y > h || d.x > w + 20 || d.x < -20) { Object.assign(d, mk(), { y: -10 }); }
+        ctx.globalAlpha = d.a;
+        if (snowy) {
+          ctx.fillStyle = "#eaf2ff";
+          ctx.beginPath(); ctx.arc(d.x, d.y, d.len * 0.6, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.strokeStyle = "rgba(190, 214, 255, 0.9)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - (kind === "storm" ? 2.4 : 1), d.y - d.len); ctx.stroke();
+          if (d.y > h - 2 && Math.random() < 0.12) splashes.push({ x: d.x, y: h - 2, r: 0.5, a: 0.5 });
+        }
+      }
+      for (let i = splashes.length - 1; i >= 0; i--) {
+        const sp = splashes[i]; sp.r += 0.7; sp.a -= 0.05;
+        if (sp.a <= 0) { splashes.splice(i, 1); continue; }
+        ctx.globalAlpha = sp.a; ctx.strokeStyle = "rgba(200,220,255,0.8)";
+        ctx.beginPath(); ctx.ellipse(sp.x, sp.y, sp.r * 2.2, sp.r * 0.7, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (kind === "storm") {
+        if (--nextBolt <= 0) {
+          flash = 1; nextBolt = 160 + Math.random() * 500;
+          bolt = []; let bx = Math.random() * w; let by = 0;
+          while (by < h * (0.4 + Math.random() * 0.3)) { bolt.push({ x: bx, y: by }); by += 18 + Math.random() * 30; bx += (Math.random() - 0.5) * 60; }
+        }
+        if (flash > 0) {
+          ctx.globalAlpha = flash * 0.22; ctx.fillStyle = "#dfe9ff"; ctx.fillRect(0, 0, w, h);
+          if (bolt) {
+            ctx.globalAlpha = Math.min(1, flash * 1.4); ctx.strokeStyle = "#eef4ff"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); bolt.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+          }
+          flash -= 0.06; if (flash <= 0) bolt = null;
+        }
+      }
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(step);
+    };
+    if (document.hidden) {
+      const onVis = () => { if (!document.hidden) { raf = requestAnimationFrame(step); document.removeEventListener("visibilitychange", onVis); } };
+      document.addEventListener("visibilitychange", onVis);
+      return () => { ro.disconnect(); document.removeEventListener("visibilitychange", onVis); };
+    }
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+  }, [kind]);
+  return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-[1] h-full w-full select-none" />;
+}
 
 export function PriceChart({
   symbol,
@@ -2966,8 +3058,11 @@ export function PriceChart({
           // P84.1 — seamless VIDEO loops behind the candles (rain / knight
           // swords / aurora); muted + playsInline so mobile never blocks
           const videoSrc = CHART_BG_VIDEO[bg];
+          // P92 — canvas weather on top of the video loop (rain/snow/storm)
+          const weather = bg === "video:storm" ? "storm" : bg === "video:rain" ? "rain" : bg === "video:snow" ? "snow" : null;
           if (videoSrc) {
             return (
+              <>
               <video
                 src={videoSrc}
                 aria-hidden
@@ -2979,6 +3074,8 @@ export function PriceChart({
                 style={{ opacity }}
                 className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none object-cover"
               />
+              {weather ? <WeatherOverlay kind={weather} /> : null}
+              </>
             );
           }
           return (

@@ -689,12 +689,23 @@ function StatsTab({
             value={rule.drawdownUsed}
             tone="danger"
           />
-          <RuleStateBar
-            label="Profit target"
-            detail={rule.targetUsd != null ? `$${Math.max(0, metrics.equity - account.startingBalance).toFixed(2)} / $${rule.targetUsd.toFixed(2)}` : "off"}
-            value={rule.targetProgress}
-            tone="good"
-          />
+          {/* P92 — instant accounts have NO challenge target: say so instead
+              of rendering a misleading progress bar */}
+          {account.targetInfo && !account.targetInfo.hasTarget ? (
+            <RuleStateBar
+              label="Profit target"
+              detail={account.targetInfo.noTargetReason === "instant" ? "no challenge target" : account.targetInfo.noTargetReason === "funded" ? "funded" : "off"}
+              value={0}
+              tone="good"
+            />
+          ) : (
+            <RuleStateBar
+              label={"Profit target" + (account.targetInfo?.phase === "phase2" ? " · P2" : account.targetInfo?.phase === "phase1" ? " · P1" : "")}
+              detail={account.targetInfo?.hasTarget ? `$${Math.max(0, account.targetInfo.eligibleProfit).toFixed(2)} / $${(account.targetInfo.targetUsd ?? 0).toFixed(2)}` : rule.targetUsd != null ? `$${Math.max(0, metrics.equity - account.startingBalance).toFixed(2)} / $${rule.targetUsd.toFixed(2)}` : "off"}
+              value={account.targetInfo?.hasTarget ? account.targetInfo.progressClamped : rule.targetProgress}
+              tone="good"
+            />
+          )}
           <RuleStateBar
             label="Trading days"
             detail={`${account.tradingDays} / ${account.rules.minTradingDays} min`}
