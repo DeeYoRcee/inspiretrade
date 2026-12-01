@@ -9,8 +9,7 @@
  * NOTHING here can throw into the caller: an email failure must never fail
  * or duplicate the payout request it belongs to (idempotent by `mid`).
  */
-import { rtdb } from "./firebase";
-import { auth } from "firebase-admin";
+import { rtdb, firestore } from "./firebase";
 
 export type MailKind = "payout_request_received" | "payout_approved" | "payout_rejected" | "payout_paid";
 
@@ -73,8 +72,11 @@ export async function sendPayoutEmail(kind: MailKind, d: PayoutMailData, name: s
   try {
     // resolve identity from Firebase Auth when the caller did not supply it
     if (!email || !name || name === "Trader") {
-      const u = await auth().getUser(d.uid).catch(() => null);
-      if (u) { email = email || u.email || ""; name = (!name || name === "Trader") ? (u.displayName || "Trader") : name; }
+      const doc = await firestore().collection("users").doc(d.uid).get().catch(() => null);
+      const prof = (doc?.data() || {}) as Record<string, any>;
+      const em = prof.email || prof.profile?.email || prof.contactEmail || "";
+      const nm = prof.displayName || prof.profile?.displayName || prof.name || "";
+      email = email || em; name = (!name || name === "Trader") ? (nm || "Trader") : name;
     }
     if (!email) { // no address on file — persist an unsendable queued row (visible + retryable)
       await rtdb().ref(`mailOutbox/pm-${d.pid}-${kind}`).update({ status: "queued", lastError: "no email on file", uid: d.uid, pid: d.pid, kind, updatedAt: Date.now() }).catch(() => {});

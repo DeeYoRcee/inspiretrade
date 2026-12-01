@@ -1819,7 +1819,6 @@ var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
 
 // api/_src/lib/mail.ts
 init_firebase();
-import { auth } from "firebase-admin";
 
 // api/_src/trading/store.ts
 var MAX_ACCOUNTS = 10;

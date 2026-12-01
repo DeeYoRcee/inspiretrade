@@ -7086,8 +7086,8 @@ var HttpsProxyAgent = class extends Agent2 {
     let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
 `;
     if (proxy.username || proxy.password) {
-      const auth2 = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
-      headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth2).toString("base64")}`;
+      const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+      headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth).toString("base64")}`;
     }
     headers.Host = `${host}:${opts.port}`;
     if (!headers["Proxy-Connection"]) {
@@ -7153,8 +7153,8 @@ var HttpsProxyAgent = class extends Agent2 {
     let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
 `;
     if (proxy.username || proxy.password) {
-      const auth2 = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
-      headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth2).toString("base64")}`;
+      const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+      headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth).toString("base64")}`;
     }
     Object.assign(headers, authHeaders);
     headers.Host = `${host}:${opts.port}`;
@@ -8390,7 +8390,6 @@ function transitionToPhase2(acc) {
 
 // api/_src/lib/mail.ts
 init_firebase();
-import { auth } from "firebase-admin";
 
 // api/_src/trading/store.ts
 var db = () => firestore();

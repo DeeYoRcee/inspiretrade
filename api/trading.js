@@ -1559,7 +1559,6 @@ function payoutCertRecord(payout, traderName, kindLabel, accountSizeUsd) {
 
 // api/_src/lib/mail.ts
 init_firebase();
-import { auth } from "firebase-admin";
 var money = (v) => `$${v.toFixed(2)}`;
 function render(kind, d, name, email) {
   const when = new Date(d.createdAt).toUTCString();
@@ -1604,11 +1603,12 @@ function render(kind, d, name, email) {
 async function sendPayoutEmail(kind, d, name, email) {
   try {
     if (!email || !name || name === "Trader") {
-      const u = await auth().getUser(d.uid).catch(() => null);
-      if (u) {
-        email = email || u.email || "";
-        name = !name || name === "Trader" ? u.displayName || "Trader" : name;
-      }
+      const doc = await firestore().collection("users").doc(d.uid).get().catch(() => null);
+      const prof = doc?.data() || {};
+      const em = prof.email || prof.profile?.email || prof.contactEmail || "";
+      const nm = prof.displayName || prof.profile?.displayName || prof.name || "";
+      email = email || em;
+      name = !name || name === "Trader" ? nm || "Trader" : name;
     }
     if (!email) {
       await rtdb().ref(`mailOutbox/pm-${d.pid}-${kind}`).update({ status: "queued", lastError: "no email on file", uid: d.uid, pid: d.pid, kind, updatedAt: Date.now() }).catch(() => {
