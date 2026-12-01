@@ -25,6 +25,7 @@ import withdraw from "./withdraw";
 import deposit from "./deposit";
 import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments } from "./orders";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
+import { payDiag } from "./pay-diag"; // P97 TEMPORARY diagnostic — removed after evidence capture
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
 function safeParse(raw: string): any {
@@ -164,6 +165,8 @@ export default async function handler(req: any, res: any) {
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":
         return await paySettingsProbe(req, res);
+      case "pay-diag": // P97 TEMPORARY — token-guarded provider evidence, removed after capture
+        return await payDiag(req, res);
       default:
         return res
           .status(400)
