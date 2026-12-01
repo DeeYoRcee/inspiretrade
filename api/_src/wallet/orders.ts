@@ -25,8 +25,11 @@ import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd,
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
 } from "../../../shared/wallet";
-import { createCheckout, pay402Configured } from "./pay402";
-import { makePaymentReference, feeArrangementProblem, type NormalizedWebhookEvent, type ProviderFeeFacts } from "./pay402-core";
+import { createCheckout, pay402Configured, probeCardPartner, patchAcceptedRails } from "./pay402";
+import {
+  makePaymentReference, feeArrangementProblem, CARD_PROBE_TTL_MS, nextRailsAction,
+  type NormalizedWebhookEvent, type ProviderFeeFacts, type CardPartnerHealth,
+} from "./pay402-core";
 
 const APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 
@@ -153,6 +156,63 @@ export async function createPropOrderWallet(uid: string, body: any) {
   return { ok: true, order, account, checkoutUrl: null };
 }
 
+/**
+ * PHASE 97 — card-partner health guard (runs before every hosted checkout).
+ * Reads the cached verdict from `payHealth/cardPartner`; when stale (>10 min)
+ * one elected caller probes the partner live (payment + card checkout +
+ * redirect trace, all canceled — no charge) and the card rail is synced with
+ * the documented PATCH /settings/checkout: removed while the partner is
+ * broken (the owner's own dashboard choice is never touched), restored on
+ * recovery. Crypto rails are NEVER modified. Best-effort: any failure keeps
+ * checkout working as before.
+ */
+const HEALTH_NODE = "payHealth/cardPartner";
+
+async function readCardHealth(): Promise<{ health: CardPartnerHealth | null; rails: string[] | null; removedByUs: boolean }> {
+  const snap = await rtdb().ref(HEALTH_NODE).get();
+  const v = (snap.val() || {}) as any;
+  const health: CardPartnerHealth | null = v?.checkedAt
+    ? { ok: v.ok === true, checkedAt: Number(v.checkedAt), detail: String(v.detail || "") }
+    : null;
+  return { health, rails: Array.isArray(v?.rails) ? v.rails : null, removedByUs: v?.removedByUs === true };
+}
+
+export async function cardHealthAndRails(): Promise<{ cardRouteOk: boolean | null }> {
+  try {
+    const { health } = await readCardHealth();
+    const fresh = health && Date.now() - health.checkedAt < CARD_PROBE_TTL_MS;
+    if (!fresh) {
+      // elect exactly one prober (60 s claim) so concurrent checkouts don't pile up probes
+      const claim = await rtdb().ref(`${HEALTH_NODE}/probeClaim`).transaction((cur: any) => {
+        const at = Number(cur) || 0;
+        if (at && Date.now() - at < 60_000) return undefined;
+        return Date.now();
+      });
+      if (claim.committed) {
+        const verdict = await probeCardPartner();
+        const { rails, removedByUs } = await readCardHealth();
+        await rtdb().ref(HEALTH_NODE).update({
+          ok: verdict.ok, checkedAt: verdict.checkedAt, detail: verdict.detail, rails: rails || null,
+        });
+        const action = nextRailsAction(rails, verdict, removedByUs);
+        if (action === "remove-card") {
+          const patched = await patchAcceptedRails(false);
+          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? true : removedByUs, rails: patched ? ["crypto"] : rails });
+          await logLedger({ type: "card_rails_disabled_by_guard", detail: verdict.detail, patched }).catch(() => {});
+        } else if (action === "restore-card") {
+          const patched = await patchAcceptedRails(true);
+          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? false : removedByUs, rails: patched ? ["crypto", "card"] : rails });
+          await logLedger({ type: "card_rails_restored_by_guard", detail: verdict.detail, patched }).catch(() => {});
+        }
+      }
+    }
+    const { health: after } = await readCardHealth();
+    return { cardRouteOk: after ? after.ok : null };
+  } catch {
+    return { cardRouteOk: null }; // guard failure never blocks checkout
+  }
+}
+
 /** Purchase via 402pay: PENDING order + hosted checkout. No balance change. */
 export async function createPropCheckout(uid: string, body: any) {
   if (!pay402Configured()) {
@@ -192,6 +252,7 @@ export async function createPropCheckout(uid: string, body: any) {
     reference, createdAt: payment.createdAt,
   });
 
+  const cardRoute = await cardHealthAndRails();
   const checkout = await createCheckout({
     amountUsd: price.priceUsd,
     reference,
@@ -227,7 +288,7 @@ export async function createPropCheckout(uid: string, body: any) {
     createdAt: Date.now(),
   };
   await orderRef.set(order);
-  return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference };
+  return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference, cardRouteOk: cardRoute.cardRouteOk };
 }
 
 /** P84.1 — RESUME_FRESH_MS: a pending payment's hosted checkout stays
@@ -274,6 +335,7 @@ export async function createDepositCheckout(uid: string, body: any) {
     uid, kind: "deposit", amountUsd: amount, status: "pending",
     payWith: "402pay", reference, createdAt: Date.now(),
   });
+  const cardRoute = await cardHealthAndRails();
   const checkout = await createCheckout({
     amountUsd: amount,
     reference,
@@ -288,7 +350,7 @@ export async function createDepositCheckout(uid: string, body: any) {
   // P84.1 — this attempt supersedes older pending deposits: their hosted
   // checkout (and its card session) must never be resumed again
   await supersedeOlderPending(uid, "deposit", paymentId);
-  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
+  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, cardRouteOk: cardRoute.cardRouteOk };
 }
 
 /** P84 §5 — the user's payments (status view); pending rows carry the
@@ -317,7 +379,13 @@ export async function listUserPayments(uid: string) {
     .filter((r) => r.kind === "deposit" || r.kind === "prop")
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 50);
-  return { ok: true, payments: rows };
+  const health = await readCardHealth().catch(() => ({ health: null, rails: null, removedByUs: false }));
+  return {
+    ok: true,
+    payments: rows,
+    cardRouteOk: health.health ? health.health.ok : null,
+    cardRouteDetail: health.health && !health.health.ok ? health.health.detail : null,
+  };
 }
 
 /**

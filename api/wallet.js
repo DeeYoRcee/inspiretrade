@@ -3112,6 +3112,20 @@ function pickCheckoutSettings(data) {
     p2p_enabled: s.p2p_enabled ?? null
   };
 }
+function cardPartnerVerdict(trace) {
+  const host = String(trace.finalHost || "").toLowerCase();
+  const dead = host.includes("meldcrypto.com") && trace.deadLinkText === true;
+  return dead ? { ok: false, checkedAt: Date.now(), detail: `card partner ${trace.finalHost} answers "no longer supported" (fresh checkout traced live)` } : { ok: true, checkedAt: Date.now(), detail: trace.finalHost ? `card partner page reachable (${trace.finalHost})` : "card partner page reachable" };
+}
+var CARD_PROBE_TTL_MS = 10 * 60 * 1e3;
+function nextRailsAction(rails, health, removedByUs) {
+  const hasCard = Array.isArray(rails) && rails.includes("card");
+  if (!health.ok && hasCard) return "remove-card";
+  if (health.ok && removedByUs) return "restore-card";
+  return "none";
+}
+var RAILS_CRYPTO_ONLY = ["crypto"];
+var RAILS_CRYPTO_CARD = ["crypto", "card"];
 
 // api/_src/wallet/pay402.ts
 function pay402Configured() {
@@ -3155,6 +3169,100 @@ async function createCheckout(args) {
     }
   }
   return { checkoutUrl: parsed.checkoutUrl, providerPaymentId: parsed.paymentId, feeFacts };
+}
+async function probeCardPartner() {
+  const cfg = readPay402Config();
+  if (!cfg) return { ok: true, checkedAt: 0, detail: "payments not configured \u2014 probe skipped" };
+  const reference = `PROBE-${Date.now().toString(36).toUpperCase()}`;
+  let paymentId = null;
+  let checkoutUrl = null;
+  try {
+    const create = await fetch(`${cfg.apiUrl}/payments`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: "10.00",
+        currency: "USD",
+        fee_payer: "business",
+        reference,
+        description: "InspireTrade card-route health probe (canceled immediately)",
+        success_url: `${process.env.APP_URL || "https://inspiretrade.site"}/wallet?payment=probe`,
+        metadata: { probe: reference }
+      }),
+      signal: AbortSignal.timeout(15e3)
+    });
+    const body = await create.json().catch(() => null);
+    const inner = body?.data ?? body ?? {};
+    paymentId = inner.id ?? null;
+    checkoutUrl = inner.url ?? inner.checkoutUrl ?? null;
+    if (!create.ok || !checkoutUrl) {
+      return { ok: true, checkedAt: Date.now(), detail: `probe create failed (HTTP ${create.status}) \u2014 assuming healthy to avoid false negatives` };
+    }
+    const code = String(new URL(checkoutUrl).pathname).split("/").filter(Boolean).pop() || "";
+    const chk = await fetch(`${cfg.apiUrl}/checkouts`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": `probe-card-${reference}`
+      },
+      body: JSON.stringify({ payment_code: code, rail: "card", email: "probe@inspiretrade.site", country: "US" }),
+      signal: AbortSignal.timeout(15e3)
+    });
+    const chkBody = await chk.json().catch(() => null);
+    const chkInner = chkBody?.data ?? chkBody ?? {};
+    const rawCardUrl = chkInner?.card?.payment_url ?? null;
+    if (!chk.ok || !rawCardUrl) {
+      return { ok: true, checkedAt: Date.now(), detail: `card checkout probe failed (HTTP ${chk.status}) \u2014 assuming healthy to avoid false negatives` };
+    }
+    const cardUrl = rawCardUrl.startsWith("http") ? rawCardUrl : new URL(rawCardUrl, cfg.apiUrl).toString();
+    let current = cardUrl;
+    let finalHost = null;
+    let deadLinkText = false;
+    for (let i = 0; i < 3; i++) {
+      const res = await fetch(current, { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (InspireTrade health probe)" }, signal: AbortSignal.timeout(15e3) });
+      const loc = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && loc) {
+        current = loc.startsWith("http") ? loc : new URL(current).origin + loc;
+        continue;
+      }
+      finalHost = new URL(current).host;
+      try {
+        deadLinkText = /no longer supported/i.test(await res.text());
+      } catch {
+      }
+      break;
+    }
+    return cardPartnerVerdict({ finalHost, deadLinkText });
+  } catch (e) {
+    return { ok: true, checkedAt: Date.now(), detail: `probe error: ${String(e?.message || e).slice(0, 80)} \u2014 assuming healthy` };
+  } finally {
+    if (paymentId) {
+      try {
+        await fetch(`${cfg.apiUrl}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${cfg.apiKey}` },
+          signal: AbortSignal.timeout(1e4)
+        });
+      } catch {
+      }
+    }
+  }
+}
+async function patchAcceptedRails(withCard) {
+  const cfg = readPay402Config();
+  if (!cfg) return false;
+  try {
+    const res = await fetch(`${cfg.apiUrl}/settings/checkout`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ accepted_rails: withCard ? RAILS_CRYPTO_CARD : RAILS_CRYPTO_ONLY }),
+      signal: AbortSignal.timeout(1e4)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 // api/_src/wallet/orders.ts
@@ -3264,6 +3372,52 @@ async function createPropOrderWallet(uid, body) {
   }
   return { ok: true, order, account, checkoutUrl: null };
 }
+var HEALTH_NODE = "payHealth/cardPartner";
+async function readCardHealth() {
+  const snap = await rtdb().ref(HEALTH_NODE).get();
+  const v = snap.val() || {};
+  const health = v?.checkedAt ? { ok: v.ok === true, checkedAt: Number(v.checkedAt), detail: String(v.detail || "") } : null;
+  return { health, rails: Array.isArray(v?.rails) ? v.rails : null, removedByUs: v?.removedByUs === true };
+}
+async function cardHealthAndRails() {
+  try {
+    const { health } = await readCardHealth();
+    const fresh = health && Date.now() - health.checkedAt < CARD_PROBE_TTL_MS;
+    if (!fresh) {
+      const claim = await rtdb().ref(`${HEALTH_NODE}/probeClaim`).transaction((cur) => {
+        const at = Number(cur) || 0;
+        if (at && Date.now() - at < 6e4) return void 0;
+        return Date.now();
+      });
+      if (claim.committed) {
+        const verdict = await probeCardPartner();
+        const { rails, removedByUs } = await readCardHealth();
+        await rtdb().ref(HEALTH_NODE).update({
+          ok: verdict.ok,
+          checkedAt: verdict.checkedAt,
+          detail: verdict.detail,
+          rails: rails || null
+        });
+        const action = nextRailsAction(rails, verdict, removedByUs);
+        if (action === "remove-card") {
+          const patched = await patchAcceptedRails(false);
+          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? true : removedByUs, rails: patched ? ["crypto"] : rails });
+          await logLedger({ type: "card_rails_disabled_by_guard", detail: verdict.detail, patched }).catch(() => {
+          });
+        } else if (action === "restore-card") {
+          const patched = await patchAcceptedRails(true);
+          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? false : removedByUs, rails: patched ? ["crypto", "card"] : rails });
+          await logLedger({ type: "card_rails_restored_by_guard", detail: verdict.detail, patched }).catch(() => {
+          });
+        }
+      }
+    }
+    const { health: after } = await readCardHealth();
+    return { cardRouteOk: after ? after.ok : null };
+  } catch {
+    return { cardRouteOk: null };
+  }
+}
 async function createPropCheckout(uid, body) {
   if (!pay402Configured()) {
     throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the wallet balance");
@@ -3305,6 +3459,7 @@ async function createPropCheckout(uid, body) {
     reference,
     createdAt: payment.createdAt
   });
+  const cardRoute = await cardHealthAndRails();
   const checkout = await createCheckout({
     amountUsd: price.priceUsd,
     reference,
@@ -3336,7 +3491,7 @@ async function createPropCheckout(uid, body) {
     createdAt: Date.now()
   };
   await orderRef.set(order);
-  return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference };
+  return { ok: true, order, checkoutUrl: checkout.checkoutUrl, reference, cardRouteOk: cardRoute.cardRouteOk };
 }
 var RESUME_FRESH_MS = 60 * 60 * 1e3;
 async function supersedeOlderPending(uid, kind, currentId) {
@@ -3384,6 +3539,7 @@ async function createDepositCheckout(uid, body) {
     reference,
     createdAt: Date.now()
   });
+  const cardRoute = await cardHealthAndRails();
   const checkout = await createCheckout({
     amountUsd: amount,
     reference,
@@ -3396,7 +3552,7 @@ async function createDepositCheckout(uid, body) {
   if (checkout.providerPaymentId) await paymentRef.child("providerPaymentId").set(checkout.providerPaymentId);
   if (checkout.feeFacts.feePayer) await paymentRef.child("feePayer").set(checkout.feeFacts.feePayer);
   await supersedeOlderPending(uid, "deposit", paymentId);
-  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference };
+  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, cardRouteOk: cardRoute.cardRouteOk };
 }
 async function listUserPayments(uid) {
   const snap = await rtdb().ref(`payments/${uid}`).get();
@@ -3414,7 +3570,13 @@ async function listUserPayments(uid) {
     superseded: p?.supersededBy ? true : void 0,
     createdAt: Number(p?.createdAt) || 0
   })).filter((r) => r.kind === "deposit" || r.kind === "prop").sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
-  return { ok: true, payments: rows };
+  const health = await readCardHealth().catch(() => ({ health: null, rails: null, removedByUs: false }));
+  return {
+    ok: true,
+    payments: rows,
+    cardRouteOk: health.health ? health.health.ok : null,
+    cardRouteDetail: health.health && !health.health.ok ? health.health.detail : null
+  };
 }
 var STALE_CLAIM_MS = 10 * 60 * 1e3;
 async function claimSettlement(payRef) {
@@ -3680,6 +3842,13 @@ async function payDiag(req, res) {
     out.create = createRes;
   } catch (e) {
     out.create = { error: String(e?.message || e).slice(0, 160) };
+  }
+  try {
+    out.guard = await cardHealthAndRails();
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(1e4) });
+    out.settingsAfterGuard = { httpStatus: r.status, body: r.ok ? pickCheckoutSettings(await r.json().catch(() => null)) : null };
+  } catch (e) {
+    out.guardError = String(e?.message || e).slice(0, 120);
   }
   try {
     const r = await fetch(`${cfg.apiUrl}/payments?limit=5`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(1e4) });

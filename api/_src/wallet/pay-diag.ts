@@ -20,6 +20,7 @@
  *  6. The probe payment is canceled (documented) — no residue.
  */
 import { readPay402Config, pickCheckoutSettings } from "./pay402-core";
+import { cardHealthAndRails } from "./orders";
 import { rtdb } from "../lib/firebase";
 
 const DIAG_TOKEN = "5070dae7dd8d666cad2278db1f57ba0d";
@@ -74,7 +75,7 @@ export async function payDiag(req: any, res: any): Promise<any> {
 
   const out: any = { apiBase: cfg.apiUrl, now: new Date().toISOString() };
 
-  // 1 — documented settings read
+  // 1 — documented settings read (BEFORE the guard runs)
   try {
     const r = await fetch(`${cfg.apiUrl}/settings/checkout`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(10000) });
     out.settings = { httpStatus: r.status, body: r.ok ? pickCheckoutSettings(await r.json().catch(() => null)) : (await r.text()).slice(0, 300) };
@@ -167,6 +168,16 @@ export async function payDiag(req: any, res: any): Promise<any> {
     out.create = createRes;
   } catch (e: any) {
     out.create = { error: String(e?.message || e).slice(0, 160) };
+  }
+
+  // 3b — PHASE 97: run the card-partner health guard in prod (probe cached
+  // 10 min + documented rails PATCH on transitions), then re-read settings
+  try {
+    out.guard = await cardHealthAndRails();
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(10000) });
+    out.settingsAfterGuard = { httpStatus: r.status, body: r.ok ? pickCheckoutSettings(await r.json().catch(() => null)) : null };
+  } catch (e: any) {
+    out.guardError = String(e?.message || e).slice(0, 120);
   }
 
   // 4 — documented payments list (real recent attempts, no PII)

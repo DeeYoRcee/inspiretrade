@@ -30,8 +30,13 @@
  *             failure_code fields; event types created, method_selected,
  *             detected, confirmation, succeeded).
  *  • NO test mode exists — every payment is real money.
- *  • P84 — `fee_payer: "business"|"customer"` is a documented body param
- *             (default = the account checkout settings). "business" = the
+ *  • P84/P97 — `fee_payer: "business"|"customer"` WAS a documented body
+ *             param at create time; as of 2026-12-01 it is gone from the
+ *             create docs and lives on the ACCOUNT checkout settings
+ *             (GET/PATCH /settings/checkout, "business or customer"). The
+ *             provider still ACCEPTS + ECHOES it on create (verified live:
+ *             201 + fee_payer:"business" echo), and the account settings
+ *             already hold fee_payer=business — business-paid fees hold. "business" = the
  *             PLATFORM absorbs 402pay's fee: the customer pays exactly the
  *             product price, no surcharge added at checkout. The create
  *             response echoes `fee_payer`, `customer_fee`, `fee_rate_bps`
@@ -254,3 +259,50 @@ export function pickCheckoutSettings(data: any): Record<string, unknown> {
     p2p_enabled: s.p2p_enabled ?? null,
   };
 }
+
+/**
+ * PHASE 97 — card-partner health. The card rail inside 402pay's hosted
+ * checkout hands the customer to the provider's card PARTNER page; since
+ * 2026-11-30 that partner (Meld, meldcrypto.com) answers every handoff with
+ * its own "This link is no longer supported" page — proven live: a fresh
+ * documented POST /checkouts (rail=card) returned 201 and its
+ * card.payment_url 303-redirected to meldcrypto.com showing the dead-link
+ * text. Everything on OUR side is correct (fresh payment, fresh URL,
+ * fee_payer=business echoed, settings card_available=true), so the guard
+ * below keeps customers off the broken partner page while crypto stays on:
+ * the verdict is derived from the redirect trace, and the rails action
+ * removes/restores the card rail via the documented PATCH /settings/checkout.
+ */
+export interface CardPartnerHealth {
+  ok: boolean;
+  checkedAt: number;
+  detail: string;
+}
+
+/** Redirect-trace verdict: dead ONLY when the trace lands on Meld showing the dead-link text. */
+export function cardPartnerVerdict(trace: { finalHost: string | null; deadLinkText: boolean }): CardPartnerHealth {
+  const host = String(trace.finalHost || "").toLowerCase();
+  const dead = host.includes("meldcrypto.com") && trace.deadLinkText === true;
+  return dead
+    ? { ok: false, checkedAt: Date.now(), detail: `card partner ${trace.finalHost} answers "no longer supported" (fresh checkout traced live)` }
+    : { ok: true, checkedAt: Date.now(), detail: trace.finalHost ? `card partner page reachable (${trace.finalHost})` : "card partner page reachable" };
+}
+
+/** 10-minute probe TTL — how long a health verdict is trusted. */
+export const CARD_PROBE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Rails action from the health verdict: hide the dead card option from the
+ * hosted checkout while the partner is broken (only if WE removed it — the
+ * owner's own dashboard choice is never overridden), restore it on recovery.
+ */
+export function nextRailsAction(rails: string[] | null, health: CardPartnerHealth, removedByUs: boolean): "remove-card" | "restore-card" | "none" {
+  const hasCard = Array.isArray(rails) && rails.includes("card");
+  if (!health.ok && hasCard) return "remove-card";
+  if (health.ok && removedByUs) return "restore-card";
+  return "none";
+}
+
+/** Documented accepted_rails values (crypto is mandatory; card is the toggle). */
+export const RAILS_CRYPTO_ONLY = ["crypto"];
+export const RAILS_CRYPTO_CARD = ["crypto", "card"];

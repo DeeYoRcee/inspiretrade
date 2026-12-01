@@ -14,6 +14,7 @@ import crypto from "crypto";
 import {
   verifyWebhookSignature, normalizeWebhookEvent, buildCheckoutRequest,
   parseCheckoutResponse, parseFeeFacts, makePaymentReference, readPay402Config, PAY402_API_BASE,
+  cardPartnerVerdict, nextRailsAction, CARD_PROBE_TTL_MS, RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
 } from "../api/_src/wallet/pay402-core.ts";
 import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd, formatUsdAmount,
@@ -357,4 +358,41 @@ test("USD formatting + limits", () => {
   assert.equal(formatUsdAmount(12500, { compact: true }), "$12.5k");
   assert.equal(MIN_DEPOSIT_USD, 10);
   assert.equal(MAX_DEPOSIT_USD, 100000);
+});
+
+// ─── PHASE 97 — card-partner health guard (pure logic, mocked traces) ───
+test("P97 verdict: Meld + dead-link text = card route DEAD", () => {
+  const v = cardPartnerVerdict({ finalHost: "meldcrypto.com", deadLinkText: true });
+  assert.equal(v.ok, false);
+  assert.match(v.detail, /no longer supported/);
+});
+test("P97 verdict: a Meld page WITHOUT the dead text is not flagged", () => {
+  const v = cardPartnerVerdict({ finalHost: "meldcrypto.com", deadLinkText: false });
+  assert.equal(v.ok, true);
+});
+test("P97 verdict: non-Meld partner page = healthy", () => {
+  const v = cardPartnerVerdict({ finalHost: "pay.partner.example", deadLinkText: true });
+  assert.equal(v.ok, true);
+});
+test("P97 verdict: null final host (no page read) = healthy (no false negative)", () => {
+  assert.equal(cardPartnerVerdict({ finalHost: null, deadLinkText: false }).ok, true);
+});
+test("P97 rails: remove card whenever dead AND still offered (self-healing re-sync)", () => {
+  // removedByUs=true + card still offered = an earlier PATCH did not stick
+  // (or the owner re-enabled it while the partner is dead): the guard keeps
+  // customers off the broken page and logs every action (ledger), restoring
+  // automatically on recovery
+  assert.equal(nextRailsAction(["crypto", "card"], { ok: false, checkedAt: 1, detail: "x" }, false), "remove-card");
+  assert.equal(nextRailsAction(["crypto", "card"], { ok: false, checkedAt: 1, detail: "x" }, true), "remove-card");
+  assert.equal(nextRailsAction(["crypto"], { ok: false, checkedAt: 1, detail: "x" }, false), "none");
+});
+test("P97 rails: restore only what WE removed, on recovery", () => {
+  assert.equal(nextRailsAction(["crypto", "card"], { ok: true, checkedAt: 1, detail: "x" }, true), "restore-card");
+  assert.equal(nextRailsAction(["crypto", "card"], { ok: true, checkedAt: 1, detail: "x" }, false), "none");
+  assert.equal(nextRailsAction(["crypto"], { ok: true, checkedAt: 1, detail: "x" }, true), "restore-card");
+});
+test("P97 rails constants + probe TTL", () => {
+  assert.deepEqual(RAILS_CRYPTO_ONLY, ["crypto"]);
+  assert.deepEqual(RAILS_CRYPTO_CARD, ["crypto", "card"]);
+  assert.equal(CARD_PROBE_TTL_MS, 600000);
 });

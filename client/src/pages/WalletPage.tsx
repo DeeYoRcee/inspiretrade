@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert, Award, FileDown,
-} from "lucide-react";
+  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert, Award, FileDown, AlertTriangle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -87,6 +86,9 @@ interface DepositPayment {
   createdAt?: number;
 }
 
+/** PHASE 97 — provider card-route health, surfaced by the wallet API (null = unknown). */
+type CardRouteOk = boolean | null;
+
 export default function WalletPage() {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -117,7 +119,8 @@ export default function WalletPage() {
         tries += 1;
         await new Promise((r) => setTimeout(r, 4000));
         try {
-          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[] }>("/api/wallet?action=pay-status", {});
+          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[]; cardRouteOk?: CardRouteOk }>("/api/wallet?action=pay-status", {});
+          if (typeof res?.cardRouteOk === "boolean") setCardRouteOk(res.cardRouteOk);
           const row = res?.payments?.find((p) => p.reference === refId);
           if (row && row.status !== "pending") {
             if (!cancelled) {
@@ -190,6 +193,10 @@ export default function WalletPage() {
   // P75 — prop purchases + 402pay payments (read-own RTDB nodes)
   const [orders, setOrders] = useState<PropOrder[]>([]);
   const [payments, setPayments] = useState<DepositPayment[]>([]);
+  // P97 — the provider's card partner (Meld) link is currently dead; the
+  // server probes it (cached 10 min) and the wallet shows an honest notice
+  // instead of letting customers reach the broken page. Crypto stays usable.
+  const [cardRouteOk, setCardRouteOk] = useState<CardRouteOk>(null);
 
   const openPurchaseHistory = async () => {
     if (!auth.currentUser) {
@@ -219,8 +226,9 @@ export default function WalletPage() {
   // unique reference; settlement happens exclusively through the webhook)
   const checkoutMutation = useMutation({
     mutationFn: async () =>
-      authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string }>,
+      authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
     onSuccess: (data) => {
+      setCardRouteOk(typeof data?.cardRouteOk === "boolean" ? data.cardRouteOk : null);
       if (data?.checkoutUrl) {
         window.location.href = data.checkoutUrl;
       } else {
@@ -372,6 +380,15 @@ export default function WalletPage() {
                 <p className="rounded-lg bg-card/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
                   {t("depositCardFeeNote")}
                 </p>
+                {/* P97 — honest card-route status: while the provider's card
+                    partner link is broken the hosted page still accepts CRYPTO;
+                    the amount stays preserved and retry works anytime */}
+                {cardRouteOk === false && (
+                  <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] font-medium leading-relaxed text-amber-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    {t("depositCardUnavailable")}
+                  </p>
+                )}
               </fieldset>
               {WALLET_SOON && soonBanner}
 

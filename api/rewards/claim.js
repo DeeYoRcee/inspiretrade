@@ -536,6 +536,7 @@ import crypto from "crypto";
 function makePaymentReference(prefix) {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
+var CARD_PROBE_TTL_MS = 10 * 60 * 1e3;
 
 // shared/xp.ts
 var MAX_LEVEL = 1e3;
