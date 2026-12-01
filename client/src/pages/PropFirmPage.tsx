@@ -415,7 +415,17 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
         {q.isLoading ? (
           <p className="py-4 text-center text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />…</p>
         ) : q.isError || !sm ? (
-          <p className="py-2 text-sm text-muted-foreground">{t("serverError")}</p>
+          /* P95 — a failed load is no longer a dead end: the real message is
+             shown and the query can be retried from the UI itself */
+          <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm">
+            <p className="text-red-300">{q.isError ? t("serverError") : t("pfPayoutNoData")}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {String((q.error as any)?.message || "").slice(0, 140) || t("pfPayoutNoDataHint")}
+            </p>
+            <Button size="sm" variant="outline" className="mt-2 rounded-xl" disabled={q.isFetching} onClick={() => q.refetch()}>
+              {q.isFetching ? "…" : t("pfPayoutRetry")}
+            </Button>
+          </div>
         ) : (
           <>
             {/* facts grid */}

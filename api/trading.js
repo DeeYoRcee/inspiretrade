@@ -1405,7 +1405,7 @@ var PAYOUT_SETTINGS_DEFAULTS = {
 };
 var PROP_PAYOUT_STATES = ["pending", "approved", "paid", "rejected", "cancelled"];
 var r22 = (v) => Math.round(v * 100) / 100;
-var floor22 = (v) => Math.floor(v * 100) / 100;
+var floor22 = (x) => Math.floor(Number((x * 100).toFixed(4))) / 100;
 var clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 function matchesInstantSignature(rules) {
   return !!rules && rules.profitTargetPct === 100 && rules.maxTradingDays === 365 && rules.minTradingDays === 0;
@@ -3828,6 +3828,14 @@ var adminRoutes = {
     json(res, 200, { trades: snap.docs.map((d) => ({ id: d.id, ...d.data() })) });
   }
 };
+var TRADING_GET_ACTIONS = /* @__PURE__ */ new Set([
+  "history",
+  "challenge-types",
+  "leaderboard",
+  "accounts",
+  "quote",
+  "payout-summary"
+]);
 var index_default = handle(async (req, res) => {
   const action = getAction(req);
   if (!action) return health(res);
@@ -3928,7 +3936,7 @@ var index_default = handle(async (req, res) => {
   if (!route) {
     return json(res, 400, { error: "BAD_ACTION", message: "Unknown trading action" });
   }
-  const GET_ACTIONS = /* @__PURE__ */ new Set(["history", "challenge-types", "leaderboard", "accounts", "quote"]);
+  const GET_ACTIONS = TRADING_GET_ACTIONS;
   if (GET_ACTIONS.has(action)) {
     const user2 = await requireUser(req);
     return route(req, res, user2, {});
@@ -3938,5 +3946,6 @@ var index_default = handle(async (req, res) => {
   return route(req, res, user, bodyOf(req));
 });
 export {
+  TRADING_GET_ACTIONS,
   index_default as default
 };

@@ -254,12 +254,14 @@ export default function CertificatePage() {
                 </div>
                 <div className="flex items-end gap-10">
                   <div className="text-center">
-                    <p
-                      className="text-xl italic text-[#f5e08a]"
-                      style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
-                    >
-                      Deeyorcee
-                    </p>
+                    {/* P96 (owner) — the real CEO signature artwork replaces
+                        the cursive text rendering */}
+                    <img
+                      src="/signature.png"
+                      alt="DeeYoRcee signature"
+                      className="mx-auto h-11 w-auto max-w-[180px] object-contain"
+                      style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
+                    />
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
                     <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>
@@ -399,12 +401,14 @@ export default function CertificatePage() {
                     </p>
                   </div>
                   <div className="text-center">
-                    <p
-                      className="text-xl italic text-[#f5e08a]"
-                      style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
-                    >
-                      Deeyorcee
-                    </p>
+                    {/* P96 (owner) — the real CEO signature artwork replaces
+                        the cursive text rendering */}
+                    <img
+                      src="/signature.png"
+                      alt="DeeYoRcee signature"
+                      className="mx-auto h-11 w-auto max-w-[180px] object-contain"
+                      style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
+                    />
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
                     <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>

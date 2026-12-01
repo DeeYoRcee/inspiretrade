@@ -469,7 +469,7 @@ function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
     const mk = (): Drop => ({
       x: Math.random() * w, y: Math.random() * h,
       len: kind === "snow" ? 1.2 + Math.random() * 1.8 : 8 + Math.random() * 18,
-      spd: kind === "snow" ? 0.35 + Math.random() * 0.9 : (kind === "storm" ? 14 : 9) + Math.random() * (kind === "storm" ? 10 : 6),
+      spd: kind === "snow" ? 0.35 + Math.random() * 0.9 : (kind === "storm" ? 7 : 3) + Math.random() * (kind === "storm" ? 5 : 2.5), // P96: gentle rain — the old 9-15px/frame read as a downpour
       a: 0.3 + Math.random() * 0.55, drift: (Math.random() - 0.5) * (kind === "snow" ? 1.4 : 0.6),
       ph: Math.random() * Math.PI * 2,
     });

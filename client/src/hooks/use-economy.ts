@@ -123,8 +123,13 @@ export function useEconomyInvalidator() {
     queryClient.invalidateQueries({ queryKey: ["economy"] });
     queryClient.invalidateQueries({ queryKey: ["inventory"] });
     queryClient.invalidateQueries({ queryKey: ["claims"] });
-    queryClient.invalidateQueries({ queryKey: ["market"] });
-    queryClient.invalidateQueries({ queryKey: ["caseDefs"] });
+    // P96 (owner report): "Nice!" felt like a full app reload — the close
+    // path invalidated ["market"] (every live quote refetches = visible
+    // flash) and ["caseDefs"] (static definitions, never change on a claim).
+    // Neither is affected by a claim/open — market data refreshes on its own
+    // poll cadence, so the storm came purely from these two. Removed. The
+    // claim state itself arrives in the claim/open response (P75), so the
+    // remaining three families update the numbers without the flash.
   };
 }
 

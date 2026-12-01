@@ -341,6 +341,12 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
   },
 };
 
+/** P95 — read-only actions routable via GET. Exported for the dispatch
+ *  contract test (a missing entry here silently 405s the client query). */
+export const TRADING_GET_ACTIONS = new Set([
+  "history", "challenge-types", "leaderboard", "accounts", "quote", "payout-summary",
+]);
+
 export default handle(async (req, res) => {
   const action = getAction(req);
   if (!action) return health(res);
@@ -471,7 +477,10 @@ export default handle(async (req, res) => {
     return json(res, 400, { error: "BAD_ACTION", message: "Unknown trading action" });
   }
   // read-only actions accept GET — everything else is POST-only (state changes)
-  const GET_ACTIONS = new Set(["history", "challenge-types", "leaderboard", "accounts", "quote"]);
+    // P95: payout-summary added — its absence made the GET query 405 and the
+  // payout panel render the generic "Something went wrong" for every account
+  // type (Instant included). Set hoisted to module scope + exported below.
+  const GET_ACTIONS = TRADING_GET_ACTIONS;
   if (GET_ACTIONS.has(action)) {
     // GET with bearer token (read-only)
     const user = await requireUser(req);

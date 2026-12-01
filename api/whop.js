@@ -2120,7 +2120,7 @@ var init_prop_payout_core = __esm({
       defaultProfitSplitPct: 80
     };
     r22 = (v) => Math.round(v * 100) / 100;
-    floor22 = (v) => Math.floor(v * 100) / 100;
+    floor22 = (x) => Math.floor(Number((x * 100).toFixed(4))) / 100;
     clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
     TRANSITIONS = {
       pending: ["approved", "rejected", "cancelled", "paid"],

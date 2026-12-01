@@ -88,6 +88,13 @@ export default function PayoutCertificatePage() {
               {cert.reference && <p className="text-foreground/50">Reference: {cert.reference}</p>}
             </div>
             <div className="text-right text-foreground/40">
+              {/* P96 — CEO signature artwork (same asset as the other certificates) */}
+              <img
+                src="/signature.png"
+                alt="DeeYoRcee signature"
+                className="ml-auto mb-1 h-8 w-auto max-w-[140px] object-contain"
+                style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 5px rgba(245,224,138,0.3))" }}
+              />
               <p className="font-serif italic text-amber-200/80">InspireTrade</p>
               <p>{t("certificateSubtitle")}</p>
             </div>

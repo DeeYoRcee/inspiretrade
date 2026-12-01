@@ -80,7 +80,7 @@ export const PROP_PAYOUT_STATES = ["pending", "approved", "paid", "rejected", "c
 export type PayoutState = (typeof PROP_PAYOUT_STATES)[number];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
-const floor2 = (v: number) => Math.floor(v * 100) / 100;
+const floor2 = (x: number): number => Math.floor(Number((x * 100).toFixed(4))) / 100; // P95: (x*100).toFixed(4) kills the 65.96→6595.999… float artifact
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** exact Instant builder signature (CustomAccountBuilder since P79) */

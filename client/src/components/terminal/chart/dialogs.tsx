@@ -131,6 +131,17 @@ export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSe
     s: { bgColor: "#0c0c0c", gridColor: "#181818", crosshairColor: "rgba(156,156,156,0.45)", upColor: "#ffd63d", downColor: "#9c9c9c", borderUpColor: "#9c9c9c", wickUpColor: "#9c9c9c", borderDownColor: "#9c9c9c", wickDownColor: "#9c9c9c", borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
   {
+    // P96 (owner) — Eclipse: deep slate, periwinkle bulls, violet bears
+    id: "eclipse", label: "Eclipse",
+    s: { bgColor: "#11131a", gridColor: "#1c1f2a", crosshairColor: "rgba(98,105,151,0.55)", upColor: "#7379a4", downColor: "#5900ff", borderUpColor: "#626997", wickUpColor: "#626997", borderDownColor: "#626997", wickDownColor: "#626997", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
+    // P96 (owner) — Nero: light steel bulls, electric-blue bears (borders
+    // follow each candle's own color — none was specified)
+    id: "nero", label: "Nero",
+    s: { bgColor: "#11131a", gridColor: "#1a1d28", crosshairColor: "rgba(199,204,225,0.5)", upColor: "#c7cce1", downColor: "#0040f0", borderUpColor: "#c7cce1", wickUpColor: "#c7cce1", borderDownColor: "#0040f0", wickDownColor: "#0040f0", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
     id: "brown", label: "Brown",
     s: { bgColor: "#D5C2B4", gridColor: "#b9a694", crosshairColor: "rgba(60,50,40,0.45)", upColor: "#f0e5dd", downColor: "#a67864", borderUpColor: "#000000", wickUpColor: "#000000", borderDownColor: "#000000", wickDownColor: "#000000", borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
