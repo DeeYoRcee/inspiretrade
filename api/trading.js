@@ -1539,6 +1539,104 @@ function transitionPayout(payout, to, opts) {
     accountPatch: to === "approved" ? void 0 : { payoutReservation: null }
   };
 }
+function payoutCertRecord(payout, traderName, kindLabel, accountSizeUsd) {
+  const st = payout.status === "paid" ? "Paid" : payout.status === "approved" ? "Approved" : payout.status === "rejected" ? "Rejected" : "Pending";
+  return {
+    pid: payout.id,
+    uid: payout.uid,
+    aid: payout.aid,
+    kindLabel,
+    accountSizeUsd,
+    amountUsd: payout.amountUsd,
+    currency: "USD",
+    traderName,
+    status: st,
+    createdAt: payout.createdAt,
+    paidAt: payout.paidAt ?? null,
+    reference: payout.reference ?? null
+  };
+}
+
+// api/_src/lib/mail.ts
+init_firebase();
+import { auth } from "firebase-admin";
+var money = (v) => `$${v.toFixed(2)}`;
+function render(kind, d, name, email) {
+  const when = new Date(d.createdAt).toUTCString();
+  const rows = [
+    ["Trader", name],
+    ["Prop account type", d.kindLabel],
+    ["Account size", money(d.accountSizeUsd)],
+    ["Requested amount", money(d.amountUsd)],
+    ["Currency", "USD"],
+    ["Request ID", d.pid],
+    ["Submitted", when],
+    ["Status", d.status]
+  ];
+  const titles = {
+    payout_request_received: "Your payout request has been received.",
+    payout_approved: "Your payout request has been approved.",
+    payout_rejected: "Your payout request has been rejected.",
+    payout_paid: "Your payout has been sent."
+  };
+  const notes = {
+    payout_request_received: "We have received your payout request and it is awaiting processing. You do NOT need to do anything \u2014 this email confirms receipt only; the money has not been transferred yet.",
+    payout_approved: "Your payout request was approved and is now queued for transfer processing.",
+    payout_rejected: `Your payout request was rejected and the reserved profit has been released back to your account.${d.reference ? ` Note: ${d.reference}` : ""}`,
+    payout_paid: `Your payout has been transferred.${d.reference ? ` Transaction reference: ${d.reference}.` : ""}`
+  };
+  const subject = titles[kind];
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;background:#0b0f14;color:#e8eef5;border:1px solid #1d2733;border-radius:14px;overflow:hidden">
+  <div style="background:linear-gradient(90deg,#1a2b1f,#0b0f14);padding:20px 24px;border-bottom:1px solid #1d2733">
+    <h1 style="margin:0;font-size:19px;color:#7be495">InspireTrade \u2014 Payout</h1>
+  </div>
+  <div style="padding:22px 24px">
+    <p style="margin:0 0 14px;font-size:15px;line-height:1.5">${titles[kind]}</p>
+    <p style="margin:0 0 18px;font-size:13px;line-height:1.6;color:#9fb0c3">${notes[kind]}</p>
+    <table style="width:100%;border-collapse:collapse;font-size:13px">
+      ${rows.map(([k, v]) => `<tr><td style="padding:7px 0;color:#9fb0c3;border-bottom:1px solid #141c26">${k}</td><td style="padding:7px 0;text-align:right;font-weight:bold;border-bottom:1px solid #141c26">${v}</td></tr>`).join("")}
+    </table>
+    <p style="margin:18px 0 0;font-size:11px;color:#5b6b7d">This is an automated message from InspireTrade. Reference: ${d.pid}</p>
+  </div>
+</div>`;
+  return { to: email, subject, html };
+}
+async function sendPayoutEmail(kind, d, name, email) {
+  try {
+    if (!email || !name || name === "Trader") {
+      const u = await auth().getUser(d.uid).catch(() => null);
+      if (u) {
+        email = email || u.email || "";
+        name = !name || name === "Trader" ? u.displayName || "Trader" : name;
+      }
+    }
+    if (!email) {
+      await rtdb().ref(`mailOutbox/pm-${d.pid}-${kind}`).update({ status: "queued", lastError: "no email on file", uid: d.uid, pid: d.pid, kind, updatedAt: Date.now() }).catch(() => {
+      });
+      return;
+    }
+    const mid = `pm-${d.pid}-${kind}`;
+    const ref = rtdb().ref(`mailOutbox/${mid}`);
+    const rendered = render(kind, d, name, email);
+    const row = { mid, kind, ...d, traderName: name, ...rendered, status: "queued", tries: 0, lastError: null, updatedAt: Date.now() };
+    await ref.set(row);
+    const key = process.env.RESEND_API_KEY;
+    if (!key) return;
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: process.env.MAIL_FROM || "InspireTrade <noreply@inspiretrade.site>", to: [email], subject: rendered.subject, html: rendered.html })
+      });
+      if (res.ok) await ref.update({ status: "sent", sentAt: Date.now(), tries: 1 });
+      else await ref.update({ status: "failed", tries: 1, lastError: `HTTP ${res.status}`, updatedAt: Date.now() });
+    } catch (e) {
+      await ref.update({ status: "failed", tries: 1, lastError: String(e?.message || e).slice(0, 200), updatedAt: Date.now() }).catch(() => {
+      });
+    }
+  } catch {
+  }
+}
 
 // api/_src/trading/store.ts
 var MAX_ACCOUNTS = 10;
@@ -1959,6 +2057,7 @@ async function readState(uid, aid) {
   };
 }
 var payoutCol = (uid, aid) => accountsCol(uid).doc(aid).collection("payouts");
+var payoutCertCol = (uid) => firestore().collection("payoutCertificates").doc(uid).collection("certs");
 var payoutMirror = (pid) => rtdb().ref(`propPayoutIndex/${pid}`);
 function payoutSettingsOf(s) {
   return {
@@ -2009,9 +2108,16 @@ async function payoutSummaryRead(uid, aid) {
   ]);
   if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
   const acc = accSnap.data() || {};
-  const ledger = await payoutLedger(uid, aid);
+  const [ledger, certSnap] = await Promise.all([
+    payoutLedger(uid, aid),
+    payoutCertCol(uid).where("aid", "==", aid).get().catch(() => null)
+  ]);
+  const certificates = {};
+  certSnap?.forEach((d) => {
+    certificates[d.id] = d.data();
+  });
   const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
-  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt) };
+  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();
@@ -2057,6 +2163,9 @@ async function payoutRequest(uid, aid, amountUsd, requestId) {
           history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }]
         };
         tx.set(payoutCol(uid, aid).doc(pid2), doc2);
+        const kl2 = doc2.kind === "instant" ? "Instant" : doc2.kind === "1step" ? "1-Step" : doc2.kind === "2step" ? "2-Step" : "Custom";
+        const cert2 = payoutCertRecord(doc2, String(acc.displayName || acc.challengeName || "Trader"), kl2, doc2.snapshot.startingBalance);
+        tx.set(payoutCertCol(uid).doc(pid2), cert2);
         tx.update(accRef, { payoutRequest: null, payoutReservation: { pid: pid2, amountUsd: v2.amountUsd, at: now } });
         return { ok: true, duplicate: false, payout: doc2 };
       }
@@ -2099,6 +2208,9 @@ async function payoutRequest(uid, aid, amountUsd, requestId) {
       history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }]
     };
     tx.set(payoutCol(uid, aid).doc(pid), doc);
+    const kl = doc.kind === "instant" ? "Instant" : doc.kind === "1step" ? "1-Step" : doc.kind === "2step" ? "2-Step" : "Custom";
+    const cert = payoutCertRecord(doc, String(acc.displayName || acc.challengeName || "Trader"), kl, doc.snapshot.startingBalance);
+    tx.set(payoutCertCol(uid).doc(pid), cert);
     tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
     return { ok: true, duplicate: false, payout: doc };
   });
@@ -2111,6 +2223,21 @@ async function payoutRequest(uid, aid, amountUsd, requestId) {
       severity: "info",
       text: `Prop payout REQUEST \u2014 $${payout.amountUsd.toLocaleString("en-US")} (account ${aid}, user ${uid})`
     }).catch(() => {
+    });
+  }
+  if (outcome.ok && !outcome.duplicate) {
+    const p = outcome.payout;
+    const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+    void sendPayoutEmail("payout_request_received", {
+      uid,
+      pid: p.id,
+      kindLabel: kl,
+      accountSizeUsd: p.snapshot.startingBalance,
+      amountUsd: p.amountUsd,
+      reference: null,
+      status: "Pending",
+      createdAt: p.createdAt
+    }, String(p.traderName || "Trader"), "").catch(() => {
     });
   }
   return { ok: true, duplicate: outcome.duplicate, payout };
@@ -3299,6 +3426,26 @@ async function payoutTransition(admin2, body, to, opts = {}) {
   });
   await mirrorPayout2(result.payout).catch(() => {
   });
+  {
+    const np = result.payout;
+    const kl2 = np.kind === "instant" ? "Instant" : np.kind === "1step" ? "1-Step" : np.kind === "2step" ? "2-Step" : "Custom";
+    const kind2 = to === "approved" ? "payout_approved" : to === "rejected" ? "payout_rejected" : to === "paid" ? "payout_paid" : null;
+    if (kind2) {
+      void sendPayoutEmail(kind2, {
+        uid: np.uid,
+        pid: np.id,
+        kindLabel: kl2,
+        accountSizeUsd: np.snapshot?.startingBalance ?? 0,
+        amountUsd: np.amountUsd,
+        reference: np.reference ?? null,
+        status: to === "approved" ? "Approved" : to === "rejected" ? "Rejected" : "Paid",
+        createdAt: np.createdAt
+      }, "", "").catch(() => {
+      });
+      firestore().collection("payoutCertificates").doc(np.uid).collection("certs").doc(np.id).set({ status: to === "approved" ? "Approved" : to === "rejected" ? "Rejected" : "Paid", paidAt: np.paidAt ?? null, reference: np.reference ?? null, updatedAt: Date.now() }, { merge: true }).catch(() => {
+      });
+    }
+  }
   await writeAudit(admin2, `payout_${to}`, { uid, aid, pid, amountUsd: result.payout.amountUsd, reference: opts.reference ?? null, note: opts.note ?? null });
   return { ok: true, payout: result.payout, accountPatch: result.accountPatch ?? null };
 }

@@ -7,6 +7,7 @@
 import { authedFetch } from "@/lib/api";
 import type { Quote, Side, OrderKind, PropRules, RuleEvaluation, AccountStatus } from "@shared/trading-engine";
 import type { TargetInfo } from "@shared/prop-target";
+import type { PayoutCertificate } from "@shared/prop-payout-core";
 
 export interface TradingMetrics {
   balance: number;
@@ -112,6 +113,7 @@ export interface PayoutSummaryPayload {
     nextEligibleAt: number | null;
     burnAfterPayout: boolean;
   };
+  certificates?: Record<string, PayoutCertificate>;
   history: Array<{
     id: string; status: string; amountUsd: number; createdAt: number; paidAt?: number | null;
     reference?: string | null; note?: string | null; kind?: string | null;

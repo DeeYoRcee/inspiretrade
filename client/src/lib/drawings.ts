@@ -716,9 +716,9 @@ export interface HitResult {
   handle?: number;
 }
 
-const HANDLE_HIT = 12;  // px radius around endpoints (P44/P66: touch-friendlier)
-const LINE_HIT = 5;     // px distance to a line body
-const TEXT_HIT = 6;     // pad around text box edges
+const HANDLE_HIT_BASE = 12;  // px radius around endpoints (P44/P66: touch-friendlier)
+const LINE_HIT_BASE = 5;     // px distance to a line body
+const TEXT_HIT_BASE = 6;     // pad around text box edges
 
 /** Text box approximation used for hit-testing text drawings. */
 export function textBounds(text: string, fontSize: number, at: XY): { x: number; y: number; w: number; h: number } {
@@ -729,6 +729,10 @@ export function textBounds(text: string, fontSize: number, at: XY): { x: number;
 /**
  * Top-most drawing hit at `p`. Canvas-space points per drawing are supplied
  * by the caller via `toCanvas(drawing) → XY[]`.
+ *
+ * PHASE 94 — `hitScale` (default 1 = desktop-identical) scales every hit
+ * radius; touch callers pass 2 so grab handles / line bodies are finger-sized
+ * without changing the rendered geometry or the data structures.
  */
 export function hitTest(
   p: XY,
@@ -736,7 +740,11 @@ export function hitTest(
   toCanvas: (d: Drawing) => XY[],
   canvasW: number,
   canvasH: number,
+  hitScale = 1,
 ): HitResult | null {
+  const HANDLE_HIT = HANDLE_HIT_BASE * hitScale;
+  const LINE_HIT = LINE_HIT_BASE * hitScale;
+  const TEXT_HIT = TEXT_HIT_BASE * hitScale;
   for (let i = drawings.length - 1; i >= 0; i--) {
     const d = drawings[i];
     if (d.locked || d.hidden) continue;

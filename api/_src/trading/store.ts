@@ -21,6 +21,8 @@ import {
 } from "../../../shared/trading-engine";
 import { getQuotes, withConversionSymbols } from "./prices";
 import { transitionToPhase2, targetInfoFor, type TargetAccount, type TargetInfo } from "../../../shared/prop-target";
+import { payoutCertRecord, type PayoutCertificate } from "../../../shared/prop-payout-core";
+import { sendPayoutEmail } from "../lib/mail";
 import {
   payoutSummary, validatePayoutRequest, transitionPayout,
   PAYOUT_SETTINGS_DEFAULTS, PROP_PAYOUT_STATES,
@@ -583,6 +585,8 @@ async function readState(uid: string, aid: string): Promise<AccountState> {
 // ---------------------------------------------------------------------------
 
 const payoutCol = (uid: string, aid: string) => accountsCol(uid).doc(aid).collection("payouts");
+/** P93 — per-user payout certificate records (one per payout request) */
+const payoutCertCol = (uid: string) => firestore().collection("payoutCertificates").doc(uid).collection("certs");
 const payoutMirror = (pid: string) => rtdb().ref(`propPayoutIndex/${pid}`);
 
 function payoutSettingsOf(s: Awaited<ReturnType<typeof getPlatformSettings>>): PayoutSettings {
@@ -632,9 +636,14 @@ export async function payoutSummaryRead(uid: string, aid: string) {
   ]);
   if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
   const acc = (accSnap.data() || {}) as Record<string, any>;
-  const ledger = await payoutLedger(uid, aid);
+  const [ledger, certSnap] = await Promise.all([
+    payoutLedger(uid, aid),
+    payoutCertCol(uid).where("aid", "==", aid).get().catch(() => null),
+  ]);
+  const certificates: Record<string, PayoutCertificate> = {};
+  certSnap?.forEach((d: any) => { certificates[d.id] = d.data() as PayoutCertificate; });
   const summary = payoutSummary(acc as PayoutAccount, ledger, payoutSettingsOf(settings));
-  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt) };
+  return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
 
 /**
@@ -684,7 +693,10 @@ export async function payoutRequest(uid: string, aid: string, amountUsd: number 
           createdAt: Number(legacy.at) || now, updatedAt: now, paidAt: null,
           history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }],
         };
-        tx.set(payoutCol(uid, aid).doc(pid), doc);
+        tx.set(payoutCol(uid, aid).doc(pid), doc); 
+        const kl = doc.kind === "instant" ? "Instant" : doc.kind === "1step" ? "1-Step" : doc.kind === "2step" ? "2-Step" : "Custom";
+        const cert: PayoutCertificate = payoutCertRecord(doc, String((acc as any).displayName || acc.challengeName || "Trader"), kl, doc.snapshot.startingBalance);
+        tx.set(payoutCertCol(uid).doc(pid), cert);
         tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
         return { ok: true, duplicate: false, payout: doc };
       }
@@ -724,7 +736,10 @@ export async function payoutRequest(uid: string, aid: string, amountUsd: number 
       createdAt: now, updatedAt: now, paidAt: null,
       history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }],
     };
-    tx.set(payoutCol(uid, aid).doc(pid), doc);
+    tx.set(payoutCol(uid, aid).doc(pid), doc); 
+        const kl = doc.kind === "instant" ? "Instant" : doc.kind === "1step" ? "1-Step" : doc.kind === "2step" ? "2-Step" : "Custom";
+        const cert: PayoutCertificate = payoutCertRecord(doc, String((acc as any).displayName || acc.challengeName || "Trader"), kl, doc.snapshot.startingBalance);
+        tx.set(payoutCertCol(uid).doc(pid), cert);
     tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
     return { ok: true, duplicate: false, payout: doc };
   });
@@ -738,6 +753,18 @@ export async function payoutRequest(uid: string, aid: string, amountUsd: number 
       text: `Prop payout REQUEST — $${payout.amountUsd.toLocaleString("en-US")} (account ${aid}, user ${uid})`,
     }).catch(() => {});
   }
+
+    // P93 — automatic email confirmation: ONLY on a genuinely new request
+    // (never on the idempotent duplicate path, never blocking the outcome)
+    if (outcome.ok && !outcome.duplicate) {
+      const p = outcome.payout as PayoutDoc;
+      const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+      void sendPayoutEmail("payout_request_received", {
+        uid, pid: p.id, kindLabel: kl, accountSizeUsd: p.snapshot.startingBalance,
+        amountUsd: p.amountUsd, reference: null, status: "Pending", createdAt: p.createdAt,
+      }, String((p as any).traderName || "Trader"), "").catch(() => {});
+    }
+
   return { ok: true, duplicate: outcome.duplicate, payout };
 }
 

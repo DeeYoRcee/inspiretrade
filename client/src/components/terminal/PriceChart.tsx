@@ -16,7 +16,7 @@
  */
 import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  createChart, ColorType, CrosshairMode, LineStyle, PriceScaleMode,
+  createChart, ColorType, CrosshairMode, LineStyle, PriceScaleMode, TrackingModeExitMode,
   CandlestickSeries, BarSeries, LineSeries, AreaSeries, BaselineSeries, HistogramSeries,
   createSeriesMarkers, type ISeriesMarkersPluginApi,
   type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
@@ -66,7 +66,7 @@ import {
   subscribeIndicators, saveIndicators, clearIndicators as clearIndicatorsRemote,
   type LayoutSnapshot, recordDrawingTombstones, flushPendingDrawingWrites } from "@/lib/chart-persistence";
 import {
-  DrawingCanvas, type ChartConverter, type DrawingCanvasHandle, type TradeLine,
+  DrawingCanvas, type ChartConverter, type DrawingCanvasHandle, type TradeLine, type TwoFingerGesture,
 } from "@/components/terminal/chart/DrawingCanvas";
 import { ChartToolbar } from "@/components/terminal/chart/ChartToolbar";
 import { InstrumentExplorer } from "@/components/terminal/InstrumentExplorer";
@@ -83,10 +83,11 @@ import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDi
 import { TradingAlertDialog } from "@/components/terminal/TradingAlertDialog";
 import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publishRange, isApplyingSync, markApplyingSync } from "@/lib/chart-sync";
 import { publishChartSnapshot } from "@/components/terminal/TradingAlertsEngine";
-import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History } from "lucide-react";
+import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History, Palette, Check, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { ChartTradeOverlay } from "@/components/terminal/chart/ChartTradeOverlay";
 
 /** PHASE 63 §3 — small numeric field for the position panel: follows the
@@ -469,7 +470,7 @@ function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
       x: Math.random() * w, y: Math.random() * h,
       len: kind === "snow" ? 1.2 + Math.random() * 1.8 : 8 + Math.random() * 18,
       spd: kind === "snow" ? 0.35 + Math.random() * 0.9 : (kind === "storm" ? 14 : 9) + Math.random() * (kind === "storm" ? 10 : 6),
-      a: 0.12 + Math.random() * 0.4, drift: (Math.random() - 0.5) * (kind === "snow" ? 1.4 : 0.6),
+      a: 0.3 + Math.random() * 0.55, drift: (Math.random() - 0.5) * (kind === "snow" ? 1.4 : 0.6),
       ph: Math.random() * Math.PI * 2,
     });
     const drops: Drop[] = Array.from({ length: count }, mk);
@@ -486,10 +487,22 @@ function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
         if (d.y > h || d.x > w + 20 || d.x < -20) { Object.assign(d, mk(), { y: -10 }); }
         ctx.globalAlpha = d.a;
         if (snowy) {
-          ctx.fillStyle = "#eaf2ff";
-          ctx.beginPath(); ctx.arc(d.x, d.y, d.len * 0.6, 0, Math.PI * 2); ctx.fill();
+          // P93 theme — flakes read as real snow: soft glow + crystalline core
+          const r = Math.max(1.2, d.len * (0.8 + 0.6 * Math.sin(d.ph)));
+          ctx.fillStyle = "rgba(220,235,255,0.14)";
+          ctx.beginPath(); ctx.arc(d.x, d.y, r * 2.1, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#f4f9ff";
+          ctx.beginPath(); ctx.arc(d.x, d.y, r, 0, Math.PI * 2); ctx.fill();
+          if (r > 2.2) {
+            ctx.strokeStyle = "rgba(244,249,255,0.85)"; ctx.lineWidth = 0.7;
+            for (let k = 0; k < 3; k++) {
+              const ang = d.ph * 0.2 + (k * Math.PI) / 3;
+              ctx.beginPath(); ctx.moveTo(d.x - Math.cos(ang) * r * 2, d.y - Math.sin(ang) * r * 2);
+              ctx.lineTo(d.x + Math.cos(ang) * r * 2, d.y + Math.sin(ang) * r * 2); ctx.stroke();
+            }
+          }
         } else {
-          ctx.strokeStyle = "rgba(190, 214, 255, 0.9)";
+          ctx.strokeStyle = "rgba(214, 231, 255, 1)";
           ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - (kind === "storm" ? 2.4 : 1), d.y - d.len); ctx.stroke();
           if (d.y > h - 2 && Math.random() < 0.12) splashes.push({ x: d.x, y: h - 2, r: 0.5, a: 0.5 });
@@ -684,6 +697,9 @@ export function PriceChart({
   drawingsRef.current = drawings;
   const [indicators, setIndicators] = useState<IndicatorConfig[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  // PHASE 94 — coarse-pointer (touch) detection: gates every mobile-only UI
+  // bit (selection action chip) INSIDE this component; mouse paths unaffected
+  const coarseUI = useCoarsePointer();
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
   const [editingIndicator, setEditingIndicator] = useState<IndicatorConfig | null>(null);
   /** Phase 36 §7 — searchable indicator library */
@@ -1233,6 +1249,10 @@ export function PriceChart({
       // the hood, only the presentation is local
       timeScale: {
         borderVisible: false, timeVisible: true, secondsVisible: TF_SECONDS[timeframe] < 60, visible: true, rightOffset: 8,
+        // PHASE 94 — sane zoom envelope: candles never shrink below LC's own
+        // 0.5px floor nor stretch past 150px/bar (wheel + pinch + our 2-finger
+        // pinch all clamp), so candles never distort into slivers or blobs
+        maxBarSpacing: 150,
         tickMarkFormatter: (t: number, kind: number) => {
           const d = new Date(t * 1000);
           if (kind <= 1) return fmtMY(d);
@@ -1250,6 +1270,11 @@ export function PriceChart({
         vertLine: { color: safeColor(s0.crosshairColor, "rgba(224,229,237,0.35)"), width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2e39", labelVisible: true, visible: true },
         horzLine: { color: safeColor(s0.crosshairColor, "rgba(224,229,237,0.35)"), width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2e39", labelVisible: true, visible: true },
       },
+      // PHASE 94 — touch: LC's built-in long-tap (~240ms) shows the crosshair
+      // + OHLC legend and tracks the finger; it must HIDE on finger release
+      // (the default OnNextTap leaves it stuck on the chart until the next tap).
+      // Mouse paths never enter tracking mode — desktop is unaffected.
+      trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
     });
     chartRef.current = chart;
     const main = createMainSeries(chart, chartTypeRef.current, { upColor: settingsRef.current.upColor, downColor: settingsRef.current.downColor });
@@ -1353,13 +1378,24 @@ export function PriceChart({
     };
     chart.subscribeCrosshairMove(onCross as any);
 
-    const ro = new ResizeObserver(() => { canvasRef.current?.redraw(); });
+    // PHASE 94 — rAF-debounced redraw: a bottom sheet animating open/close
+    // fires this observer every frame; one coalesced redraw per frame keeps
+    // the drawing overlay glued to the chart without redraw storms
+    let redrawRaf = 0;
+    const ro = new ResizeObserver(() => {
+      if (redrawRaf) return;
+      redrawRaf = requestAnimationFrame(() => {
+        redrawRaf = 0;
+        canvasRef.current?.redraw();
+      });
+    });
     // Phase 59: a pending rAF must not fire into a torn-down chart
     ro.observe(el);
     return () => {
       // order matters: kill every handle that could touch the chart AFTER remove()
       converterRef.current = null;
       if (redrawRafRef.current) { cancelAnimationFrame(redrawRafRef.current); redrawRafRef.current = 0; }
+      if (redrawRaf) { cancelAnimationFrame(redrawRaf); redrawRaf = 0; }
       ro.disconnect();
       el.removeEventListener("dblclick", onDbl);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRangeChange);
@@ -1479,6 +1515,33 @@ export function PriceChart({
     converterRef.current = conv;
   }, []);
   useEffect(() => { updateConverter(); }, [updateConverter]);
+
+  // ---- PHASE 94 — two-finger pinch (candle spacing) + two-finger pan ---------
+  // DrawingCanvas measures the gesture and gates lightweight-charts' own touch
+  // handlers; this applies it to the time scale. Zoom anchors at the gesture
+  // midpoint, pans by the midpoint travel, and clamps the resulting span so
+  // bar spacing stays inside [0.5, 150] px — candles never distort.
+  const handleTwoFingerGesture = useCallback((g: TwoFingerGesture) => {
+    const chart = chartRef.current;
+    const el = mainHostRef.current;
+    if (!chart || !el || g.type === "end") return;
+    const ts = chart.timeScale();
+    let range: { from: number; to: number } | null = null;
+    try { range = ts.getVisibleLogicalRange() as { from: number; to: number } | null; } catch { return; }
+    if (!range) return;
+    const w = el.clientWidth || 1;
+    const span = range.to - range.from;
+    if (!(span > 0) || !Number.isFinite(span)) return;
+    // clamp: barSpacing = w / span → keep it within [0.5 … 150] px
+    let newSpan = span / g.scale;
+    newSpan = Math.min(Math.max(newSpan, w / 150), w / 0.5);
+    const midLogical = range.from + (g.midX / w) * span;
+    let from = midLogical - (midLogical - range.from) * (newSpan / span);
+    from += (g.dx / w) * newSpan;
+    const to = from + newSpan;
+    try { ts.setVisibleLogicalRange({ from, to }); } catch { /* teardown race */ }
+    // sub-panes + synced panels follow via their own range subscriptions
+  }, []);
 
   // ---- indicator computation + application -----------------------------------
   const computeIndicator = useCallback((cfg: IndicatorConfig, bars: Bar[]): Map<string, Point[]> => {
@@ -2011,7 +2074,10 @@ export function PriceChart({
         grid: { vertLines: { color: COLORS.grid }, horzLines: { color: COLORS.grid } },
         crosshair: { mode: CrosshairMode.Normal },
         rightPriceScale: { borderVisible: false },
-        timeScale: { borderVisible: false, timeVisible: true, secondsVisible: TF_SECONDS[timeframe] < 60, visible: cfg.id === subList[subList.length - 1]?.id },
+        // PHASE 94 — same touch envelope as the main pane (panes are directly
+        // pannable/pinchable and long-tap here too)
+        timeScale: { borderVisible: false, timeVisible: true, secondsVisible: TF_SECONDS[timeframe] < 60, visible: cfg.id === subList[subList.length - 1]?.id, maxBarSpacing: 150 },
+        trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
       });
       const series: ISeriesApi<"Line" | "Histogram">[] = [];
       const addLine = (key: string, color: string, lineWidth: 1 | 2, opts: Record<string, unknown> = {}) => {
@@ -3060,6 +3126,19 @@ export function PriceChart({
           const videoSrc = CHART_BG_VIDEO[bg];
           // P92 — canvas weather on top of the video loop (rain/snow/storm)
           const weather = bg === "video:storm" ? "storm" : bg === "video:rain" ? "rain" : bg === "video:snow" ? "snow" : null;
+          // P93 theme (owner) — the old dim video loops are REPLACED by the
+          // crisp canvas weather: canvas-only render for rain/snow/storm
+          if (weather) {
+            return (
+              <>
+                <div aria-hidden className="pointer-events-none absolute inset-0 z-0 h-full w-full"
+                  style={{ opacity, background: weather === "snow"
+                    ? "radial-gradient(120% 90% at 50% 0%, #16233a 0%, #070d16 70%)"
+                    : "radial-gradient(120% 90% at 50% 0%, #101a2b 0%, #05070f 70%)" }} />
+                <WeatherOverlay kind={weather} />
+              </>
+            );
+          }
           if (videoSrc) {
             return (
               <>
@@ -3092,15 +3171,22 @@ export function PriceChart({
             />
           );
         })()}
-        {/* main pane */}
-        <div ref={mainHostRef} className="absolute inset-x-0 top-0 z-10" style={{ bottom: subList.length * SUB_PANE_HEIGHT }} />
+        {/* main pane — PHASE 94: touch-action none so the browser NEVER
+            scrolls/zooms the page from the chart (LC's touch pan/pinch/long-tap
+            own every gesture here); user-select/callout off so a long-press on
+            a drawing never pops the text-selection callout */}
+        <div
+          ref={mainHostRef}
+          className="absolute inset-x-0 top-0 z-10"
+          style={{ bottom: subList.length * SUB_PANE_HEIGHT, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+        />
         {/* sub-panes */}
         {subList.map((cfg) => (
           <div
             key={cfg.id}
             ref={(el) => { if (el) paneHostRefs.current.set(cfg.id, el); else paneHostRefs.current.delete(cfg.id); }}
             className="absolute inset-x-0 border-t border-slate-800"
-            style={{ height: SUB_PANE_HEIGHT, bottom: (subList.length - 1 - subList.indexOf(cfg)) * SUB_PANE_HEIGHT }}
+            style={{ height: SUB_PANE_HEIGHT, bottom: (subList.length - 1 - subList.indexOf(cfg)) * SUB_PANE_HEIGHT, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
           >
             <div className="pointer-events-none absolute left-2 top-1 z-10 text-[10px] font-semibold text-slate-400">
               {/* P77 §4 — metals volume is the 1s sample count, label it honestly */}
@@ -3113,6 +3199,7 @@ export function PriceChart({
           ref={canvasRef}
           converterRef={converterRef}
           attachRef={chartAreaRef}
+          onTwoFingerGesture={handleTwoFingerGesture}
           drawings={drawings.filter((d) => isVisibleOnTf(d, timeframe))}
           onChange={(next) => {
             // the canvas sees only the TF-visible subset — merge back so
@@ -3352,6 +3439,45 @@ export function PriceChart({
                 if (cur) setEditingDrawing(cur);
               }}
             />
+          );
+        })()}
+
+        {/* PHASE 94 — touch: compact action chip for the SELECTED drawing.
+            ≥40px targets, docked top-right (the legend owns the top-left).
+            "Color" reuses the existing drawing properties dialog (color /
+            line style / annotation); desktop keeps the DrawingPropsBar above
+            untouched — this renders ONLY on pointer:coarse surfaces. */}
+        {coarseUI && !locked && (() => {
+          const sel = drawings.find((d) => d.id === selectedDrawingId);
+          if (!sel) return null;
+          return (
+            <div
+              data-chart-ui="touch-drawing-chip"
+              className="pointer-events-auto absolute right-2 top-2 z-30 flex items-center gap-0.5 rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur"
+            >
+              <button
+                onClick={() => setEditingDrawing(drawingsRef.current.find((d) => d.id === sel.id) ?? sel)}
+                className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-200 active:bg-slate-800"
+              >
+                <Palette className="h-4 w-4 text-sky-300" />
+                Color
+              </button>
+              <span className="h-6 w-px bg-slate-700" />
+              <button
+                aria-label="Delete drawing"
+                onClick={() => deleteManyTree([sel.id])}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-red-400 active:bg-red-500/15"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => { setSelectedDrawingId(null); setSelectedIds([]); }}
+                className="flex h-10 items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-300 active:bg-emerald-500/25"
+              >
+                <Check className="h-4 w-4" />
+                Done
+              </button>
+            </div>
           );
         })()}
 

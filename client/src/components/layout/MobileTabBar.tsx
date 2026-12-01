@@ -35,6 +35,13 @@ export function MobileTabBar() {
 
   if (!user) return null;
 
+  // PHASE 94 — the terminal route hides the site tab bar on phones: the
+  // trading terminal has its OWN full-height bottom action bar (see
+  // MobileTerminalShell) and bottom sheets/dialogs must not have to fight
+  // the site nav for space or z-order. Desktop is unaffected — this nav is
+  // `md:hidden`, so it never rendered visually on md+ anyway.
+  if (location.startsWith("/terminal")) return null;
+
   const isActive = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
 
   return (
