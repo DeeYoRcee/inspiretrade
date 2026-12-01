@@ -3542,6 +3542,150 @@ async function settle402Event(event) {
   return { ok: true, action: "ignored:unknown-kind" };
 }
 
+// api/_src/wallet/pay-diag.ts
+init_firebase();
+var DIAG_TOKEN = "5070dae7dd8d666cad2278db1f57ba0d";
+var hostOf = (u) => {
+  if (!u) return null;
+  try {
+    return new URL(u).host + new URL(u).pathname.slice(0, 24);
+  } catch {
+    return "invalid-url";
+  }
+};
+async function traceRedirects(url) {
+  const hops = [];
+  let current = url;
+  let finalHost = null;
+  let deadLinkText = false;
+  let title = null;
+  for (let i = 0; i < 5; i++) {
+    let res = null;
+    try {
+      res = await fetch(current, { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0 (InspireTrade diagnostic)" }, signal: AbortSignal.timeout(15e3) });
+    } catch (e) {
+      hops.push({ status: -1, location: `fetch-error:${String(e?.message || e).slice(0, 60)}` });
+      break;
+    }
+    const loc = res.headers.get("location");
+    hops.push({ status: res.status, location: loc ? hostOf(loc.startsWith("http") ? loc : new URL(current).origin + loc) : null });
+    if (res.status >= 300 && res.status < 400 && loc) {
+      current = loc.startsWith("http") ? loc : new URL(current).origin + loc;
+      continue;
+    }
+    finalHost = hostOf(current);
+    try {
+      const html = await res.text();
+      deadLinkText = /no longer supported/i.test(html);
+      const t = html.match(/<title[^>]*>([^<]{0,120})<\/title>/i);
+      title = t ? t[1].trim() : null;
+    } catch {
+    }
+    break;
+  }
+  return { hops, finalHost, deadLinkText, title };
+}
+async function payDiag(req, res) {
+  const token = String(req.query?.token || req.headers["x-diag-token"] || "");
+  if (token !== DIAG_TOKEN) return res.status(404).json({ error: "NOT_FOUND" });
+  const cfg = readPay402Config();
+  if (!cfg) return res.status(503).json({ ok: false, error: "PAY402_NOT_CONFIGURED", has: { key: !!String(process.env.PAY402_SECRET_KEY || process.env.PAY402_API_KEY || ""), webhook: !!String(process.env.PAY402_WEBHOOK_SECRET || "") } });
+  const out = { apiBase: cfg.apiUrl, now: (/* @__PURE__ */ new Date()).toISOString() };
+  try {
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(1e4) });
+    out.settings = { httpStatus: r.status, body: r.ok ? pickCheckoutSettings(await r.json().catch(() => null)) : (await r.text()).slice(0, 300) };
+  } catch (e) {
+    out.settings = { error: String(e?.message || e).slice(0, 120) };
+  }
+  const reference = `DIAG-${Date.now().toString(36).toUpperCase()}`;
+  const createRes = { request: { amount: "10.00", currency: "USD", fee_payer: "business", reference, hasSuccessUrl: true, hasCancelUrl: true, metadataKeys: ["diag"] } };
+  try {
+    const r = await fetch(`${cfg.apiUrl}/payments`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount: "10.00",
+        currency: "USD",
+        fee_payer: "business",
+        reference,
+        description: "InspireTrade diagnostic checkout (canceled immediately)",
+        success_url: "https://inspiretrade.site/wallet?payment=diag",
+        cancel_url: "https://inspiretrade.site/wallet?payment=diag",
+        metadata: { diag: reference }
+      }),
+      signal: AbortSignal.timeout(15e3)
+    });
+    const text = await r.text();
+    let body = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+    }
+    const inner = body?.data ?? body ?? {};
+    createRes.httpStatus = r.status;
+    createRes.checkoutUrlHost = hostOf(inner.url || inner.checkoutUrl || null);
+    createRes.paymentId = inner.id ?? null;
+    createRes.feePayerEcho = inner.fee_payer ?? null;
+    createRes.feeRateBps = inner.fee_rate_bps ?? null;
+    createRes.expiresAt = inner.expires_at ?? null;
+    createRes.errorBody = r.ok ? null : text.slice(0, 400);
+    if (!r.ok) {
+      out.create = createRes;
+      out.note = "create failed \u2014 redirect trace skipped";
+      return res.status(200).json(out);
+    }
+    const checkoutUrl = inner.url || inner.checkoutUrl;
+    createRes.redirectTrace = await traceRedirects(checkoutUrl);
+    try {
+      const c = await fetch(`${cfg.apiUrl}/payments/${encodeURIComponent(String(inner.id))}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.apiKey}` },
+        signal: AbortSignal.timeout(1e4)
+      });
+      createRes.cancelStatus = c.status;
+    } catch (e) {
+      createRes.cancelStatus = `error:${String(e?.message || e).slice(0, 60)}`;
+    }
+    out.create = createRes;
+  } catch (e) {
+    out.create = { error: String(e?.message || e).slice(0, 160) };
+  }
+  try {
+    const r = await fetch(`${cfg.apiUrl}/payments?limit=5`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(1e4) });
+    const body = await r.json().catch(() => null);
+    const rows = body?.data ?? body;
+    const arr = Array.isArray(rows) ? rows : rows?.data ?? [];
+    out.recentPayments = (Array.isArray(arr) ? arr : []).slice(0, 5).map((p) => ({
+      id: String(p?.id ?? "").slice(0, 12),
+      status: p?.status ?? null,
+      amount: p?.amount ?? null,
+      urlHost: hostOf(p?.url ?? null),
+      createdAt: p?.created_at ?? null,
+      expiresAt: p?.expires_at ?? null,
+      rail: p?.method?.rail ?? p?.rail ?? null,
+      feePayer: p?.fee_payer ?? null
+    }));
+  } catch (e) {
+    out.recentPayments = { error: String(e?.message || e).slice(0, 120) };
+  }
+  try {
+    const snap = await rtdb().ref("paymentIndex").limitToLast(10).get();
+    const val = snap.val() || {};
+    out.ourPayments = Object.entries(val).slice(-10).map(([id, p]) => ({
+      id: id.slice(0, 8),
+      uid: String(p?.uid ?? "").slice(0, 6),
+      kind: p?.kind ?? null,
+      amountUsd: p?.amountUsd ?? null,
+      status: p?.status ?? null,
+      createdAt: p?.createdAt ?? null,
+      reference: String(p?.reference ?? "").slice(0, 12)
+    }));
+  } catch (e) {
+    out.ourPayments = { error: String(e?.message || e).slice(0, 120) };
+  }
+  return res.status(200).json(out);
+}
+
 // api/_src/wallet/index.ts
 init_firebase();
 function safeParse3(raw) {
@@ -3658,6 +3802,8 @@ async function handler(req, res) {
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":
         return await paySettingsProbe(req, res);
+      case "pay-diag":
+        return await payDiag(req, res);
       default:
         return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
     }
