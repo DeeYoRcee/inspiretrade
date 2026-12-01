@@ -1,5 +1,5 @@
-import React from "react";
-import { Switch, Route, useLocation, useRoute } from "wouter";
+import React, { useCallback, startTransition } from "react";
+import { Router as WouterRouter, Switch, Route, useLocation, useRoute } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -594,6 +594,35 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+/**
+ * PHASE 96c hotfix — React error #426 ("A component suspended while
+ * responding to synchronous input"): wouter v3 reads location through
+ * useSyncExternalStore, which React always processes synchronously, so a
+ * click → route change → lazy-page suspend crashed into the app boundary on
+ * EVERY page. This hook replaces the default: plain useState updates wrapped
+ * in startTransition, so suspending route changes keep the current page on
+ * screen (fallback only while a chunk loads) instead of throwing.
+ * Event names/behaviour mirror wouter's own browser location (it dispatches
+ * "pushState"/"replaceState" events from its history monkey-patch).
+ */
+function useTransitionLocation(): [
+  string,
+  (to: string, opts?: { replace?: boolean; state?: unknown }) => void,
+] {
+  const read = () => location.pathname;
+  const [loc, setLoc] = useState(read);
+  useEffect(() => {
+    const update = () => startTransition(() => setLoc(read()));
+    const events = ["popstate", "pushState", "replaceState", "hashchange"] as const;
+    events.forEach((e) => window.addEventListener(e, update));
+    return () => events.forEach((e) => window.removeEventListener(e, update));
+  }, []);
+  const navigate = useCallback((to: string, opts?: { replace?: boolean; state?: unknown }) => {
+    (opts?.replace ? history.replaceState : history.pushState).call(history, opts?.state ?? null, "", to);
+  }, []);
+  return [loc, navigate];
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -602,8 +631,10 @@ function App() {
           <AuthProvider>
             <TooltipProvider>
               <AppErrorBoundary>
+                <WouterRouter hook={useTransitionLocation}>
                 <SettingsSync />
                 <Toaster />
+                <React.Suspense fallback={<LoadingScreen />}>
                 <Router />
                 <MusicPlayer />
                 <ReferralApplier />
@@ -616,6 +647,8 @@ function App() {
                     day per session via "Later") */}
                 <DailyRewardDialog />
                 <PremiumNudge />
+                </React.Suspense>
+                </WouterRouter>
               </AppErrorBoundary>
             </TooltipProvider>
           </AuthProvider>
