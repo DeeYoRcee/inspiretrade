@@ -9,6 +9,10 @@
  *   ?action=deposits        GET  — list deposit requests (newest first)
  *                           POST { uid, id, action: "approve"|"reject" }
  *                           approve credits the coins atomically.
+ *   ?action=payouts         GET/POST — PHASE 96 owner payout queue (see ./payouts.ts)
+ *   ?action=diag            GET  — PHASE 98: newest uncaught server errors
+ *                           (the P82 ledger log) so any "Unexpected server
+ *                           error" toast has a visible cause. Read-only.
  *   ?action=chat-delete     POST { messageId }
  *   ?action=chat-send       POST { text } — posts AS the CEO (stamped server-side)
  *   ?action=set-username    POST { username } — owner claims ANY handle (CEO badge)
@@ -21,6 +25,7 @@ import grantVip from "./grant-vip";
 import withdrawals from "./withdrawals";
 import deposits from "./deposits";
 import payouts from "./payouts";
+import diag from "./diag";
 import chatDelete from "./chat-delete";
 import chatSend from "./chat-send";
 import support from "./support";
@@ -119,6 +124,11 @@ export default async function handler(req: any, res: any) {
       // all users, POST approves (credits the site balance + burns/keeps per
       // the purchased setting) or rejects one. See ./payouts.ts.
       return payouts(req, res);
+    case "diag":
+      // PHASE 98 — owner-only read of the P82 unexpected-error ledger so the
+      // real cause of any "Unexpected server error" toast is visible in the
+      // panel itself. See ./diag.ts.
+      return diag(req, res);
     case "chat-delete":
       return chatDelete(req, res);
     case "chat-send":

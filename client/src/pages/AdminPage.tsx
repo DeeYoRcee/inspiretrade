@@ -421,6 +421,7 @@ export default function AdminPage() {
           <TabsTrigger value="cases" className="gap-1.5 rounded-full"><Box className="h-4 w-4" />{t("adminCasesTab")}</TabsTrigger>
           <TabsTrigger value="prop" className="gap-1.5 rounded-full"><Briefcase className="h-4 w-4" />{t("adminPropTab")}</TabsTrigger>
           <TabsTrigger value="platform" className="gap-1.5 rounded-full"><LayoutDashboard className="h-4 w-4" />{t("adminOverviewTab")}</TabsTrigger>
+          <TabsTrigger value="diag" className="gap-1.5 rounded-full"><Activity className="h-4 w-4" />Diag</TabsTrigger>
           <TabsTrigger value="support" className="gap-1.5 rounded-full"><Headset className="h-4 w-4" />{t("supportTab")}</TabsTrigger>
         </TabsList>
 
@@ -1246,8 +1247,81 @@ export default function AdminPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="diag">
+          <ServerDiagCard />
+        </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/**
+ * PHASE 98 — server diagnostics card (GET ?action=diag, owner only). The P82
+ * wrapper logs every uncaught server exception to ledger/api_unexpected_error;
+ * until now the owner only saw the generic "Something went wrong" toast with
+ * no way to read the actual cause. This card surfaces the newest unexpected
+ * errors (path + message + stack) so the failing action is one click away.
+ */
+function ServerDiagCard() {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const [rows, setRows] = useState<Array<{ path: string | null; message: string | null; stack: string | null; at: number | null }>>([]);
+  const [types, setTypes] = useState<Record<string, number>>({});
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const diagMutation = useMutation({
+    mutationFn: async () =>
+      authedFetch("/api/admin?action=diag") as Promise<{ ok?: boolean; unexpected?: typeof rows; ledgerTypes?: Record<string, number> }>,
+    onSuccess: (res) => {
+      setRows(res?.unexpected || []);
+      setTypes(res?.ledgerTypes || {});
+      if (!(res?.unexpected || []).length) toast({ title: "No unexpected errors in the last 200 ledger rows" });
+    },
+    onError: (error: any) => {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    },
+  });
+  return (
+    <Card className="glass-panel border-border/50">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <Activity className="h-5 w-5 text-sky-400" />
+          Server diagnostics — unexpected 500s (P82 ledger)
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button size="sm" className="rounded-xl" onClick={() => diagMutation.mutate()} disabled={diagMutation.isPending}>
+            <RefreshCw className={cn("mr-1.5 h-4 w-4", diagMutation.isPending && "animate-spin")} />
+            Load recent errors
+          </Button>
+          {Object.entries(types).slice(0, 8).map(([k, v]) => (
+            <Badge key={k} variant="outline" className="rounded-full text-[10px] font-bold text-muted-foreground">
+              {k}: {v}
+            </Badge>
+          ))}
+        </div>
+        {rows.length > 0 && (
+          <div className="space-y-2">
+            {rows.map((r, i) => (
+              <div key={`${r.at}-${i}`} className="rounded-lg border border-border/60 p-3">
+                <button className="flex w-full flex-wrap items-center gap-2 text-left text-xs" onClick={() => setExpanded(expanded === `${r.at}-${i}` ? null : `${r.at}-${i}`)}>
+                  <span className="font-mono text-[10px] text-muted-foreground">{r.at ? new Date(r.at).toISOString().replace("T", " ").slice(0, 19) : "—"}</span>
+                  <span className="font-bold text-foreground">{r.path || "unknown path"}</span>
+                  <span className="text-red-400">{r.message || "unknown error"}</span>
+                </button>
+                {expanded === `${r.at}-${i}` && r.stack && (
+                  <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[10px] leading-relaxed text-muted-foreground">{r.stack}</pre>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {rows.length === 0 && !diagMutation.isPending && (
+          <p className="text-xs text-muted-foreground">Read-only view of the newest unexpected server errors. When an action shows “Something went wrong”, load this list — the real failing path and stack appear here.</p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

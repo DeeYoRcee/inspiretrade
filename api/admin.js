@@ -725,6 +725,31 @@ function safeParse5(raw) {
   }
 }
 
+// api/_src/admin/diag.ts
+init_firebase();
+var diag_default = handle(async (req, res) => {
+  await requireAdmin(req);
+  const db3 = rtdb();
+  const snap = await db3.ref("ledger").limitToLast(200).once("value");
+  const all = snap.val() || {};
+  const unexpected = [];
+  const types = {};
+  for (const row of Object.values(all)) {
+    const t = String(row?.type || "unknown");
+    types[t] = (types[t] || 0) + 1;
+    if (t === "api_unexpected_error") {
+      unexpected.push({
+        path: row?.path ?? null,
+        message: row?.message ?? null,
+        stack: row?.stack ?? null,
+        at: Number(row?.at) || null
+      });
+    }
+  }
+  unexpected.sort((a, b) => (b.at || 0) - (a.at || 0));
+  return res.status(200).json({ ok: true, unexpected: unexpected.slice(0, 20), ledgerTypes: types });
+});
+
 // api/_src/admin/chat-delete.ts
 init_firebase();
 var chat_delete_default = handle(async (req, res) => {
@@ -2782,6 +2807,8 @@ async function handler(req, res) {
       return deposits_default(req, res);
     case "payouts":
       return payouts_default(req, res);
+    case "diag":
+      return diag_default(req, res);
     case "chat-delete":
       return chat_delete_default(req, res);
     case "chat-send":

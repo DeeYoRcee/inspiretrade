@@ -1,5 +1,5 @@
 import React, { useCallback, startTransition } from "react";
-import { Router as WouterRouter, Switch, Route, useLocation, useRoute } from "wouter";
+import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -495,6 +495,14 @@ function Router() {
     <>
       <Switch>
         <Route path="/" component={DashboardPage} />
+        {/* P98 — legacy bookmarks/links that never existed in this router.
+            They used to fall into the /:handle catch-all and render the
+            "404 — Did you forget to add the page to the router?" page; now
+            each redirects to its canonical section. */}
+        <Route path="/dashboard"><Redirect to="/" /></Route>
+        <Route path="/prop"><Redirect to="/prop-firm" /></Route>
+        <Route path="/challenges"><Redirect to="/prop-firm-challenges" /></Route>
+        <Route path="/owner"><Redirect to="/admin" /></Route>
         <Route path="/premium" component={PremiumRoute} />
         <Route path="/news" component={NullRoute} />
         {/* P74 — public FREE landing pages (no auth gate, self-canonical);
