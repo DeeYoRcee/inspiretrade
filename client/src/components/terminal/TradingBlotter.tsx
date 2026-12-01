@@ -50,6 +50,7 @@ function SyncNumberInput({ value, className, placeholder, onCommit }: {
     <input
       ref={ref}
       type="number"
+      inputMode="decimal" /* PHASE 94 — decimal keypad on phones; IME hint only, no visual change */
       step="any"
       className={className}
       placeholder={placeholder}

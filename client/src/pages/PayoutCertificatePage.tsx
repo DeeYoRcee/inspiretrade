@@ -1,0 +1,102 @@
+/**
+ * PayoutCertificatePage — PHASE 93. The per-request payout certificate,
+ * rendered with the SAME visual language as the achievement certificate
+ * (A4 landscape, gold gradient, serif). Status follows the payout server
+ * record: Pending → Approved → Paid / Rejected; a pending certificate NEVER
+ * claims a completed payment. Data is server-authoritative via payout-summary.
+ */
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useRoute } from "wouter";
+import { propApi } from "@/lib/trading-api";
+import { useLanguage } from "@/lib/language-context";
+import { Loader2, Printer } from "lucide-react";
+
+export default function PayoutCertificatePage() {
+  const [match, params] = useRoute("/certificate/payout/:pid");
+  const pid = params?.pid;
+  const aid = new URLSearchParams(window.location.hash.split("?")[1] || window.location.search).get("aid") || "";
+  const { t } = useLanguage();
+  const q = useQuery({
+    queryKey: ["pf-payout", aid],
+    queryFn: () => propApi.payoutSummary(aid),
+    enabled: !!aid && !!pid && match,
+    staleTime: 10_000,
+  });
+  const [name, setName] = useState("");
+  useEffect(() => { try { const u = JSON.parse(localStorage.getItem("it_user") || "null"); setName(u?.displayName || u?.name || ""); } catch { /* noop */ } }, []);
+  const cert = pid ? q.data?.certificates?.[pid] : null;
+
+  if (!match) return null;
+  if (q.isLoading) return <div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
+  if (!cert) {
+    return (
+      <div className="mx-auto max-w-xl p-8 text-center">
+        <h1 className="text-lg font-semibold">Certificate not found</h1>
+        <p className="mt-2 text-sm text-muted-foreground">This payout certificate does not exist under your account.</p>
+      </div>
+    );
+  }
+  const when = new Date(cert.createdAt);
+  const statusTone = cert.status === "Paid" ? "#34d399" : cert.status === "Rejected" ? "#f87171" : "#f5c451";
+  const gold = { backgroundImage: "linear-gradient(100deg,#d4af37 0%,#f9ec9f 45%,#f5e08a 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" } as const;
+
+  return (
+    <div className="mx-auto w-full max-w-4xl p-3 sm:p-6" style={{ background: "#0b0d10" }}>
+      <div className="flex items-center justify-between pb-3">
+        <h2 className="text-sm font-semibold text-foreground/80">Payout Request Certificate</h2>
+        <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs text-foreground/80 hover:border-primary/50">
+          <Printer className="h-3.5 w-3.5" /> Print / PDF
+        </button>
+      </div>
+      <div
+        id="payout-cert-sheet"
+        className="relative mx-auto aspect-[1.414/1] w-full overflow-hidden rounded-lg p-[3px]"
+        style={{ background: "linear-gradient(120deg,#b8912c,#f3dd82 30%,#c9a53a 55%,#f9ec9f 80%,#b8912c)" }}
+      >
+        <div className="flex h-full w-full flex-col items-center justify-between rounded-[5px] px-[4%] py-[4%] text-center" style={{ background: "radial-gradient(120% 90% at 50% 0%,#141a22 0%,#0b0d10 70%)" }}>
+          <div>
+            <p className="text-[9px] uppercase tracking-[0.35em] text-amber-200/70 sm:text-[11px]">InspireTrade</p>
+            <h1 className="mt-[2%] font-serif text-lg font-bold sm:text-2xl" style={gold}>Payout Request Certificate</h1>
+            <p className="mt-[1%] text-[8px] italic text-foreground/60 sm:text-[11px]">This certificate is proudly presented to</p>
+            <p className="mt-[1%] font-serif text-xl italic sm:text-3xl" style={{ ...gold, letterSpacing: "0.06em" }}>{cert.traderName || name || "Trader"}</p>
+          </div>
+          <div className="w-full">
+            <div className="mx-auto mb-[2%] h-px w-[70%]" style={{ background: "linear-gradient(90deg,transparent,#d4af3777,transparent)" }} />
+            <div className="grid grid-cols-2 gap-x-[6%] gap-y-[2%] text-[8px] sm:text-[11px]">
+              {([
+                ["Prop account", cert.kindLabel],
+                ["Account size", `$${Number(cert.accountSizeUsd).toLocaleString("en-US")}`],
+                ["Requested amount", <span key="a" className="font-bold" style={gold}>${Number(cert.amountUsd).toFixed(2)} USD</span>],
+                ["Request ID", cert.pid],
+                ["Request date", when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + " " + when.toLocaleTimeString()],
+                ["Currency", "USD"],
+              ] as Array<[string, any]>).map(([k, v]) => (
+                <div key={k} className="flex items-center justify-between gap-2 border-b border-border/40 py-[2%]">
+                  <span className="text-foreground/50">{k}</span>
+                  <span className="text-right text-foreground/90">{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex w-full items-end justify-between text-[8px] sm:text-[10px]">
+            <div className="text-left">
+              <p className="font-bold" style={{ color: statusTone }}>Status: {cert.status === "Paid" ? "Paid" : cert.status === "Rejected" ? "Rejected" : cert.status === "Approved" ? "Approved" : "Pending / Request Submitted"}</p>
+              {cert.status !== "Paid" && cert.status !== "Rejected" && (
+                <p className="text-foreground/50">The request has been received and is awaiting processing — the money has not been transferred yet.</p>
+              )}
+              {cert.reference && <p className="text-foreground/50">Reference: {cert.reference}</p>}
+            </div>
+            <div className="text-right text-foreground/40">
+              <p className="font-serif italic text-amber-200/80">InspireTrade</p>
+              <p>{t("certificateSubtitle")}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p className="pt-3 text-center text-[11px] text-muted-foreground">
+        Each payout request has its own unique certificate. This document confirms a REQUEST, not a completed payment, while its status is Pending.
+      </p>
+    </div>
+  );
+}

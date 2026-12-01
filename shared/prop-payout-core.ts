@@ -360,3 +360,31 @@ export function sanitizeAmountUsd(v: unknown): number | null {
   if (!Number.isFinite(n) || n <= 0) return null;
   return Math.floor(n * 100) / 100;
 }
+
+/** PHASE 93 — the per-request payout certificate record (pure). Embedded on
+ *  the payout doc and mirrored at payoutCertificates/{uid}/{pid}; status is
+ *  "pending" at creation and follows the payout transition — it must never
+ *  claim a completed payment while the request is pending. */
+export interface PayoutCertificate {
+  pid: string; uid: string; aid: string;
+  kindLabel: string; accountSizeUsd: number;
+  amountUsd: number; currency: "USD";
+  traderName: string;
+  status: "Pending" | "Approved" | "Rejected" | "Paid";
+  createdAt: number;
+  paidAt: number | null; reference: string | null;
+}
+
+export function payoutCertRecord(
+  payout: Pick<PayoutDoc, "id" | "uid" | "aid" | "amountUsd" | "createdAt" | "status" | "reference" | "paidAt">,
+  traderName: string, kindLabel: string, accountSizeUsd: number,
+): PayoutCertificate {
+  const st = payout.status === "paid" ? "Paid" : payout.status === "approved" ? "Approved"
+    : payout.status === "rejected" ? "Rejected" : "Pending";
+  return {
+    pid: payout.id, uid: payout.uid, aid: payout.aid,
+    kindLabel, accountSizeUsd, amountUsd: payout.amountUsd, currency: "USD",
+    traderName, status: st, createdAt: payout.createdAt,
+    paidAt: payout.paidAt ?? null, reference: payout.reference ?? null,
+  };
+}

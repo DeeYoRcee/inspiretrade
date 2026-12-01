@@ -41,6 +41,7 @@ const TerminalPage = React.lazy(() => import("@/pages/TerminalPage"));
 import WalletPage from "@/pages/WalletPage";
 import AdminPage from "@/pages/AdminPage";
 import CertificatePage from "@/pages/CertificatePage";
+import PayoutCertificatePage from "@/pages/PayoutCertificatePage";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { LegacyDomainBanner } from "@/components/LegacyDomainBanner";
 import { GlobalChat } from "@/components/chat/GlobalChat";
@@ -524,7 +525,8 @@ function Router() {
         <Route path="/admin" component={AdminRoute} />
         <Route path="/certificate" component={CertificateRoute} />
         <Route path="/titles"><TitlesRoute /></Route>
-        <Route path="/frames"><FramesRoute /></Route>
+        <Route path="/certificate/payout/:pid"><PayoutCertificatePage /></Route>
+      <Route path="/frames"><FramesRoute /></Route>
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>

@@ -9,6 +9,8 @@
 import { HttpError, firestore, rtdb } from "../lib/firebase";
 import { computeMetrics, type PropRules, type AccountStatus } from "../../../shared/trading-engine";
 import { transitionPayout, PROP_PAYOUT_STATES, type PayoutDoc, type PayoutState } from "../../../shared/prop-payout-core";
+import { payoutCertRecord } from "../../../shared/prop-payout-core";
+import { sendPayoutEmail } from "../lib/mail";
 import { getQuotes } from "./prices";
 import * as store from "./store";
 
@@ -500,6 +502,25 @@ async function payoutTransition(admin: { uid: string; email?: string }, body: { 
     return res;
   });
   await mirrorPayout(result.payout).catch(() => {});
+  // P93 — status email + certificate sync (fire-and-forget; never blocks the
+  // transition, failures leave the outbox row retryable)
+  {
+    const np = result.payout;
+    const kl2 = np.kind === "instant" ? "Instant" : np.kind === "1step" ? "1-Step" : np.kind === "2step" ? "2-Step" : "Custom";
+    const kind2 = to === "approved" ? "payout_approved" : to === "rejected" ? "payout_rejected" : to === "paid" ? "payout_paid" : null;
+    if (kind2) {
+      void sendPayoutEmail(kind2, {
+        uid: np.uid, pid: np.id, kindLabel: kl2,
+        accountSizeUsd: np.snapshot?.startingBalance ?? 0,
+        amountUsd: np.amountUsd, reference: np.reference ?? null,
+        status: to === "approved" ? "Approved" : to === "rejected" ? "Rejected" : "Paid",
+        createdAt: np.createdAt,
+      }, "", "").catch(() => {});
+      firestore().collection("payoutCertificates").doc(np.uid).collection("certs").doc(np.id)
+        .set({ status: to === "approved" ? "Approved" : to === "rejected" ? "Rejected" : "Paid", paidAt: np.paidAt ?? null, reference: np.reference ?? null, updatedAt: Date.now() }, { merge: true })
+        .catch(() => {});
+    }
+  }
   await writeAudit(admin, `payout_${to}`, { uid, aid, pid, amountUsd: result.payout.amountUsd, reference: opts.reference ?? null, note: opts.note ?? null });
   return { ok: true, payout: result.payout, accountPatch: result.accountPatch ?? null };
 }
@@ -524,3 +545,4 @@ export async function payoutMarkPaid(admin: { uid: string; email?: string }, bod
     note: body?.note ?? null,
   });
 }
+

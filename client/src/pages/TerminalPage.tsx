@@ -27,6 +27,9 @@ import { TradingBlotter } from "@/components/terminal/TradingBlotter";
 import { Watchlist } from "@/components/terminal/Watchlist";
 import { MarketInfoPanel } from "@/components/terminal/MarketInfoPanel";
 import { TerminalShell, type ShellPanel } from "@/components/terminal/TerminalShell";
+// PHASE 94 — phone-only chart-first shell (desktop keeps TerminalShell)
+import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileTerminalShell } from "@/components/terminal/mobile/MobileTerminalShell";
 import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { NewAccountDialog } from "@/components/terminal/NewAccountDialog";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -89,6 +92,9 @@ export default function TerminalPage() {
     loading, busy, setActiveId, resetAccount, refreshNow,
     modifyPosition, modifyOrder, cancelOrder, closePosition,
   } = useTrading();
+  // PHASE 94 — phones get the chart-first MobileTerminalShell (live mode);
+  // every desktop class string is untouched, so ≥768px stays pixel-identical.
+  const isMobile = useIsMobile();
   const [newAccountOpen, setNewAccountOpen] = useState(false);
   const { toast } = useToast();
   const [mode, setMode] = useState<TerminalMode>((() => { const saved = localStorage.getItem(MODE_KEY) as TerminalMode | null; return saved && MODES.some((mm) => mm.id === saved) ? saved : "live"; })());
@@ -285,6 +291,44 @@ export default function TerminalPage() {
     ? r.wallet.positions.filter((p) => p.symbol === r.session?.symbol) as any[]
     : positions.filter((p) => p.symbol === symbol);
 
+  // PHASE 94 — the chart node + replay bar are built ONCE and shared by the
+  // desktop TerminalShell and the mobile shell (verbatim same markup, so the
+  // desktop render is unchanged; the mobile branch just reuses the node).
+  const replayControlsNode = replayActive ? <ReplayControls r={r} onExit={exitReplay} /> : null;
+  const chartNode = (
+    <div ref={chartBoxRef} className="relative h-full min-h-0 min-w-0 w-full overflow-hidden rounded-lg border border-slate-800 bg-[#0b1220]">
+      <MultiChartWorkspace
+        symbol={chartSymbol}
+        timeframe={chartTf}
+        onSymbolChange={setSymbol}
+        onTimeframeChange={setTimeframe}
+        orders={orders}
+        positions={positions}
+        accountId={account?.id ?? null}
+        onModifyPosition={modifyPosition}
+        onModifyOrder={modifyOrder}
+        onCancelOrder={cancelOrder}
+        onClosePosition={closePosition}
+        accountBalance={metrics?.balance ?? null}
+        onOpenAlerts={() => selectPanel("alerts")}
+        onOpenReplay={() => { if (!replayActive) setReplaySelectOpen(true); }}
+        layout={mcLayout}
+        onLayoutChange={setMcLayout}
+        /* P76 — replay state flows ONLY into the primary panel */
+        replaySelect={replaySelectOpen && !replayActive}
+        onReplaySelect={startReplayFromCandle}
+        onReplaySelectCancel={() => setReplaySelectOpen(false)}
+        replayBars={replayActive ? r.bars : null}
+        replayCursor={replayActive ? r.cursor : null}
+        replayForming={replayActive ? r.forming?.bar ?? null : null}
+        replayStatus={replayActive ? `REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}` : null}
+        replayPositions={replayActive ? (chartPositions as any[]) : null}
+        replayMarks={replayActive ? marks : null}
+      />
+      {replayActive && <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2"><ReplayBadge status={`REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}`} /></div>}
+    </div>
+  );
+
   // ---- backtest / analytics / calendar / news: full-area workspaces ---------
   if (mode === "calendar" || mode === "news") {
     return (
@@ -318,6 +362,56 @@ export default function TerminalPage() {
     );
   }
 
+  // ---- PHASE 94: phones — chart-first mobile shell --------------------------
+  // ONLY on <768px viewports (useIsMobile) and ONLY in live mode; the
+  // calendar/news workspaces keep their own layout on every viewport. The
+  // shell reuses the SAME chart node, the SAME order ticket / blotter
+  // components and the SAME server mutations — nothing below is duplicated
+  // logic, just a different frame around it.
+  if (isMobile) {
+    return (
+      <>
+        <MobileTerminalShell
+          symbol={symbol}
+          timeframe={timeframe}
+          onTimeframeChange={setTimeframe}
+          mode={mode}
+          onModeChange={setMode}
+          accounts={accounts}
+          activeId={account?.id ?? null}
+          onAccountChange={setActiveId}
+          account={account}
+          metrics={metrics}
+          busy={busy}
+          onRefresh={refreshNow}
+          onReset={resetAccount}
+          onNewAccount={() => setNewAccountOpen(true)}
+          chart={chartNode}
+          replayActive={replayActive}
+          replayControls={replayControlsNode}
+          orderPanel={
+            replayActive
+              ? <ReplayTicket r={r} className="h-full w-full overflow-y-auto" />
+              : <TradingPanel symbol={symbol} eventGuard={eventGuard} mobile className="h-full w-full" />
+          }
+          bookPanel={
+            replayActive
+              ? <ReplayBook r={r} className="h-full w-full" />
+              : <TradingBlotter symbol={symbol} className="h-full w-full" />
+          }
+          onOpenExplorer={() => setExplorerOpen(true)}
+        />
+        <NewAccountDialog open={newAccountOpen} onClose={() => setNewAccountOpen(false)} />
+        <InstrumentExplorer
+          open={explorerOpen}
+          current={symbol}
+          onClose={() => setExplorerOpen(false)}
+          onSelect={setSymbol}
+        />
+      </>
+    );
+  }
+
   return (
     /* P42 — data-term opts the LIVE terminal into the theme remap: panel
        chrome follows the site theme, while the chart canvas keeps its own
@@ -336,9 +430,7 @@ export default function TerminalPage() {
       />
 
       {/* P76 — compact playback bar directly below the chart area */}
-      {replayActive && (
-        <ReplayControls r={r} onExit={exitReplay} />
-      )}
+      {replayControlsNode}
       {mode === "live" && (
         <TerminalShell
           activePanel={rightPanel}
@@ -372,38 +464,10 @@ export default function TerminalPage() {
                panels, optional sync + saved presets. The primary panel stays
                wired to the terminal state (ticket/blotter/watchlist), so the
                single-chart behavior is bit-for-bit preserved. P76 — the
-               PRIMARY panel carries the replay selection + session props. */
-            <div ref={chartBoxRef} className="relative h-full min-h-0 min-w-0 w-full overflow-hidden rounded-lg border border-slate-800 bg-[#0b1220]">
-              <MultiChartWorkspace
-                symbol={chartSymbol}
-                timeframe={chartTf}
-                onSymbolChange={setSymbol}
-                onTimeframeChange={setTimeframe}
-                orders={orders}
-                positions={positions}
-                accountId={account?.id ?? null}
-                onModifyPosition={modifyPosition}
-                onModifyOrder={modifyOrder}
-                onCancelOrder={cancelOrder}
-                onClosePosition={closePosition}
-                accountBalance={metrics?.balance ?? null}
-                onOpenAlerts={() => selectPanel("alerts")}
-                onOpenReplay={() => { if (!replayActive) setReplaySelectOpen(true); }}
-                layout={mcLayout}
-                onLayoutChange={setMcLayout}
-                /* P76 — replay state flows ONLY into the primary panel */
-                replaySelect={replaySelectOpen && !replayActive}
-                onReplaySelect={startReplayFromCandle}
-                onReplaySelectCancel={() => setReplaySelectOpen(false)}
-                replayBars={replayActive ? r.bars : null}
-                replayCursor={replayActive ? r.cursor : null}
-                replayForming={replayActive ? r.forming?.bar ?? null : null}
-                replayStatus={replayActive ? `REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}` : null}
-                replayPositions={replayActive ? (chartPositions as any[]) : null}
-                replayMarks={replayActive ? marks : null}
-              />
-              {replayActive && <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2"><ReplayBadge status={`REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}`} /></div>}
-            </div>
+               PRIMARY panel carries the replay selection + session props.
+               PHASE 94 — the node is built once above and shared verbatim
+               with the mobile shell; the desktop markup is unchanged. */
+            chartNode
           }
           blotter={
             /* P76 — the bottom blotter shows the replay wallet book during a

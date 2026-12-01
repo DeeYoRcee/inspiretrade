@@ -392,6 +392,25 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
             {account.burnAfterPayout ? t("pfPayoutBurn") : t("pfPayoutKeep")}
           </span>
         </div>
+        {/* P93 — per-request payout certificates (status follows the payout) */}
+        {Object.entries(q.data?.certificates || {}).length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(q.data?.certificates || {}).map(([pid, c]) => (
+              <a
+                key={pid}
+                href={`/certificate/payout/${pid}?aid=${encodeURIComponent(account.id)}`}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors hover:border-amber-400/60",
+                  c.status === "Paid" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                  : c.status === "Rejected" ? "border-red-500/40 bg-red-500/10 text-red-300"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-300",
+                )}
+              >
+                🏅 Certificate · ${Number(c.amountUsd).toFixed(2)} · {c.status}
+              </a>
+            ))}
+          </div>
+        )}
 
         {q.isLoading ? (
           <p className="py-4 text-center text-sm text-muted-foreground"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />…</p>

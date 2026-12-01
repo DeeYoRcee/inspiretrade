@@ -13,6 +13,7 @@ import type { Drawing } from "@/lib/drawings";
 import type { LayoutSnapshot } from "@/lib/chart-persistence";
 import { loadLayouts, deleteLayout } from "@/lib/chart-persistence";
 import { cn } from "@/lib/utils";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { ColorPicker } from "./ColorPicker";
 import { TEXT_LIKE,  magnetModeOf } from "@/lib/drawings";
 export { magnetModeOf };
@@ -704,10 +705,19 @@ export function ChartContextMenu({
 // ---------------------------------------------------------------------------
 
 function ChartDialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  // PHASE 94 — touch: chart dialogs dock to the BOTTOM (bottom-sheet feel,
+  // reachable thumb-zone, safe-area aware) with max-height + internal scroll
+  // so none of them can overflow a 360px / short viewport. Desktop stays
+  // exactly as before: centered, and the max-h guard only kicks in on short
+  // windows where the panel previously spilled off-screen.
+  const coarse = useCoarsePointer();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onPointerDown={onClose}>
+    <div
+      className={cn("fixed inset-0 z-50 flex bg-black/50", coarse ? "items-end justify-center pb-[max(env(safe-area-inset-bottom),1rem)]" : "items-center justify-center")}
+      onPointerDown={onClose}
+    >
       <div
-        className="w-[360px] max-w-[92vw] rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
+        className="max-h-[85dvh] w-[360px] max-w-[92vw] overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between">

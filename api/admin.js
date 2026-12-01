@@ -1817,6 +1817,10 @@ async function getQuotes(symbols) {
 }
 var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
 
+// api/_src/lib/mail.ts
+init_firebase();
+import { auth } from "firebase-admin";
+
 // api/_src/trading/store.ts
 var MAX_ACCOUNTS = 10;
 var ALLOWED_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
