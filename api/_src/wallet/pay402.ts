@@ -178,3 +178,18 @@ export async function patchAcceptedRails(withCard: boolean): Promise<boolean> {
     return false;
   }
 }
+
+/** PHASE 97 — read the account's live accepted_rails (documented GET). */
+export async function fetchAcceptedRails(): Promise<string[] | null> {
+  const cfg = readPay402Config();
+  if (!cfg) return null;
+  try {
+    const r = await fetch(`${cfg.apiUrl}/settings/checkout`, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return null;
+    const body = await r.json().catch(() => null);
+    const inner = body?.data ?? body ?? {};
+    return Array.isArray(inner.accepted_rails) ? inner.accepted_rails.map(String) : null;
+  } catch {
+    return null;
+  }
+}

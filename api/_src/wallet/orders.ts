@@ -25,7 +25,7 @@ import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd,
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
 } from "../../../shared/wallet";
-import { createCheckout, pay402Configured, probeCardPartner, patchAcceptedRails } from "./pay402";
+import { createCheckout, pay402Configured, probeCardPartner, patchAcceptedRails, fetchAcceptedRails } from "./pay402";
 import {
   makePaymentReference, feeArrangementProblem, CARD_PROBE_TTL_MS, nextRailsAction,
   type NormalizedWebhookEvent, type ProviderFeeFacts, type CardPartnerHealth,
@@ -190,7 +190,11 @@ export async function cardHealthAndRails(): Promise<{ cardRouteOk: boolean | nul
       });
       if (claim.committed) {
         const verdict = await probeCardPartner();
-        const { rails, removedByUs } = await readCardHealth();
+        // P97 fix — the LIVE provider rails decide the action (the RTDB cache
+        // starts empty; a first-run probe must still remove the dead option)
+        const cached = await readCardHealth();
+        const rails = (await fetchAcceptedRails()) ?? cached.rails;
+        const removedByUs = cached.removedByUs;
         await rtdb().ref(HEALTH_NODE).update({
           ok: verdict.ok, checkedAt: verdict.checkedAt, detail: verdict.detail, rails: rails || null,
         });
