@@ -3651,11 +3651,14 @@ async function payDiag(req, res) {
       } catch {
       }
       const inner2 = body2?.data ?? body2 ?? {};
-      const cardUrl = inner2?.card?.payment_url ?? inner2?.card?.paymentUrl ?? null;
+      const cardObj = inner2?.card ?? null;
+      const rawCardUrl = cardObj?.payment_url ?? cardObj?.paymentUrl ?? null;
+      const cardUrl = rawCardUrl ? rawCardUrl.startsWith("http") ? rawCardUrl : new URL(rawCardUrl, cfg.apiUrl).toString() : null;
       createRes.cardCheckout = {
         httpStatus: r3.status,
         checkoutId: inner2?.id ?? null,
         rail: inner2?.rail ?? null,
+        cardObjRaw: cardObj ? { status: cardObj?.status ?? null, provider: cardObj?.provider ?? null, partnerFields: Object.keys(cardObj) } : null,
         cardPaymentUrlHost: hostOf(cardUrl),
         cardPaymentUrlPresent: !!cardUrl,
         errorBody: r3.ok ? null : text2.slice(0, 300)

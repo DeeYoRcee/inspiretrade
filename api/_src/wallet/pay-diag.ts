@@ -133,11 +133,19 @@ export async function payDiag(req: any, res: any): Promise<any> {
       let body: any = null;
       try { body = JSON.parse(text); } catch { /* non-JSON */ }
       const inner = body?.data ?? body ?? {};
-      const cardUrl: string | null = inner?.card?.payment_url ?? inner?.card?.paymentUrl ?? null;
+      const cardObj: any = inner?.card ?? null;
+      const rawCardUrl: string | null = cardObj?.payment_url ?? cardObj?.paymentUrl ?? null;
+      // payment_url may be a relative API path — resolve it against the API origin
+      const cardUrl: string | null = rawCardUrl
+        ? rawCardUrl.startsWith("http")
+          ? rawCardUrl
+          : new URL(rawCardUrl, cfg.apiUrl).toString()
+        : null;
       createRes.cardCheckout = {
         httpStatus: r.status,
         checkoutId: inner?.id ?? null,
         rail: inner?.rail ?? null,
+        cardObjRaw: cardObj ? { status: cardObj?.status ?? null, provider: cardObj?.provider ?? null, partnerFields: Object.keys(cardObj) } : null,
         cardPaymentUrlHost: hostOf(cardUrl),
         cardPaymentUrlPresent: !!cardUrl,
         errorBody: r.ok ? null : text.slice(0, 300),
