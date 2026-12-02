@@ -696,12 +696,16 @@ var init_sessions = __esm({
 });
 
 // shared/market-hours.ts
-var FX_OPEN_MIN, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
+var EARLY_CLOSES, FX_OPEN_MIN, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
 var init_market_hours = __esm({
   "shared/market-hours.ts"() {
     "use strict";
     init_sessions();
     init_terminal();
+    EARLY_CLOSES = {
+      XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
+      XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
+    };
     FX_OPEN_MIN = 17 * 60;
     FX_CLOSE_MIN = 17 * 60;
     METAL_OPEN_MIN = 18 * 60;
@@ -714,6 +718,13 @@ var init_market_hours = __esm({
       GER40: { tz: "Europe/Berlin", fromMin: 9 * 60, toMin: 17 * 60 + 30 },
       UK100: { tz: "Europe/London", fromMin: 8 * 60, toMin: 16 * 60 + 30 }
     };
+  }
+});
+
+// shared/account-name.ts
+var init_account_name = __esm({
+  "shared/account-name.ts"() {
+    "use strict";
   }
 });
 
@@ -1142,6 +1153,7 @@ var init_store = __esm({
     init_platform();
     init_terminal();
     init_market_hours();
+    init_account_name();
     init_trading_engine();
     init_prices();
     init_prop_target();

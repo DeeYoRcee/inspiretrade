@@ -191,6 +191,15 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     json(res, 200, await store.setLeverage(user.uid, String(body.accountId), Number(body.leverage)));
   },
+  async "rename-account"(_req, res, user, body) {
+    // P99.4 — custom account name: METADATA ONLY. Ownership is enforced here
+    // (requireAccountAccess) and the store transaction reads the EXACT account
+    // doc before writing exactly one field — a user can never rename another
+    // user's account, and no balance/rules/status field is ever touched.
+    rlGuard(user, "modify");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await store.renameAccount(user.uid, String(body.accountId), body.name));
+  },
   async modify(_req, res, user, body) {
     rlGuard(user, "modify");
     await requireAccountAccess(user, user.uid, requireAccountId(body));

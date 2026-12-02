@@ -6650,6 +6650,12 @@ var init_sessions = __esm({
 });
 
 // shared/market-hours.ts
+function earlyCloseMin(symbol, w) {
+  const days = EARLY_CLOSES[symbol];
+  if (!days) return null;
+  const iso = `${String(w.y).padStart(4, "0")}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
+  return days[iso] ?? null;
+}
 function isHoliday(symbol, at) {
   const days = HOLIDAYS[symbol];
   if (!days || !days.length) return false;
@@ -6657,7 +6663,7 @@ function isHoliday(symbol, at) {
   const iso = `${String(d.y).padStart(4, "0")}-${String(d.mo).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
   return days.includes(iso);
 }
-function fxWindow(inst, at) {
+function fxWindow(symbol, inst, at) {
   const w = tzWallClock(NY, at);
   const mins = w.h * 60 + w.mi;
   const metal = inst.assetClass === "metal";
@@ -6665,6 +6671,10 @@ function fxWindow(inst, at) {
   if (w.weekday === FX_CLOSE_DOW && mins >= FX_CLOSE_MIN) return { open: false, reason: "weekend" };
   if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
     return { open: false, reason: "weekend" };
+  }
+  if (metal) {
+    const ec = earlyCloseMin(symbol, w);
+    if (ec != null && mins >= ec) return { open: false, reason: "holiday" };
   }
   if (metal && w.weekday >= 1 && w.weekday <= 4 && mins >= METAL_BREAK_FROM && mins < METAL_BREAK_TO) {
     return { open: false, reason: "daily-break" };
@@ -6683,7 +6693,7 @@ function windowAt(symbol, inst, at) {
     const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
     return { open, reason: open ? "open" : "weekend" };
   }
-  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(inst, at);
+  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(symbol, inst, at);
   return { open: true, reason: "open" };
 }
 function marketHours(symbol, at = Date.now()) {
@@ -6700,13 +6710,17 @@ function nextOpen(symbol, at = Date.now()) {
   }
   return null;
 }
-var HOLIDAYS, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
+var HOLIDAYS, EARLY_CLOSES, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
 var init_market_hours = __esm({
   "shared/market-hours.ts"() {
     "use strict";
     init_sessions();
     init_terminal();
     HOLIDAYS = {};
+    EARLY_CLOSES = {
+      XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
+      XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
+    };
     NY = "America/New_York";
     FX_OPEN_DOW = 0;
     FX_OPEN_MIN = 17 * 60;

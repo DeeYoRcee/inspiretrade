@@ -53,6 +53,8 @@ export interface ServerOrder {
 export interface ServerAccount {
   id: string;
   label: string;
+  /** P99.4 — custom display name (metadata only; `label` stays the fallback) */
+  customName?: string | null;
   type: "DEMO" | "CHALLENGE";
   /** challenge template this account was assigned from (admin-managed) */
   challengeTypeId: string | null;
@@ -196,6 +198,13 @@ export const tradingApi = {
   setLeverage: (accountId: string, leverage: number) =>
     authedFetch<{ id: string; leverage: number }>(
       "/api/trading?action=set-leverage", { accountId, leverage },
+    ),
+
+  /** P99.4 — custom account name (metadata only; server validates + writes one
+   *  field atomically). null = explicit reset (fall back to the original label). */
+  renameAccount: (accountId: string, name: string | null) =>
+    authedFetch<{ id: string; customName: string | null }>(
+      "/api/trading?action=rename-account", { accountId, name },
     ),
 
   modifyPosition: (accountId: string, positionId: string, patch: { sl?: number | null; tp?: number | null; tsPct?: number }) =>

@@ -32,6 +32,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileTerminalShell } from "@/components/terminal/mobile/MobileTerminalShell";
 import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { NewAccountDialog } from "@/components/terminal/NewAccountDialog";
+// P99.4 — custom account names (selector display + compact rename dialog)
+import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
+import { accountDisplayName } from "@shared/account-name";
+import { Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { MoreVertical } from "lucide-react";
 import {
@@ -509,17 +513,20 @@ function Toolbar({
   timeframe: Timeframe; onTimeframeChange: (tf: Timeframe) => void;
   onOpenExplorer: () => void;
   onOpenInstrumentSettings: () => void;
-  accounts: { id: string; label: string; type: string }[];
+  accounts: Array<{ id: string; label: string; customName?: string | null; type: string }>;
   activeId: string | null; onAccountChange: (id: string) => void;
   metrics: { balance: number; equity: number; floatingPnl: number; usedMargin: number; freeMargin: number; marginLevel: number | null } | null;
   busy: boolean; onRefresh: () => void;
-  account: { id: string; label: string } | null; onReset: () => void;
+  account: { id: string; label: string; customName?: string | null } | null; onReset: () => void;
   onNewAccount: () => void;
   /** P64R — the 6-chart split picker moved from the events strip into the
       toolbar's open space (the strip itself is retired). */
   mcLayout: LayoutId; onMcLayoutChange: (id: LayoutId) => void;
 }) {
   const [resetOpen, setResetOpen] = useState(false);
+  // P99.4 — which account the rename dialog is open for (Toolbar owns it:
+  // the account strip is rendered here)
+  const [renameTarget, setRenameTarget] = useState<{ id: string; label: string; customName?: string | null } | null>(null);
   const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const pnl = metrics?.floatingPnl ?? 0;
   const liveOnly = mode === "live";
@@ -589,16 +596,31 @@ function Toolbar({
 
       {/* Account strip — server metrics, refreshed by the 10s heartbeat (live only) */}
       {liveOnly && account && (
-        <Select value={activeId ?? undefined} onValueChange={onAccountChange}>
-          <SelectTrigger className="w-[120px] shrink-0 sm:w-[150px]">
-            <SelectValue placeholder="Account" />
-          </SelectTrigger>
-          <SelectContent>
-            {accounts.map((a) => (
-              <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <>
+          <Select value={activeId ?? undefined} onValueChange={onAccountChange}>
+            <SelectTrigger className="w-[120px] shrink-0 sm:w-[150px]">
+              {/* P99.4 — the custom name leads, the original label stays visible in the dropdown list */}
+              <SelectValue placeholder="Account" />
+            </SelectTrigger>
+            <SelectContent>
+              {accounts.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {accountDisplayName(a)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* P99.4 — one-click rename of the ACTIVE account */}
+          <button
+            onClick={() => setRenameTarget(account)}
+            className="rounded p-1 text-slate-400 hover:text-foreground"
+            title="Rename this account"
+            aria-label="Rename account"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+          <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />
+        </>
       )}
 
       {liveOnly && (
@@ -679,7 +701,7 @@ function Toolbar({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Reset account?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    All open positions, orders and history of “{account?.label}” are wiped and the balance
+                    All open positions, orders and history of “{account ? accountDisplayName(account) : ""}” are wiped and the balance
                     goes back to its starting amount. A failed challenge returns to Active status.
                     This cannot be undone.
                   </AlertDialogDescription>

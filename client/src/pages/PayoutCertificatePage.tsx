@@ -8,17 +8,27 @@
  * deliberately NOT shown here. A Back control exists — the old page trapped
  * the viewer (no way out).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { propApi, tradingApi } from "@/lib/trading-api";
 import { useLanguage } from "@/lib/language-context";
-import { Loader2, Printer, ChevronLeft } from "lucide-react";
+import { Loader2, Printer, ChevronLeft, FileDown, ImageIcon } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 
+/** P99.4 — PNG/PDF download for the payout certificate (the achievement
+ *  certificate's proven html-to-image + jsPDF pipeline, same capture options).
+ *  `?dl=png|pdf` (hash or search query) auto-triggers the download once the
+ *  sheet is rendered — this is how the approval announcement's download
+ *  buttons deliver the file in one click. */
 export default function PayoutCertificatePage() {
   const [match, params] = useRoute("/certificate/payout/:pid");
   const pid = params?.pid;
-  const aid = new URLSearchParams(window.location.hash.split("?")[1] || window.location.search).get("aid") || "";
+  const queryStr = window.location.hash.split("?")[1] || window.location.search;
+  const urlQ = new URLSearchParams(queryStr);
+  const aid = urlQ.get("aid") || "";
+  const dl = (urlQ.get("dl") || "").toLowerCase();
+  const { toast } = useToast();
   const { t } = useLanguage();
   // P99.1 — resilient lookup: the deep link does not always carry ?aid= (copy/
   // paste, notification share). When it is missing, scan the trader's own
@@ -45,6 +55,50 @@ export default function PayoutCertificatePage() {
   // the ledger row for this pid (any status) — lets us say WHY there is no
   // certificate instead of a bare "not found" (P99.1)
   const ledgerRow = pid ? q.data?.history?.find((h: any) => h.id === pid) : null;
+
+  // ---- P99.4 PNG/PDF download (shared pipeline with the achievement cert) --
+  const [busyDl, setBusyDl] = useState<string | null>(null);
+  const dlFired = useRef(false);
+  const captureSheet = async (): Promise<string | null> => {
+    const el = document.getElementById("payout-cert-sheet");
+    if (!el) return null;
+    const [{ toPng }] = await Promise.all([import("html-to-image")]);
+    return toPng(el, { pixelRatio: 4, cacheBust: true });
+  };
+  const download = async (format: "png" | "pdf") => {
+    if (busyDl) return;
+    setBusyDl(format);
+    try {
+      const dataUrl = await captureSheet();
+      if (!dataUrl) throw new Error("sheet missing");
+      const base = `InspireTrade-Payout-Certificate-${pid || "payout"}`;
+      if (format === "png") {
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = `${base}.png`;
+        a.click();
+      } else {
+        const { jsPDF } = await import("jspdf");
+        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+        pdf.addImage(dataUrl, "PNG", 0, 0, 297, 210);
+        pdf.save(`${base}.pdf`);
+      }
+    } catch {
+      toast({ title: "Download failed", description: "The certificate could not be captured — try the Print / PDF button.", variant: "destructive" });
+    } finally {
+      setBusyDl(null);
+    }
+  };
+  // ?dl=png|pdf — the announcement modal's deep link: fire once after render
+  useEffect(() => {
+    if (!cert || !dl || dlFired.current) return;
+    if (dl !== "png" && dl !== "pdf") return;
+    dlFired.current = true;
+    const t = setTimeout(() => { void download(dl); }, 350);
+    try { history.replaceState(null, "", window.location.pathname + (window.location.hash.split("?")[0] || "")); } catch { /* noop */ }
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cert, dl]);
 
   if (!match) return null;
   if (q.isLoading) return <div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
@@ -81,9 +135,18 @@ export default function PayoutCertificatePage() {
           <ChevronLeft className="h-3.5 w-3.5" /> Back
         </Link>
         <h2 className="text-sm font-semibold text-foreground/80">Payout Certificate</h2>
-        <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs text-foreground/80 hover:border-primary/50">
-          <Printer className="h-3.5 w-3.5" /> Print / PDF
-        </button>
+        <div className="flex items-center gap-1.5">
+          {/* P99.4 — one-click PNG / PDF (the Print fallback stays) */}
+          <button onClick={() => void download("png")} disabled={busyDl === "png"} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs text-foreground/80 hover:border-primary/50 disabled:opacity-50">
+            {busyDl === "png" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImageIcon className="h-3.5 w-3.5" />} PNG
+          </button>
+          <button onClick={() => void download("pdf")} disabled={busyDl === "pdf"} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs text-foreground/80 hover:border-primary/50 disabled:opacity-50">
+            {busyDl === "pdf" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />} PDF
+          </button>
+          <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs text-foreground/80 hover:border-primary/50">
+            <Printer className="h-3.5 w-3.5" /> Print / PDF
+          </button>
+        </div>
       </div>
       <div
         id="payout-cert-sheet"

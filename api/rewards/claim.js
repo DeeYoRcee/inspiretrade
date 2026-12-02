@@ -379,6 +379,10 @@ var SESSIONS = [
 ];
 
 // shared/market-hours.ts
+var EARLY_CLOSES = {
+  XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
+  XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
+};
 var FX_OPEN_MIN = 17 * 60;
 var FX_CLOSE_MIN = 17 * 60;
 var METAL_OPEN_MIN = 18 * 60;

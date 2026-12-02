@@ -214,6 +214,18 @@ export const tradingActions = {
     // P99.2 — rethrows with the server's real reason (chart/blotter toasts it)
     return runThrow(() => tradingApi.modifyPosition(acc.id, positionId, patchValues));
   },
+  /** P99.4 — custom account name: metadata only; the refresh carries the new
+   *  name into every surface (selector, lists, Prop Firm) in one pass. */
+  renameAccount(accountId: string, name: string | null) {
+    if (!currentUid) return Promise.reject(new Error("Not signed in"));
+    return run(async () => {
+      const out = await tradingApi.renameAccount(accountId, name);
+      // optimistic patch — the name shows immediately, refresh confirms
+      const accounts = state.accounts.map((a) => (a.id === accountId ? { ...a, customName: out.customName } : a));
+      patch({ accounts });
+      return out;
+    });
+  },
   modifyOrder(orderId: string, patchValues: { price?: number; lots?: number; sl?: number | null; tp?: number | null; tsPct?: number; expiryAt?: number | null }) {
     const acc = activeAccount();
     if (!acc) return Promise.reject(new Error("No active trading account"));
@@ -265,6 +277,7 @@ export interface UseTrading extends TradingState {
   closePosition: typeof tradingActions.closePosition;
   closeAll: typeof tradingActions.closeAll;
   modifyPosition: typeof tradingActions.modifyPosition;
+  renameAccount: typeof tradingActions.renameAccount;
   modifyOrder: typeof tradingActions.modifyOrder;
   cancelOrder: typeof tradingActions.cancelOrder;
   createAccount: typeof tradingActions.createAccount;
@@ -297,6 +310,7 @@ export function useTrading(): UseTrading {
     closePosition: tradingActions.closePosition,
     closeAll: tradingActions.closeAll,
     modifyPosition: tradingActions.modifyPosition,
+  renameAccount: tradingActions.renameAccount,
     modifyOrder: tradingActions.modifyOrder,
     cancelOrder: tradingActions.cancelOrder,
     createAccount: tradingActions.createAccount,

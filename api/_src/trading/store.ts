@@ -12,6 +12,7 @@ import { HttpError, firestore, rtdb, logLedger } from "../lib/firebase";
 import { getPlatformSettings, writeAdminAlert } from "../lib/platform";
 import { getInstrument } from "../../../shared/terminal";
 import { marketHours } from "../../../shared/market-hours";
+import { sanitizeAccountName, ACCOUNT_NAME_MAX } from "../../../shared/account-name";
 import {
   DEFAULT_LEVERAGE, MIN_LOTS, MAX_LOTS, computeMetrics, evaluateAccount, exitPriceFor,
   positionPnlUsd, validateNewOrder, dayKey, evaluatePropRules, swapForPosition, nightsHeld,
@@ -67,6 +68,8 @@ function writeEventTx(
 
 interface AccountDoc {
   label: string;
+  /** P99.4 — custom display name (metadata only; never affects trading) */
+  customName?: string | null;
   type: "DEMO" | "CHALLENGE";
   /** challenge template this account was assigned from (admin-managed) */
   challengeTypeId: string | null;
@@ -847,6 +850,8 @@ export async function listAccounts(uid: string) {
       : null;
     out.push({
       id: doc.id, label: acc.label, type: acc.type,
+      // P99.4 — custom display name (metadata only; label stays the fallback)
+      customName: acc.customName ?? null,
       challengeTypeId: acc.challengeTypeId ?? null,
       challengeName: acc.challengeName ?? null,
       balance: acc.balance, startingBalance: acc.startingBalance,
@@ -998,6 +1003,47 @@ export async function setLeverage(uid: string, aid: string, leverageRaw: number)
   }
   await accRef.update({ leverage, updatedAt: Date.now() });
   return { id: aid, leverage };
+}
+
+/**
+ * PHASE 99.4 — rename a challenge/prop account (custom display name).
+ * METADATA ONLY: an atomic transaction reads the exact account doc, then
+ * writes exactly ONE field (`customName`). Balance, equity, positions,
+ * history, rules, leverage, phase, payout records and — critically — the
+ * ORIGINAL `label` are never touched, and the status (active/failed/passed/
+ * burned/closed) is left exactly as it was: failed accounts stay visibly
+ * FAILED after a rename. Renaming works on any own account (failed or
+ * completed included); admin/ownership gating happens on the route.
+ */
+export async function renameAccount(uid: string, aid: string, rawName: unknown) {
+  // null (JSON null) = explicit RESET — clear the custom name and fall back
+  // to the original label. An empty STRING is still rejected (a user clearing
+  // the field by accident must not silently wipe their name).
+  if (rawName === null) {
+    const accRef = accountsCol(uid).doc(aid);
+    const dbRef = db();
+    await dbRef.runTransaction(async (tx: any) => {
+      const snap = await tx.get(accRef);
+      if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+      tx.update(accRef, { customName: null });
+    });
+    return { id: aid, customName: null };
+  }
+  const verdict = sanitizeAccountName(rawName);
+  if (!verdict.ok) {
+    const why = verdict.reason === "EMPTY" ? "The account name cannot be empty"
+      : verdict.reason === "TOO_LONG" ? `The account name cannot exceed ${ACCOUNT_NAME_MAX} characters`
+      : "The account name contains unsupported characters (<, > and backticks are not allowed)";
+    throw new HttpError(400, "BAD_ACCOUNT_NAME", why);
+  }
+  const accRef = accountsCol(uid).doc(aid);
+  const dbRef = db();
+  await dbRef.runTransaction(async (tx: any) => {
+    const snap = await tx.get(accRef);
+    if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+    tx.update(accRef, { customName: verdict.name });
+  });
+  return { id: aid, customName: verdict.name };
 }
 
 export async function resetAccount(uid: string, aid: string) {

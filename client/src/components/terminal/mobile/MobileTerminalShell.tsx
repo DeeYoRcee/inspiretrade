@@ -47,6 +47,10 @@ import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDialog";
 import { InstrumentSettingsPanel } from "@/components/terminal/InstrumentSettingsPanel";
 import { cn } from "@/lib/utils";
+// P99.4 — custom account names
+import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
+import { accountDisplayName } from "@shared/account-name";
+import { Pencil } from "lucide-react";
 import { BottomSheet } from "./BottomSheet";
 
 type ShellSheet = "order" | "book" | "tools" | "account" | null;
@@ -104,6 +108,8 @@ export function MobileTerminalShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [instSettingsOpen, setInstSettingsOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  // P99.4 — rename dialog target (the shell's accounts carry the reduced shape)
+  const [renameTarget, setRenameTarget] = useState<{ id: string; label: string; customName?: string | null } | null>(null);
 
   const inst = getInstrument(symbol);
   const digits = inst?.digits ?? 2;
@@ -170,7 +176,7 @@ export function MobileTerminalShell({
             className="flex h-11 max-w-[34%] shrink-0 items-center gap-1.5 rounded-lg border border-sky-700/60 bg-sky-950/40 px-2.5 text-left"
           >
             <span className="min-w-0">
-              <span className="block truncate text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-300">{account?.label ?? "Account"}</span>
+              <span className="block truncate text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-300">{account ? accountDisplayName(account) : "Account"}</span>
               <span className="font-number block truncate text-xs font-bold leading-tight tabular-nums text-slate-100">
                 {metrics ? `$${money(metrics.equity)}` : "—"}
               </span>
@@ -304,7 +310,16 @@ export function MobileTerminalShell({
                   : "border-slate-800 bg-slate-900/50 text-slate-300 hover:border-slate-600",
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{a.label}</span>
+              {/* P99.4 — custom name leads; the row keeps type badge + rename pencil */}
+              <span className="min-w-0 flex-1 truncate">{accountDisplayName(a)}</span>
+              <button
+                onClick={(e) => { e.stopPropagation(); setRenameTarget(a); }}
+                className="shrink-0 rounded p-1 text-slate-400 hover:text-sky-300"
+                title="Rename this account"
+                aria-label={`Rename ${accountDisplayName(a)}`}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
               <span className="shrink-0 rounded border border-slate-700 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">{a.type}</span>
               {a.id === activeId && <Check className="h-4 w-4 shrink-0 text-sky-400" />}
             </button>
@@ -358,7 +373,7 @@ export function MobileTerminalShell({
             <AlertDialogHeader>
               <AlertDialogTitle>Reset account?</AlertDialogTitle>
               <AlertDialogDescription>
-                All open positions, orders and history of “{account?.label}” are wiped and the balance
+                All open positions, orders and history of “{account ? accountDisplayName(account) : ""}” are wiped and the balance
                 goes back to its starting amount. A failed challenge returns to Active status.
                 This cannot be undone.
               </AlertDialogDescription>
@@ -370,6 +385,8 @@ export function MobileTerminalShell({
           </AlertDialogContent>
         </AlertDialog>
       </BottomSheet>
+      {/* P99.4 — account rename (mobile accounts list) */}
+      <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />
 
       {/* terminal settings — the EXISTING dialog (z-50, stacks above sheets) */}
       <TerminalSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} symbol={symbol} />

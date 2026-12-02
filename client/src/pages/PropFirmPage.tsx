@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+// P99.4 — custom challenge names
+import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
+import { accountDisplayName } from "@shared/account-name";
+import { Pencil } from "lucide-react";
 import {
   ArrowLeft, ArrowRight, BarChart3, ChevronDown, LockKeyhole, Wallet, RefreshCw,
   CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale, Settings2, Trophy,
@@ -259,6 +263,8 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
   t: (k: string) => string;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ active: false, funded: true, finished: true });
+  // P99.4 — per-challenge rename: display name leads, original meta stays
+  const [renameTarget, setRenameTarget] = useState<ServerAccount | null>(null);
 
   const groups = useMemo(
     () => CHALLENGE_GROUPS
@@ -294,13 +300,25 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
                   <button
                     key={a.id} onClick={() => onSelect(a.id)}
                     className={cn(
-                      "flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors",
+                      "group flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors",
                       selected?.id === a.id ? "border-primary/50 bg-primary/10" : "border-border/60 bg-card/50 hover:border-primary/30",
                     )}
                   >
-                    <span className="font-semibold">{a.challengeName || a.label}</span>
+                    {/* P99.4 — custom name leads; size/format stay visible next to it */}
+                    <span className="font-semibold">{accountDisplayName(a)}</span>
                     <span className="text-muted-foreground">{money(a.startingBalance)}</span>
                     <StatusBadge account={a} t={t} />
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => { e.stopPropagation(); setRenameTarget(a); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setRenameTarget(a); } }}
+                      className="ml-0.5 rounded p-1 text-muted-foreground/60 opacity-60 transition-opacity hover:text-foreground group-hover:opacity-100"
+                      title="Rename this challenge"
+                      aria-label={`Rename ${accountDisplayName(a)}`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </span>
                   </button>
                 ))}
               </div>
@@ -308,6 +326,8 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
           </div>
         );
       })}
+      {/* P99.4 — compact rename dialog (My Challenges) */}
+      <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />
     </div>
   );
 }
@@ -954,7 +974,7 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
                 <div key={selected.id}>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <h2 className="text-lg font-semibold">{selected.challengeName || selected.label}</h2>
+                      <h2 className="text-lg font-semibold">{accountDisplayName(selected)}</h2>
                       <StatusBadge account={selected} t={t} />
                     </div>
                     <p className="text-xs text-muted-foreground">

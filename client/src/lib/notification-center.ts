@@ -18,7 +18,7 @@ import { ref as dbRef, onValue, remove as dbRemove, update as dbUpdate } from "f
 import { db, auth } from "@/lib/firebase";
 import { getAlertLog, type AlertLogEntry } from "@/lib/notifications";
 
-export type NotifCategory = "news" | "calendar" | "alert" | "system";
+export type NotifCategory = "news" | "calendar" | "alert" | "system" | "payout";
 
 export interface NotifItem {
   id: string;
@@ -30,6 +30,8 @@ export interface NotifItem {
   url?: string;
   symbol?: string;
   readAt?: number | null;
+  /** P99.4 — server-side ack of the payout-approved announcement modal */
+  certSeenAt?: number | null;
   /** synced (RTDB) vs local (legacy log) */
   source: "synced" | "local";
 }
@@ -59,13 +61,16 @@ function remoteValToItems(val: Record<string, any> | null): NotifItem[] {
   if (!val) return [];
   return Object.entries(val).map(([id, n]) => ({
     id,
-    category: (["news", "calendar", "alert", "system"].includes(n?.category) ? n.category : "system") as NotifCategory,
+    // P99.4 — "payout" joins the whitelist (the admin approve path writes it);
+    // certSeenAt rides through so the announcement modal can ack server-side
+    category: (["news", "calendar", "alert", "system", "payout"].includes(n?.category) ? n.category : "system") as NotifCategory,
     title: String(n?.title ?? ""),
     body: n?.body ? String(n.body) : undefined,
     at: Number(n?.at ?? 0),
     url: n?.url ? String(n.url) : undefined,
     symbol: n?.symbol ? String(n.symbol) : undefined,
     readAt: n?.readAt ?? null,
+    certSeenAt: n?.certSeenAt ?? null,
     source: "synced" as const,
   })).filter((n) => n.title && n.at > 0);
 }

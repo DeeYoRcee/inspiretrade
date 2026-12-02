@@ -33,6 +33,7 @@ const CATEGORIES: { id: NotifCategory | "all"; label: string }[] = [
   { id: "news", label: "News" },
   { id: "calendar", label: "Calendar" },
   { id: "alert", label: "Alerts" },
+  { id: "payout", label: "Payouts" }, // P99.4 — approvals/certificates get their own tab
   { id: "system", label: "System" },
 ];
 
@@ -40,6 +41,7 @@ function CategoryIcon({ category, symbol }: { category: NotifCategory; symbol?: 
   if (category === "news") return <Newspaper className="h-2.5 w-2.5" />;
   if (category === "calendar") return <CalendarDays className="h-2.5 w-2.5" />;
   if (category === "alert") return <Radar className="h-2.5 w-2.5" />;
+  if (category === "payout") return <Wrench className="h-2.5 w-2.5" />; // P99.4 — payout icon slot (certificate flow)
   return <Wrench className="h-2.5 w-2.5" />;
 }
 

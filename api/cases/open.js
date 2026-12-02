@@ -361,6 +361,12 @@ var init_sessions = __esm({
 });
 
 // shared/market-hours.ts
+function earlyCloseMin(symbol, w) {
+  const days = EARLY_CLOSES[symbol];
+  if (!days) return null;
+  const iso = `${String(w.y).padStart(4, "0")}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
+  return days[iso] ?? null;
+}
 function isHoliday(symbol, at) {
   const days = HOLIDAYS[symbol];
   if (!days || !days.length) return false;
@@ -368,7 +374,7 @@ function isHoliday(symbol, at) {
   const iso = `${String(d.y).padStart(4, "0")}-${String(d.mo).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
   return days.includes(iso);
 }
-function fxWindow(inst, at) {
+function fxWindow(symbol, inst, at) {
   const w = tzWallClock(NY, at);
   const mins = w.h * 60 + w.mi;
   const metal = inst.assetClass === "metal";
@@ -376,6 +382,10 @@ function fxWindow(inst, at) {
   if (w.weekday === FX_CLOSE_DOW && mins >= FX_CLOSE_MIN) return { open: false, reason: "weekend" };
   if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
     return { open: false, reason: "weekend" };
+  }
+  if (metal) {
+    const ec = earlyCloseMin(symbol, w);
+    if (ec != null && mins >= ec) return { open: false, reason: "holiday" };
   }
   if (metal && w.weekday >= 1 && w.weekday <= 4 && mins >= METAL_BREAK_FROM && mins < METAL_BREAK_TO) {
     return { open: false, reason: "daily-break" };
@@ -394,7 +404,7 @@ function windowAt(symbol, inst, at) {
     const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
     return { open, reason: open ? "open" : "weekend" };
   }
-  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(inst, at);
+  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(symbol, inst, at);
   return { open: true, reason: "open" };
 }
 function marketHours(symbol, at = Date.now()) {
@@ -411,13 +421,17 @@ function nextOpen(symbol, at = Date.now()) {
   }
   return null;
 }
-var HOLIDAYS, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
+var HOLIDAYS, EARLY_CLOSES, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
 var init_market_hours = __esm({
   "shared/market-hours.ts"() {
     "use strict";
     init_sessions();
     init_terminal();
     HOLIDAYS = {};
+    EARLY_CLOSES = {
+      XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
+      XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
+    };
     NY = "America/New_York";
     FX_OPEN_DOW = 0;
     FX_OPEN_MIN = 17 * 60;
@@ -433,6 +447,24 @@ var init_market_hours = __esm({
       GER40: { tz: "Europe/Berlin", fromMin: 9 * 60, toMin: 17 * 60 + 30 },
       UK100: { tz: "Europe/London", fromMin: 8 * 60, toMin: 16 * 60 + 30 }
     };
+  }
+});
+
+// shared/account-name.ts
+function sanitizeAccountName(raw) {
+  if (typeof raw !== "string") return { ok: false, reason: "EMPTY" };
+  const cleaned = raw.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) return { ok: false, reason: "EMPTY" };
+  if (cleaned.length > ACCOUNT_NAME_MAX) return { ok: false, reason: "TOO_LONG" };
+  if (/[<>`]/.test(cleaned)) return { ok: false, reason: "BAD_CHARS" };
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} .,'!?()&+:#/@_\-']*$/u.test(cleaned)) return { ok: false, reason: "BAD_CHARS" };
+  return { ok: true, name: cleaned };
+}
+var ACCOUNT_NAME_MAX;
+var init_account_name = __esm({
+  "shared/account-name.ts"() {
+    "use strict";
+    ACCOUNT_NAME_MAX = 30;
   }
 });
 
@@ -1400,6 +1432,7 @@ __export(store_exports, {
   payoutRequest: () => payoutRequest,
   payoutSummaryRead: () => payoutSummaryRead,
   placeOrder: () => placeOrder,
+  renameAccount: () => renameAccount,
   resetAccount: () => resetAccount,
   setLeverage: () => setLeverage
 });
@@ -2033,6 +2066,8 @@ async function listAccounts(uid) {
       id: doc.id,
       label: acc.label,
       type: acc.type,
+      // P99.4 — custom display name (metadata only; label stays the fallback)
+      customName: acc.customName ?? null,
       challengeTypeId: acc.challengeTypeId ?? null,
       challengeName: acc.challengeName ?? null,
       balance: acc.balance,
@@ -2147,6 +2182,31 @@ async function setLeverage(uid, aid, leverageRaw) {
   }
   await accRef.update({ leverage, updatedAt: Date.now() });
   return { id: aid, leverage };
+}
+async function renameAccount(uid, aid, rawName) {
+  if (rawName === null) {
+    const accRef2 = accountsCol(uid).doc(aid);
+    const dbRef2 = db();
+    await dbRef2.runTransaction(async (tx) => {
+      const snap = await tx.get(accRef2);
+      if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+      tx.update(accRef2, { customName: null });
+    });
+    return { id: aid, customName: null };
+  }
+  const verdict = sanitizeAccountName(rawName);
+  if (!verdict.ok) {
+    const why = verdict.reason === "EMPTY" ? "The account name cannot be empty" : verdict.reason === "TOO_LONG" ? `The account name cannot exceed ${ACCOUNT_NAME_MAX} characters` : "The account name contains unsupported characters (<, > and backticks are not allowed)";
+    throw new HttpError(400, "BAD_ACCOUNT_NAME", why);
+  }
+  const accRef = accountsCol(uid).doc(aid);
+  const dbRef = db();
+  await dbRef.runTransaction(async (tx) => {
+    const snap = await tx.get(accRef);
+    if (!snap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+    tx.update(accRef, { customName: verdict.name });
+  });
+  return { id: aid, customName: verdict.name };
 }
 async function resetAccount(uid, aid) {
   const dbRef = db();
@@ -2575,6 +2635,7 @@ var init_store = __esm({
     init_platform();
     init_terminal();
     init_market_hours();
+    init_account_name();
     init_trading_engine();
     init_prices();
     init_prop_target();

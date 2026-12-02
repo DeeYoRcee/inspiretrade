@@ -43,6 +43,8 @@ const WalletPage = React.lazy(() => import("@/pages/WalletPage"));
 const AdminPage = React.lazy(() => import("@/pages/AdminPage"));
 const CertificatePage = React.lazy(() => import("@/pages/CertificatePage"));
 const PayoutCertificatePage = React.lazy(() => import("@/pages/PayoutCertificatePage"));
+// P99.4 — payout-approved announcement modal
+const PayoutApprovedModal = React.lazy(() => import("@/components/wallet/PayoutApprovedModal").then((m) => ({ default: m.PayoutApprovedModal })));
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { LegacyDomainBanner } from "@/components/LegacyDomainBanner";
 import { GlobalChat } from "@/components/chat/GlobalChat";
@@ -334,6 +336,10 @@ function AuthedPages() {
   }, [loc]);
   return (
     <React.Suspense fallback={<LoadingScreen />}>
+      {/* P99.4 — the owner approved a payout? The trader sees a one-time
+          level-up style announcement with PNG/PDF certificate download, on
+          this visit or live while the site is open. */}
+      <PayoutApprovedModal />
       <Switch>
         <Route path="/" component={Dashboard} />
         <Route path="/prop-firm/:challengeId" component={PropFirmPage} />
