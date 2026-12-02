@@ -6526,6 +6526,18 @@ function handle(fn) {
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
 }
+function indexReadyError(e) {
+  const msg = String(e?.message || e || "");
+  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
+    const pid = adminNamespace.apps?.[0]?.options?.projectId || "inspiretrade";
+    return new HttpError(
+      503,
+      "INDEX_BUILDING",
+      `Firestore single-field COLLECTION_GROUP index missing \u2014 create it: Firebase console \u2192 Firestore \u2192 Indexes \u2192 Single-field \u2192 Add exemption \u2192 https://console.firebase.google.com/project/${pid}/firestore/indexes (or deploy firestore.indexes.json). Retries are fine while it builds.`
+    );
+  }
+  return e;
+}
 function firestore() {
   ensureApp();
   return admin.firestore();
@@ -8887,7 +8899,9 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
     const page = async (col, limit) => {
       let q = dbx.collectionGroup(col).orderBy(FieldPath.documentId()).limit(limit);
       if (startCursors[col]) q = q.startAfter(dbx.doc(startCursors[col]));
-      const snap = await q.get();
+      const snap = await q.get().catch((e) => {
+        throw indexReadyError(e);
+      });
       if (snap.empty) {
         nextCursors[col] = null;
         return;

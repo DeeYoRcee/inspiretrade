@@ -341,7 +341,12 @@ function assertPost(req) {
 function indexReadyError(e) {
   const msg = String(e?.message || e || "");
   if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
-    return new HttpError(503, "INDEX_BUILDING", "Firestore index is still building (single-field COLLECTION_GROUP index missing) \u2014 retry in a few minutes; deploy firestore.indexes.json if it never finishes");
+    const pid = adminNamespace.apps?.[0]?.options?.projectId || "inspiretrade";
+    return new HttpError(
+      503,
+      "INDEX_BUILDING",
+      `Firestore single-field COLLECTION_GROUP index missing \u2014 create it: Firebase console \u2192 Firestore \u2192 Indexes \u2192 Single-field \u2192 Add exemption \u2192 https://console.firebase.google.com/project/${pid}/firestore/indexes (or deploy firestore.indexes.json). Retries are fine while it builds.`
+    );
   }
   return e;
 }

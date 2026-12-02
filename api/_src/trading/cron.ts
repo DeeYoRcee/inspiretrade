@@ -20,7 +20,7 @@
  * shared transactional engine (store.evaluate → applyEvaluationTx) — the
  * chain is only the scheduler.
  */
-import { firestore } from "../lib/firebase";
+import { firestore, indexReadyError } from "../lib/firebase";
 import { writeAdminAlert } from "../lib/platform";
 import * as store from "./store";
 
@@ -145,13 +145,19 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
     };
     // NOTE: a where("status","==",…) filter on a collectionGroup needs a
     // Firestore composite index the project does not have — plain enumeration
-    // (automatic index) + in-memory filtering keeps this index-free.
-    // orderBy(documentID) + startAfter gives stable pagination + resumability.
+    // + in-memory filtering keeps this filter-free.
+    // P98.6: orderBy(documentId()) on a collectionGroup does NOT use the
+    // automatic index — Firestore needs a manual __name__ COLLECTION_GROUP
+    // exemption per collection (positions/orders/accounts — now in
+    // firestore.indexes.json). Until it exists, the failure is a clean,
+    // actionable 503-style message, not a raw FAILED_PRECONDITION.
     const { FieldPath } = await import("firebase-admin/firestore");
     const page = async (col: "positions" | "orders" | "accounts", limit: number) => {
       let q: any = dbx.collectionGroup(col).orderBy(FieldPath.documentId()).limit(limit);
       if (startCursors[col]) q = q.startAfter(dbx.doc(startCursors[col]!));
-      const snap = await q.get();
+      const snap = await q.get().catch((e: any) => {
+        throw indexReadyError(e);
+      });
       if (snap.empty) { nextCursors[col] = null; return; }
       addTargets(snap, 0);
       // a full page means more documents may exist → continue there next pass
