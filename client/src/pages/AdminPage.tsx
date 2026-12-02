@@ -1288,6 +1288,20 @@ function ServerDiagCard() {
 
   const gateOk = !!you && (you.role === "super_admin" || you.adminsFlag || (you.adminEmailsConfigured && you.isFirstEnvEmail));
 
+  // P98.5 — live 402pay probe: GET /settings/checkout + a fresh card-checkout
+  // redirect trace (probe payment canceled, never charged) + guard state.
+  const [payProbe, setPayProbe] = useState<Record<string, unknown> | null>(null);
+  const payProbeMutation = useMutation({
+    mutationFn: async () => authedFetch("/api/admin?action=pay-probe") as Promise<Record<string, unknown>>,
+    onSuccess: (res) => setPayProbe(res || {}),
+    onError: (error: any) => {
+      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+    },
+  });
+  const sp = (payProbe?.settings as any)?.body || null;
+  const sag = (payProbe?.settingsAfterGuard as any)?.body || null;
+  const cc = (payProbe?.create as any)?.cardCheckout || null;
+
   return (
     <Card className="glass-panel border-border/50">
       <CardHeader className="pb-3">
@@ -1302,7 +1316,44 @@ function ServerDiagCard() {
             <RefreshCw className={cn("mr-1.5 h-4 w-4", diagMutation.isPending && "animate-spin")} />
             Run diagnostics
           </Button>
+          <Button size="sm" variant="outline" className="rounded-xl" onClick={() => payProbeMutation.mutate()} disabled={payProbeMutation.isPending}>
+            <RefreshCw className={cn("mr-1.5 h-4 w-4", payProbeMutation.isPending && "animate-spin")} />
+            402pay probe (settings + card route)
+          </Button>
         </div>
+
+        {payProbe && (
+          <div className="space-y-2 rounded-xl border border-border/60 p-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">402pay live probe (P98.5)</p>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                card_available: {sp?.card_available != null ? String(sp.card_available) : "?"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", Array.isArray(sp?.accepted_rails) && sp.accepted_rails.includes("card") ? "text-emerald-400" : "text-amber-400")}>
+                accepted_rails: {Array.isArray(sp?.accepted_rails) ? JSON.stringify(sp.accepted_rails) : "?"}
+              </Badge>
+              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                after guard: {Array.isArray(sag?.accepted_rails) ? JSON.stringify(sag.accepted_rails) : "?"}
+              </Badge>
+              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                fee_payer: {sp?.fee_payer != null ? String(sp.fee_payer) : "?"}
+              </Badge>
+              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                fees_waived: {sp?.fees_waived != null ? String(sp.fees_waived) : "?"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", cc?.redirectTrace?.deadLinkText ? "text-red-400" : "text-emerald-400")}>
+                card partner: {cc?.redirectTrace?.finalHost || cc?.redirectTrace?.hops?.map((h: any) => h.location).filter(Boolean).pop() || "no trace"}{cc?.redirectTrace?.deadLinkText ? ' — "no longer supported"' : ""}
+              </Badge>
+              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                probe canceled: {String((payProbe?.create as any)?.cancelStatus ?? "?")}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", (payProbe?.guard as any)?.cardRouteOk ? "text-emerald-400" : "text-amber-400")}>
+                guard cardRouteOk: {String((payProbe?.guard as any)?.cardRouteOk ?? "?")}
+              </Badge>
+            </div>
+            <pre className="max-h-72 overflow-auto rounded-lg bg-card/60 p-2 text-[10px] leading-relaxed">{JSON.stringify(payProbe, null, 2)}</pre>
+          </div>
+        )}
 
         {you && (
           <div className="space-y-2 rounded-xl border border-border/60 p-3">

@@ -3136,6 +3136,18 @@ function nextRailsAction(rails, health, removedByUs) {
 }
 var RAILS_CRYPTO_ONLY = ["crypto"];
 var RAILS_CRYPTO_CARD = ["crypto", "card"];
+function railsGuardDecision(rails, cachedRails, removedByUs, ownerOverride, verdictOk) {
+  const cardLive = Array.isArray(rails) && rails.includes("card");
+  const cardInCache = Array.isArray(cachedRails) && cachedRails.includes("card");
+  const ownerReenabled = cardLive && !cardInCache;
+  const staleRemoval = removedByUs === true && !cardLive;
+  const override = ownerOverride === true || ownerReenabled || removedByUs && cardLive || staleRemoval && verdictOk === true;
+  return {
+    override,
+    healPatchWithCard: override && !cardLive,
+    ownerReenabled
+  };
+}
 
 // api/_src/wallet/pay402.ts
 function pay402Configured() {
@@ -3400,11 +3412,12 @@ async function readCardHealth() {
   const snap = await rtdb().ref(HEALTH_NODE).get();
   const v = snap.val() || {};
   const health = v?.checkedAt ? { ok: v.ok === true, checkedAt: Number(v.checkedAt), detail: String(v.detail || "") } : null;
-  return { health, rails: Array.isArray(v?.rails) ? v.rails : null, removedByUs: v?.removedByUs === true };
+  return { health, rails: Array.isArray(v?.rails) ? v.rails : null, removedByUs: v?.removedByUs === true, ownerOverride: v?.ownerOverride === true };
 }
 async function cardHealthAndRails() {
   try {
-    const { health } = await readCardHealth();
+    const cached = await readCardHealth();
+    const { health } = cached;
     const fresh = health && Date.now() - health.checkedAt < CARD_PROBE_TTL_MS;
     if (!fresh) {
       const claim = await rtdb().ref(`${HEALTH_NODE}/probeClaim`).transaction((cur) => {
@@ -3414,26 +3427,42 @@ async function cardHealthAndRails() {
       });
       if (claim.committed) {
         const verdict = await probeCardPartner();
-        const cached = await readCardHealth();
-        const rails = await fetchAcceptedRails() ?? cached.rails;
-        const removedByUs = cached.removedByUs;
-        await rtdb().ref(HEALTH_NODE).update({
-          ok: verdict.ok,
-          checkedAt: verdict.checkedAt,
-          detail: verdict.detail,
-          rails: rails || null
-        });
-        const action = nextRailsAction(rails, verdict, removedByUs);
-        if (action === "remove-card") {
-          const patched = await patchAcceptedRails(false);
-          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? true : removedByUs, rails: patched ? ["crypto"] : rails });
-          await logLedger({ type: "card_rails_disabled_by_guard", detail: verdict.detail, patched }).catch(() => {
+        const { rails: cachedRails, removedByUs, ownerOverride } = await readCardHealth();
+        const liveRails = await fetchAcceptedRails();
+        const rails = liveRails ?? cachedRails;
+        const d = railsGuardDecision(rails, cachedRails, removedByUs, ownerOverride, verdict.ok);
+        if (d.override) {
+          let patched = null;
+          if (d.healPatchWithCard) patched = await patchAcceptedRails(true);
+          await rtdb().ref(HEALTH_NODE).update({
+            ok: verdict.ok,
+            checkedAt: verdict.checkedAt,
+            detail: verdict.detail,
+            rails: d.healPatchWithCard && patched ? RAILS_CRYPTO_CARD : rails,
+            removedByUs: false,
+            ownerOverride: true
           });
-        } else if (action === "restore-card") {
-          const patched = await patchAcceptedRails(true);
-          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? false : removedByUs, rails: patched ? ["crypto", "card"] : rails });
-          await logLedger({ type: "card_rails_restored_by_guard", detail: verdict.detail, patched }).catch(() => {
+          await logLedger({
+            type: d.ownerReenabled ? "card_rails_owner_reenabled" : "card_rails_owner_override",
+            detail: d.ownerReenabled ? `owner dashboard toggle detected (live accepted_rails=${JSON.stringify(rails)}) \u2014 guard stands down from provider writes; probe verdict: ${verdict.detail}` : verdict.detail,
+            patched: patched ?? void 0
+          }).catch(() => {
           });
+        } else {
+          const action = nextRailsAction(rails, verdict, removedByUs);
+          if (action === "remove-card") {
+            const patched = await patchAcceptedRails(false);
+            await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? true : removedByUs, rails: patched ? RAILS_CRYPTO_ONLY : rails });
+            await logLedger({ type: "card_rails_disabled_by_guard", detail: verdict.detail, patched }).catch(() => {
+            });
+          } else if (action === "restore-card") {
+            const patched = await patchAcceptedRails(true);
+            await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? false : removedByUs, rails: patched ? RAILS_CRYPTO_CARD : rails });
+            await logLedger({ type: "card_rails_restored_by_guard", detail: verdict.detail, patched }).catch(() => {
+            });
+          } else {
+            await rtdb().ref(HEALTH_NODE).update({ ok: verdict.ok, checkedAt: verdict.checkedAt, detail: verdict.detail, rails: rails || null });
+          }
         }
       }
     }

@@ -27,7 +27,8 @@ import {
 } from "../../../shared/wallet";
 import { createCheckout, pay402Configured, probeCardPartner, patchAcceptedRails, fetchAcceptedRails } from "./pay402";
 import {
-  makePaymentReference, feeArrangementProblem, CARD_PROBE_TTL_MS, nextRailsAction,
+  makePaymentReference, feeArrangementProblem, CARD_PROBE_TTL_MS, nextRailsAction, railsGuardDecision,
+  RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
   type NormalizedWebhookEvent, type ProviderFeeFacts, type CardPartnerHealth,
 } from "./pay402-core";
 
@@ -160,26 +161,33 @@ export async function createPropOrderWallet(uid: string, body: any) {
  * PHASE 97 — card-partner health guard (runs before every hosted checkout).
  * Reads the cached verdict from `payHealth/cardPartner`; when stale (>10 min)
  * one elected caller probes the partner live (payment + card checkout +
- * redirect trace, all canceled — no charge) and the card rail is synced with
- * the documented PATCH /settings/checkout: removed while the partner is
- * broken (the owner's own dashboard choice is never touched), restored on
- * recovery. Crypto rails are NEVER modified. Best-effort: any failure keeps
- * checkout working as before.
+ * redirect trace, all canceled — no charge).
+ *
+ * PHASE 98.5 — the guard NO LONGER fights the owner's dashboard: the owner
+ * re-enabled Cards in the 402pay dashboard, and the P97 PATCH accepted_rails
+ * silently reverted their choice on every probe cycle. Now
+ * railsGuardDecision() detects the owner's explicit re-enable (a card rail
+ * we did not record enabling ourselves) and the guard STANDS DOWN from
+ * provider writes permanently — it keeps probing (fail-open) and recording
+ * so the UI can show the honest card status. The P97 remove/restore cycle
+ * still applies until an override is detected. Crypto rails are NEVER
+ * modified. Best-effort: any failure keeps checkout working as before.
  */
 const HEALTH_NODE = "payHealth/cardPartner";
 
-async function readCardHealth(): Promise<{ health: CardPartnerHealth | null; rails: string[] | null; removedByUs: boolean }> {
+async function readCardHealth(): Promise<{ health: CardPartnerHealth | null; rails: string[] | null; removedByUs: boolean; ownerOverride: boolean }> {
   const snap = await rtdb().ref(HEALTH_NODE).get();
   const v = (snap.val() || {}) as any;
   const health: CardPartnerHealth | null = v?.checkedAt
     ? { ok: v.ok === true, checkedAt: Number(v.checkedAt), detail: String(v.detail || "") }
     : null;
-  return { health, rails: Array.isArray(v?.rails) ? v.rails : null, removedByUs: v?.removedByUs === true };
+  return { health, rails: Array.isArray(v?.rails) ? v.rails : null, removedByUs: v?.removedByUs === true, ownerOverride: v?.ownerOverride === true };
 }
 
 export async function cardHealthAndRails(): Promise<{ cardRouteOk: boolean | null }> {
   try {
-    const { health } = await readCardHealth();
+    const cached = await readCardHealth();
+    const { health } = cached;
     const fresh = health && Date.now() - health.checkedAt < CARD_PROBE_TTL_MS;
     if (!fresh) {
       // elect exactly one prober (60 s claim) so concurrent checkouts don't pile up probes
@@ -192,21 +200,42 @@ export async function cardHealthAndRails(): Promise<{ cardRouteOk: boolean | nul
         const verdict = await probeCardPartner();
         // P97 fix — the LIVE provider rails decide the action (the RTDB cache
         // starts empty; a first-run probe must still remove the dead option)
-        const cached = await readCardHealth();
-        const rails = (await fetchAcceptedRails()) ?? cached.rails;
-        const removedByUs = cached.removedByUs;
-        await rtdb().ref(HEALTH_NODE).update({
-          ok: verdict.ok, checkedAt: verdict.checkedAt, detail: verdict.detail, rails: rails || null,
-        });
-        const action = nextRailsAction(rails, verdict, removedByUs);
-        if (action === "remove-card") {
-          const patched = await patchAcceptedRails(false);
-          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? true : removedByUs, rails: patched ? ["crypto"] : rails });
-          await logLedger({ type: "card_rails_disabled_by_guard", detail: verdict.detail, patched }).catch(() => {});
-        } else if (action === "restore-card") {
-          const patched = await patchAcceptedRails(true);
-          await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? false : removedByUs, rails: patched ? ["crypto", "card"] : rails });
-          await logLedger({ type: "card_rails_restored_by_guard", detail: verdict.detail, patched }).catch(() => {});
+        const { rails: cachedRails, removedByUs, ownerOverride } = await readCardHealth();
+        const liveRails = await fetchAcceptedRails();
+        const rails = liveRails ?? cachedRails;
+        // P98.5 — the owner's explicit dashboard toggle outranks the guard:
+        // once the card rail appears without US having enabled it (or a stale
+        // removal of ours heals), the guard never PATCHes provider settings
+        // again — it only probes + records so the UI can show the truth.
+        const d = railsGuardDecision(rails, cachedRails, removedByUs, ownerOverride, verdict.ok);
+        if (d.override) {
+          let patched: boolean | null = null;
+          if (d.healPatchWithCard) patched = await patchAcceptedRails(true);
+          await rtdb().ref(HEALTH_NODE).update({
+            ok: verdict.ok, checkedAt: verdict.checkedAt, detail: verdict.detail,
+            rails: d.healPatchWithCard && patched ? RAILS_CRYPTO_CARD : rails,
+            removedByUs: false, ownerOverride: true,
+          });
+          await logLedger({
+            type: d.ownerReenabled ? "card_rails_owner_reenabled" : "card_rails_owner_override",
+            detail: d.ownerReenabled
+              ? `owner dashboard toggle detected (live accepted_rails=${JSON.stringify(rails)}) — guard stands down from provider writes; probe verdict: ${verdict.detail}`
+              : verdict.detail,
+            patched: patched ?? undefined,
+          }).catch(() => {});
+        } else {
+          const action = nextRailsAction(rails, verdict, removedByUs);
+          if (action === "remove-card") {
+            const patched = await patchAcceptedRails(false);
+            await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? true : removedByUs, rails: patched ? RAILS_CRYPTO_ONLY : rails });
+            await logLedger({ type: "card_rails_disabled_by_guard", detail: verdict.detail, patched }).catch(() => {});
+          } else if (action === "restore-card") {
+            const patched = await patchAcceptedRails(true);
+            await rtdb().ref(HEALTH_NODE).update({ removedByUs: patched ? false : removedByUs, rails: patched ? RAILS_CRYPTO_CARD : rails });
+            await logLedger({ type: "card_rails_restored_by_guard", detail: verdict.detail, patched }).catch(() => {});
+          } else {
+            await rtdb().ref(HEALTH_NODE).update({ ok: verdict.ok, checkedAt: verdict.checkedAt, detail: verdict.detail, rails: rails || null });
+          }
         }
       }
     }

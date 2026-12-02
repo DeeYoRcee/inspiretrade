@@ -14,7 +14,7 @@ import crypto from "crypto";
 import {
   verifyWebhookSignature, normalizeWebhookEvent, buildCheckoutRequest,
   parseCheckoutResponse, parseFeeFacts, makePaymentReference, readPay402Config, PAY402_API_BASE,
-  cardPartnerVerdict, nextRailsAction, CARD_PROBE_TTL_MS, RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
+  cardPartnerVerdict, nextRailsAction, railsGuardDecision, CARD_PROBE_TTL_MS, RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
 } from "../api/_src/wallet/pay402-core.ts";
 import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd, formatUsdAmount,
@@ -377,11 +377,10 @@ test("P97 verdict: non-Meld partner page = healthy", () => {
 test("P97 verdict: null final host (no page read) = healthy (no false negative)", () => {
   assert.equal(cardPartnerVerdict({ finalHost: null, deadLinkText: false }).ok, true);
 });
-test("P97 rails: remove card whenever dead AND still offered (self-healing re-sync)", () => {
-  // removedByUs=true + card still offered = an earlier PATCH did not stick
-  // (or the owner re-enabled it while the partner is dead): the guard keeps
-  // customers off the broken page and logs every action (ledger), restoring
-  // automatically on recovery
+test("P97 rails: remove card whenever dead AND still offered (P97 path — only BEFORE an owner override)", () => {
+  // The railsGuardDecision layer decides whether this path may run at all:
+  // once the owner's dashboard choice is detected, the override stands down
+  // and these actions never fire again.
   assert.equal(nextRailsAction(["crypto", "card"], { ok: false, checkedAt: 1, detail: "x" }, false), "remove-card");
   assert.equal(nextRailsAction(["crypto", "card"], { ok: false, checkedAt: 1, detail: "x" }, true), "remove-card");
   assert.equal(nextRailsAction(["crypto"], { ok: false, checkedAt: 1, detail: "x" }, false), "none");
@@ -395,4 +394,50 @@ test("P97 rails constants + probe TTL", () => {
   assert.deepEqual(RAILS_CRYPTO_ONLY, ["crypto"]);
   assert.deepEqual(RAILS_CRYPTO_CARD, ["crypto", "card"]);
   assert.equal(CARD_PROBE_TTL_MS, 600000);
+});
+
+// ─── PHASE 98.5 — owner-override rails decision (the guard never fights the dashboard) ───
+test("P98.5: owner re-enables card in the dashboard → override, provider settings untouched", () => {
+  // live rails gained card while our cached rails lacked it (we had removed it)
+  const d = railsGuardDecision(["crypto", "card"], ["crypto"], true, false, false);
+  assert.equal(d.override, true);
+  assert.equal(d.healPatchWithCard, false); // card already live — nothing to write
+  assert.equal(d.ownerReenabled, true);
+});
+test("P98.5: stale removal of ours heals once when the partner is verified healthy", () => {
+  const d = railsGuardDecision(["crypto"], ["crypto"], true, false, true);
+  assert.equal(d.override, true);
+  assert.equal(d.healPatchWithCard, true); // restore the rail we removed
+  assert.equal(d.ownerReenabled, false);
+});
+test("P98.5: stale removal + partner still dead → P97 protection continues (no override yet)", () => {
+  const d = railsGuardDecision(["crypto"], ["crypto"], true, false, false);
+  assert.equal(d.override, false);
+  assert.equal(d.healPatchWithCard, false);
+});
+test("P98.5: override already set + card live → stand down, never write", () => {
+  const d = railsGuardDecision(["crypto", "card"], ["crypto", "card"], false, true, false);
+  assert.equal(d.override, true);
+  assert.equal(d.healPatchWithCard, false);
+});
+test("P98.5: override already set + provider dropped card → re-align with the owner's standing choice once", () => {
+  const d = railsGuardDecision(["crypto"], ["crypto", "card"], false, true, false);
+  assert.equal(d.override, true);
+  assert.equal(d.healPatchWithCard, true);
+});
+test("P98.5: fresh guard state (empty cache) + crypto-only → no override, P97 path decides", () => {
+  const d = railsGuardDecision(["crypto"], null, false, false, false);
+  assert.equal(d.override, false);
+  assert.equal(d.ownerReenabled, false);
+});
+test("P98.5: card live while removedByUs flag stale (cached rails already had card) → override, no patch", () => {
+  // e.g. our restore PATCH recorded rails with card but the removedByUs flag
+  // failed to clear, or the owner toggled twice — either way: stand down
+  const d = railsGuardDecision(["crypto", "card"], ["crypto", "card"], true, false, false);
+  assert.equal(d.override, true);
+  assert.equal(d.healPatchWithCard, false);
+});
+test("P98.5: normal dead verdict before any override → P97 remove path still runs", () => {
+  const d = railsGuardDecision(["crypto", "card"], ["crypto", "card"], false, false, false);
+  assert.equal(d.override, false);
 });

@@ -39,6 +39,7 @@ import usernameMarket from "./username-market";
 import caseAdmin from "./cases";
 import frameAdmin from "./frame";
 import * as platform from "./platform";
+import { payProbe } from "./pay-probe";
 import { getAdminRole } from "../lib/platform";
 import { requireUser } from "../lib/firebase";
 
@@ -81,6 +82,10 @@ const PLATFORM_ACTIONS: Record<string, { GET: boolean; run: (req: any, res: any,
   "reward-review": { GET: false, run: (_q, res, a, r, b) => platform.reviewReward(a, r, b).then((x) => res.json(x)) },
   // P75 — deposits + prop purchases (server-written paymentIndex mirror)
   "payment-orders": { GET: true, run: (_q, res, a, r, b) => platform.listPaymentOrders(a, r, b).then((x) => res.json(x)) },
+  // P98.5 — super_admin-only 402pay probe: live GET /settings/checkout +
+  // fresh card-checkout redirect trace (probe payment canceled, no charge)
+  // + guard state before/after. See ./pay-probe.ts.
+  "pay-probe": { GET: true, run: (_q, res, _a, r) => payProbe(r, res) },
 };
 
 export default async function handler(req: any, res: any) {

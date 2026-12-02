@@ -306,3 +306,49 @@ export function nextRailsAction(rails: string[] | null, health: CardPartnerHealt
 /** Documented accepted_rails values (crypto is mandatory; card is the toggle). */
 export const RAILS_CRYPTO_ONLY = ["crypto"];
 export const RAILS_CRYPTO_CARD = ["crypto", "card"];
+
+/**
+ * PHASE 98.5 — owner-override decision for the rails guard.
+ *
+ * Root cause this fixes: the P97 guard PATCHes accepted_rails whenever its
+ * probe finds the card partner dead — which SILENTLY REVERTED the owner's
+ * dashboard toggle every time they re-enabled Cards (the guard re-removed
+ * the rail on the next probe cycle, a tug-of-war with the dashboard).
+ *
+ * Rules now:
+ *  • ownerReenabled — the provider reports a card rail we did not record as
+ *    enabled ourselves (live rails gained "card" while our cached rails
+ *    lacked it): the owner's explicit dashboard choice. The guard stands
+ *    down from provider writes PERMANENTLY (ownerOverride flag).
+ *  • staleRemoval of ours heals once when the partner is verified healthy
+ *    (restore the rail we removed), then stands down too.
+ *  • While the partner is verified dead and no owner override exists, the
+ *    P97 protection still applies (remove on dead, restore on recovery).
+ */
+export interface RailsGuardDecision {
+  /** true → never PATCH the provider settings again; observe + record only */
+  override: boolean;
+  /** while overriding: heal OUR OWN removal once (provider rails lack the card the owner wants) */
+  healPatchWithCard: boolean;
+  /** the owner's re-enable was detected this cycle */
+  ownerReenabled: boolean;
+}
+
+export function railsGuardDecision(
+  rails: string[] | null,
+  cachedRails: string[] | null,
+  removedByUs: boolean,
+  ownerOverride: boolean,
+  verdictOk: boolean,
+): RailsGuardDecision {
+  const cardLive = Array.isArray(rails) && rails.includes("card");
+  const cardInCache = Array.isArray(cachedRails) && cachedRails.includes("card");
+  const ownerReenabled = cardLive && !cardInCache;
+  const staleRemoval = removedByUs === true && !cardLive;
+  const override = ownerOverride === true || ownerReenabled || (removedByUs && cardLive) || (staleRemoval && verdictOk === true);
+  return {
+    override,
+    healPatchWithCard: override && !cardLive,
+    ownerReenabled,
+  };
+}
