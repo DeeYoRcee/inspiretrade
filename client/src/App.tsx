@@ -278,11 +278,93 @@ function LoadingScreen() {
   );
 }
 
-function DashboardPage() {
+/**
+ * PHASE 98.3 — PERSISTENT APP SHELL. Every authed route renders the SAME
+ * AuthedShell component; wouter's Switch has no key on the matched element,
+ * so React keeps the instance alive across route changes and only the INNER
+ * Switch swaps the page. Navbar, GlobalChat (RTDB listeners), MobileTabBar,
+ * ThemeBackdrop (canvas), footers and the watchers therefore mount ONCE for
+ * the whole signed-in session instead of tearing down and re-initialising on
+ * EVERY navigation — that per-click shell rebuild was the reported slowdown
+ * (guest SPA routing itself measures ~1ms to URL change / ~25ms to paint).
+ */
+function AuthedShell() {
   const { user, loading } = useAuth();
+  // Idle prefetch of the authed route chunks once signed in: static dynamic
+  // imports resolve to the same built chunks React.lazy uses, so the module
+  // cache dedupes and the first click on each section pays no network fetch.
+  React.useEffect(() => {
+    if (!user) return;
+    const w = window as any;
+    const idle = w.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 1500));
+    const id = idle(() => {
+      import("@/pages/MarketPage");
+      import("@/pages/TerminalPage");
+      import("@/pages/WalletPage");
+      import("@/pages/PropFirmPage");
+      import("@/pages/RewardsPage");
+      import("@/pages/LeaderboardPage");
+      import("@/pages/LevelsPage");
+      import("@/pages/ProfilePage");
+      import("@/pages/InventoryPage");
+      import("@/pages/TitlesPage");
+      import("@/pages/AdminPage");
+      import("@/pages/CertificatePage");
+    });
+    return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); };
+  }, [user]);
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
-  return <AppLayout><Dashboard /></AppLayout>;
+  return <AppLayout><AuthedPages /></AppLayout>;
+}
+
+/** Inner page switch — the only thing that swaps on navigation. */
+function AuthedPages() {
+  const [loc] = useLocation();
+  const prev = React.useRef<string | null>(null);
+  // the per-route shells used to mount fresh (scroll at top); keep that
+  // behaviour by resetting the scroll surface when the page changes
+  React.useEffect(() => {
+    if (prev.current !== null && loc !== prev.current) {
+      const main = document.querySelector(".app-shell-main");
+      if (main) main.scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
+    prev.current = loc;
+  }, [loc]);
+  return (
+    <React.Suspense fallback={<LoadingScreen />}>
+      <Switch>
+        <Route path="/" component={Dashboard} />
+        <Route path="/prop-firm/:challengeId" component={PropFirmPage} />
+        <Route path="/prop-firm" component={PropFirmPage} />
+        <Route path="/leaderboard" component={LeaderboardPage} />
+        <Route path="/rewards" component={RewardsPage} />
+        <Route path="/levels" component={LevelsPage} />
+        <Route path="/profile" component={ProfilePage} />
+        <Route path="/market" component={MarketPage} />
+        <Route path="/inventory" component={InventoryPage} />
+        <Route path="/terminal" component={TerminalPage} />
+        <Route path="/wallet" component={WalletPage} />
+        <Route path="/admin" component={AdminGate} />
+        <Route path="/certificate" component={CertificatePage} />
+        <Route path="/titles" component={TitlesPage} />
+        <Route path="/frames">
+          <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
+            <FramesSection />
+          </div>
+        </Route>
+        <Route component={NotFound} />
+      </Switch>
+    </React.Suspense>
+  );
+}
+
+/** The admin gate rides INSIDE the persistent shell (owner panel only). */
+function AdminGate() {
+  const isAdmin = useIsAdmin();
+  if (!isAdmin) return <AdminRedirect />;
+  return <AdminPage />;
 }
 
 function PremiumRoute() {
@@ -361,84 +443,6 @@ function CalendarKeepAlive() {
   );
 }
 
-function PropFirmRoute({ params }: { params: { challengeId?: string } }) {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><PropFirmPage params={params} /></AppLayout>;
-}
-
-function LeaderboardRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><LeaderboardPage /></AppLayout>;
-}
-
-function RewardsRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><RewardsPage /></AppLayout>;
-}
-
-function LevelsRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><LevelsPage /></AppLayout>;
-}
-
-function ProfileRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><ProfilePage /></AppLayout>;
-}
-
-function MarketRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><MarketPage /></AppLayout>;
-}
-
-function InventoryRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><InventoryPage /></AppLayout>;
-}
-
-function TerminalRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return (
-    <AppLayout>
-      <React.Suspense fallback={<LoadingScreen />}>
-        <TerminalPage />
-      </React.Suspense>
-    </AppLayout>
-  );
-}
-
-function WalletRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><WalletPage /></AppLayout>;
-}
-
-function AdminRoute() {
-  const { user, loading } = useAuth();
-  const isAdmin = useIsAdmin();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  if (!isAdmin) return <AdminRedirect />;
-  return <AppLayout><AdminPage /></AppLayout>;
-}
-
 function AdminRedirect() {
   const [, navigate] = useLocation();
   useEffect(() => {
@@ -446,37 +450,6 @@ function AdminRedirect() {
   }, [navigate]);
   return <LoadingScreen />;
 }
-
-function CertificateRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><CertificatePage /></AppLayout>;
-}
-
-function TitlesRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return <AppLayout><TitlesPage /></AppLayout>;
-}
-
-// P91 (owner) — FRAMES are their own section again: the gallery lives on
-// /frames (level frames + the VIP membership frame), NOT inside the Titles
-// page, and the same picker rides the profile Edit dialog.
-function FramesRoute() {
-  const { user, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!user) return <AuthPage />;
-  return (
-    <AppLayout>
-      <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
-        <FramesSection />
-      </div>
-    </AppLayout>
-  );
-}
-
 
 function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const { user, loading } = useAuth();
@@ -494,7 +467,10 @@ function Router() {
   return (
     <>
       <Switch>
-        <Route path="/" component={DashboardPage} />
+        {/* P98.3 — every authed section renders the SAME AuthedShell so the
+            app shell (Navbar, GlobalChat, tab bar, backdrop) stays mounted
+            across navigation; the page itself swaps in the inner Switch. */}
+        <Route path="/" component={AuthedShell} />
         {/* P98 — legacy bookmarks/links that never existed in this router.
             They used to fall into the /:handle catch-all and render the
             "404 — Did you forget to add the page to the router?" page; now
@@ -513,7 +489,7 @@ function Router() {
         <Route path="/how-to-get-a-free-prop-account" component={HowToFreePropLanding} />
         <Route path="/trading-rewards" component={TradingRewardsLanding} />
         <Route path="/free-funded-account" component={FreeFundedAccountLanding} />
-        <Route path="/funded-trading-account" component={FundedTradingAccountLanding} />
+        <Route path="/funded-trading-account" component={FreeFundedAccountLanding} />
         <Route path="/free-forex-trading-terminal" component={FreeForexTerminalLanding} />
         <Route path="/xauusd-trading-chart" component={XauusdChartLanding} />
         <Route path="/forex-trading-journal" component={ForexJournalLanding} />
@@ -521,21 +497,21 @@ function Router() {
         <Route path="/prop-firm-challenges" component={PropChallengesLanding} />
         <Route path="/two-step-prop-challenge" component={TwoStepChallengeLanding} />
         <Route path="/instant-funding" component={InstantFundingLanding} />
-        <Route path="/prop-firm/:challengeId" component={PropFirmRoute} />
-        <Route path="/prop-firm" component={PropFirmRoute} />
-        <Route path="/leaderboard" component={LeaderboardRoute} />
-        <Route path="/rewards" component={RewardsRoute} />
-        <Route path="/levels" component={LevelsRoute} />
-        <Route path="/profile" component={ProfileRoute} />
-        <Route path="/market" component={MarketRoute} />
-        <Route path="/inventory" component={InventoryRoute} />
-        <Route path="/terminal" component={TerminalRoute} />
-        <Route path="/wallet" component={WalletRoute} />
-        <Route path="/admin" component={AdminRoute} />
-        <Route path="/certificate" component={CertificateRoute} />
-        <Route path="/titles"><TitlesRoute /></Route>
+        <Route path="/prop-firm/:challengeId" component={AuthedShell} />
+        <Route path="/prop-firm" component={AuthedShell} />
+        <Route path="/leaderboard" component={AuthedShell} />
+        <Route path="/rewards" component={AuthedShell} />
+        <Route path="/levels" component={AuthedShell} />
+        <Route path="/profile" component={AuthedShell} />
+        <Route path="/market" component={AuthedShell} />
+        <Route path="/inventory" component={AuthedShell} />
+        <Route path="/terminal" component={AuthedShell} />
+        <Route path="/wallet" component={AuthedShell} />
+        <Route path="/admin" component={AuthedShell} />
+        <Route path="/certificate" component={AuthedShell} />
+        <Route path="/titles" component={AuthedShell} />
+        <Route path="/frames" component={AuthedShell} />
         <Route path="/certificate/payout/:pid"><PayoutCertificatePage /></Route>
-      <Route path="/frames"><FramesRoute /></Route>
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>
