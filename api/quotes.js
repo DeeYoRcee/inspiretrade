@@ -83,6 +83,16 @@ async function requireAdmin(req) {
   } catch {
   }
   if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+    try {
+      await logLedger({
+        type: "admin_forbidden",
+        target: user.uid,
+        email: String(user.email || "").slice(0, 120),
+        adminEmailsConfigured: emails.length > 0,
+        adminsFlag: false
+      });
+    } catch {
+    }
     throw new HttpError(403, "FORBIDDEN", "Owner access required");
   }
   return user;
@@ -114,6 +124,13 @@ function handle(fn) {
       }
     }
   };
+}
+async function logLedger(entry) {
+  try {
+    await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
+  } catch (e) {
+    console.error("[api] ledger write failed", e);
+  }
 }
 var admin, HttpError, app;
 var init_firebase = __esm({

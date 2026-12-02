@@ -1,4 +1,4 @@
-PHASE 98
-commit: 2a49722
+PHASE 98.2
+commit: fd9851d
 deployed: 2026-12-01
 includes: P98 (owner diag surface — read the P82 unexpected-error ledger from the Admin panel Diag tab; legacy bookmark redirects /dashboard→/ /prop→/prop-firm /challenges→/prop-firm-challenges /owner→/admin; sandbox recovery verified with zero data loss) on top of P97 (card-route health guard, pay-diag cleanup, accepted_rails=[crypto], fee_payer=business)

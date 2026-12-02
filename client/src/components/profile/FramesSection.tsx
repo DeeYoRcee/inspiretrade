@@ -7,7 +7,9 @@
  * Catalog (owner-trimmed): Rookie / Contender / Apex unlock with their title
  * level; VIP requires an ACTIVE premium membership (server-enforced via
  * vipEntitlement, swept automatically when the membership expires); the CEO
- * bezel is exclusive and NOT shown in the general gallery.
+ * bezel is exclusive — P98.2 it now SHOWS in this gallery for super_admin
+ * accounts (the server's frame-role answer), with the equip still enforced
+ * server-side; everyone else never sees the chip.
  */
 import { useState } from "react";
 import { Frame as FrameIcon, Lock } from "lucide-react";
@@ -16,7 +18,7 @@ import { ProfileFrame } from "@/components/profile/ProfileFrame";
 import { useAuth } from "@/hooks/use-auth";
 import { useEconomy } from "@/hooks/use-economy";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
-import { useEquippedFrame } from "@/hooks/use-frame";
+import { useEquippedFrame, useFrameRole } from "@/hooks/use-frame";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
@@ -45,6 +47,10 @@ export function FramesSection() {
   const isPremium =
     usePremiumStatus().data === true || profile?.isPremium === true || profile?.ceo === true;
   const equipped = useEquippedFrame(user?.uid);
+  // P98.2 — the exclusive CEO bezel becomes visible in this gallery when the
+  // SERVER reports super_admin (same answer the equip endpoint enforces);
+  // role fetch starts false, so non-CEO accounts never see the chip.
+  const isSuperAdmin = useFrameRole();
   const [previewFrame, setPreviewFrame] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
 
@@ -70,8 +76,9 @@ export function FramesSection() {
     }
   };
 
-  // general gallery: non-exclusive frames only (rookie / contender / apex / vip)
-  const catalog = FRAMES.filter((f) => !f.exclusive);
+  // gallery: non-exclusive frames for everyone + the exclusive CEO bezel for
+  // super_admin only (the chip renders, the equip is still server-enforced)
+  const catalog = FRAMES.filter((f) => !f.exclusive || isSuperAdmin);
 
   return (
     <section className="space-y-4">
@@ -152,6 +159,11 @@ export function FramesSection() {
               {equippedFrame === f.id && (
                 <span className="absolute -top-1.5 right-2 rounded-full border border-emerald-500/60 bg-emerald-500/15 px-2 py-[1px] text-[9px] font-bold uppercase tracking-wider text-emerald-300">
                   {t("frameEquipped")}
+                </span>
+              )}
+              {f.exclusive && (
+                <span className="absolute -top-1.5 left-2 rounded-full border border-amber-500/60 bg-amber-500/15 px-2 py-[1px] text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                  Exclusive
                 </span>
               )}
               {/* P90.5 cleanup — the tile caption was removed: the frame name

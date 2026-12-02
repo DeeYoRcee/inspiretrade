@@ -115,6 +115,20 @@ export async function requireAdmin(req: any): Promise<AuthedUser> {
     flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
   } catch {}
   if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+    // P98.2 — a 403 here is invisible to the operator (it is a clean JSON
+    // response, never an api_unexpected_error), yet it is exactly the
+    // "every owner-panel action shows Something went wrong" failure mode.
+    // Land it in the ledger so the Diag surface can show WHY the gate said
+    // no (env lost, admins flag absent…). Best-effort, never blocks.
+    try {
+      await logLedger({
+        type: "admin_forbidden",
+        target: user.uid,
+        email: String(user.email || "").slice(0, 120),
+        adminEmailsConfigured: emails.length > 0,
+        adminsFlag: false,
+      });
+    } catch {}
     throw new HttpError(403, "FORBIDDEN", "Owner access required");
   }
   return user;

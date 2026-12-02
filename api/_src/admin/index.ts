@@ -10,9 +10,11 @@
  *                           POST { uid, id, action: "approve"|"reject" }
  *                           approve credits the coins atomically.
  *   ?action=payouts         GET/POST — PHASE 96 owner payout queue (see ./payouts.ts)
- *   ?action=diag            GET  — PHASE 98: newest uncaught server errors
- *                           (the P82 ledger log) so any "Unexpected server
- *                           error" toast has a visible cause. Read-only.
+ *   ?action=diag            GET  — PHASE 98.2 SELF-DIAGNOSIS (any authenticated
+ *                           user, deliberately NOT requireAdmin-gated): reports
+ *                           the CALLER'S admin-gate state (role, admins flag,
+ *                           ADMIN_EMAILS configured?, listed?, first?) plus the
+ *                           newest P82 unexpected errors. Read-only, no secrets.
  *   ?action=chat-delete     POST { messageId }
  *   ?action=chat-send       POST { text } — posts AS the CEO (stamped server-side)
  *   ?action=set-username    POST { username } — owner claims ANY handle (CEO badge)

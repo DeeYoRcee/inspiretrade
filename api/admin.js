@@ -100,6 +100,16 @@ async function requireAdmin(req) {
   } catch {
   }
   if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+    try {
+      await logLedger({
+        type: "admin_forbidden",
+        target: user.uid,
+        email: String(user.email || "").slice(0, 120),
+        adminEmailsConfigured: emails.length > 0,
+        adminsFlag: false
+      });
+    } catch {
+    }
     throw new HttpError(403, "FORBIDDEN", "Owner access required");
   }
   return user;
@@ -728,26 +738,62 @@ function safeParse5(raw) {
 // api/_src/admin/diag.ts
 init_firebase();
 var diag_default = handle(async (req, res) => {
-  await requireAdmin(req);
+  const user = await requireUser(req);
   const db3 = rtdb();
-  const snap = await db3.ref("ledger").limitToLast(200).once("value");
-  const all = snap.val() || {};
+  let role = null;
+  let adminsFlag = false;
+  let rtdbOk = true;
+  try {
+    role = (await db3.ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
+  } catch {
+    rtdbOk = false;
+  }
+  try {
+    adminsFlag = (await db3.ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+    rtdbOk = false;
+  }
+  const email = String(user.email || "").toLowerCase();
+  const envList = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const adminEmailsConfigured = envList.length > 0;
+  const emailListedInEnv = !!email && envList.includes(email);
+  const isFirstEnvEmail = emailListedInEnv && envList[0] === email;
   const unexpected = [];
   const types = {};
-  for (const row of Object.values(all)) {
-    const t = String(row?.type || "unknown");
-    types[t] = (types[t] || 0) + 1;
-    if (t === "api_unexpected_error") {
-      unexpected.push({
-        path: row?.path ?? null,
-        message: row?.message ?? null,
-        stack: row?.stack ?? null,
-        at: Number(row?.at) || null
-      });
+  try {
+    const snap = await db3.ref("ledger").limitToLast(200).once("value");
+    const all = snap.val() || {};
+    for (const row of Object.values(all)) {
+      const t = String(row?.type || "unknown");
+      types[t] = (types[t] || 0) + 1;
+      if (t === "api_unexpected_error") {
+        unexpected.push({
+          path: row?.path ?? null,
+          message: row?.message ?? null,
+          stack: row?.stack ?? null,
+          at: Number(row?.at) || null
+        });
+      }
     }
+    unexpected.sort((a, b) => (b.at || 0) - (a.at || 0));
+  } catch {
+    rtdbOk = false;
   }
-  unexpected.sort((a, b) => (b.at || 0) - (a.at || 0));
-  return res.status(200).json({ ok: true, unexpected: unexpected.slice(0, 20), ledgerTypes: types });
+  return res.status(200).json({
+    ok: true,
+    you: {
+      uid: user.uid,
+      email: user.email || null,
+      role: typeof role === "string" ? role : null,
+      adminsFlag,
+      adminEmailsConfigured,
+      emailListedInEnv,
+      isFirstEnvEmail,
+      rtdbOk
+    },
+    unexpected: unexpected.slice(0, 20),
+    ledgerTypes: types
+  });
 });
 
 // api/_src/admin/chat-delete.ts

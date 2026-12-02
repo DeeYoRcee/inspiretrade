@@ -1268,39 +1268,112 @@ function ServerDiagCard() {
   const { toast } = useToast();
   const [rows, setRows] = useState<Array<{ path: string | null; message: string | null; stack: string | null; at: number | null }>>([]);
   const [types, setTypes] = useState<Record<string, number>>({});
+  const [you, setYou] = useState<{
+    uid: string; email: string | null; role: string | null; adminsFlag: boolean;
+    adminEmailsConfigured: boolean; emailListedInEnv: boolean; isFirstEnvEmail: boolean; rtdbOk: boolean;
+  } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const diagMutation = useMutation({
     mutationFn: async () =>
-      authedFetch("/api/admin?action=diag") as Promise<{ ok?: boolean; unexpected?: typeof rows; ledgerTypes?: Record<string, number> }>,
+      authedFetch("/api/admin?action=diag") as Promise<{ ok?: boolean; unexpected?: typeof rows; ledgerTypes?: Record<string, number>; you?: NonNullable<typeof you> }>,
     onSuccess: (res) => {
+      setYou(res?.you || null);
       setRows(res?.unexpected || []);
       setTypes(res?.ledgerTypes || {});
-      if (!(res?.unexpected || []).length) toast({ title: "No unexpected errors in the last 200 ledger rows" });
     },
     onError: (error: any) => {
       toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
     },
   });
+
+  const gateOk = !!you && (you.role === "super_admin" || you.adminsFlag || (you.adminEmailsConfigured && you.isFirstEnvEmail));
+
   return (
     <Card className="glass-panel border-border/50">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
           <Activity className="h-5 w-5 text-sky-400" />
-          Server diagnostics — unexpected 500s (P82 ledger)
+          Server diagnostics — admin gate + unexpected 500s
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" className="rounded-xl" onClick={() => diagMutation.mutate()} disabled={diagMutation.isPending}>
             <RefreshCw className={cn("mr-1.5 h-4 w-4", diagMutation.isPending && "animate-spin")} />
-            Load recent errors
+            Run diagnostics
           </Button>
-          {Object.entries(types).slice(0, 8).map(([k, v]) => (
-            <Badge key={k} variant="outline" className="rounded-full text-[10px] font-bold text-muted-foreground">
-              {k}: {v}
-            </Badge>
-          ))}
         </div>
+
+        {you && (
+          <div className="space-y-2 rounded-xl border border-border/60 p-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Your admin gate</p>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                {you.email || "no email"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.role ? "text-emerald-400" : "text-red-400")}>
+                adminRoles: {you.role || "MISSING"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.adminsFlag ? "text-emerald-400" : "text-muted-foreground")}>
+                admins flag: {you.adminsFlag ? "yes" : "no"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.adminEmailsConfigured ? "text-emerald-400" : "text-red-400")}>
+                ADMIN_EMAILS env: {you.adminEmailsConfigured ? "configured" : "NOT CONFIGURED"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.emailListedInEnv ? "text-emerald-400" : "text-muted-foreground")}>
+                your email listed: {you.emailListedInEnv ? (you.isFirstEnvEmail ? "yes (first → super_admin)" : "yes") : "no"}
+              </Badge>
+              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.rtdbOk ? "text-emerald-400" : "text-red-400")}>
+                RTDB read: {you.rtdbOk ? "ok" : "FAILING"}
+              </Badge>
+            </div>
+            {!gateOk && (
+              <div className="rounded-lg bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-300">
+                <p className="font-bold">Why every panel action fails (403):</p>
+                <p>
+                  The server cannot resolve an admin role for your account. Every owner-panel action, the payout/deposit queues and the
+                  exclusive CEO frame resolve through <span className="font-mono">getAdminRole</span> — RTDB <span className="font-mono">adminRoles/&lt;uid&gt;</span> first,
+                  then the <span className="font-mono">ADMIN_EMAILS</span> env bootstrap (the FIRST listed email becomes super_admin).
+                </p>
+                {!you.adminEmailsConfigured && (
+                  <p className="mt-1">
+                    <span className="font-bold">Fix:</span> re-add <span className="font-mono">ADMIN_EMAILS</span> in Vercel → Settings → Environment Variables
+                    → <span className="font-bold">Production</span> (value: your CEO email), then Redeploy. If you recently edited env vars for the
+                    402pay webhook secret, this variable was likely removed in that edit.
+                  </p>
+                )}
+                {you.adminEmailsConfigured && !you.emailListedInEnv && (
+                  <p className="mt-1">
+                    <span className="font-bold">Fix:</span> ADMIN_EMAILS exists but does not contain <span className="font-mono">{you.email}</span> — add it
+                    (first position = super_admin) in Vercel Production and Redeploy, or set <span className="font-mono">adminRoles/{you.uid}</span> = &quot;super_admin&quot; once.
+                  </p>
+                )}
+                {you.emailListedInEnv && !you.isFirstEnvEmail && !you.adminsFlag && (
+                  <p className="mt-1">
+                    <span className="font-bold">Note:</span> your email is listed but NOT first — you get the &quot;admin&quot; role, not super_admin
+                    (first entry bootstraps super_admin). Some owner-only actions still require super_admin.
+                  </p>
+                )}
+                {!you.rtdbOk && (
+                  <p className="mt-1">
+                    <span className="font-bold">Critical:</span> RTDB reads are failing in this deployment — check the Firebase service-account
+                    env vars and <span className="font-mono">FIREBASE_DATABASE_URL</span> in Vercel Production.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {Object.keys(types).length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {Object.entries(types).slice(0, 8).map(([k, v]) => (
+              <Badge key={k} variant="outline" className="rounded-full text-[10px] font-bold text-muted-foreground">
+                {k}: {v}
+              </Badge>
+            ))}
+          </div>
+        )}
         {rows.length > 0 && (
           <div className="space-y-2">
             {rows.map((r, i) => (
@@ -1318,7 +1391,7 @@ function ServerDiagCard() {
           </div>
         )}
         {rows.length === 0 && !diagMutation.isPending && (
-          <p className="text-xs text-muted-foreground">Read-only view of the newest unexpected server errors. When an action shows “Something went wrong”, load this list — the real failing path and stack appear here.</p>
+          <p className="text-xs text-muted-foreground">Read-only view of your admin-gate state and the newest unexpected server errors. When an action shows “Something went wrong”, run diagnostics — the real cause appears here.</p>
         )}
       </CardContent>
     </Card>
