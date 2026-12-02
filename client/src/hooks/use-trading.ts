@@ -131,6 +131,28 @@ async function run<T>(fn: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/**
+ * P99.2 — like run(), but the server's REAL error message propagates to the
+ * caller. The modify actions use this: a rejected SL/TP previously surfaced
+ * only as a generic "server validation failed" toast (the message was
+ * swallowed into state.error), so users could never see WHY the level was
+ * rejected ("For a BUY, Stop Loss must be below the current Bid price").
+ */
+async function runThrow<T>(fn: () => Promise<T>): Promise<T> {
+  patch({ busy: true, error: null });
+  try {
+    const out = await fn();
+    await refresh();
+    return out;
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    patch({ error: msg });
+    throw e instanceof Error ? e : new Error(msg);
+  } finally {
+    patch({ busy: false });
+  }
+}
+
 export const tradingActions = {
   setActiveId(id: string) {
     patch({ activeId: id });
@@ -178,13 +200,14 @@ export const tradingActions = {
   },
   modifyPosition(positionId: string, patchValues: { sl?: number | null; tp?: number | null; tsPct?: number }) {
     const acc = activeAccount();
-    if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.modifyPosition(acc.id, positionId, patchValues));
+    if (!acc) return Promise.reject(new Error("No active trading account"));
+    // P99.2 — rethrows with the server's real reason (chart/blotter toasts it)
+    return runThrow(() => tradingApi.modifyPosition(acc.id, positionId, patchValues));
   },
   modifyOrder(orderId: string, patchValues: { price?: number; lots?: number; sl?: number | null; tp?: number | null; tsPct?: number; expiryAt?: number | null }) {
     const acc = activeAccount();
-    if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.modifyOrder(acc.id, orderId, patchValues));
+    if (!acc) return Promise.reject(new Error("No active trading account"));
+    return runThrow(() => tradingApi.modifyOrder(acc.id, orderId, patchValues));
   },
   cancelOrder(orderId: string) {
     const acc = activeAccount();

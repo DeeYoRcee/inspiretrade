@@ -24,6 +24,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { parsePriceDraft } from "@/lib/price-input";
 
 export interface EventGuardInfo {
   eventName: string;
@@ -114,7 +115,12 @@ export function TradingPanel({
   const displayEntry = orderKind === "market"
     ? (side === "buy" ? ask : bid)
     : (limitPrice ? Number(limitPrice) : null);
-  const slPx = slPrice ? Number(slPrice) : null;
+  // P99.2 — comma decimals parse ("4180,5"); a malformed SL/TP never reaches
+  // the server as NaN-in-JSON (which silently became null = no SL/TP)
+  const slParsed = parsePriceDraft(slPrice);
+  const slPx = slParsed.kind === "ok" ? slParsed.value : null;
+  const tpParsed = parsePriceDraft(tpPrice);
+  const tpPx = tpParsed.kind === "ok" ? tpParsed.value : null;
   const lotsNum = Math.max(0.01, Number(lots) || 0.01);
 
   // position size from risk %: lots = risk$ / (SL distance × contract size)
@@ -127,7 +133,7 @@ export function TradingPanel({
   }, [displayEntry, slPx, balance, riskPct, contract]);
 
   const estRisk = displayEntry && slPx ? Math.abs(displayEntry - slPx) * lotsNum * contract : null;
-  const estReward = displayEntry && tpPrice ? Math.abs(Number(tpPrice) - displayEntry) * lotsNum * contract : null;
+  const estReward = displayEntry && tpPx != null ? Math.abs(tpPx - displayEntry) * lotsNum * contract : null;
   const rr = estRisk && estReward ? estReward / estRisk : null;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -183,7 +189,7 @@ export function TradingPanel({
       symbol, side: eff, lots: lotsNum, kind,
       price: orderKind !== "market" && limitPrice ? Number(limitPrice) : null,
       expiryAt: orderKind !== "market" && expiry === "day" ? endOfUtcDay() : null,
-      sl: slPx, tp: tpPrice ? Number(tpPrice) : null,
+      sl: slPx, tp: tpPx,
     });
     if (res) {
       if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${symbol} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""})` });
@@ -315,10 +321,10 @@ export function TradingPanel({
               <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} />
             </Field>
             <Field label="Stop Loss">
-              <input type="number" inputMode="decimal" step="any" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder="—" />
+              <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder="—" />
             </Field>
             <Field label="Take Profit">
-              <input type="number" inputMode="decimal" step="any" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder="—" />
+              <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder="—" />
             </Field>
           </div>
           {riskDerived && !locked && (
@@ -363,7 +369,7 @@ export function TradingPanel({
                   <dt className="text-slate-500">Side</dt><dd className={side === "buy" ? "font-bold text-emerald-400" : "font-bold text-red-400"}>{side.toUpperCase()} {lotsNum} lots</dd>
                   <dt className="text-slate-500">Est. entry</dt><dd className="font-number">{displayEntry != null ? displayEntry.toFixed(d) : "—"}</dd>
                   {slPx != null && (<><dt className="text-slate-500">Stop loss</dt><dd className="font-number">{slPx.toFixed(d)}</dd></>)}
-                  {tpPrice && (<><dt className="text-slate-500">Take profit</dt><dd className="font-number">{Number(tpPrice).toFixed(d)}</dd></>)}
+                  {tpPx != null && (<><dt className="text-slate-500">Take profit</dt><dd className="font-number">{tpPx.toFixed(d)}</dd></>)}
                   <dt className="text-slate-500">Est. risk</dt><dd className="font-number text-red-400">{estRisk != null ? `$${estRisk.toFixed(2)}` : "—"}</dd>
                   <dt className="text-slate-500">Margin required</dt><dd className="font-number">{marginRequired != null ? `$${marginRequired.toFixed(2)}` : "—"}</dd>
                   <dt className="text-slate-500">Free margin after</dt><dd className="font-number">{metrics && marginRequired != null ? `$${(metrics.freeMargin - marginRequired).toFixed(2)}` : "—"}</dd>

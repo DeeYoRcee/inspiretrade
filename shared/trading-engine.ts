@@ -159,6 +159,28 @@ export function exitPriceFor(side: Side, q: Quote): number {
   return side === "buy" ? q.bid : q.ask;
 }
 
+/**
+ * P99.2 — snap a user-supplied price (typed or chart-dragged) to the
+ * instrument's tradable precision. A drag releases floats like
+ * 2357.8399999999997; persisting them raw pollutes the ledger, the blotter
+ * display and SL/TP comparisons. Snap to tickSize when the instrument
+ * declares one, else to `digits`. Pure + shared: the server rounds BEFORE
+ * validation/persistence and the client previews the exact same value.
+ */
+export function roundToTick(spec: { digits?: number; tickSize?: number | null }, price: number): number {
+  if (!Number.isFinite(price)) return price;
+  const tick = spec.tickSize && spec.tickSize > 0 ? spec.tickSize : null;
+  if (tick) {
+    const snapped = Math.round(price / tick) * tick;
+    // kill the binary float dust (0.30000000000000004 → 0.3) at the
+    // instrument's decimal precision
+    const digits = spec.digits ?? 8;
+    return Number(snapped.toFixed(Math.min(digits, 8)));
+  }
+  const digits = Math.min(Math.max(spec.digits ?? 2, 0), 8);
+  return Number(price.toFixed(digits));
+}
+
 /** Unrealized P/L of one position (USD). */
 export function floatingPnlUsd(pos: PositionLike, q: Quote, prices: Record<string, number>): number {
   const spec = getInstrument(pos.symbol);

@@ -36,7 +36,8 @@ import { authedFetch } from "@/lib/api";
 import { priceBusUpdate, usePrices } from "@/lib/price-store";
 import { useTrading } from "@/hooks/use-trading";
 import { useToast } from "@/hooks/use-toast";
-import { quoteFromMid, exitPriceFor, positionPnlUsd } from "@shared/trading-engine";
+import { quoteFromMid, exitPriceFor, positionPnlUsd, roundToTick } from "@shared/trading-engine";
+import { parsePriceDraft } from "@/lib/price-input";
 import { tradingApi, type ServerPosition, ServerOrder, type ServerTrade } from "@/lib/trading-api";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -102,9 +103,9 @@ function TradeNumberInput({ value, placeholder, onCommit }: {
   useEffect(() => { if (!focused) setDraft(value === "" ? "" : String(value)); }, [value, focused]);
   return (
     <input
-      type="number"
-      step="any"
+      type="text"
       inputMode="decimal"
+      autoComplete="off" spellCheck={false}
       className="num-input w-full bg-transparent px-0.5 py-0 text-right text-[10px]"
       placeholder={placeholder}
       value={draft}
@@ -112,8 +113,11 @@ function TradeNumberInput({ value, placeholder, onCommit }: {
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         setFocused(false);
-        const v = draft.trim() === "" ? null : Number(draft);
-        onCommit(v != null && Number.isFinite(v) ? v : null);
+        // P99.2 — comma decimals parse ("4180,5"); garbage restores the
+        // previous value instead of silently clearing the level
+        const parsed = parsePriceDraft(draft);
+        if (parsed.kind === "invalid") { setDraft(value === "" ? "" : String(value)); return; }
+        onCommit(parsed.kind === "ok" ? parsed.value : null);
       }}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); e.stopPropagation(); }}
     />
@@ -2335,6 +2339,11 @@ export function PriceChart({
   const safeOrders = Array.isArray(orders) ? orders : [];
   // PHASE 63 §6 — selected position/pending-order (click on a line or chip)
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
+  // P99.2 — drag-to-create: the details panel's "Set SL line / Set TP line"
+  // spawns a draggable line for a position that has no level yet (the old UI
+  // only offered a tiny manual input). Release = server confirm; Esc/Cancel
+  // removes it. A rejection never leaves the phantom line behind.
+  const [pendingTradeLine, setPendingTradeLine] = useState<{ positionId: string; kind: "sl" | "tp"; price: number } | null>(null);
   // PHASE 63 §4/§7 — a rejected modification flashes its line red until the
   // next authoritative sync restores the real levels.
   const [tradeLineError, setTradeLineError] = useState<{ id: string; kind: string } | null>(null);
@@ -2343,6 +2352,17 @@ export function PriceChart({
     const t = setTimeout(() => setTradeLineError(null), 3000);
     return () => clearTimeout(t);
   }, [tradeLineError]);
+  // P99.2 — the USD result AT a level for one position (risk on the SL side,
+  // profit on the TP side): real entry/direction/volume/contract size/quote
+  // conversion via the shared engine — never a hardcoded per-symbol formula.
+  const pnlAtFor = useCallback((p: ServerPosition) => (price: number): number | null => {
+    const inst = getInstrument(p.symbol);
+    if (!inst || !Number.isFinite(price) || price <= 0) return null;
+    try {
+      return positionPnlUsd(inst, p.side, p.lots, p.entry, price, convPrices);
+    } catch { return null; }
+  }, [convPrices]);
+
   const tradeLines = useMemo<TradeLine[]>(() => {
     const out: TradeLine[] = [];
     // PHASE 63 §2 — MT5-style entry chips: BUY/SELL badge, symbol, lots,
@@ -2358,8 +2378,20 @@ export function PriceChart({
         symbol: p.symbol, side: p.side, lots: p.lots, pnl: livePnlOf(p),
         selected: sel, error: err,
       });
-      if (p.sl != null) out.push({ positionId: p.id, kind: "sl", price: p.sl, color: "#ef4444", label: "SL", digits, selected: sel, error: err && tradeLineError?.kind === "sl" });
-      if (p.tp != null) out.push({ positionId: p.id, kind: "tp", price: p.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "tp" });
+      // P99.2 — while a drag-to-create line is armed for this position it
+      // REPLACES the existing level's line (one draggable line, no duplicate)
+      const pend = pendingTradeLine?.positionId === p.id ? pendingTradeLine : null;
+      if (p.sl != null && pend?.kind !== "sl") out.push({ positionId: p.id, kind: "sl", price: p.sl, color: "#ef4444", label: "SL", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "sl" });
+      if (p.tp != null && pend?.kind !== "tp") out.push({ positionId: p.id, kind: "tp", price: p.tp, color: "#22c55e", label: "TP", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "tp" });
+      if (pend) {
+        out.push({
+          positionId: pend.positionId, kind: pend.kind, price: pend.price,
+          color: pend.kind === "sl" ? "#ef4444" : "#22c55e",
+          label: pend.kind === "sl" ? "SL" : "TP", digits,
+          symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry,
+          pnlAt: pnlAtFor(p), selected: true, pending: true,
+        });
+      }
     }
     // P54 §3 — pending orders: draggable entry (→ modify-order price), SL/TP
     for (const o of safeOrders) {
@@ -2374,36 +2406,75 @@ export function PriceChart({
       if (o.tp != null) out.push({ positionId: o.id, kind: "order-tp", price: o.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "order-tp" });
     }
     return out;
-  }, [safePositions, safeOrders, digits, plTick, livePnlOf, selectedTradeId, tradeLineError]);
+  }, [safePositions, safeOrders, digits, plTick, livePnlOf, selectedTradeId, tradeLineError, pendingTradeLine, pnlAtFor]);
   // PHASE 63 — open/close/cancel re-renders the candle markers immediately
   useEffect(() => { applyMarkers(); }, [safePositions, safeOrders, applyMarkers]);
 
+  // P99.2 — Esc (or the hint's Cancel) aborts a drag-to-create line; a line
+  // that was never confirmed must never be sent to the server by anything else
+  useEffect(() => {
+    if (!pendingTradeLine) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPendingTradeLine(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pendingTradeLine]);
+  // P99.2 — "Set SL line / Set TP line" from the details panel: spawn a
+  // draggable line at a VALID default (1% on the correct side of the CURRENT
+  // price, snapped to the instrument's precision), then the user drags freely
+  const beginPendingTradeLine = useCallback((pos: ServerPosition, kind: "sl" | "tp") => {
+    const inst = getInstrument(pos.symbol);
+    const mid = barsRef.current?.at(-1)?.close ?? convPrices[pos.symbol] ?? null;
+    if (!inst || mid == null || mid <= 0) {
+      toast({ title: "No live price", description: "Wait for a live quote before arming an SL/TP line.", variant: "destructive" });
+      return;
+    }
+    const dist = Math.max(mid * 0.01, inst.pipSize * 25);
+    const raw = kind === "sl"
+      ? (pos.side === "buy" ? mid - dist : mid + dist)
+      : (pos.side === "buy" ? mid + dist : mid - dist);
+    setPendingTradeLine({ positionId: pos.id, kind, price: roundToTick(inst, raw) });
+    setSelectedTradeId(pos.id);
+  }, [convPrices, toast]);
+
   const handleTradeLineMove = useCallback((positionId: string, kind: TradeLine["kind"], price: number) => {
     // PHASE 63 §4/§7 — the drag preview IS the proposed price; the release is
-    // the confirmation. Rejections now surface: red flash on the line + a
-    // toast, and the next authoritative sync restores the real levels.
-    const fail = () => {
+    // the confirmation. Rejections now surface with the server's REAL reason:
+    // red flash on the line + a toast, and the next authoritative sync
+    // restores the real levels (unsaved levels are never shown as active).
+    const inst = getInstrument(String(tradeLines.find((t) => t.positionId === positionId)?.symbol ?? symbolRef.current ?? ""));
+    // P99.2 — send the SAME value the preview showed: snap the drag float to
+    // the instrument's tradable precision before it reaches the server
+    const snapped = inst ? roundToTick(inst, price) : price;
+    const fail = (msg?: string) => {
       setTradeLineError({ id: positionId, kind });
-      toast({ title: "Modification rejected", description: "The level was not applied — server validation failed. The line restores its real value.", variant: "destructive" });
+      toast({
+        title: "Modification rejected",
+        description: msg ? String(msg).slice(0, 160) : "The level was not applied — server validation failed. The line restores its real value.",
+        variant: "destructive",
+      });
+      // a rejected drag-to-create never leaves a phantom line behind
+      setPendingTradeLine((pl) => (pl && pl.positionId === positionId && pl.kind === kind ? null : pl));
     };
     const run = (): Promise<unknown> => {
-      if (kind === "order-entry") return Promise.resolve(onModifyOrderRef.current?.(positionId, { price }));
-      if (kind === "order-sl") return Promise.resolve(onModifyOrderRef.current?.(positionId, { sl: price }));
-      if (kind === "order-tp") return Promise.resolve(onModifyOrderRef.current?.(positionId, { tp: price }));
+      if (kind === "order-entry") return Promise.resolve(onModifyOrderRef.current?.(positionId, { price: snapped }));
+      if (kind === "order-sl") return Promise.resolve(onModifyOrderRef.current?.(positionId, { sl: snapped }));
+      if (kind === "order-tp") return Promise.resolve(onModifyOrderRef.current?.(positionId, { tp: snapped }));
       if (kind === "entry") return Promise.resolve();
-      return onModifyRef.current(positionId, kind === "sl" ? { sl: price } : { tp: price });
+      return onModifyRef.current(positionId, kind === "sl" ? { sl: snapped } : { tp: snapped });
     };
     void withTradeLock(async () => {
       try {
-        // useTrading.run() CATCHES errors and resolves null on failure — a
-        // silent null is exactly as failed as a rejection
         const res = await run();
-        if (res == null || (res as { ok?: boolean })?.ok === false) fail();
-      } catch {
-        fail();
+        if ((res as { ok?: boolean })?.ok === false) fail();
+        else setPendingTradeLine((pl) => (pl && pl.positionId === positionId && pl.kind === kind ? null : pl));
+      } catch (e) {
+        // P99.2 — modify actions rethrow with the server's real message
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
-  }, [toast]);
+    // P99.2 — pendingTradeLine participates: releasing a drag-to-create line
+    // must clear it on success/failure, not leave the phantom preview
+  }, [toast, tradeLines]);
 
   // ---- P54 §3 — order/position details panel (click on a trade line) -------
   const [tradeDetails, setTradeDetails] = useState<{ kind: "position" | "order"; id: string } | null>(null);
@@ -3274,6 +3345,19 @@ export function PriceChart({
           onToggleFav={toggleFavTool}
           onReorder={reorderFavTools}
         />
+        {/* P99.2 — while a drag-to-create SL/TP line is armed, a clear cancel
+            affordance floats above the chart (Esc works too) */}
+        {pendingTradeLine && (
+          <div data-chart-ui className="absolute left-1/2 top-9 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700 bg-[#0d1526]/95 px-3 py-1.5 text-[11px] text-slate-300 shadow-2xl backdrop-blur">
+            <span>
+              Drag the <b className={pendingTradeLine.kind === "sl" ? "text-red-400" : "text-emerald-400"}>{pendingTradeLine.kind === "sl" ? "red SL" : "green TP"}</b> line, release to confirm — USD result updates live
+            </span>
+            <button
+              onClick={() => setPendingTradeLine(null)}
+              className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
+            >Cancel (Esc)</button>
+          </div>
+        )}
         {/* P54 §3 — order/position details panel (opened by clicking a trade
             line on the chart; a drag still modifies through the backend) */}
         {tradeDetails && (() => {
@@ -3308,7 +3392,7 @@ export function PriceChart({
                       <TradeNumberInput
                         value={ord.sl ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (ord.sl ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { sl: v })).catch(() => setTradeLineError({ id: ord.id, kind: "order-sl" }))); }}
+                        onCommit={(v) => { if (v !== (ord.sl ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { sl: v }))).catch((e: any) => { setTradeLineError({ id: ord.id, kind: "order-sl" }); toast({ title: "Order SL rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                     <label className="flex items-center gap-1 rounded border border-border/60 px-1 py-0.5">
@@ -3316,7 +3400,7 @@ export function PriceChart({
                       <TradeNumberInput
                         value={ord.tp ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (ord.tp ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { tp: v })).catch(() => setTradeLineError({ id: ord.id, kind: "order-tp" }))); }}
+                        onCommit={(v) => { if (v !== (ord.tp ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { tp: v }))).catch((e: any) => { setTradeLineError({ id: ord.id, kind: "order-tp" }); toast({ title: "Order TP rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                   </div>
@@ -3340,14 +3424,15 @@ export function PriceChart({
                       </span>
                     </div>
                   )}
-                  {/* PHASE 63 §3 — add / modify / clear SL & TP inline */}
+                  {/* PHASE 63 §3 — add / modify / clear SL & TP inline.
+                      P99.2 — rejections toast the server's REAL reason. */}
                   <div className="grid grid-cols-2 gap-1 pt-1">
                     <label className="flex items-center gap-1 rounded border border-border/60 px-1 py-0.5">
                       <span className="text-[9px] font-bold uppercase text-red-400">SL</span>
                       <TradeNumberInput
                         value={pos!.sl ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (pos!.sl ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { sl: v }).then((r) => { if (r == null) { setTradeLineError({ id: pos!.id, kind: "sl" }); toast({ title: "Stop loss rejected", description: "The server did not accept this level — the previous value is kept.", variant: "destructive" }); } }).catch(() => setTradeLineError({ id: pos!.id, kind: "sl" }))); }}
+                        onCommit={(v) => { if (v !== (pos!.sl ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { sl: v })).catch((e: any) => { setTradeLineError({ id: pos!.id, kind: "sl" }); toast({ title: "Stop loss rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                     <label className="flex items-center gap-1 rounded border border-border/60 px-1 py-0.5">
@@ -3355,14 +3440,32 @@ export function PriceChart({
                       <TradeNumberInput
                         value={pos!.tp ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (pos!.tp ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { tp: v }).then((r) => { if (r == null) { setTradeLineError({ id: pos!.id, kind: "tp" }); toast({ title: "Take profit rejected", description: "The server did not accept this level — the previous value is kept.", variant: "destructive" }); } }).catch(() => setTradeLineError({ id: pos!.id, kind: "tp" }))); }}
+                        onCommit={(v) => { if (v !== (pos!.tp ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { tp: v })).catch((e: any) => { setTradeLineError({ id: pos!.id, kind: "tp" }); toast({ title: "Take profit rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
+                  </div>
+                  {/* P99.2 — MT5-style drag-to-create: arm a draggable SL/TP
+                      line even when the position has no level yet */}
+                  <div className="mt-1 grid grid-cols-2 gap-1">
+                    <button
+                      disabled={busyTrade}
+                      onClick={() => beginPendingTradeLine(pos!, "sl")}
+                      className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
+                        pendingTradeLine?.positionId === pos!.id && pendingTradeLine.kind === "sl" ? "border-red-500/60 text-red-400" : "border-border/60 text-slate-300")}
+                      title="Arm a draggable Stop Loss line on the chart — drag it, release to confirm"
+                    >Set SL line</button>
+                    <button
+                      disabled={busyTrade}
+                      onClick={() => beginPendingTradeLine(pos!, "tp")}
+                      className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
+                        pendingTradeLine?.positionId === pos!.id && pendingTradeLine.kind === "tp" ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
+                      title="Arm a draggable Take Profit line on the chart — drag it, release to confirm"
+                    >Set TP line</button>
                   </div>
                   <div className="mt-2 grid grid-cols-3 gap-1">
                     <button
                       disabled={busyTrade || (pos!.side === "buy" ? pos!.sl != null && pos!.sl >= pos!.entry : pos!.sl != null && pos!.sl <= pos!.entry)}
-                      onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { sl: pos!.entry }))}
+                      onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { sl: pos!.entry })).catch((e: any) => toast({ title: "Breakeven rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }))}
                       className="rounded border border-border/60 py-1 font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40"
                       title="Breakeven — SL to entry"
                     >BE</button>
@@ -3370,7 +3473,7 @@ export function PriceChart({
                       <button
                         key={v}
                         disabled={busyTrade}
-                        onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { tsPct: v }))}
+                        onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { tsPct: v })).catch((e: any) => toast({ title: "Trailing stop rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }))}
                         className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
                           pos!.tsPct === v ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
                         title={`Trailing stop ${v}%`}

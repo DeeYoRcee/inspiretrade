@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
-import { propApi } from "@/lib/trading-api";
+import { propApi, tradingApi } from "@/lib/trading-api";
 import { useLanguage } from "@/lib/language-context";
 import { Loader2, Printer, ChevronLeft } from "lucide-react";
 
@@ -20,23 +20,49 @@ export default function PayoutCertificatePage() {
   const pid = params?.pid;
   const aid = new URLSearchParams(window.location.hash.split("?")[1] || window.location.search).get("aid") || "";
   const { t } = useLanguage();
+  // P99.1 — resilient lookup: the deep link does not always carry ?aid= (copy/
+  // paste, notification share). When it is missing, scan the trader's own
+  // accounts and locate the payout by pid before declaring it missing.
   const q = useQuery({
-    queryKey: ["pf-payout", aid],
-    queryFn: () => propApi.payoutSummary(aid),
-    enabled: !!aid && !!pid && match,
+    queryKey: ["pf-payout-cert", aid, pid],
+    queryFn: async () => {
+      if (aid) return propApi.payoutSummary(aid);
+      const accounts = await tradingApi.getAccounts();
+      for (const acc of accounts.slice(0, 12)) {
+        try {
+          const s = await propApi.payoutSummary(acc.id);
+          if (s.certificates?.[pid || ""] || s.history?.some((h: any) => h.id === pid)) return s;
+        } catch { /* account without a payout surface — keep scanning */ }
+      }
+      return null;
+    },
+    enabled: !!pid && match,
     staleTime: 10_000,
   });
   const [name, setName] = useState("");
   useEffect(() => { try { const u = JSON.parse(localStorage.getItem("it_user") || "null"); setName(u?.displayName || u?.name || ""); } catch { /* noop */ } }, []);
   const cert = pid ? q.data?.certificates?.[pid] : null;
+  // the ledger row for this pid (any status) — lets us say WHY there is no
+  // certificate instead of a bare "not found" (P99.1)
+  const ledgerRow = pid ? q.data?.history?.find((h: any) => h.id === pid) : null;
 
   if (!match) return null;
   if (q.isLoading) return <div className="grid min-h-[60vh] place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
   if (!cert) {
+    // P99.1 — speak the truth about the payout state when we can see it
+    let why = "A payout certificate is issued here once the payout request has been approved.";
+    if (ledgerRow) {
+      const st = String(ledgerRow.status || "");
+      if (st === "pending" || st === "requested") why = `This payout request ($${Number(ledgerRow.amountUsd).toFixed(2)}) has been received and is awaiting operator review — the certificate appears here as soon as it is approved.`;
+      else if (st === "rejected") why = "This payout request was rejected — rejected requests do not receive a certificate.";
+      else why = "This payout exists but has not reached an approved state yet.";
+    } else if (q.isFetched && !q.data) {
+      why = "This payout was not found on your accounts — check the link or open the Prop Firm Hub.";
+    }
     return (
       <div className="mx-auto max-w-xl p-8 text-center">
         <h1 className="text-lg font-semibold">Certificate not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">A payout certificate is issued here once the payout request has been approved.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{why}</p>
         <Link href="/prop-firm" className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs text-foreground/80 hover:border-primary/50">
           <ChevronLeft className="h-3.5 w-3.5" /> Back to Prop Firm Hub
         </Link>

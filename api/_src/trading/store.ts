@@ -16,6 +16,7 @@ import {
   DEFAULT_LEVERAGE, MIN_LOTS, MAX_LOTS, computeMetrics, evaluateAccount, exitPriceFor,
   positionPnlUsd, validateNewOrder, dayKey, evaluatePropRules, swapForPosition, nightsHeld,
   validateAgainstRules, validateOrderModify, validatePositionModify, periodExpired, bumpTradeStats, tradeBlockReason,
+  roundToTick,
   type Quote, type PositionLike, type OrderLike, type OrderKind, type Side,
   type PropRules, type AccountStatus, type RuleEvaluation, type TradeStats,
 } from "../../../shared/trading-engine";
@@ -1193,9 +1194,14 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
       throw new HttpError(403, "RULE_REJECTED", rulesCheck.error || "Prop rule breached");
     }
 
+    // P99.2 — round user-supplied prices to tradable precision up front so
+    // validation, persistence and the blotter all see one identical value
+    const slR = req.sl != null ? roundToTick(spec, Number(req.sl)) : null;
+    const tpR = req.tp != null ? roundToTick(spec, Number(req.tp)) : null;
+    const priceR = req.price != null ? roundToTick(spec, Number(req.price)) : null;
     const v = validateNewOrder({
-      spec, side: req.side, kind, lots, price: req.price ?? null,
-      sl: req.sl ?? null, tp: req.tp ?? null, quote,
+      spec, side: req.side, kind, lots, price: priceR,
+      sl: slR, tp: tpR, quote,
       balance: state.account.balance, floatingPnl: metrics.floatingPnl, usedMargin: metrics.usedMargin,
       prices, leverage,
     });
@@ -1208,7 +1214,7 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
       const posRef = posCol(uid, req.accountId).doc();
       const pos = {
         symbol: spec.symbol, side: req.side, lots,
-        entry: v.entry!, sl: req.sl ?? null, tp: req.tp ?? null,
+        entry: v.entry!, sl: slR, tp: tpR,
         openedAt: Date.now(), comment: String(req.comment || "").slice(0, 120) || null,
         swapAccrued: 0, swapNights: 0,
         requestId: req.requestId ?? null,
@@ -1234,7 +1240,7 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
     const ordRef = ordCol(uid, req.accountId).doc();
     const order = {
       symbol: spec.symbol, side: req.side, kind, lots,
-      price: Number(req.price), sl: req.sl ?? null, tp: req.tp ?? null,
+      price: priceR, sl: slR, tp: tpR,
       tsPct: Math.min(10, Math.max(0, Number(req.tsPct) || 0)),
       // P54 §2 — optional expiry: "Day" dies at the end of the current UTC
       // day; GTC omits it. Server-enforced at evaluation time.
@@ -1311,13 +1317,28 @@ export async function modifyPosition(uid: string, accountId: string, positionId:
     const { quotes, prices } = await quotesForState(state);
     // evaluate first so SL/TP set is current (a stale TP would fail validation)
     applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    // P99.2 — a FAILED challenge account is read-only: SL/TP modification is a
+    // trading action and must not run server-side even via a direct API call
+    // (the failure closure already liquidated open positions under the
+    // existing breach policy — this guards any edge leftovers, and DEMO
+    // accounts without rules are never blocked)
+    if (state.account.rules && state.account.status === "failed") {
+      throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", "Challenge failed — this account is read-only, SL/TP changes are disabled");
+    }
     const pos = state.positions.find((p) => p.id === positionId);
     if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
+    const spec = getInstrument(pos.symbol);
+    if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${pos.symbol}`);
     const quote = requireQuote(quotes, pos.symbol);
     const num = (x: unknown) => (x == null || x === "" ? null : Number(x));
-    // undefined = leave the field unchanged; null = clear it
-    const slNum = sl !== undefined ? num(sl) : pos.sl;
-    const tpNum = tp !== undefined ? num(tp) : pos.tp;
+    // undefined = leave the field unchanged; null = clear it;
+    // P99.2 — a chart drag releases full floats: snap to the instrument's
+    // tradable precision BEFORE validation, so what is validated, persisted
+    // and displayed is one identical value
+    const rawSl = sl !== undefined ? num(sl) : null;
+    const rawTp = tp !== undefined ? num(tp) : null;
+    const slNum = sl !== undefined ? (rawSl == null ? null : roundToTick(spec, rawSl)) : pos.sl;
+    const tpNum = tp !== undefined ? (rawTp == null ? null : roundToTick(spec, rawTp)) : pos.tp;
     const v = validatePositionModify({ pos, quote, sl: slNum, tp: tpNum });
     if (!v.ok) throw new HttpError(400, "BAD_SLTP", v.error || "Invalid SL/TP");
     // P54 §4 — trailing stop distance (percent of price; 0/null = off)
@@ -1344,12 +1365,18 @@ export async function modifyOrder(
     if (!order) throw new HttpError(404, "NO_ORDER", "Order not found (maybe it already filled)");
     const spec = getInstrument(order.symbol);
     if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${order.symbol}`);
+    // P99.2 — a FAILED challenge account is read-only (same gate as positions)
+    if (state.account.rules && state.account.status === "failed") {
+      throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", "Challenge failed — this account is read-only, order changes are disabled");
+    }
     const quote = requireQuote(quotes, order.symbol);
     const num = (x: unknown, fallback: number | null) => (x == null || x === "" ? fallback : Number(x));
-    const newPrice = patch.price != null ? Number(patch.price) : order.price;
+    const newPrice = patch.price != null ? roundToTick(spec, Number(patch.price)) : order.price;
     const newLots = patch.lots != null ? Math.round(Number(patch.lots) * 100) / 100 : order.lots;
-    const newSl = num(patch.sl, order.sl);
-    const newTp = num(patch.tp, order.tp);
+    const rawSl = num(patch.sl, order.sl);
+    const rawTp = num(patch.tp, order.tp);
+    const newSl = patch.sl !== undefined && rawSl != null ? roundToTick(spec, rawSl) : rawSl;
+    const newTp = patch.tp !== undefined && rawTp != null ? roundToTick(spec, rawTp) : rawTp;
     if (!Number.isFinite(newLots) || newLots < MIN_LOTS || newLots > MAX_LOTS) {
       throw new HttpError(400, "BAD_LOTS", `Volume must be ${MIN_LOTS}–${MAX_LOTS} lots`);
     }

@@ -41,8 +41,16 @@ export interface TradeLine {
   side?: "buy" | "sell";
   /** volume in lots */
   lots?: number;
-  /** live floating P/L in USD (entry lines only; null while unknown) */
+  /** live floating P/L in USD (entry lines; null while unknown) */
   pnl?: number | null;
+  // ---- P99.2: MT5-style SL/TP USD result -------------------------------------
+  /** position entry price — lets the SL/TP chip show its USD result */
+  entry?: number;
+  /** USD result at `price` for the SL/TP line (shared-engine computation,
+      recomputed at DRAW time so a drag updates the estimate continuously) */
+  pnlAt?: (price: number) => number | null;
+  /** drag-to-create line armed from the details panel (dashed badge style) */
+  pending?: boolean;
   /** the line is the active selection (brighter stroke + chip border) */
   selected?: boolean;
   /** the last modify attempt failed — draw the line/chip red until the sync restores */
@@ -1531,11 +1539,30 @@ function drawTradeLine(
     if (t.symbol) segs.push({ text: t.symbol, fg: "#cbd5e1", bold: true });
     if (t.lots != null) segs.push({ text: t.lots.toFixed(2), fg: "#94a3b8" });
     segs.push({ text: priceText, fg: "#e2e8f0" });
-    // P67 user request: the floating +/−$ profit label no longer renders on
-    // the entry chip — the chart carries no per-trade profit text anymore.
+    // P99.2 — the phase reinstates the MT5 floating P/L on the position line
+    // ("BUY 0.10 LOT — XAUUSD — +$24.50"): colored +/−$ recomputed every
+    // second from the chart's own last price (t.pnl comes from the caller).
+    if (t.pnl != null && Number.isFinite(t.pnl)) {
+      segs.push({
+        text: `${t.pnl >= 0 ? "+$" : "\u2212$"}${Math.abs(t.pnl).toFixed(2)}`,
+        fg: t.pnl >= 0 ? "#34d399" : "#f87171", bold: true,
+      });
+    }
   } else {
     segs.push({ text: t.label, fg: "#ffffff", bg: t.error ? "#dc2626" : t.color, bold: true });
     segs.push({ text: priceText, fg: "#e2e8f0" });
+    // P99.2 — MT5-style USD result beside the SL/TP price, computed at DRAW
+    // time via the shared engine (real entry/direction/lots/contract size/
+    // quote conversion) so a drag updates the estimate continuously.
+    // Symbol-specific: the caller supplies pnlAt built from the position's
+    // own instrument — never a hardcoded per-symbol formula.
+    const est = t.pnlAt?.(price);
+    if (est != null && Number.isFinite(est)) {
+      segs.push({
+        text: `${est >= 0 ? "+$" : "\u2212$"}${Math.abs(est).toFixed(2)}`,
+        fg: est >= 0 ? "#34d399" : "#f87171", bold: true,
+      });
+    }
   }
 
   const PAD = 6, GAP = 4;
@@ -1554,6 +1581,14 @@ function drawTradeLine(
   ctx.strokeStyle = t.error ? "#ef4444" : t.selected ? "rgba(56,189,248,0.85)" : "rgba(148,163,184,0.28)";
   ctx.lineWidth = 1;
   ctx.stroke();
+  // P99.2 — a drag-to-create line is NOT yet saved: dashed colored outline so
+  // the armed level can never be mistaken for a confirmed one
+  if (t.pending && !t.error) {
+    ctx.strokeStyle = t.color;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.globalAlpha = 1;
   // segments left→right
   let cx = chipX + PAD;

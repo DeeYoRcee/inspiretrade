@@ -15,6 +15,7 @@ import { getInstrument } from "@shared/terminal";
 import { exitPriceFor, positionPnlUsd, quoteFromMid } from "@shared/trading-engine";
 import { useTrading } from "@/hooks/use-trading";
 import { tradingApi, type ServerOrder, type ServerPosition, type ServerTrade, endOfUtcDay } from "@/lib/trading-api";
+import { parsePriceDraft } from "@/lib/price-input";
 import { usePriceMap } from "@/lib/price-store";
 import { useAuth } from "@/hooks/use-auth";
 import { db, auth } from "@/lib/firebase";
@@ -34,6 +35,10 @@ type Tab = "positions" | "orders" | "history" | "stats";
  * Phase 59 — number input that follows external (server) value changes while
  * NOT focused, and commits on blur/Enter. The old uncontrolled defaultValue
  * input went stale the moment the engine moved SL/TP (trailing stop, chart drag).
+ *
+ * P99.2 — a plain text field + parsePriceDraft: a comma decimal ("4180,5")
+ * used to make type=number report "" and the commit silently CLEAR the level
+ * (or do nothing); garbage now restores the previous value instead.
  */
 function SyncNumberInput({ value, className, placeholder, onCommit }: {
   value: number | string;
@@ -49,9 +54,9 @@ function SyncNumberInput({ value, className, placeholder, onCommit }: {
   return (
     <input
       ref={ref}
-      type="number"
+      type="text"
       inputMode="decimal" /* PHASE 94 — decimal keypad on phones; IME hint only, no visual change */
-      step="any"
+      autoComplete="off" spellCheck={false}
       className={className}
       placeholder={placeholder}
       value={draft}
@@ -59,8 +64,9 @@ function SyncNumberInput({ value, className, placeholder, onCommit }: {
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         setFocused(false);
-        const v = draft.trim() === "" ? null : Number(draft);
-        onCommit(v != null && Number.isFinite(v) ? v : null);
+        const parsed = parsePriceDraft(draft);
+        if (parsed.kind === "invalid") { setDraft(value === 0 ? "0" : String(value)); return; }
+        onCommit(parsed.kind === "ok" ? parsed.value : null);
       }}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
     />
@@ -270,7 +276,13 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
           <PositionsTable
             positions={positions} prices={prices} livePnl={livePnl} busy={busy}
             onClose={closeWithConfirm} onCloseHalf={closeHalf}
-            onModify={(p, patch) => modifyPosition(p.id, patch)}
+            onModify={(p, patch) => {
+              // P99.2 — surface the server's real rejection reason (bad side,
+              // stale price, failed account…) instead of a silent failure
+              modifyPosition(p.id, patch).catch((e: any) => {
+                toast({ title: "Modification rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+              });
+            }}
           />
         )}
         {tab === "orders" && (
@@ -299,10 +311,13 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
           busy={busy}
           onClose={() => setEditingOrder(null)}
           onSave={async (patch) => {
-            const ok = await modifyOrder(editingOrder.id, patch);
-            if (ok) {
+            try {
+              await modifyOrder(editingOrder.id, patch);
               toast({ title: "Order updated" });
               setEditingOrder(null);
+            } catch (e: any) {
+              // P99.2 — the dialog stays open and the REAL server reason shows
+              toast({ title: "Order modification rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" });
             }
           }}
         />
@@ -503,7 +518,6 @@ function ModifyOrderDialog({
   const [tp, setTp] = useState(order.tp != null ? String(order.tp) : "");
   // PHASE 61 §7 — expiry is editable on pending orders (GTC / End of day)
   const [expiry, setExpiry] = useState<"gtc" | "day">(order.expiryAt ? "day" : "gtc");
-  const num = (v: string, fallback: number | null) => (v === "" ? fallback : Number(v));
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-sm">
@@ -513,14 +527,14 @@ function ModifyOrderDialog({
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <label className="col-span-2"><span className="mb-0.5 block text-[10px] text-muted-foreground">Trigger price</span>
-            <input type="number" step="any" value={price} onChange={(e) => setPrice(e.target.value)} className="num-input" /></label>
+            <input type="text" inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value)} className="num-input" /></label>
           <label><span className="mb-0.5 block text-[10px] text-muted-foreground">Volume (lots)</span>
             <input type="number" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} className="num-input" /></label>
           <div />
           <label><span className="mb-0.5 block text-[10px] text-muted-foreground">Stop Loss (empty = none)</span>
-            <input type="number" step="any" value={sl} onChange={(e) => setSl(e.target.value)} className="num-input" placeholder={order.sl?.toFixed(dg) ?? "—"} /></label>
+            <input type="text" inputMode="decimal" autoComplete="off" value={sl} onChange={(e) => setSl(e.target.value)} className="num-input" placeholder={order.sl?.toFixed(dg) ?? "—"} /></label>
           <label><span className="mb-0.5 block text-[10px] text-muted-foreground">Take Profit (empty = none)</span>
-            <input type="number" step="any" value={tp} onChange={(e) => setTp(e.target.value)} className="num-input" placeholder={order.tp?.toFixed(dg) ?? "—"} /></label>
+            <input type="text" inputMode="decimal" autoComplete="off" value={tp} onChange={(e) => setTp(e.target.value)} className="num-input" placeholder={order.tp?.toFixed(dg) ?? "—"} /></label>
           <label className="col-span-2"><span className="mb-0.5 block text-[10px] text-muted-foreground">Expiry</span>
             <select value={expiry} onChange={(e) => setExpiry(e.target.value as "gtc" | "day")} className="num-input w-full">
               <option value="gtc">Good till cancelled</option>
@@ -532,11 +546,20 @@ function ModifyOrderDialog({
           <button onClick={onClose} className="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
           <button
             disabled={busy}
-            onClick={() => onSave({
-              price: Number(price), lots: Number(lots),
-              sl: num(sl, null), tp: num(tp, null),
-              expiryAt: expiry === "day" ? endOfUtcDay() : null,
-            })}
+            onClick={() => {
+              // P99.2 — comma decimals parse; an invalid field keeps the dialog
+              // open instead of silently sending NaN
+              const p = parsePriceDraft(price);
+              const l = parsePriceDraft(lots);
+              const s = parsePriceDraft(sl);
+              const tpv = parsePriceDraft(tp);
+              if (p.kind !== "ok" || l.kind !== "ok" || s.kind === "invalid" || tpv.kind === "invalid") return;
+              onSave({
+                price: p.value, lots: l.value,
+                sl: s.kind === "ok" ? s.value : null, tp: tpv.kind === "ok" ? tpv.value : null,
+                expiryAt: expiry === "day" ? endOfUtcDay() : null,
+              });
+            }}
             className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-black disabled:opacity-40"
           >Save</button>
         </DialogFooter>

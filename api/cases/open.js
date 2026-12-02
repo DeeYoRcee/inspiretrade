@@ -479,6 +479,17 @@ function marginUsdFor(spec, lots, price, prices, leverage = DEFAULT_LEVERAGE) {
 function exitPriceFor(side, q) {
   return side === "buy" ? q.bid : q.ask;
 }
+function roundToTick(spec, price) {
+  if (!Number.isFinite(price)) return price;
+  const tick = spec.tickSize && spec.tickSize > 0 ? spec.tickSize : null;
+  if (tick) {
+    const snapped = Math.round(price / tick) * tick;
+    const digits2 = spec.digits ?? 8;
+    return Number(snapped.toFixed(Math.min(digits2, 8)));
+  }
+  const digits = Math.min(Math.max(spec.digits ?? 2, 0), 8);
+  return Number(price.toFixed(digits));
+}
 function floatingPnlUsd(pos, q, prices) {
   const spec = getInstrument(pos.symbol);
   if (!spec) return 0;
@@ -2279,14 +2290,17 @@ async function placeOrder(uid, req) {
       }, `order_reject:${uid}`);
       throw new HttpError(403, "RULE_REJECTED", rulesCheck.error || "Prop rule breached");
     }
+    const slR = req.sl != null ? roundToTick(spec, Number(req.sl)) : null;
+    const tpR = req.tp != null ? roundToTick(spec, Number(req.tp)) : null;
+    const priceR = req.price != null ? roundToTick(spec, Number(req.price)) : null;
     const v = validateNewOrder({
       spec,
       side: req.side,
       kind,
       lots,
-      price: req.price ?? null,
-      sl: req.sl ?? null,
-      tp: req.tp ?? null,
+      price: priceR,
+      sl: slR,
+      tp: tpR,
       quote,
       balance: state.account.balance,
       floatingPnl: metrics.floatingPnl,
@@ -2305,8 +2319,8 @@ async function placeOrder(uid, req) {
         side: req.side,
         lots,
         entry: v.entry,
-        sl: req.sl ?? null,
-        tp: req.tp ?? null,
+        sl: slR,
+        tp: tpR,
         openedAt: Date.now(),
         comment: String(req.comment || "").slice(0, 120) || null,
         swapAccrued: 0,
@@ -2337,9 +2351,9 @@ async function placeOrder(uid, req) {
       side: req.side,
       kind,
       lots,
-      price: Number(req.price),
-      sl: req.sl ?? null,
-      tp: req.tp ?? null,
+      price: priceR,
+      sl: slR,
+      tp: tpR,
       tsPct: Math.min(10, Math.max(0, Number(req.tsPct) || 0)),
       // P54 §2 — optional expiry: "Day" dies at the end of the current UTC
       // day; GTC omits it. Server-enforced at evaluation time.
@@ -2418,12 +2432,19 @@ async function modifyPosition(uid, accountId, positionId, sl, tp, tsPct) {
     const state = await txGetState(tx, uid, accountId);
     const { quotes, prices } = await quotesForState(state);
     applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    if (state.account.rules && state.account.status === "failed") {
+      throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", "Challenge failed \u2014 this account is read-only, SL/TP changes are disabled");
+    }
     const pos = state.positions.find((p) => p.id === positionId);
     if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
+    const spec = getInstrument(pos.symbol);
+    if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${pos.symbol}`);
     const quote = requireQuote(quotes, pos.symbol);
     const num2 = (x) => x == null || x === "" ? null : Number(x);
-    const slNum = sl !== void 0 ? num2(sl) : pos.sl;
-    const tpNum = tp !== void 0 ? num2(tp) : pos.tp;
+    const rawSl = sl !== void 0 ? num2(sl) : null;
+    const rawTp = tp !== void 0 ? num2(tp) : null;
+    const slNum = sl !== void 0 ? rawSl == null ? null : roundToTick(spec, rawSl) : pos.sl;
+    const tpNum = tp !== void 0 ? rawTp == null ? null : roundToTick(spec, rawTp) : pos.tp;
     const v = validatePositionModify({ pos, quote, sl: slNum, tp: tpNum });
     if (!v.ok) throw new HttpError(400, "BAD_SLTP", v.error || "Invalid SL/TP");
     const tsNum = tsPct === void 0 ? pos.tsPct ?? 0 : Number(tsPct) || 0;
@@ -2444,12 +2465,17 @@ async function modifyOrder(uid, accountId, orderId, patch) {
     if (!order) throw new HttpError(404, "NO_ORDER", "Order not found (maybe it already filled)");
     const spec = getInstrument(order.symbol);
     if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${order.symbol}`);
+    if (state.account.rules && state.account.status === "failed") {
+      throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", "Challenge failed \u2014 this account is read-only, order changes are disabled");
+    }
     const quote = requireQuote(quotes, order.symbol);
     const num2 = (x, fallback) => x == null || x === "" ? fallback : Number(x);
-    const newPrice = patch.price != null ? Number(patch.price) : order.price;
+    const newPrice = patch.price != null ? roundToTick(spec, Number(patch.price)) : order.price;
     const newLots = patch.lots != null ? Math.round(Number(patch.lots) * 100) / 100 : order.lots;
-    const newSl = num2(patch.sl, order.sl);
-    const newTp = num2(patch.tp, order.tp);
+    const rawSl = num2(patch.sl, order.sl);
+    const rawTp = num2(patch.tp, order.tp);
+    const newSl = patch.sl !== void 0 && rawSl != null ? roundToTick(spec, rawSl) : rawSl;
+    const newTp = patch.tp !== void 0 && rawTp != null ? roundToTick(spec, rawTp) : rawTp;
     if (!Number.isFinite(newLots) || newLots < MIN_LOTS || newLots > MAX_LOTS) {
       throw new HttpError(400, "BAD_LOTS", `Volume must be ${MIN_LOTS}\u2013${MAX_LOTS} lots`);
     }
