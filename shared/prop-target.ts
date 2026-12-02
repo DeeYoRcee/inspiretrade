@@ -10,10 +10,13 @@
  *     global default; sanitizeRules already clamps it 1–100).
  *   · 2-Step  — two phases. Phase 1 = the purchased target (standard: 10%).
  *     Phase 2 = HALF of phase 1 (standard: 10% → 5%), exactly the owner's
- *     rule; custom purchased targets keep the same ×0.5 relation. Phase 2
- *     eligible profit counts from the phase-2 start balance (recorded at the
- *     transition); the target AMOUNT always bases on the ORIGINAL account
- *     balance ($10,000 → phase 2 needs +$500 → target balance $10,500).
+ *     rule; custom purchased targets keep the same ×0.5 relation. The target
+ *     AMOUNT always bases on the ORIGINAL account balance ($10,000 → phase 2
+ *     needs +$500 profit) and phase-2 PROFIT counts from the phase-2 start
+ *     balance (recorded at the transition) — the balance to reach is
+ *     phaseStartBalance + targetUsd. Drawdown rules stay anchored to the
+ *     ORIGINAL starting balance — the phase transition must never weaken a
+ *     breach rule.
  *   · Instant — NO challenge target: targetInfo.hasTarget = false (UI shows
  *     "No challenge target"; the stored 100% pseudo-target is never shown).
  *   · Custom  — the exact purchased stored target, any phase logic skipped.
@@ -54,7 +57,7 @@ export interface TargetInfo {
   targetPct: number | null;
   /** originalBalance × targetPct / 100 — floored to cents */
   targetUsd: number | null;
-  /** originalBalance + targetUsd */
+  /** profitBase (original balance; phase-2 = phaseStartBalance) + targetUsd */
   targetBalance: number | null;
   /** eligible profit for the CURRENT phase (realized, phase-2 aware) */
   eligibleProfit: number;
@@ -108,18 +111,27 @@ export function targetInfoFor(acc: TargetAccount, equity?: number): TargetInfo {
 
   const is2step = acc.kind === "2step";
   const phase: PropPhase = is2step ? (acc.phase === "phase2" ? "phase2" : "phase1") : "phase1";
-  const pct = is2step && phase === "phase2" ? phase2TargetPct(stored) : stored;
-  const targetUsd = floor2(start * (pct / 100));
-  // phase-2 eligible profit counts from the phase-2 start balance
+  // P98.7 — a phase-2 account's STORED target is already the phase-2 value:
+  // the P92 transition (transitionToPhase2) writes the halved target into
+  // rules.profitTargetPct when the account enters phase 2. Halving it AGAIN
+  // here made every real phase-2 account display 2.5% while the engine
+  // enforced 5% (test 92.4 had hand-built the only state where the old code
+  // was right). The stored value is authoritative in every phase.
+  const pct = stored;
+  // P98.7 — the target AMOUNT bases on the ORIGINAL balance; the BALANCE the
+  // trader must reach = the phase profit base + that amount (phase 2 counts
+  // its profit from the phase-2 start balance)
   const phaseBase = is2step && phase === "phase2" && Number(acc.phaseStartBalance) > 0
     ? Number(acc.phaseStartBalance)
     : start;
+  const targetUsd = floor2(start * (pct / 100));
+  // phase-2 eligible profit counts from the phase-2 start balance
   const eligibleProfit = r2(eq - phaseBase);
   const progress = targetUsd > 0 ? eligibleProfit / targetUsd : 0;
 
   return {
     hasTarget: true, noTargetReason: null, phase,
-    targetPct: pct, targetUsd, targetBalance: r2(start + targetUsd),
+    targetPct: pct, targetUsd, targetBalance: r2(phaseBase + targetUsd),
     eligibleProfit, progress,
     progressClamped: Math.min(1, Math.max(0, progress)),
   };

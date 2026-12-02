@@ -8128,11 +8128,11 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const tBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
-    const target = r22(tBase * (rules.profitTargetPct / 100));
+    const profitBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
+    const target = r22(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= tBase + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - tBase) / target) : 0;
+    out.targetReached = equity >= profitBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
     out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
   }
   if (args.periodExpired && !out.hardBreach) {
@@ -8649,6 +8649,8 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     const m0 = computeMetrics(state.account.balance, state.positions, exec, prices, leverage);
     dayStart[today] = Math.round(m0.equity * 100) / 100;
   }
+  const dayKeys = Object.keys(dayStart).sort();
+  if (dayKeys.length > 8) for (const k of dayKeys.slice(0, dayKeys.length - 8)) delete dayStart[k];
   state.account.dayStart = dayStart;
   let rules = state.account.rules ?? null;
   if (rules && state.account.status !== "failed") {
@@ -8724,6 +8726,18 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
         text: `Challenge FAILED \u2014 ${state.account.failedReason || "rule breached"}`,
         uid,
         details: { aid, reason: state.account.failedReason }
+      });
+    }
+    if (ruleState.status !== prevStatus && (ruleState.status === "failed" || ruleState.status === "passed")) {
+      const failed = ruleState.status === "failed";
+      rtdb().ref(`notifications/${uid}/challenge_${ruleState.status}_${aid}`).update({
+        category: "challenge",
+        title: failed ? `Challenge failed \u2014 ${state.account.challengeName || state.account.label}` : `Challenge passed \u2014 ${state.account.challengeName || state.account.label}`,
+        body: failed ? `${state.account.failedReason || "A risk rule was breached"} \u2014 trading on this account is disabled.` : "Congratulations \u2014 the profit target was reached. The payout options are now unlocked on the Prop Firm page.",
+        url: "/prop-firm",
+        at: Date.now(),
+        readAt: null
+      }).catch(() => {
       });
     }
     if (ruleState.hardBreach) {

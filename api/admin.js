@@ -465,6 +465,23 @@ function transitionPayout(payout, to, opts) {
     accountPatch: to === "approved" ? void 0 : { payoutReservation: null }
   };
 }
+function payoutCertRecord(payout, traderName, kindLabel2, accountSizeUsd) {
+  const st = payout.status === "paid" ? "Paid" : payout.status === "approved" ? "Approved" : payout.status === "rejected" ? "Rejected" : "Pending";
+  return {
+    pid: payout.id,
+    uid: payout.uid,
+    aid: payout.aid,
+    kindLabel: kindLabel2,
+    accountSizeUsd,
+    amountUsd: payout.amountUsd,
+    currency: "USD",
+    traderName,
+    status: st,
+    createdAt: payout.createdAt,
+    paidAt: payout.paidAt ?? null,
+    reference: payout.reference ?? null
+  };
+}
 var TRANSITIONS;
 var init_prop_payout_core = __esm({
   "shared/prop-payout-core.ts"() {
@@ -1491,6 +1508,10 @@ var payouts_default = handle(async (req, res) => {
         name,
         email
       );
+    }
+    if (action === "approve") {
+      fdb.collection("payoutCertificates").doc(uid).collection("certs").doc(payoutId).set(payoutCertRecord(next, name, kindL, Number(payout.snapshot?.startingBalance) || 0)).catch(() => {
+      });
     }
   } catch {
   }

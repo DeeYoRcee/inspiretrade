@@ -15,7 +15,7 @@ import { marketHours } from "../../../shared/market-hours";
 import {
   DEFAULT_LEVERAGE, MIN_LOTS, MAX_LOTS, computeMetrics, evaluateAccount, exitPriceFor,
   positionPnlUsd, validateNewOrder, dayKey, evaluatePropRules, swapForPosition, nightsHeld,
-  validateAgainstRules, validateOrderModify, validatePositionModify, periodExpired, bumpTradeStats,
+  validateAgainstRules, validateOrderModify, validatePositionModify, periodExpired, bumpTradeStats, tradeBlockReason,
   type Quote, type PositionLike, type OrderLike, type OrderKind, type Side,
   type PropRules, type AccountStatus, type RuleEvaluation, type TradeStats,
 } from "../../../shared/trading-engine";
@@ -392,6 +392,10 @@ function applyEvaluationTx(
     const m0 = computeMetrics(state.account.balance, state.positions, exec, prices, leverage);
     dayStart[today] = Math.round(m0.equity * 100) / 100;
   }
+  // P98.7 — prune stale anchors (keep the last 8 UTC days): the map used to
+  // grow one key per day forever on long-lived accounts
+  const dayKeys = Object.keys(dayStart).sort();
+  if (dayKeys.length > 8) for (const k of dayKeys.slice(0, dayKeys.length - 8)) delete dayStart[k];
   state.account.dayStart = dayStart;
 
   // ---- prop-rule enforcement ----------------------------------------------
@@ -454,9 +458,9 @@ function applyEvaluationTx(
       openLots: state.positions.reduce((s, p) => s + p.lots, 0),
       periodExpired: periodExpired(rules, state.account.startedAt || state.account.createdAt, now),
     });
-    state.account.peakEquity = ruleState.peakEquity;
-    state.account.status = ruleState.status;
-    state.account.failedReason = ruleState.status === "failed" ? ruleState.failedReason : null;
+  state.account.peakEquity = ruleState.peakEquity;
+  state.account.status = ruleState.status;
+  state.account.failedReason = ruleState.status === "failed" ? ruleState.failedReason : null;
     // admin notifications on PASSED / FAILED transitions (fire-and-forget —
     // must never block or fail the trading transaction)
     if (ruleState.status !== prevStatus && ruleState.status === "passed") {
@@ -471,6 +475,25 @@ function applyEvaluationTx(
         text: `Challenge FAILED — ${state.account.failedReason || "rule breached"}`,
         uid, details: { aid, reason: state.account.failedReason },
       });
+    }
+    // P98.7 — notify the TRADER through the existing site-notification system
+    // (same channel the payout decisions use). Idempotent by notifId — a
+    // repeated evaluation can never duplicate the event; transition-guarded
+    // above so it fires exactly once per status change.
+    if (ruleState.status !== prevStatus && (ruleState.status === "failed" || ruleState.status === "passed")) {
+      const failed = ruleState.status === "failed";
+      rtdb().ref(`notifications/${uid}/challenge_${ruleState.status}_${aid}`).update({
+        category: "challenge",
+        title: failed
+          ? `Challenge failed — ${state.account.challengeName || state.account.label}`
+          : `Challenge passed — ${state.account.challengeName || state.account.label}`,
+        body: failed
+          ? `${state.account.failedReason || "A risk rule was breached"} — trading on this account is disabled.`
+          : "Congratulations — the profit target was reached. The payout options are now unlocked on the Prop Firm page.",
+        url: "/prop-firm",
+        at: Date.now(),
+        readAt: null,
+      }).catch(() => { /* best-effort — never block the trading transaction */ });
     }
 
     if (ruleState.hardBreach) {
@@ -585,8 +608,10 @@ async function readState(uid: string, aid: string): Promise<AccountState> {
 // ---------------------------------------------------------------------------
 
 const payoutCol = (uid: string, aid: string) => accountsCol(uid).doc(aid).collection("payouts");
-/** P93 — per-user payout certificate records (one per payout request) */
-const payoutCertCol = (uid: string) => firestore().collection("payoutCertificates").doc(uid).collection("certs");
+// P98.7 — payout certificates are no longer stored at request time; the read
+// model derives them from the payout ledger (approval issues the certificate).
+// payoutCertificates/{uid}/certs is only written by the APPROVE paths as an
+// audit mirror.
 const payoutMirror = (pid: string) => rtdb().ref(`propPayoutIndex/${pid}`);
 
 function payoutSettingsOf(s: Awaited<ReturnType<typeof getPlatformSettings>>): PayoutSettings {
@@ -636,12 +661,18 @@ export async function payoutSummaryRead(uid: string, aid: string) {
   ]);
   if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
   const acc = (accSnap.data() || {}) as Record<string, any>;
-  const [ledger, certSnap] = await Promise.all([
-    payoutLedger(uid, aid),
-    payoutCertCol(uid).where("aid", "==", aid).get().catch(() => null),
-  ]);
+  const ledger = await payoutLedger(uid, aid);
+  // P98.7 — certificates are DERIVED from the payout ledger, not stored: the
+  // owner's APPROVAL issues a certificate (approved|paid only). Requests and
+  // rejections never mint one, and legacy P93 "Pending" certificates are no
+  // longer served.
   const certificates: Record<string, PayoutCertificate> = {};
-  certSnap?.forEach((d: any) => { certificates[d.id] = d.data() as PayoutCertificate; });
+  const trader = String((acc as any).displayName || acc.challengeName || "Trader");
+  for (const p of ledger) {
+    if (p.status !== "approved" && p.status !== "paid") continue;
+    const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+    certificates[p.id] = payoutCertRecord(p, trader, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0);
+  }
   const summary = payoutSummary(acc as PayoutAccount, ledger, payoutSettingsOf(settings));
   return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
@@ -693,10 +724,9 @@ export async function payoutRequest(uid: string, aid: string, amountUsd: number 
           createdAt: Number(legacy.at) || now, updatedAt: now, paidAt: null,
           history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }],
         };
-        tx.set(payoutCol(uid, aid).doc(pid), doc); 
-        const kl = doc.kind === "instant" ? "Instant" : doc.kind === "1step" ? "1-Step" : doc.kind === "2step" ? "2-Step" : "Custom";
-        const cert: PayoutCertificate = payoutCertRecord(doc, String((acc as any).displayName || acc.challengeName || "Trader"), kl, doc.snapshot.startingBalance);
-        tx.set(payoutCertCol(uid).doc(pid), cert);
+        tx.set(payoutCol(uid, aid).doc(pid), doc);
+        // P98.7 — no certificate at request time: the certificate is issued
+        // when the owner APPROVES the payout (derived read model)
         tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
         return { ok: true, duplicate: false, payout: doc };
       }
@@ -736,10 +766,9 @@ export async function payoutRequest(uid: string, aid: string, amountUsd: number 
       createdAt: now, updatedAt: now, paidAt: null,
       history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }],
     };
-    tx.set(payoutCol(uid, aid).doc(pid), doc); 
-        const kl = doc.kind === "instant" ? "Instant" : doc.kind === "1step" ? "1-Step" : doc.kind === "2step" ? "2-Step" : "Custom";
-        const cert: PayoutCertificate = payoutCertRecord(doc, String((acc as any).displayName || acc.challengeName || "Trader"), kl, doc.snapshot.startingBalance);
-        tx.set(payoutCertCol(uid).doc(pid), cert);
+    tx.set(payoutCol(uid, aid).doc(pid), doc);
+    // P98.7 — no certificate at request time: the certificate is issued when
+    // the owner APPROVES the payout (derived read model)
     tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
     return { ok: true, duplicate: false, payout: doc };
   });
@@ -1135,15 +1164,11 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
     const leverage = state.account.leverage || DEFAULT_LEVERAGE;
     const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
 
-    // terminated challenges cannot trade
-    if (state.account.rules && state.account.status !== "active") {
-      throw new HttpError(
-        403, "ACCOUNT_NOT_ACTIVE",
-        state.account.status === "failed"
-          ? `Challenge failed: ${state.account.failedReason || "rule breached"} — trading is disabled`
-          : "Challenge passed — trading is disabled",
-      );
-    }
+    // terminated challenges cannot trade (P98.7 — the durable predicate is
+    // unit-tested; the check runs INSIDE this transaction, so a direct API
+    // request can never bypass the UI)
+    const block = tradeBlockReason(state.account.rules, state.account.status, state.account.failedReason);
+    if (block) throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", block);
     // admin freeze — challenge accounts only, DEMO accounts never freeze
     if (state.account.rules && state.account.adminSuspended) {
       throw new HttpError(403, "ACCOUNT_SUSPENDED", "Account suspended by an administrator — trading is disabled");

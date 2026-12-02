@@ -1079,11 +1079,11 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const tBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
-    const target = r23(tBase * (rules.profitTargetPct / 100));
+    const profitBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
+    const target = r23(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= tBase + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - tBase) / target) : 0;
+    out.targetReached = equity >= profitBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
     out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
   }
   if (args.periodExpired && !out.hardBreach) {
@@ -1109,6 +1109,16 @@ function periodExpired(rules, startedAt, now = Date.now()) {
   const start = Number(startedAt) || 0;
   if (!start) return false;
   return now >= start + rules.maxTradingDays * 864e5;
+}
+function tradeBlockReason(rules, status, failedReason) {
+  if (!rules) return null;
+  if (status === "failed") {
+    return `Challenge failed: ${failedReason || "rule breached"} \u2014 trading is disabled`;
+  }
+  if (status && status !== "active") {
+    return "Challenge passed \u2014 trading is disabled";
+  }
+  return null;
 }
 function bumpTradeStats(stats, pnl) {
   const s = stats && typeof stats === "object" ? { ...stats } : { totalTrades: 0, wins: 0, losses: 0 };
@@ -1432,9 +1442,9 @@ function targetInfoFor(acc, equity) {
   }
   const is2step = acc.kind === "2step";
   const phase = is2step ? acc.phase === "phase2" ? "phase2" : "phase1" : "phase1";
-  const pct = is2step && phase === "phase2" ? phase2TargetPct(stored) : stored;
-  const targetUsd = floor2(start * (pct / 100));
+  const pct = stored;
   const phaseBase = is2step && phase === "phase2" && Number(acc.phaseStartBalance) > 0 ? Number(acc.phaseStartBalance) : start;
+  const targetUsd = floor2(start * (pct / 100));
   const eligibleProfit = r2(eq - phaseBase);
   const progress = targetUsd > 0 ? eligibleProfit / targetUsd : 0;
   return {
@@ -1443,7 +1453,7 @@ function targetInfoFor(acc, equity) {
     phase,
     targetPct: pct,
     targetUsd,
-    targetBalance: r2(start + targetUsd),
+    targetBalance: r2(phaseBase + targetUsd),
     eligibleProfit,
     progress,
     progressClamped: Math.min(1, Math.max(0, progress))
@@ -1951,6 +1961,8 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     const m0 = computeMetrics(state.account.balance, state.positions, exec, prices, leverage);
     dayStart[today] = Math.round(m0.equity * 100) / 100;
   }
+  const dayKeys = Object.keys(dayStart).sort();
+  if (dayKeys.length > 8) for (const k of dayKeys.slice(0, dayKeys.length - 8)) delete dayStart[k];
   state.account.dayStart = dayStart;
   let rules = state.account.rules ?? null;
   if (rules && state.account.status !== "failed") {
@@ -2026,6 +2038,18 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
         text: `Challenge FAILED \u2014 ${state.account.failedReason || "rule breached"}`,
         uid,
         details: { aid, reason: state.account.failedReason }
+      });
+    }
+    if (ruleState.status !== prevStatus && (ruleState.status === "failed" || ruleState.status === "passed")) {
+      const failed = ruleState.status === "failed";
+      rtdb().ref(`notifications/${uid}/challenge_${ruleState.status}_${aid}`).update({
+        category: "challenge",
+        title: failed ? `Challenge failed \u2014 ${state.account.challengeName || state.account.label}` : `Challenge passed \u2014 ${state.account.challengeName || state.account.label}`,
+        body: failed ? `${state.account.failedReason || "A risk rule was breached"} \u2014 trading on this account is disabled.` : "Congratulations \u2014 the profit target was reached. The payout options are now unlocked on the Prop Firm page.",
+        url: "/prop-firm",
+        at: Date.now(),
+        readAt: null
+      }).catch(() => {
       });
     }
     if (ruleState.hardBreach) {
@@ -2121,7 +2145,6 @@ async function readState(uid, aid) {
   };
 }
 var payoutCol = (uid, aid) => accountsCol(uid).doc(aid).collection("payouts");
-var payoutCertCol = (uid) => firestore().collection("payoutCertificates").doc(uid).collection("certs");
 var payoutMirror = (pid) => rtdb().ref(`propPayoutIndex/${pid}`);
 function payoutSettingsOf(s) {
   return {
@@ -2172,14 +2195,14 @@ async function payoutSummaryRead(uid, aid) {
   ]);
   if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
   const acc = accSnap.data() || {};
-  const [ledger, certSnap] = await Promise.all([
-    payoutLedger(uid, aid),
-    payoutCertCol(uid).where("aid", "==", aid).get().catch(() => null)
-  ]);
+  const ledger = await payoutLedger(uid, aid);
   const certificates = {};
-  certSnap?.forEach((d) => {
-    certificates[d.id] = d.data();
-  });
+  const trader = String(acc.displayName || acc.challengeName || "Trader");
+  for (const p of ledger) {
+    if (p.status !== "approved" && p.status !== "paid") continue;
+    const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+    certificates[p.id] = payoutCertRecord(p, trader, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0);
+  }
   const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
   return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
@@ -2227,9 +2250,6 @@ async function payoutRequest(uid, aid, amountUsd, requestId) {
           history: [{ at: Number(legacy.at) || now, from: "pending", to: "pending", by: uid, note: "requested (legacy)" }]
         };
         tx.set(payoutCol(uid, aid).doc(pid2), doc2);
-        const kl2 = doc2.kind === "instant" ? "Instant" : doc2.kind === "1step" ? "1-Step" : doc2.kind === "2step" ? "2-Step" : "Custom";
-        const cert2 = payoutCertRecord(doc2, String(acc.displayName || acc.challengeName || "Trader"), kl2, doc2.snapshot.startingBalance);
-        tx.set(payoutCertCol(uid).doc(pid2), cert2);
         tx.update(accRef, { payoutRequest: null, payoutReservation: { pid: pid2, amountUsd: v2.amountUsd, at: now } });
         return { ok: true, duplicate: false, payout: doc2 };
       }
@@ -2272,9 +2292,6 @@ async function payoutRequest(uid, aid, amountUsd, requestId) {
       history: [{ at: now, from: "pending", to: "pending", by: uid, note: "requested" }]
     };
     tx.set(payoutCol(uid, aid).doc(pid), doc);
-    const kl = doc.kind === "instant" ? "Instant" : doc.kind === "1step" ? "1-Step" : doc.kind === "2step" ? "2-Step" : "Custom";
-    const cert = payoutCertRecord(doc, String(acc.displayName || acc.challengeName || "Trader"), kl, doc.snapshot.startingBalance);
-    tx.set(payoutCertCol(uid).doc(pid), cert);
     tx.update(accRef, { payoutRequest: null, payoutReservation: { pid, amountUsd: v.amountUsd, at: now } });
     return { ok: true, duplicate: false, payout: doc };
   });
@@ -2586,13 +2603,8 @@ async function placeOrder(uid, req) {
     }
     const leverage = state.account.leverage || DEFAULT_LEVERAGE;
     const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
-    if (state.account.rules && state.account.status !== "active") {
-      throw new HttpError(
-        403,
-        "ACCOUNT_NOT_ACTIVE",
-        state.account.status === "failed" ? `Challenge failed: ${state.account.failedReason || "rule breached"} \u2014 trading is disabled` : "Challenge passed \u2014 trading is disabled"
-      );
-    }
+    const block = tradeBlockReason(state.account.rules, state.account.status, state.account.failedReason);
+    if (block) throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", block);
     if (state.account.rules && state.account.adminSuspended) {
       throw new HttpError(403, "ACCOUNT_SUSPENDED", "Account suspended by an administrator \u2014 trading is disabled");
     }

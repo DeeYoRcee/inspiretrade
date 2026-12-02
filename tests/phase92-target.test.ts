@@ -22,9 +22,14 @@ test("92.3 · 2-Step phase 1 = 10%", () => {
   assert.equal(t.targetPct, 10); assert.equal(t.targetUsd, 1000); assert.equal(t.targetBalance, 11000);
 });
 test("92.4 · 2-Step phase 2 = 5%", () => {
-  const t = targetInfoFor(acc({ kind: "2step", phase: "phase2", phaseStartBalance: 11_000, balance: 11_000 }));
+  // P98.7 — the account shows its REAL post-transition state: transitionToPhase2
+  // already wrote the halved target (5) into rules.profitTargetPct, so the
+  // display uses the stored value as-is (the old code halved AGAIN → 2.5%)
+  const t = targetInfoFor(acc({ kind: "2step", phase: "phase2", phaseStartBalance: 11_000, balance: 11_000, rules: { ...RULES, profitTargetPct: 5 } }));
   assert.equal(t.targetPct, 5); assert.equal(t.targetUsd, 500); // amount from the ORIGINAL balance
-  assert.equal(t.targetBalance, 10_500);
+  // P98.7 — the balance to reach = the phase-2 profit base + the target
+  // amount (profit counts from the phase-2 start balance: 11,000 + 500)
+  assert.equal(t.targetBalance, 11_500);
 });
 test("92.5 · automatic phase transition", () => {
   const tr = transitionToPhase2(acc({ kind: "2step", phase: "phase1", balance: 11_000 }));
@@ -63,7 +68,9 @@ test("92.11 · client cannot manipulate (info derives from stored rules only)", 
   assert.equal(targetInfoFor({ ...a }, 999_999).targetPct, 10);
 });
 test("92.12 · phase-2 profit counts from phase-2 start", () => {
-  const t = targetInfoFor(acc({ kind: "2step", phase: "phase2", phaseStartBalance: 11_000, balance: 11_300 }));
+  // P98.7 — real post-transition state: stored target is already 5 (halved at
+  // the transition; the display must NOT halve again)
+  const t = targetInfoFor(acc({ kind: "2step", phase: "phase2", phaseStartBalance: 11_000, balance: 11_300, rules: { ...RULES, profitTargetPct: 5 } }));
   assert.equal(t.eligibleProfit, 300); assert.ok(Math.abs(t.progress - 0.6) < 1e-9);
   assert.equal(t.progressClamped, 0.6);
 });

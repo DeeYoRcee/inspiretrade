@@ -71,6 +71,19 @@ export interface PropOrderSpec {
   burnAfterPayout: boolean;
 }
 
+/** The account rules shape (structurally identical; type-only import keeps
+ *  this module client-bundle safe). */
+export type StoredRules = {
+  dailyLossLimitPct: number | null;
+  maxDrawdownPct: number | null;
+  profitTargetPct: number | null;
+  minTradingDays: number;
+  maxLotsTotal: number | null;
+  maxLotsPerOrder: number | null;
+  maxOpenPositions: number | null;
+  maxTradingDays: number | null;
+};
+
 /**
  * P79 — Custom-account rule pricing. The builder's DEFAULT rule set is the
  * "standard custom configuration" and prices exactly at the fixed USD table.
@@ -208,6 +221,40 @@ export function validatePropSpec(spec: any): { ok: true; value: PropOrderSpec } 
       challengeTypePriceUsd: pinned,
       burnAfterPayout: spec.burnAfterPayout,
     },
+  };
+}
+
+/**
+ * PHASE 98.7 — build the rules object SERVER-SIDE that gets stored on a
+ * purchased account. The four PRICED rules (max drawdown, daily drawdown,
+ * profit target, split) come from the VALIDATED purchase spec — never from
+ * the raw client `rules` payload — so a tampered order can no longer pay the
+ * standard price and store looser rules (the pre-98.7 vulnerability: the
+ * stored rules were the client's own object, clamped only to the generic
+ * 1–50% ranges). Instant accounts get the canonical unreachable pseudo-target
+ * (+100%, 365 days, 0 min days) applied SERVER-side — "no artificial
+ * challenge target" stops depending on client honesty. Non-priced
+ * constraints (min trading days, lot caps, position cap, period length) pass
+ * through from the client rules and are clamped later by sanitizeRules.
+ */
+export function storedRulesFromSpec(
+  spec: PropOrderSpec,
+  clientRules: Record<string, unknown> | null,
+): StoredRules {
+  const passthrough = clientRules && typeof clientRules === "object" ? clientRules : {};
+  const instant = spec.kind === "instant";
+  const num = (v: unknown): number | null =>
+    v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
+  const int = (v: unknown): number | null => (num(v) == null ? null : Math.floor(Number(v)));
+  return {
+    dailyLossLimitPct: spec.dailyDrawdownPct ?? null,
+    maxDrawdownPct: spec.maxDrawdownPct ?? null,
+    profitTargetPct: instant ? 100 : spec.profitTargetPct ?? null,
+    minTradingDays: instant ? 0 : Math.max(0, int(passthrough.minTradingDays) ?? 0),
+    maxLotsTotal: num(passthrough.maxLotsTotal),
+    maxLotsPerOrder: num(passthrough.maxLotsPerOrder),
+    maxOpenPositions: int(passthrough.maxOpenPositions),
+    maxTradingDays: instant ? 365 : num(passthrough.maxTradingDays),
   };
 }
 

@@ -555,15 +555,21 @@ export function evaluatePropRules(args: {
   }
 
   // profit target (needs the book flat and the minimum trading days to pass)
-  // P92 — the target bases on `targetBaseBalance` (phase-2 start) while the
-  // DRAWDOWN limits above remain anchored to the original starting balance
+  // P98.7 — the target AMOUNT always bases on the ORIGINAL starting balance
+  // ($10,000: phase 1 = $1,000, phase 2 = $500) while the PROFIT of the
+  // current phase counts from the phase base (the phase-2 start balance).
+  // The pre-98.7 engine based the phase-2 AMOUNT on the phase-2 start balance
+  // as well, so a 2-Step phase 2 demanded +$552.50 where every UI surface
+  // (prop-target.ts) promised +$500.00 — a trader could sit at the displayed
+  // target forever and never pass. Drawdown rules stay anchored to the
+  // original starting balance either way.
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const tBase = Number.isFinite(args.targetBaseBalance) && (args.targetBaseBalance as number) > 0
+    const profitBase = Number.isFinite(args.targetBaseBalance) && (args.targetBaseBalance as number) > 0
       ? (args.targetBaseBalance as number) : startingBalance;
-    const target = r2(tBase * (rules.profitTargetPct / 100));
+    const target = r2(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= tBase + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - tBase) / target) : 0;
+    out.targetReached = equity >= profitBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
     out.canPass = out.targetReached
       && tradingDays >= Math.max(0, rules.minTradingDays)
       && openPositions === 0;
@@ -606,6 +612,28 @@ export function periodExpired(rules: PropRules | null, startedAt: number, now: n
   const start = Number(startedAt) || 0;
   if (!start) return false;
   return now >= start + rules.maxTradingDays * 86_400_000;
+}
+
+/**
+ * PHASE 98.7 — the DURABLE trade-block predicate for challenge accounts.
+ * Server-authoritative: an account whose challenge is failed (breach) or
+ * passed (funded) may not open new trades — the store's order path calls
+ * this INSIDE the transaction, so a direct API request cannot bypass the UI.
+ * Accounts without rules (DEMO) are never blocked by this predicate.
+ */
+export function tradeBlockReason(
+  rules: unknown,
+  status: AccountStatus | null | undefined,
+  failedReason?: string | null,
+): string | null {
+  if (!rules) return null; // DEMO account — no challenge rules to enforce
+  if (status === "failed") {
+    return `Challenge failed: ${failedReason || "rule breached"} — trading is disabled`;
+  }
+  if (status && status !== "active") {
+    return "Challenge passed — trading is disabled";
+  }
+  return null;
 }
 
 /** Running win/loss stats kept on the account document (server-side only). */

@@ -22,7 +22,7 @@
  */
 import { handle, requireAdmin, rtdb, HttpError, logLedger, indexReadyError } from "../lib/firebase";
 import { firestore } from "../lib/firebase";
-import { transitionPayout, canTransition, type PayoutDoc, type PayoutAccount } from "../../../shared/prop-payout-core";
+import { transitionPayout, canTransition, payoutCertRecord, type PayoutDoc, type PayoutAccount } from "../../../shared/prop-payout-core";
 import { sendPayoutEmail } from "../lib/mail";
 
 const kindLabel = (k: string | null | undefined) =>
@@ -144,6 +144,14 @@ export default handle(async (req, res) => {
         },
         name, email,
       );
+    }
+    // P98.7 — the owner's APPROVAL issues the payout certificate: write the
+    // full record as an audit mirror (the trader-facing read model derives
+    // the same certificate from the payout ledger — approval-gated)
+    if (action === "approve") {
+      fdb.collection("payoutCertificates").doc(uid).collection("certs").doc(payoutId)
+        .set(payoutCertRecord(next, name, kindL, Number(payout.snapshot?.startingBalance) || 0))
+        .catch(() => {});
     }
   } catch { /* email is best-effort — never fail the decision */ }
 

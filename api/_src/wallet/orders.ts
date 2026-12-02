@@ -22,7 +22,7 @@ import { createAccount, type CreateAccountOptions } from "../trading/store";
 import { grantXpOnce } from "../lib/xp-server";
 import { propXpForSize } from "../../../shared/xp";
 import {
-  computePropPriceUsd, validatePropSpec, amountsMatchUsd,
+  computePropPriceUsd, validatePropSpec, amountsMatchUsd, storedRulesFromSpec,
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
 } from "../../../shared/wallet";
 import { createCheckout, pay402Configured, probeCardPartner, patchAcceptedRails, fetchAcceptedRails } from "./pay402";
@@ -66,12 +66,15 @@ async function resolveChallenge(body: any): Promise<ResolvedChallenge> {
     dailyDrawdownPct: body.dailyDrawdownPct ?? rules?.dailyLossLimitPct ?? null,
   });
   if (!spec.ok) throw new HttpError(400, spec.error, "Invalid challenge configuration");
+  // P98.7 — the STORED rules are derived from the validated + priced spec
+  // (never the raw client object): the priced four are server-authoritative,
+  // Instant gets its canonical unreachable pseudo-target server-side.
   const kindLabel = spec.value.kind === "instant" ? "Instant" : spec.value.kind === "1step" ? "1-Step" : "2-Step";
   return {
     label: `${kindLabel} $${spec.value.size.toLocaleString("en-US")}`,
     size: spec.value.size,
     leverage: Number(body.leverage) || null,
-    rules,
+    rules: storedRulesFromSpec(spec.value, rules),
     challengeTypeId: null,
     challengeName: null,
     priceSpec: spec.value,

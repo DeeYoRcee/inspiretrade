@@ -231,19 +231,24 @@ export default function CertificatePage() {
                 <div className="mx-auto mt-2 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
               </div>
 
-              {/* stats */}
-              <div className="mx-auto grid w-full max-w-3xl grid-cols-4 gap-3 text-center">
-                {[
-                  { label: t("certNetPnl"), value: `${stats.netPnl >= 0 ? "+" : "-"}$${Math.abs(stats.netPnl).toFixed(2)}` },
-                  { label: t("certWinRate"), value: `${stats.winRate}%` },
-                  { label: t("certTotalTrades"), value: String(stats.total) },
-                  { label: t("certBestDay"), value: stats.bestDayProfit ? `+$${stats.bestDayProfit.toFixed(0)}` : "—" },
-                ].map((item) => (
-                  <div key={item.label} className="rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-2 py-3">
-                    <p className="font-mono text-lg font-bold text-[#f5e08a] sm:text-xl">{item.value}</p>
-                    <p className="mt-0.5 text-[9px] uppercase tracking-widest text-white/50">{item.label}</p>
-                  </div>
-                ))}
+              {/* P98.7 — ONE hero figure replaces the four stat boxes (win
+                  rate / total trades / best day are no longer shown on the
+                  certificate): a big gold payout-style amount, visually the
+                  same language as the payout certificate */}
+              <div className="mx-auto w-full max-w-2xl rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-6 py-5 text-center">
+                <p className="text-[10px] uppercase tracking-[0.3em] text-white/50">{t("certNetPnl")}</p>
+                <p
+                  className="mt-1 font-mono text-4xl font-bold leading-none sm:text-5xl"
+                  style={{
+                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
+                    WebkitBackgroundClip: "text",
+                    backgroundClip: "text",
+                    color: "transparent",
+                  }}
+                >
+                  {stats.netPnl >= 0 ? "+" : "-"}${Math.abs(stats.netPnl).toFixed(2)}
+                </p>
+                <div className="mx-auto mt-3 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
               </div>
 
               {/* footer: date + signature */}
