@@ -983,12 +983,14 @@ export function PriceChart({
     }
   }, [convPrices]);
   // P54 §6 — one in-flight order action at a time: a double-click must never
-  // submit the same modification twice; released shortly after the call ends
+  // submit the same modification twice; released shortly after the call ends.
+  // P99.3 — returns whether the action RAN: a busy lock must be observable by
+  // the caller (the confirm bubble toasts instead of silently dropping).
   const tradeBusyRef = useRef(false);
-  const withTradeLock = useCallback(async (fn: () => Promise<unknown>) => {
-    if (tradeBusyRef.current) return;
+  const withTradeLock = useCallback(async (fn: () => Promise<unknown>): Promise<boolean> => {
+    if (tradeBusyRef.current) return false;
     tradeBusyRef.current = true;
-    try { await fn(); } finally { setTimeout(() => { tradeBusyRef.current = false; }, 400); }
+    try { await fn(); return true; } finally { setTimeout(() => { tradeBusyRef.current = false; }, 400); }
   }, []);
   const onModifyRef = useRef(onModifyPosition);
   onModifyRef.current = onModifyPosition;
@@ -2339,11 +2341,25 @@ export function PriceChart({
   const safeOrders = Array.isArray(orders) ? orders : [];
   // PHASE 63 §6 — selected position/pending-order (click on a line or chip)
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
-  // P99.2 — drag-to-create: the details panel's "Set SL line / Set TP line"
-  // spawns a draggable line for a position that has no level yet (the old UI
-  // only offered a tiny manual input). Release = server confirm; Esc/Cancel
-  // removes it. A rejection never leaves the phantom line behind.
-  const [pendingTradeLine, setPendingTradeLine] = useState<{ positionId: string; kind: "sl" | "tp"; price: number } | null>(null);
+  // P99.3 — the SL/TP edit lifecycle: drag → RELEASE → confirm bubble
+  // (exact price + USD estimate + Confirm/Cancel) → server commit. Nothing is
+  // sent while the user is still positioning; the preview is drawn dashed and
+  // can never be mistaken for a confirmed level. `fresh` = drag-to-create
+  // (no server level existed when armed); `prev` = the last CONFIRMED value
+  // so Cancel restores it exactly.
+  interface SltpEdit {
+    positionId: string; symbol: string;
+    kind: "sl" | "tp";
+    isOrder: boolean;
+    price: number;
+    prev: number | null;
+    fresh: boolean;
+    armed: boolean;   // armed but not yet re-dragged (show drag instructions)
+    paneY: number;    // release point in pane coordinates (−1 = unknown)
+  }
+  const [sltpEdit, setSltpEdit] = useState<SltpEdit | null>(null);
+  const sltpEditRef = useRef<SltpEdit | null>(null);
+  sltpEditRef.current = sltpEdit;
   // PHASE 63 §4/§7 — a rejected modification flashes its line red until the
   // next authoritative sync restores the real levels.
   const [tradeLineError, setTradeLineError] = useState<{ id: string; kind: string } | null>(null);
@@ -2378,16 +2394,17 @@ export function PriceChart({
         symbol: p.symbol, side: p.side, lots: p.lots, pnl: livePnlOf(p),
         selected: sel, error: err,
       });
-      // P99.2 — while a drag-to-create line is armed for this position it
-      // REPLACES the existing level's line (one draggable line, no duplicate)
-      const pend = pendingTradeLine?.positionId === p.id ? pendingTradeLine : null;
-      if (p.sl != null && pend?.kind !== "sl") out.push({ positionId: p.id, kind: "sl", price: p.sl, color: "#ef4444", label: "SL", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "sl" });
-      if (p.tp != null && pend?.kind !== "tp") out.push({ positionId: p.id, kind: "tp", price: p.tp, color: "#22c55e", label: "TP", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "tp" });
-      if (pend) {
+      // P99.3 — while an SL/TP edit is armed for this position it REPLACES
+      // the existing level's line with the PREVIEW (one draggable line, no
+      // duplicate); a fresh drag-to-create renders even without a level
+      const edit = sltpEdit && !sltpEdit.isOrder && sltpEdit.positionId === p.id ? sltpEdit : null;
+      if (p.sl != null && edit?.kind !== "sl") out.push({ positionId: p.id, kind: "sl", price: p.sl, color: "#ef4444", label: "SL", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "sl" });
+      if (p.tp != null && edit?.kind !== "tp") out.push({ positionId: p.id, kind: "tp", price: p.tp, color: "#22c55e", label: "TP", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "tp" });
+      if (edit) {
         out.push({
-          positionId: pend.positionId, kind: pend.kind, price: pend.price,
-          color: pend.kind === "sl" ? "#ef4444" : "#22c55e",
-          label: pend.kind === "sl" ? "SL" : "TP", digits,
+          positionId: edit.positionId, kind: edit.kind, price: edit.price,
+          color: edit.kind === "sl" ? "#ef4444" : "#22c55e",
+          label: edit.kind === "sl" ? "SL" : "TP", digits,
           symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry,
           pnlAt: pnlAtFor(p), selected: true, pending: true,
         });
@@ -2402,25 +2419,36 @@ export function PriceChart({
         label: `${o.kind === "limit" ? "LIMIT" : "STOP"} ${o.side.toUpperCase()} ${o.lots}`, digits,
         symbol: o.symbol, side: o.side, lots: o.lots, selected: sel, error: err,
       });
-      if (o.sl != null) out.push({ positionId: o.id, kind: "order-sl", price: o.sl, color: "#ef4444", label: "SL", digits, selected: sel, error: err && tradeLineError?.kind === "order-sl" });
-      if (o.tp != null) out.push({ positionId: o.id, kind: "order-tp", price: o.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "order-tp" });
+      // P99.3 — order SL/TP also go through the confirm bubble (isOrder edit)
+      const oedit = sltpEdit && sltpEdit.isOrder && sltpEdit.positionId === o.id ? sltpEdit : null;
+      if (o.sl != null && oedit?.kind !== "sl") out.push({ positionId: o.id, kind: "order-sl", price: o.sl, color: "#ef4444", label: "SL", digits, selected: sel, error: err && tradeLineError?.kind === "order-sl" });
+      if (o.tp != null && oedit?.kind !== "tp") out.push({ positionId: o.id, kind: "order-tp", price: o.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "order-tp" });
+      if (oedit) {
+        out.push({
+          positionId: oedit.positionId, kind: oedit.kind === "sl" ? "order-sl" : "order-tp",
+          price: oedit.price, color: oedit.kind === "sl" ? "#ef4444" : "#22c55e",
+          label: oedit.kind === "sl" ? "SL" : "TP", digits,
+          symbol: o.symbol, side: o.side, lots: o.lots, selected: true, pending: true,
+        });
+      }
     }
     return out;
-  }, [safePositions, safeOrders, digits, plTick, livePnlOf, selectedTradeId, tradeLineError, pendingTradeLine, pnlAtFor]);
+  }, [safePositions, safeOrders, digits, plTick, livePnlOf, selectedTradeId, tradeLineError, sltpEdit, pnlAtFor]);
   // PHASE 63 — open/close/cancel re-renders the candle markers immediately
   useEffect(() => { applyMarkers(); }, [safePositions, safeOrders, applyMarkers]);
 
-  // P99.2 — Esc (or the hint's Cancel) aborts a drag-to-create line; a line
-  // that was never confirmed must never be sent to the server by anything else
+  // P99.3 — Esc (or the bubble's Cancel) aborts an SL/TP edit; a preview that
+  // was never confirmed never reaches the server
   useEffect(() => {
-    if (!pendingTradeLine) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPendingTradeLine(null); };
+    if (!sltpEdit) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSltpEdit(null); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pendingTradeLine]);
-  // P99.2 — "Set SL line / Set TP line" from the details panel: spawn a
-  // draggable line at a VALID default (1% on the correct side of the CURRENT
-  // price, snapped to the instrument's precision), then the user drags freely
+  }, [sltpEdit]);
+  // P99.3 — "Set SL line / Set TP line" from the details panel: spawn a
+  // draggable PREVIEW line at a VALID default (1% on the correct side of the
+  // CURRENT price, snapped to the instrument's precision); the user drags it,
+  // releases, then confirms in the bubble
   const beginPendingTradeLine = useCallback((pos: ServerPosition, kind: "sl" | "tp") => {
     const inst = getInstrument(pos.symbol);
     const mid = barsRef.current?.at(-1)?.close ?? convPrices[pos.symbol] ?? null;
@@ -2432,15 +2460,19 @@ export function PriceChart({
     const raw = kind === "sl"
       ? (pos.side === "buy" ? mid - dist : mid + dist)
       : (pos.side === "buy" ? mid + dist : mid - dist);
-    setPendingTradeLine({ positionId: pos.id, kind, price: roundToTick(inst, raw) });
+    setSltpEdit({
+      positionId: pos.id, symbol: pos.symbol, kind,
+      isOrder: false,
+      price: roundToTick(inst, raw),
+      prev: kind === "sl" ? pos.sl ?? null : pos.tp ?? null,
+      fresh: kind === "sl" ? pos.sl == null : pos.tp == null,
+      armed: true, paneY: -1,
+    });
     setSelectedTradeId(pos.id);
   }, [convPrices, toast]);
 
   const handleTradeLineMove = useCallback((positionId: string, kind: TradeLine["kind"], price: number) => {
-    // PHASE 63 §4/§7 — the drag preview IS the proposed price; the release is
-    // the confirmation. Rejections now surface with the server's REAL reason:
-    // red flash on the line + a toast, and the next authoritative sync
-    // restores the real levels (unsaved levels are never shown as active).
+    // P63 §4/§7 — the direct-commit fallback path (order-entry price drags).
     const inst = getInstrument(String(tradeLines.find((t) => t.positionId === positionId)?.symbol ?? symbolRef.current ?? ""));
     // P99.2 — send the SAME value the preview showed: snap the drag float to
     // the instrument's tradable precision before it reaches the server
@@ -2452,8 +2484,6 @@ export function PriceChart({
         description: msg ? String(msg).slice(0, 160) : "The level was not applied — server validation failed. The line restores its real value.",
         variant: "destructive",
       });
-      // a rejected drag-to-create never leaves a phantom line behind
-      setPendingTradeLine((pl) => (pl && pl.positionId === positionId && pl.kind === kind ? null : pl));
     };
     const run = (): Promise<unknown> => {
       if (kind === "order-entry") return Promise.resolve(onModifyOrderRef.current?.(positionId, { price: snapped }));
@@ -2466,15 +2496,94 @@ export function PriceChart({
       try {
         const res = await run();
         if ((res as { ok?: boolean })?.ok === false) fail();
-        else setPendingTradeLine((pl) => (pl && pl.positionId === positionId && pl.kind === kind ? null : pl));
       } catch (e) {
         // P99.2 — modify actions rethrow with the server's real message
         fail(e instanceof Error ? e.message : String(e));
       }
     });
-    // P99.2 — pendingTradeLine participates: releasing a drag-to-create line
-    // must clear it on success/failure, not leave the phantom preview
-  }, [toast, tradeLines]);
+  }, [toast, tradeLines, withTradeLock]);
+
+  // P99.3 — drag RELEASED after real movement: SL/TP kinds arm the confirm
+  // bubble (exact price + USD + Confirm/Cancel); order-entry keeps its direct
+  // commit path (P63 semantics, out of this phase's scope)
+  const handleTradeLineDragEnd = useCallback((t: TradeLine, paneY: number) => {
+    if (t.kind === "entry") return;
+    if (t.kind === "order-entry") {
+      handleTradeLineMove(t.positionId, t.kind, t.price);
+      return;
+    }
+    const isOrder = t.kind === "order-sl" || t.kind === "order-tp";
+    const kind: "sl" | "tp" = t.kind === "sl" || t.kind === "order-sl" ? "sl" : "tp";
+    const prevPos = !isOrder ? safePositions.find((p) => p.id === t.positionId) : null;
+    const prevOrd = isOrder ? safeOrders.find((o) => o.id === t.positionId) : null;
+    const prev = isOrder
+      ? (kind === "sl" ? prevOrd?.sl ?? null : prevOrd?.tp ?? null)
+      : (kind === "sl" ? prevPos?.sl ?? null : prevPos?.tp ?? null);
+    setSltpEdit({
+      positionId: t.positionId, symbol: t.symbol ?? symbolRef.current ?? "",
+      kind, isOrder,
+      price: t.price,
+      prev,
+      fresh: prev == null,
+      armed: false,
+      paneY,
+    });
+    setSelectedTradeId(t.positionId);
+  }, [handleTradeLineMove, safePositions, safeOrders]);
+
+  // P99.3 — confirm bubble actions. The commit sends the EXACT snapped price
+  // through the same server path as every other modify; success clears the
+  // preview (the refreshed server state carries the confirmed level), failure
+  // keeps the bubble open so the user can reposition and retry.
+  const commitSltpEdit = useCallback(() => {
+    const c = sltpEditRef.current;
+    if (!c) return;
+    const inst = getInstrument(c.symbol);
+    if (!inst) { toast({ title: "Unknown instrument", variant: "destructive" }); setSltpEdit(null); return; }
+    const snapped = roundToTick(inst, c.price);
+    const run = c.isOrder
+      ? Promise.resolve(onModifyOrderRef.current?.(c.positionId, c.kind === "sl" ? { sl: snapped } : { tp: snapped }))
+      : onModifyRef.current(c.positionId, c.kind === "sl" ? { sl: snapped } : { tp: snapped });
+    void withTradeLock(() => run).then((ran) => {
+      if (ran === false) {
+        // P99.3 — the one-action-at-a-time lock must never SILENTLY drop a
+        // confirmed change (the old behavior left armed lines stuck forever)
+        toast({ title: "Still busy", description: "The previous modification is still in flight — confirm again in a moment.", variant: "destructive" });
+        return;
+      }
+      setSltpEdit((cur) => (cur && cur.positionId === c.positionId && cur.kind === c.kind ? null : cur));
+      toast({ title: `${c.kind === "sl" ? "Stop Loss" : "Take Profit"} saved`, description: `${c.symbol} @ ${snapped.toFixed(inst.digits)}` });
+    }).catch((e: any) => {
+      // P99.2 — the server's REAL reason is shown; the bubble stays open and
+      // the user can reposition the line and confirm again
+      toast({ title: `${c.kind === "sl" ? "Stop Loss" : "Take Profit"} rejected`, description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    });
+  }, [toast, withTradeLock]);
+
+  // P99.3 — Remove SL / Remove TP: two-step confirmation state (3s revert)
+  const [removeArm, setRemoveArm] = useState<string | null>(null);
+  const armRemove = useCallback((key: string) => {
+    setRemoveArm(key);
+    setTimeout(() => setRemoveArm((k) => (k === key ? null : k)), 3000);
+  }, []);
+  // removal = explicit null for ONE level only; the sibling level is never
+  // sent (the server leaves it untouched when absent from the patch)
+  const removeSltpLevel = useCallback((id: string, kind: "sl" | "tp", isOrder: boolean) => {
+    const run = isOrder
+      ? Promise.resolve(onModifyOrderRef.current?.(id, kind === "sl" ? { sl: null } : { tp: null }))
+      : onModifyRef.current(id, kind === "sl" ? { sl: null } : { tp: null });
+    void withTradeLock(() => run).then((ran) => {
+      if (ran === false) {
+        toast({ title: "Still busy", description: "The previous modification is still in flight — try again in a moment.", variant: "destructive" });
+        return;
+      }
+      // clear an open preview of the SAME line so no ghost stays armed
+      setSltpEdit((cur) => (cur && cur.positionId === id && cur.kind === kind ? null : cur));
+      toast({ title: `${kind === "sl" ? "Stop Loss" : "Take Profit"} removed`, description: "The chart line disappears after the server sync." });
+    }).catch((e: any) => {
+      toast({ title: `${kind === "sl" ? "Stop Loss" : "Take Profit"} removal rejected`, description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    });
+  }, [toast, withTradeLock]);
 
   // ---- P54 §3 — order/position details panel (click on a trade line) -------
   const [tradeDetails, setTradeDetails] = useState<{ kind: "position" | "order"; id: string } | null>(null);
@@ -3327,6 +3436,7 @@ export function PriceChart({
           }}
           tradeLines={tradeLines}
           onTradeLineMove={handleTradeLineMove}
+          onTradeLineDragEnd={handleTradeLineDragEnd}
           onTradeLineClick={handleTradeLineClick}
           tfSeconds={TF_SECONDS[timeframe] ?? 0}
           digits={digits}
@@ -3345,19 +3455,53 @@ export function PriceChart({
           onToggleFav={toggleFavTool}
           onReorder={reorderFavTools}
         />
-        {/* P99.2 — while a drag-to-create SL/TP line is armed, a clear cancel
-            affordance floats above the chart (Esc works too) */}
-        {pendingTradeLine && (
-          <div data-chart-ui className="absolute left-1/2 top-9 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700 bg-[#0d1526]/95 px-3 py-1.5 text-[11px] text-slate-300 shadow-2xl backdrop-blur">
-            <span>
-              Drag the <b className={pendingTradeLine.kind === "sl" ? "text-red-400" : "text-emerald-400"}>{pendingTradeLine.kind === "sl" ? "red SL" : "green TP"}</b> line, release to confirm — USD result updates live
-            </span>
-            <button
-              onClick={() => setPendingTradeLine(null)}
-              className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
-            >Cancel (Esc)</button>
-          </div>
-        )}
+        {/* P99.3 — SL/TP edit bubble: while ARMED it shows drag instructions;
+            after a drag RELEASE it shows the exact price + USD result with
+            Confirm/Cancel. The preview line is dashed until confirmed. */}
+        {sltpEdit && (() => {
+          const inst = getInstrument(sltpEdit.symbol);
+          const dg = inst?.digits ?? digits;
+          const pos = !sltpEdit.isOrder ? safePositions.find((p) => p.id === sltpEdit.positionId) : null;
+          const est = pos ? pnlAtFor(pos)(sltpEdit.price) : null;
+          const isSl = sltpEdit.kind === "sl";
+          const top = sltpEdit.paneY >= 0
+            ? Math.max(40, Math.min(sltpEdit.paneY - 16, Math.max(40, (typeof window !== "undefined" ? window.innerHeight : 900) - 170)))
+            : 40;
+          return (
+            <div data-chart-ui className="absolute left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-slate-700 bg-[#0d1526]/95 px-3 py-2 text-[11px] text-slate-300 shadow-2xl backdrop-blur" style={{ top }}>
+              {sltpEdit.armed ? (
+                <>
+                  <span>
+                    Drag the <b className={isSl ? "text-red-400" : "text-emerald-400"}>{isSl ? "red SL" : "green TP"}</b> line to the level, then release to confirm — Esc cancels
+                  </span>
+                  <button
+                    onClick={() => setSltpEdit(null)}
+                    className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
+                  >Cancel</button>
+                </>
+              ) : (
+                <>
+                  <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold text-white", isSl ? "bg-red-600" : "bg-emerald-600")}>{isSl ? "SL" : "TP"}</span>
+                  <span className="font-number text-slate-100">{sltpEdit.price.toFixed(dg)}</span>
+                  {est != null && Number.isFinite(est) && (
+                    <span className={cn("font-number font-semibold", est >= 0 ? "text-emerald-400" : "text-red-400")}>
+                      {est >= 0 ? "+$" : "−$"}{Math.abs(est).toFixed(2)}
+                    </span>
+                  )}
+                  <span className="text-slate-500">{sltpEdit.fresh ? "new level" : "was " + (sltpEdit.prev != null ? sltpEdit.prev.toFixed(dg) : "—")}</span>
+                  <button
+                    onClick={commitSltpEdit}
+                    className={cn("rounded-lg px-2.5 py-1 text-[11px] font-bold text-black", isSl ? "bg-red-500 hover:bg-red-400" : "bg-emerald-500 hover:bg-emerald-400")}
+                  >Confirm</button>
+                  <button
+                    onClick={() => setSltpEdit(null)}
+                    className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
+                  >Cancel (Esc)</button>
+                </>
+              )}
+            </div>
+          );
+        })()}
         {/* P54 §3 — order/position details panel (opened by clicking a trade
             line on the chart; a drag still modifies through the backend) */}
         {tradeDetails && (() => {
@@ -3451,17 +3595,50 @@ export function PriceChart({
                       disabled={busyTrade}
                       onClick={() => beginPendingTradeLine(pos!, "sl")}
                       className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
-                        pendingTradeLine?.positionId === pos!.id && pendingTradeLine.kind === "sl" ? "border-red-500/60 text-red-400" : "border-border/60 text-slate-300")}
-                      title="Arm a draggable Stop Loss line on the chart — drag it, release to confirm"
+                        sltpEdit?.positionId === pos!.id && sltpEdit.kind === "sl" && !sltpEdit.isOrder ? "border-red-500/60 text-red-400" : "border-border/60 text-slate-300")}
+                      title="Arm a draggable Stop Loss line on the chart — drag it, release, then confirm"
                     >Set SL line</button>
                     <button
                       disabled={busyTrade}
                       onClick={() => beginPendingTradeLine(pos!, "tp")}
                       className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
-                        pendingTradeLine?.positionId === pos!.id && pendingTradeLine.kind === "tp" ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
-                      title="Arm a draggable Take Profit line on the chart — drag it, release to confirm"
+                        sltpEdit?.positionId === pos!.id && sltpEdit.kind === "tp" && !sltpEdit.isOrder ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
+                      title="Arm a draggable Take Profit line on the chart — drag it, release, then confirm"
                     >Set TP line</button>
                   </div>
+                  {/* P99.3 — explicit Remove SL / Remove TP: only that ONE
+                      level is cleared (never its sibling), two-step confirm,
+                      server null = removal (0 is never valid) */}
+                  {(pos!.sl != null || pos!.tp != null) && (
+                    <div className="mt-1 grid grid-cols-2 gap-1">
+                      {pos!.sl != null && (() => {
+                        const key = `${pos!.id}:sl`;
+                        const armed = removeArm === key;
+                        return (
+                          <button
+                            disabled={busyTrade}
+                            onClick={() => { if (!armed) armRemove(key); else { setRemoveArm(null); removeSltpLevel(pos!.id, "sl", false); } }}
+                            className={cn("rounded border py-1 font-semibold disabled:opacity-40",
+                              armed ? "border-red-500 bg-red-500/20 text-red-300" : "border-border/60 text-slate-400 hover:bg-slate-800")}
+                            title="Remove ONLY this position's Stop Loss (Take Profit is untouched)"
+                          >{armed ? "Confirm remove SL" : "Remove SL"}</button>
+                        );
+                      })()}
+                      {pos!.tp != null && (() => {
+                        const key = `${pos!.id}:tp`;
+                        const armed = removeArm === key;
+                        return (
+                          <button
+                            disabled={busyTrade}
+                            onClick={() => { if (!armed) armRemove(key); else { setRemoveArm(null); removeSltpLevel(pos!.id, "tp", false); } }}
+                            className={cn("rounded border py-1 font-semibold disabled:opacity-40",
+                              armed ? "border-red-500 bg-red-500/20 text-red-300" : "border-border/60 text-slate-400 hover:bg-slate-800")}
+                            title="Remove ONLY this position's Take Profit (Stop Loss is untouched)"
+                          >{armed ? "Confirm remove TP" : "Remove TP"}</button>
+                        );
+                      })()}
+                    </div>
+                  )}
                   <div className="mt-2 grid grid-cols-3 gap-1">
                     <button
                       disabled={busyTrade || (pos!.side === "buy" ? pos!.sl != null && pos!.sl >= pos!.entry : pos!.sl != null && pos!.sl <= pos!.entry)}

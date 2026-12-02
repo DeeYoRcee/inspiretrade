@@ -87,6 +87,8 @@ interface DragState {
   trade?: TradeLine;
   /** PHASE 63: pointerdown landed on the label chip — click-only, never drags */
   tradeClickOnly?: boolean;
+  /** P99.3 — pane-local Y of the release point (anchors the confirm bubble) */
+  endY?: number;
   /** move/handle baseline */
   original?: Drawing;
   startX?: number;
@@ -120,6 +122,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   /** P54 §3 — click (press+release without dragging) on a trade line opens
    *  the order/position details panel */
   onTradeLineClick?: (t: TradeLine) => void;
+  /** P99.3 — a trade-line drag RELEASED after real movement. SL/TP kinds arm
+   *  the chart's confirm bubble (price + USD + Confirm/Cancel); order-entry
+   *  keeps its direct-commit path. paneY anchors the bubble. */
+  onTradeLineDragEnd?: (t: TradeLine, paneY: number) => void;
   toolDefaults?: Partial<Drawing["style"]>;
   /** timeframe seconds — measure tool computes the bar count label */
   tfSeconds?: number;
@@ -147,7 +153,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   onTwoFingerGesture?: (g: TwoFingerGesture) => void;
 }>(({
   converterRef, attachRef, drawings, onChange, activeTool, onToolCommitted, selectedId,
-  onSelect, onDelete, onDeleteMany, onEdit, onContextMenu, tradeLines, onTradeLineMove, onTradeLineClick,
+  onSelect, onDelete, onDeleteMany, onEdit, onContextMenu, tradeLines, onTradeLineMove, onTradeLineClick, onTradeLineDragEnd,
   tfSeconds = 0, digits = 2, locked = false, hiddenAll = false, getBars, cursorFallback = "default",
   selectedIds, onSelectIds, toolDefaults, magnet = false, magnetMode, renderEnv, onTwoFingerGesture,
 }, ref) => {
@@ -220,8 +226,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   // ONCE at mount and would otherwise freeze the FIRST render's closures —
   // the classic stale-callback bug (a uid resolving after mount kept every
   // pointer-driven commit uid-less, silently skipping persistence).
-  const cbRef = useRef({ onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick, onTwoFingerGesture });
-  cbRef.current = { onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick, onTwoFingerGesture };
+  const cbRef = useRef({ onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick, onTradeLineDragEnd, onTwoFingerGesture });
+  cbRef.current = { onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick, onTradeLineDragEnd, onTwoFingerGesture };
   const multiIdsRef = useRef<string[]>(selectedIds ?? []);
   multiIdsRef.current = selectedIds?.length ? selectedIds : (selectedId ? [selectedId] : []);
   /** group-move snapshots (id → original points) captured at drag start */
@@ -713,9 +719,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     // 1a) PHASE 63 — label chip hit: opening the panel must work even when
     //     the chip is stacked away from its line or the line is the fixed
     //     entry of a filled position.
+    //     P99.3 — an SL/TP chip no longer STEALS the drag: the chip sits on
+    //     the line (a ~200px × 20px block over its right end), so grabbing
+    //     near the label started a click-only gesture and the line could
+    //     never be moved from its most natural grab point. SL/TP chips now
+    //     start a REAL drag — release without movement still opens the panel.
     for (const r of chipRectsRef.current) {
       if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y - 2 && p.y <= r.y + r.h + 2) {
-        dragRef.current = { mode: "trade", trade: { ...r.t }, tradeClickOnly: true };
+        const draggableKind = r.t.kind !== "entry" && r.t.kind !== "order-entry";
+        dragRef.current = { mode: "trade", trade: { ...r.t }, tradeClickOnly: !draggableKind };
         e.stopPropagation();
         e.preventDefault();
         captureSafe(target, e.pointerId);
@@ -723,11 +735,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
         return;
       }
     }
-    // 1b) trade-line drag (SL/TP + pending-order entry) — wins over drawings
+    // 1b) trade-line drag (SL/TP + pending-order entry) — wins over drawings.
+    //     P99.3 — grab tolerance was 6px: fine for a mouse, hopeless for a
+    //     finger (±20px touch radius). Line-level hits now take the whole
+    //     gesture, with a wider band on touch pointers.
+    const grabPx = e.pointerType === "touch" ? 16 : 9;
     for (const t of tradeRef.current) {
       if (t.kind === "entry") continue; // a filled position's entry is fixed
       const y = conv.y(t.price);
-      if (y != null && Math.abs(p.y - y) <= 6) {
+      if (y != null && Math.abs(p.y - y) <= grabPx) {
         dragRef.current = { mode: "trade", trade: { ...t } };
         e.stopPropagation();
         e.preventDefault();
@@ -1077,11 +1093,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     }
   };
 
-  const finishDrag = () => {
+  const finishDrag = (endY?: number) => {
     const drag = dragRef.current;
     const conv = converterRef.current;
     snapFlashRef.current = null;
     if (!drag || !conv) return;
+    if (endY != null) drag.endY = endY;
     if (drag.mode === "draw") return; // multi-point tool in progress — the NEXT click commits it
     if (drag.mode === "move" || drag.mode === "handle") {
       if (drag.drawing && drag.moved) {
@@ -1113,7 +1130,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       }
       groupOrigRef.current = null;
     } else if (drag.mode === "trade" && drag.trade) {
-      if (drag.moved) cbRef.current.onTradeLineMove(drag.trade.positionId, drag.trade.kind, drag.trade.price);
+      if (drag.moved) {
+        // P99.3 — SL/TP drags end in an explicit confirm step; the chart
+        // decides (per kind) whether to commit directly or arm the bubble.
+        // paneY anchors the bubble at the release point.
+        if (cbRef.current.onTradeLineDragEnd) cbRef.current.onTradeLineDragEnd({ ...drag.trade }, drag.endY ?? -1);
+        else cbRef.current.onTradeLineMove(drag.trade.positionId, drag.trade.kind, drag.trade.price);
+      }
       else cbRef.current.onTradeLineClick?.({ ...drag.trade });
     }
     dragRef.current = null;
@@ -1210,7 +1233,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       // one point per CLICK and commit when the tool's point count is reached
       // (the old code nulled the in-progress drawing here — multi-point tools
       // could never finish)
-      if (dragRef.current && dragRef.current.mode !== "draw") finishDrag();
+      if (dragRef.current && dragRef.current.mode !== "draw") {
+        const convUp = converterRef.current;
+        finishDrag(convUp ? localXY(e).y : undefined);
+      }
     }
   };
 
@@ -1231,7 +1257,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       }
       cbRef.current.onToolCommitted();
     } else if (drag.mode !== "draw") {
-      finishDrag(); // move/handle/trade keep their committed result
+      // P99.3 — a browser-cancelled gesture (palm rejection, scroll steal)
+      // must never COMMIT a trade-line drag: discard the preview instead.
+      // The armed confirm flow stays available for a clean re-drag.
+      if (drag.mode === "trade") {
+        dragRef.current = null;
+        redraw();
+        return;
+      }
+      finishDrag();
     }
     // multi-point strokes in progress are discarded on cancel
     dragRef.current = null;

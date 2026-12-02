@@ -121,7 +121,7 @@ test("P99.2 structural: the client sends the parsed/rounded value it previews", 
   const chart = readFileSync(new URL("../client/src/components/terminal/PriceChart.tsx", import.meta.url), "utf8");
   assert.ok(chart.includes("const snapped = inst ? roundToTick(inst, price) : price;"), "drag release snaps before the request");
   assert.ok(chart.includes("beginPendingTradeLine"), "drag-to-create exists");
-  assert.ok(chart.includes('pendingTradeLine.kind === "sl" ? "red SL" : "green TP"'), "cancel affordance names the armed line");
+  assert.ok(chart.includes('isSl ? "red SL" : "green TP"'), "cancel affordance names the armed line");
   const blotter = readFileSync(new URL("../client/src/components/terminal/TradingBlotter.tsx", import.meta.url), "utf8");
   assert.ok(blotter.includes("parsePriceDraft"), "blotter inputs share the honest parser");
   const hook = readFileSync(new URL("../client/src/hooks/use-trading.ts", import.meta.url), "utf8");

@@ -192,8 +192,11 @@ export function TradingPanel({
       sl: slPx, tp: tpPx,
     });
     if (res) {
-      if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${symbol} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""})` });
-      else if (res.order) toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${symbol} trigger ${res.order.price}` });
+      // P99.3 — the server's own stage timing is surfaced (totalMs = checks +
+      // quotes + transaction) so execution speed is observable, not guessed
+      const t = (res as { timing?: { totalMs?: number } })?.timing?.totalMs;
+      if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${symbol} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""}${t != null ? ` · ${t}ms` : ""})` });
+      else if (res.order) toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${symbol} trigger ${res.order.price}${t != null ? ` · server ${t}ms` : ""}` });
     }
   };
 

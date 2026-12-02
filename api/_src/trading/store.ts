@@ -1109,12 +1109,22 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
   const accRef = accountsCol(uid).doc(req.accountId);
 
   // platform-level guards (Phase 7): maintenance mode, user restriction,
-  // instrument whitelist and the global lot cap — all server-side
-  const settings = await getPlatformSettings();
+  // instrument whitelist and the global lot cap — all server-side.
+  // P99.3 — the two independent roundtrips used to run SERIALLY on the order
+  // critical path; they now run in parallel, and the traded symbol's quotes
+  // prefetch CONCURRENTLY so the execution price is already in the module
+  // cache when the transaction reads it (freshness unchanged — the tx still
+  // re-prices on retries and filterExecutableQuotes still gates on time).
+  const t0 = Date.now();
+  const [settings, restrictedSnap] = await Promise.all([
+    getPlatformSettings(),
+    rtdb().ref(`restricted/${uid}`).once("value"),
+  ]);
+  const checksMs = Date.now() - t0;
   if (settings.maintenanceMode) {
     throw new HttpError(503, "MAINTENANCE", "Trading is temporarily disabled for platform maintenance");
   }
-  if ((await rtdb().ref(`restricted/${uid}`).once("value")).val()) {
+  if (restrictedSnap.val()) {
     throw new HttpError(403, "ACCOUNT_RESTRICTED", "Trading is restricted for this account by an administrator");
   }
   if (settings.symbolsMode === "custom" && !settings.customSymbols.includes(spec.symbol)) {
@@ -1123,12 +1133,24 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
   if (settings.maxLotPerOrder != null && Number(req.lots) > settings.maxLotPerOrder) {
     throw new HttpError(403, "LOT_LIMIT", `Max lot per order is ${settings.maxLotPerOrder}`);
   }
+  // P99.3 — warm the quote cache while the transaction's Firestore reads run;
+  // a cold upstream fetch (gold-api/Binance/Yahoo) no longer sits INSIDE the
+  // transaction window. Failure is non-fatal: quotesForState below fetches
+  // normally if the prefetch could not complete.
+  const quoteT0 = Date.now();
+  const quotePrefetch = getQuotes(withConversionSymbols([spec.symbol])).catch(() => null);
 
   return dbRef.runTransaction(async (tx: any) => {
+    const txT0 = Date.now();
     const state = await txGetState(tx, uid, req.accountId);
+    // P99.3 — drain the prefetch that started before the transaction; by now
+    // it has usually landed, so quotesForState below is a cache-hit
+    await quotePrefetch;
+    const quotesT0 = Date.now();
     // PHASE 64 §10 — quotes re-price on every SDK retry (fetched inside the
     // transaction callback, after the reads, before the first write)
     const { quotes, prices } = await quotesForState(state, [spec.symbol]);
+    const quotesMs = Date.now() - quotesT0;
     if (!quotes[spec.symbol]) {
       void writeAdminAlert({
         type: "engine_error", severity: "warning",
@@ -1231,7 +1253,7 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
         positionId: posRef.id, symbol: spec.symbol, side: req.side, lots,
         entry: v.entry, sl: pos.sl, tp: pos.tp, requestId: req.requestId ?? null,
       });
-      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut };
+      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
     }
 
     if (state.orders.length >= MAX_PENDING_ORDERS) {
@@ -1259,7 +1281,7 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
       price: order.price, sl: order.sl, tp: order.tp, expiryAt: order.expiryAt,
       requestId: req.requestId ?? null,
     });
-    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut };
+    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
   });
 }
 

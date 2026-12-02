@@ -2573,11 +2573,16 @@ async function placeOrder(uid, req) {
   const kind = req.kind === "limit" || req.kind === "stop" ? req.kind : "market";
   const dbRef = db();
   const accRef = accountsCol(uid).doc(req.accountId);
-  const settings = await getPlatformSettings();
+  const t0 = Date.now();
+  const [settings, restrictedSnap] = await Promise.all([
+    getPlatformSettings(),
+    rtdb().ref(`restricted/${uid}`).once("value")
+  ]);
+  const checksMs = Date.now() - t0;
   if (settings.maintenanceMode) {
     throw new HttpError(503, "MAINTENANCE", "Trading is temporarily disabled for platform maintenance");
   }
-  if ((await rtdb().ref(`restricted/${uid}`).once("value")).val()) {
+  if (restrictedSnap.val()) {
     throw new HttpError(403, "ACCOUNT_RESTRICTED", "Trading is restricted for this account by an administrator");
   }
   if (settings.symbolsMode === "custom" && !settings.customSymbols.includes(spec.symbol)) {
@@ -2586,9 +2591,15 @@ async function placeOrder(uid, req) {
   if (settings.maxLotPerOrder != null && Number(req.lots) > settings.maxLotPerOrder) {
     throw new HttpError(403, "LOT_LIMIT", `Max lot per order is ${settings.maxLotPerOrder}`);
   }
+  const quoteT0 = Date.now();
+  const quotePrefetch = getQuotes(withConversionSymbols([spec.symbol])).catch(() => null);
   return dbRef.runTransaction(async (tx) => {
+    const txT0 = Date.now();
     const state = await txGetState(tx, uid, req.accountId);
+    await quotePrefetch;
+    const quotesT0 = Date.now();
     const { quotes, prices } = await quotesForState(state, [spec.symbol]);
+    const quotesMs = Date.now() - quotesT0;
     if (!quotes[spec.symbol]) {
       void writeAdminAlert({
         type: "engine_error",
@@ -2689,7 +2700,7 @@ async function placeOrder(uid, req) {
         tp: pos.tp,
         requestId: req.requestId ?? null
       });
-      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [], metrics: metricsOut2 };
+      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [], metrics: metricsOut2, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
     }
     if (state.orders.length >= MAX_PENDING_ORDERS) {
       throw new HttpError(409, "TOO_MANY_ORDERS", `Maximum ${MAX_PENDING_ORDERS} pending orders`);
@@ -2724,7 +2735,7 @@ async function placeOrder(uid, req) {
       expiryAt: order.expiryAt,
       requestId: req.requestId ?? null
     });
-    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [], metrics: metricsOut };
+    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [], metrics: metricsOut, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
   });
 }
 async function closePosition(uid, accountId, positionId, lots) {
