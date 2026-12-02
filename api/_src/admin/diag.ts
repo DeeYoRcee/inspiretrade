@@ -20,6 +20,7 @@
  *   ledgerTypes — type histogram of the last 200 ledger rows
  */
 import { handle, requireUser, rtdb } from "../lib/firebase";
+import { resolveRoleFrom } from "../../../shared/owner.ts";
 
 export default handle(async (req, res) => {
   const user = await requireUser(req);
@@ -48,6 +49,9 @@ export default handle(async (req, res) => {
   const adminEmailsConfigured = envList.length > 0;
   const emailListedInEnv = !!email && envList.includes(email);
   const isFirstEnvEmail = emailListedInEnv && envList[0] === email;
+  // P98.6 — the role the ACTUAL gate resolves for this caller (unified
+  // precedence: adminRoles → owner bootstrap → admins flag → ADMIN_EMAILS)
+  const resolvedRole = resolveRoleFrom(user.uid, email, { rtdbRole: role, adminsFlag, adminEmails: process.env.ADMIN_EMAILS || "" });
 
   // --- bounded ledger read (P82 unexpected-error log + type histogram) ---
   const unexpected: Array<{ path: string | null; message: string | null; stack: string | null; at: number | null }> = [];
@@ -78,6 +82,7 @@ export default handle(async (req, res) => {
       uid: user.uid,
       email: user.email || null,
       role: typeof role === "string" ? role : null,
+      resolvedRole,
       adminsFlag,
       adminEmailsConfigured,
       emailListedInEnv,

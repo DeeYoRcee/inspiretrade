@@ -6,7 +6,7 @@
  * trading/index.ts routes); clients have zero direct Firestore access and
  * every admin mutation is recorded in the immutable `propAudit` collection.
  */
-import { HttpError, firestore, rtdb } from "../lib/firebase";
+import { HttpError, firestore, rtdb, indexReadyError } from "../lib/firebase";
 import { computeMetrics, type PropRules, type AccountStatus } from "../../../shared/trading-engine";
 import { transitionPayout, PROP_PAYOUT_STATES, type PayoutDoc, type PayoutState } from "../../../shared/prop-payout-core";
 import { payoutCertRecord } from "../../../shared/prop-payout-core";
@@ -219,7 +219,15 @@ async function traderNames(): Promise<Record<string, string>> {
 }
 
 export async function listAllChallengeAccounts(status?: string): Promise<AdminAccountRow[]> {
-  const snap = await firestore().collectionGroup("accounts").where("type", "==", "CHALLENGE").limit(300).get();
+  // P98.6: a missing/building COLLECTION_GROUP index is a clean 503, not a ledgered 500
+  const snap = await firestore()
+    .collectionGroup("accounts")
+    .where("type", "==", "CHALLENGE")
+    .limit(300)
+    .get()
+    .catch((e: any) => {
+      throw indexReadyError(e);
+    });
   const names = await traderNames();
   const rows: AdminAccountRow[] = [];
   for (const doc of snap.docs) {

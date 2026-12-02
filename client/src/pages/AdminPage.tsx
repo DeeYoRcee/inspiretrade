@@ -1269,7 +1269,7 @@ function ServerDiagCard() {
   const [rows, setRows] = useState<Array<{ path: string | null; message: string | null; stack: string | null; at: number | null }>>([]);
   const [types, setTypes] = useState<Record<string, number>>({});
   const [you, setYou] = useState<{
-    uid: string; email: string | null; role: string | null; adminsFlag: boolean;
+    uid: string; email: string | null; role: string | null; resolvedRole?: string | null; adminsFlag: boolean;
     adminEmailsConfigured: boolean; emailListedInEnv: boolean; isFirstEnvEmail: boolean; rtdbOk: boolean;
   } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -1286,7 +1286,10 @@ function ServerDiagCard() {
     },
   });
 
-  const gateOk = !!you && (you.role === "super_admin" || you.adminsFlag || (you.adminEmailsConfigured && you.isFirstEnvEmail));
+  // P98.6 — resolvedRole is the UNIFIED gate's answer (adminRoles → owner
+  // bootstrap → admins flag → ADMIN_EMAILS); every admin surface now uses it.
+  // Older diag payloads lack the field → fall back to the legacy heuristics.
+  const gateOk = !!you && (you.resolvedRole ? true : (you.role === "super_admin" || you.adminsFlag || (you.adminEmailsConfigured && you.isFirstEnvEmail)));
 
   // P98.5 — live 402pay probe: GET /settings/checkout + a fresh card-checkout
   // redirect trace (probe payment canceled, never charged) + guard state.
@@ -1365,6 +1368,11 @@ function ServerDiagCard() {
               <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.role ? "text-emerald-400" : "text-red-400")}>
                 adminRoles: {you.role || "MISSING"}
               </Badge>
+              {you.resolvedRole !== undefined && (
+                <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.resolvedRole ? "text-emerald-400" : "text-red-400")}>
+                  resolved (gate): {you.resolvedRole || "NONE"}
+                </Badge>
+              )}
               <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.adminsFlag ? "text-emerald-400" : "text-muted-foreground")}>
                 admins flag: {you.adminsFlag ? "yes" : "no"}
               </Badge>
@@ -1397,6 +1405,8 @@ function ServerDiagCard() {
                   <p className="mt-1">
                     <span className="font-bold">Fix:</span> ADMIN_EMAILS exists but does not contain <span className="font-mono">{you.email}</span> — add it
                     (first position = super_admin) in Vercel Production and Redeploy, or set <span className="font-mono">adminRoles/{you.uid}</span> = &quot;super_admin&quot; once.
+                    <span className="font-bold"> P98.6:</span> the version-controlled owner bootstrap resolves this account as super_admin regardless of that env
+                    variable — after this deploy, Run diagnostics again and check &quot;resolved (gate)&quot;: it should show <span className="font-mono">super_admin</span>.
                   </p>
                 )}
                 {you.emailListedInEnv && !you.isFirstEnvEmail && !you.adminsFlag && (

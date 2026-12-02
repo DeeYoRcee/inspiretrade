@@ -10,6 +10,43 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// shared/roles.ts
+var ADMIN_ROLES;
+var init_roles = __esm({
+  "shared/roles.ts"() {
+    "use strict";
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
+  }
+});
+
+// shared/owner.ts
+function resolveRoleFrom(uid, email, inputs) {
+  const em = String(email || "").trim().toLowerCase();
+  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
+    return inputs.rtdbRole;
+  }
+  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
+  if (inputs.adminsFlag === true) return "admin";
+  const listed = parseAdminEmails(inputs.adminEmails);
+  if (em) {
+    const at = listed.indexOf(em);
+    if (at >= 0) return at === 0 ? "super_admin" : "admin";
+  }
+  return null;
+}
+function parseAdminEmails(raw) {
+  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+var OWNER_UID, OWNER_EMAIL;
+var init_owner = __esm({
+  "shared/owner.ts"() {
+    "use strict";
+    init_roles();
+    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
+    OWNER_EMAIL = "inspireisback7@gmail.com";
+  }
+});
+
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
 function getServiceAccount() {
@@ -74,21 +111,33 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
-async function requireAdmin(req) {
-  const user = await requireUser(req);
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  let flagged = false;
+async function resolveAdminRole(user) {
+  let rtdbRole = null;
+  let adminsFlag = null;
   try {
-    flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
   } catch {
   }
-  if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+  try {
+    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  return resolveRoleFrom(user.uid, String(user.email || ""), {
+    rtdbRole,
+    adminsFlag,
+    adminEmails: process.env.ADMIN_EMAILS || ""
+  });
+}
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const role = await resolveAdminRole(user);
+  if (!role) {
     try {
       await logLedger({
         type: "admin_forbidden",
         target: user.uid,
         email: String(user.email || "").slice(0, 120),
-        adminEmailsConfigured: emails.length > 0,
+        adminEmailsConfigured: parseAdminEmails(process.env.ADMIN_EMAILS).length > 0,
         adminsFlag: false
       });
     } catch {
@@ -136,6 +185,7 @@ var admin, HttpError, app;
 var init_firebase = __esm({
   "api/_src/lib/firebase.ts"() {
     "use strict";
+    init_owner();
     admin = adminNamespace.default ?? adminNamespace;
     HttpError = class extends Error {
       constructor(status, code, message) {

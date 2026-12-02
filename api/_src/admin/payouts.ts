@@ -20,7 +20,7 @@
  * concurrent approvals can never double-credit the balance (the loser gets
  * 409 ALREADY_PROCESSED, the same race pattern as admin deposits).
  */
-import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { handle, requireAdmin, rtdb, HttpError, logLedger, indexReadyError } from "../lib/firebase";
 import { firestore } from "../lib/firebase";
 import { transitionPayout, canTransition, type PayoutDoc, type PayoutAccount } from "../../../shared/prop-payout-core";
 import { sendPayoutEmail } from "../lib/mail";
@@ -35,10 +35,13 @@ export default handle(async (req, res) => {
 
   if (req.method === "GET") {
     // two automatic single-field indexes — no composite index needed
+    // (P98.6: a missing/building COLLECTION_GROUP index is a clean 503, not a ledgered 500)
     const [pend, appr] = await Promise.all([
       fdb.collectionGroup("payouts").where("status", "==", "pending").limit(100).get(),
       fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get(),
-    ]);
+    ]).catch((e) => {
+      throw indexReadyError(e);
+    });
     const rows: any[] = [];
     const seenUid = new Set<string>();
     const profiles: Record<string, { email: string | null; name: string | null }> = {};

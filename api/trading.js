@@ -10,6 +10,150 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// shared/roles.ts
+function roleAtLeast(role, minRank) {
+  if (!role) return false;
+  return (ROLE_RANK[role] || 0) >= minRank;
+}
+function can(role, action) {
+  const min = ACTION_MIN_RANK[action];
+  return roleAtLeast(role, min === void 0 ? 99 : min);
+}
+function sanitizePlatformSettings(raw, current) {
+  const base = current || PLATFORM_SETTINGS_DEFAULTS;
+  const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
+  const custom = Array.isArray(raw?.customSymbols) ? Array.from(new Set(raw.customSymbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean))).slice(0, 60) : base.customSymbols;
+  const dc = raw?.defaultChallenge || {};
+  return {
+    maintenanceMode: raw?.maintenanceMode === void 0 ? base.maintenanceMode : !!raw.maintenanceMode,
+    registrationOpen: raw?.registrationOpen === void 0 ? base.registrationOpen : !!raw.registrationOpen,
+    symbolsMode: raw?.symbolsMode === "custom" ? "custom" : raw?.symbolsMode === "all" ? "all" : base.symbolsMode,
+    customSymbols: custom,
+    defaultAccountBalance: num(raw?.defaultAccountBalance, 5e3, 1e6, base.defaultAccountBalance),
+    defaultChallenge: {
+      profitTargetPct: dc.profitTargetPct === void 0 ? base.defaultChallenge.profitTargetPct : optNum(dc.profitTargetPct, 0.5, 100),
+      dailyLossLimitPct: dc.dailyLossLimitPct === void 0 ? base.defaultChallenge.dailyLossLimitPct : optNum(dc.dailyLossLimitPct, 0.5, 50),
+      maxDrawdownPct: dc.maxDrawdownPct === void 0 ? base.defaultChallenge.maxDrawdownPct : optNum(dc.maxDrawdownPct, 0.5, 50),
+      minTradingDays: num(dc.minTradingDays, 0, 60, base.defaultChallenge.minTradingDays),
+      maxTradingDays: dc.maxTradingDays === void 0 ? base.defaultChallenge.maxTradingDays : optNum(dc.maxTradingDays, 0, 365),
+      maxOpenPositions: dc.maxOpenPositions === void 0 ? base.defaultChallenge.maxOpenPositions : optNum(dc.maxOpenPositions, 1, 30)
+    },
+    allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
+    defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
+    maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    propPayout: {
+      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 1e4, base.propPayout.minPayoutUsd),
+      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
+      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct)
+    },
+    commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
+    spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
+    updatedAt: Date.now(),
+    updatedBy: null
+  };
+}
+var ROLE_RANK, ADMIN_ROLES, ACTION_MIN_RANK, PLATFORM_SETTINGS_DEFAULTS, CHALLENGES_ENABLED, num, optNum, KNOWN_LEVERAGES;
+var init_roles = __esm({
+  "shared/roles.ts"() {
+    "use strict";
+    ROLE_RANK = {
+      analyst: 1,
+      moderator: 2,
+      admin: 3,
+      super_admin: 4
+    };
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
+    ACTION_MIN_RANK = {
+      // read-only surface — every admin role
+      "users.read": 1,
+      "analytics.read": 1,
+      "monitor.read": 1,
+      "audit.read": 1,
+      "alerts.read": 1,
+      "trades.read": 1,
+      "settings.read": 1,
+      "roles.read": 1,
+      // moderator-level — account freezes + notes
+      "account.suspend": 2,
+      "user.note": 2,
+      "alerts.manage": 2,
+      // admin-level — mutations, assignments, destructive resets
+      "user.suspend": 3,
+      "account.assign": 3,
+      "account.create": 3,
+      "account.reset": 3,
+      "challenge.write": 3,
+      "leaderboard.toggle": 3,
+      "settings.write": 3,
+      // super-admin only — role management
+      "roles.write": 4
+    };
+    PLATFORM_SETTINGS_DEFAULTS = {
+      maintenanceMode: false,
+      registrationOpen: true,
+      symbolsMode: "all",
+      customSymbols: [],
+      defaultAccountBalance: 1e4,
+      defaultChallenge: {
+        profitTargetPct: 10,
+        dailyLossLimitPct: 5,
+        maxDrawdownPct: 10,
+        minTradingDays: 3,
+        maxTradingDays: 30,
+        maxOpenPositions: 10
+      },
+      propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
+      allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
+      defaultLeverage: 100,
+      maxLotPerOrder: null,
+      commissionPerLotUsd: 0,
+      spreadMultiplier: 1,
+      updatedAt: null,
+      updatedBy: null
+    };
+    CHALLENGES_ENABLED = true;
+    num = (v, lo, hi, fallback) => {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return fallback;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    optNum = (v, lo, hi) => {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return null;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    KNOWN_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+  }
+});
+
+// shared/owner.ts
+function resolveRoleFrom(uid, email, inputs) {
+  const em = String(email || "").trim().toLowerCase();
+  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
+    return inputs.rtdbRole;
+  }
+  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
+  if (inputs.adminsFlag === true) return "admin";
+  const listed = parseAdminEmails(inputs.adminEmails);
+  if (em) {
+    const at = listed.indexOf(em);
+    if (at >= 0) return at === 0 ? "super_admin" : "admin";
+  }
+  return null;
+}
+function parseAdminEmails(raw) {
+  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+var OWNER_UID, OWNER_EMAIL;
+var init_owner = __esm({
+  "shared/owner.ts"() {
+    "use strict";
+    init_roles();
+    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
+    OWNER_EMAIL = "inspireisback7@gmail.com";
+  }
+});
+
 // api/_src/lib/firebase.ts
 var firebase_exports = {};
 __export(firebase_exports, {
@@ -20,12 +164,14 @@ __export(firebase_exports, {
   decrementCounter: () => decrementCounter,
   firestore: () => firestore,
   handle: () => handle,
+  indexReadyError: () => indexReadyError,
   json: () => json,
   localDate: () => localDate,
   logLedger: () => logLedger,
   previousDate: () => previousDate,
   requireAdmin: () => requireAdmin,
   requireUser: () => requireUser,
+  resolveAdminRole: () => resolveAdminRole,
   rtdb: () => rtdb
 });
 import * as adminNamespace from "firebase-admin";
@@ -91,21 +237,33 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
-async function requireAdmin(req) {
-  const user = await requireUser(req);
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  let flagged = false;
+async function resolveAdminRole(user) {
+  let rtdbRole = null;
+  let adminsFlag = null;
   try {
-    flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
   } catch {
   }
-  if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
+  try {
+    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  return resolveRoleFrom(user.uid, String(user.email || ""), {
+    rtdbRole,
+    adminsFlag,
+    adminEmails: process.env.ADMIN_EMAILS || ""
+  });
+}
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const role = await resolveAdminRole(user);
+  if (!role) {
     try {
       await logLedger({
         type: "admin_forbidden",
         target: user.uid,
         email: String(user.email || "").slice(0, 120),
-        adminEmailsConfigured: emails.length > 0,
+        adminEmailsConfigured: parseAdminEmails(process.env.ADMIN_EMAILS).length > 0,
         adminsFlag: false
       });
     } catch {
@@ -147,6 +305,13 @@ function handle(fn) {
 }
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+}
+function indexReadyError(e) {
+  const msg = String(e?.message || e || "");
+  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
+    return new HttpError(503, "INDEX_BUILDING", "Firestore index is still building (single-field COLLECTION_GROUP index missing) \u2014 retry in a few minutes; deploy firestore.indexes.json if it never finishes");
+  }
+  return e;
 }
 async function decrementCounter(ref, insufficientError) {
   const before = (await ref.get()).val() || 0;
@@ -199,6 +364,7 @@ var admin, HttpError, app;
 var init_firebase = __esm({
   "api/_src/lib/firebase.ts"() {
     "use strict";
+    init_owner();
     admin = adminNamespace.default ?? adminNamespace;
     HttpError = class extends Error {
       constructor(status, code, message) {
@@ -588,128 +754,9 @@ function levelForXp(xp) {
 
 // api/_src/lib/platform.ts
 init_firebase();
-
-// shared/roles.ts
-var ROLE_RANK = {
-  analyst: 1,
-  moderator: 2,
-  admin: 3,
-  super_admin: 4
-};
-var ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
-var ACTION_MIN_RANK = {
-  // read-only surface — every admin role
-  "users.read": 1,
-  "analytics.read": 1,
-  "monitor.read": 1,
-  "audit.read": 1,
-  "alerts.read": 1,
-  "trades.read": 1,
-  "settings.read": 1,
-  "roles.read": 1,
-  // moderator-level — account freezes + notes
-  "account.suspend": 2,
-  "user.note": 2,
-  "alerts.manage": 2,
-  // admin-level — mutations, assignments, destructive resets
-  "user.suspend": 3,
-  "account.assign": 3,
-  "account.create": 3,
-  "account.reset": 3,
-  "challenge.write": 3,
-  "leaderboard.toggle": 3,
-  "settings.write": 3,
-  // super-admin only — role management
-  "roles.write": 4
-};
-function roleAtLeast(role, minRank) {
-  if (!role) return false;
-  return (ROLE_RANK[role] || 0) >= minRank;
-}
-function can(role, action) {
-  const min = ACTION_MIN_RANK[action];
-  return roleAtLeast(role, min === void 0 ? 99 : min);
-}
-var PLATFORM_SETTINGS_DEFAULTS = {
-  maintenanceMode: false,
-  registrationOpen: true,
-  symbolsMode: "all",
-  customSymbols: [],
-  defaultAccountBalance: 1e4,
-  defaultChallenge: {
-    profitTargetPct: 10,
-    dailyLossLimitPct: 5,
-    maxDrawdownPct: 10,
-    minTradingDays: 3,
-    maxTradingDays: 30,
-    maxOpenPositions: 10
-  },
-  propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
-  allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
-  defaultLeverage: 100,
-  maxLotPerOrder: null,
-  commissionPerLotUsd: 0,
-  spreadMultiplier: 1,
-  updatedAt: null,
-  updatedBy: null
-};
-var CHALLENGES_ENABLED = true;
-var num = (v, lo, hi, fallback) => {
-  const n = Number(v);
-  if (v == null || v === "" || !Number.isFinite(n)) return fallback;
-  return Math.min(hi, Math.max(lo, n));
-};
-var optNum = (v, lo, hi) => {
-  const n = Number(v);
-  if (v == null || v === "" || !Number.isFinite(n)) return null;
-  return Math.min(hi, Math.max(lo, n));
-};
-var KNOWN_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
-function sanitizePlatformSettings(raw, current) {
-  const base = current || PLATFORM_SETTINGS_DEFAULTS;
-  const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
-  const custom = Array.isArray(raw?.customSymbols) ? Array.from(new Set(raw.customSymbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean))).slice(0, 60) : base.customSymbols;
-  const dc = raw?.defaultChallenge || {};
-  return {
-    maintenanceMode: raw?.maintenanceMode === void 0 ? base.maintenanceMode : !!raw.maintenanceMode,
-    registrationOpen: raw?.registrationOpen === void 0 ? base.registrationOpen : !!raw.registrationOpen,
-    symbolsMode: raw?.symbolsMode === "custom" ? "custom" : raw?.symbolsMode === "all" ? "all" : base.symbolsMode,
-    customSymbols: custom,
-    defaultAccountBalance: num(raw?.defaultAccountBalance, 5e3, 1e6, base.defaultAccountBalance),
-    defaultChallenge: {
-      profitTargetPct: dc.profitTargetPct === void 0 ? base.defaultChallenge.profitTargetPct : optNum(dc.profitTargetPct, 0.5, 100),
-      dailyLossLimitPct: dc.dailyLossLimitPct === void 0 ? base.defaultChallenge.dailyLossLimitPct : optNum(dc.dailyLossLimitPct, 0.5, 50),
-      maxDrawdownPct: dc.maxDrawdownPct === void 0 ? base.defaultChallenge.maxDrawdownPct : optNum(dc.maxDrawdownPct, 0.5, 50),
-      minTradingDays: num(dc.minTradingDays, 0, 60, base.defaultChallenge.minTradingDays),
-      maxTradingDays: dc.maxTradingDays === void 0 ? base.defaultChallenge.maxTradingDays : optNum(dc.maxTradingDays, 0, 365),
-      maxOpenPositions: dc.maxOpenPositions === void 0 ? base.defaultChallenge.maxOpenPositions : optNum(dc.maxOpenPositions, 1, 30)
-    },
-    allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
-    defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
-    maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
-    propPayout: {
-      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 1e4, base.propPayout.minPayoutUsd),
-      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
-      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct)
-    },
-    commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
-    spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    updatedAt: Date.now(),
-    updatedBy: null
-  };
-}
-
-// api/_src/lib/platform.ts
+init_roles();
 async function getAdminRole(user) {
-  try {
-    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
-    if (typeof role === "string" && ADMIN_ROLES.includes(role)) return role;
-  } catch {
-  }
-  const email = String(user.email || "").toLowerCase();
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
-  return null;
+  return resolveAdminRole(user);
 }
 async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
   try {
@@ -745,10 +792,12 @@ async function getPlatformSettings(force = false) {
 }
 
 // api/_src/trading/index.ts
+init_roles();
 init_firebase();
 
 // api/_src/admin/platform-guard.ts
 init_firebase();
+init_roles();
 function assertRole(role, action) {
   if (!role || !can(role, action)) {
     throw new HttpError(403, "FORBIDDEN", `Action "${action}" requires elevated admin permissions`);
@@ -3194,7 +3243,9 @@ async function traderNames() {
   }
 }
 async function listAllChallengeAccounts(status) {
-  const snap = await firestore().collectionGroup("accounts").where("type", "==", "CHALLENGE").limit(300).get();
+  const snap = await firestore().collectionGroup("accounts").where("type", "==", "CHALLENGE").limit(300).get().catch((e) => {
+    throw indexReadyError(e);
+  });
   const names = await traderNames();
   const rows = [];
   for (const doc of snap.docs) {

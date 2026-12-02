@@ -10,207 +10,6 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
-// api/_src/lib/firebase.ts
-var firebase_exports = {};
-__export(firebase_exports, {
-  HttpError: () => HttpError,
-  adminAuth: () => adminAuth,
-  assertPost: () => assertPost,
-  decrementAmount: () => decrementAmount,
-  decrementCounter: () => decrementCounter,
-  firestore: () => firestore,
-  handle: () => handle,
-  json: () => json,
-  localDate: () => localDate,
-  logLedger: () => logLedger,
-  previousDate: () => previousDate,
-  requireAdmin: () => requireAdmin,
-  requireUser: () => requireUser,
-  rtdb: () => rtdb
-});
-import * as adminNamespace from "firebase-admin";
-function getServiceAccount() {
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed.project_id && parsed.client_email && parsed.private_key) {
-        return {
-          projectId: parsed.project_id,
-          clientEmail: parsed.client_email,
-          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
-        };
-      }
-    } catch {
-      throw new Error("FIREBASE_SERVICE_ACCOUNT is set but is not valid JSON");
-    }
-  }
-  const projectId = process.env.FIREBASE_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY;
-  if (projectId && clientEmail && privateKey) {
-    return {
-      projectId,
-      clientEmail,
-      privateKey: privateKey.replace(/\\n/g, "\n")
-    };
-  }
-  return null;
-}
-function ensureApp() {
-  if (app) return app;
-  const account = getServiceAccount();
-  if (!account) {
-    throw new HttpError(
-      500,
-      "SERVER_NOT_CONFIGURED",
-      "Missing FIREBASE_SERVICE_ACCOUNT (or FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY) environment variables on the server."
-    );
-  }
-  app = admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: account.projectId,
-      clientEmail: account.clientEmail,
-      privateKey: account.privateKey
-    }),
-    databaseURL: process.env.FIREBASE_DATABASE_URL || `https://${account.projectId}-default-rtdb.firebaseio.com`
-  });
-  return app;
-}
-async function requireUser(req) {
-  const header = req.headers?.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : null;
-  if (!token) throw new HttpError(401, "MISSING_TOKEN", "Missing Authorization bearer token");
-  ensureApp();
-  let decoded;
-  try {
-    decoded = await admin.auth().verifyIdToken(token);
-  } catch {
-    throw new HttpError(401, "INVALID_TOKEN", "Invalid or expired token");
-  }
-  if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
-  return { uid: decoded.uid, email: decoded.email, name: decoded.name };
-}
-async function requireAdmin(req) {
-  const user = await requireUser(req);
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  let flagged = false;
-  try {
-    flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
-  } catch {
-  }
-  if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
-    try {
-      await logLedger({
-        type: "admin_forbidden",
-        target: user.uid,
-        email: String(user.email || "").slice(0, 120),
-        adminEmailsConfigured: emails.length > 0,
-        adminsFlag: false
-      });
-    } catch {
-    }
-    throw new HttpError(403, "FORBIDDEN", "Owner access required");
-  }
-  return user;
-}
-function rtdb() {
-  ensureApp();
-  return admin.database();
-}
-function json(res, status, data) {
-  res.status(status).json(data);
-}
-function handle(fn) {
-  return async (req, res) => {
-    try {
-      await fn(req, res);
-    } catch (err) {
-      if (err instanceof HttpError) {
-        res.status(err.status).json({ error: err.code, message: err.message });
-      } else {
-        console.error("[api] unexpected error:", err);
-        try {
-          await rtdb().ref("ledger").push({
-            type: "api_unexpected_error",
-            path: String(req?.url || "").slice(0, 120),
-            message: String(err?.message || err).slice(0, 300),
-            stack: String(err?.stack || "").slice(0, 600),
-            at: Date.now()
-          });
-        } catch {
-        }
-        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
-      }
-    }
-  };
-}
-function assertPost(req) {
-  if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
-}
-async function decrementCounter(ref, insufficientError) {
-  const before = (await ref.get()).val() || 0;
-  const tx = await ref.transaction((c) => {
-    const v = c || 0;
-    return v >= 1 ? v - 1 : v;
-  });
-  const after = tx?.snapshot?.val?.() ?? 0;
-  if (!tx?.committed || after >= before) {
-    throw insufficientError;
-  }
-  return after;
-}
-async function decrementAmount(ref, amount, insufficientError) {
-  if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
-  const before = (await ref.get()).val() || 0;
-  const tx = await ref.transaction((c) => {
-    const v = c || 0;
-    return v >= amount ? v - amount : v;
-  });
-  const after = tx?.snapshot?.val?.() ?? 0;
-  if (!tx?.committed || after >= before) {
-    throw insufficientError;
-  }
-  return after;
-}
-function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
-  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
-}
-function previousDate(dateStr) {
-  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
-  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
-}
-async function logLedger(entry) {
-  try {
-    await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
-  } catch (e) {
-    console.error("[api] ledger write failed", e);
-  }
-}
-function firestore() {
-  ensureApp();
-  return admin.firestore();
-}
-function adminAuth() {
-  ensureApp();
-  return admin.auth();
-}
-var admin, HttpError, app;
-var init_firebase = __esm({
-  "api/_src/lib/firebase.ts"() {
-    "use strict";
-    admin = adminNamespace.default ?? adminNamespace;
-    HttpError = class extends Error {
-      constructor(status, code, message) {
-        super(message || code);
-        this.status = status;
-        this.code = code;
-      }
-    };
-    app = null;
-  }
-});
-
 // shared/roles.ts
 function sanitizePlatformSettings(raw, current) {
   const base = current || PLATFORM_SETTINGS_DEFAULTS;
@@ -287,6 +86,257 @@ var init_roles = __esm({
   }
 });
 
+// shared/owner.ts
+function resolveRoleFrom(uid, email, inputs) {
+  const em = String(email || "").trim().toLowerCase();
+  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
+    return inputs.rtdbRole;
+  }
+  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
+  if (inputs.adminsFlag === true) return "admin";
+  const listed = parseAdminEmails(inputs.adminEmails);
+  if (em) {
+    const at = listed.indexOf(em);
+    if (at >= 0) return at === 0 ? "super_admin" : "admin";
+  }
+  return null;
+}
+function parseAdminEmails(raw) {
+  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+var OWNER_UID, OWNER_EMAIL;
+var init_owner = __esm({
+  "shared/owner.ts"() {
+    "use strict";
+    init_roles();
+    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
+    OWNER_EMAIL = "inspireisback7@gmail.com";
+  }
+});
+
+// api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  indexReadyError: () => indexReadyError,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  resolveAdminRole: () => resolveAdminRole,
+  rtdb: () => rtdb
+});
+import * as adminNamespace from "firebase-admin";
+function getServiceAccount() {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.project_id && parsed.client_email && parsed.private_key) {
+        return {
+          projectId: parsed.project_id,
+          clientEmail: parsed.client_email,
+          privateKey: String(parsed.private_key).replace(/\\n/g, "\n")
+        };
+      }
+    } catch {
+      throw new Error("FIREBASE_SERVICE_ACCOUNT is set but is not valid JSON");
+    }
+  }
+  const projectId = process.env.FIREBASE_PROJECT_ID;
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY;
+  if (projectId && clientEmail && privateKey) {
+    return {
+      projectId,
+      clientEmail,
+      privateKey: privateKey.replace(/\\n/g, "\n")
+    };
+  }
+  return null;
+}
+function ensureApp() {
+  if (app) return app;
+  const account = getServiceAccount();
+  if (!account) {
+    throw new HttpError(
+      500,
+      "SERVER_NOT_CONFIGURED",
+      "Missing FIREBASE_SERVICE_ACCOUNT (or FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY) environment variables on the server."
+    );
+  }
+  app = admin.initializeApp({
+    credential: admin.credential.cert({
+      projectId: account.projectId,
+      clientEmail: account.clientEmail,
+      privateKey: account.privateKey
+    }),
+    databaseURL: process.env.FIREBASE_DATABASE_URL || `https://${account.projectId}-default-rtdb.firebaseio.com`
+  });
+  return app;
+}
+async function requireUser(req) {
+  const header = req.headers?.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : null;
+  if (!token) throw new HttpError(401, "MISSING_TOKEN", "Missing Authorization bearer token");
+  ensureApp();
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(token);
+  } catch {
+    throw new HttpError(401, "INVALID_TOKEN", "Invalid or expired token");
+  }
+  if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
+  return { uid: decoded.uid, email: decoded.email, name: decoded.name };
+}
+async function resolveAdminRole(user) {
+  let rtdbRole = null;
+  let adminsFlag = null;
+  try {
+    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
+  } catch {
+  }
+  try {
+    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  return resolveRoleFrom(user.uid, String(user.email || ""), {
+    rtdbRole,
+    adminsFlag,
+    adminEmails: process.env.ADMIN_EMAILS || ""
+  });
+}
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const role = await resolveAdminRole(user);
+  if (!role) {
+    try {
+      await logLedger({
+        type: "admin_forbidden",
+        target: user.uid,
+        email: String(user.email || "").slice(0, 120),
+        adminEmailsConfigured: parseAdminEmails(process.env.ADMIN_EMAILS).length > 0,
+        adminsFlag: false
+      });
+    } catch {
+    }
+    throw new HttpError(403, "FORBIDDEN", "Owner access required");
+  }
+  return user;
+}
+function rtdb() {
+  ensureApp();
+  return admin.database();
+}
+function json(res, status, data) {
+  res.status(status).json(data);
+}
+function handle(fn) {
+  return async (req, res) => {
+    try {
+      await fn(req, res);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.status).json({ error: err.code, message: err.message });
+      } else {
+        console.error("[api] unexpected error:", err);
+        try {
+          await rtdb().ref("ledger").push({
+            type: "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: String(err?.message || err).slice(0, 300),
+            stack: String(err?.stack || "").slice(0, 600),
+            at: Date.now()
+          });
+        } catch {
+        }
+        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+      }
+    }
+  };
+}
+function assertPost(req) {
+  if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+}
+function indexReadyError(e) {
+  const msg = String(e?.message || e || "");
+  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
+    return new HttpError(503, "INDEX_BUILDING", "Firestore index is still building (single-field COLLECTION_GROUP index missing) \u2014 retry in a few minutes; deploy firestore.indexes.json if it never finishes");
+  }
+  return e;
+}
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+async function decrementAmount(ref, amount, insufficientError) {
+  if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= amount ? v - amount : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
+  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
+}
+function previousDate(dateStr) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
+  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
+}
+async function logLedger(entry) {
+  try {
+    await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
+  } catch (e) {
+    console.error("[api] ledger write failed", e);
+  }
+}
+function firestore() {
+  ensureApp();
+  return admin.firestore();
+}
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
+}
+var admin, HttpError, app;
+var init_firebase = __esm({
+  "api/_src/lib/firebase.ts"() {
+    "use strict";
+    init_owner();
+    admin = adminNamespace.default ?? adminNamespace;
+    HttpError = class extends Error {
+      constructor(status, code, message) {
+        super(message || code);
+        this.status = status;
+        this.code = code;
+      }
+    };
+    app = null;
+  }
+});
+
 // api/_src/lib/platform.ts
 var platform_exports = {};
 __export(platform_exports, {
@@ -296,15 +346,7 @@ __export(platform_exports, {
   writeAdminAlert: () => writeAdminAlert
 });
 async function getAdminRole(user) {
-  try {
-    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
-    if (typeof role === "string" && ADMIN_ROLES.includes(role)) return role;
-  } catch {
-  }
-  const email = String(user.email || "").toLowerCase();
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
-  return null;
+  return resolveAdminRole(user);
 }
 async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
   try {

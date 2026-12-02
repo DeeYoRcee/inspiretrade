@@ -5,6 +5,43 @@ var __esm = (fn, res) => function __init() {
   return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
 };
 
+// shared/roles.ts
+var ADMIN_ROLES;
+var init_roles = __esm({
+  "shared/roles.ts"() {
+    "use strict";
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
+  }
+});
+
+// shared/owner.ts
+function resolveRoleFrom(uid, email, inputs) {
+  const em = String(email || "").trim().toLowerCase();
+  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
+    return inputs.rtdbRole;
+  }
+  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
+  if (inputs.adminsFlag === true) return "admin";
+  const listed = parseAdminEmails(inputs.adminEmails);
+  if (em) {
+    const at = listed.indexOf(em);
+    if (at >= 0) return at === 0 ? "super_admin" : "admin";
+  }
+  return null;
+}
+function parseAdminEmails(raw) {
+  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+var OWNER_UID, OWNER_EMAIL;
+var init_owner = __esm({
+  "shared/owner.ts"() {
+    "use strict";
+    init_roles();
+    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
+    OWNER_EMAIL = "inspireisback7@gmail.com";
+  }
+});
+
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
 function getServiceAccount() {
@@ -69,6 +106,23 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
+async function resolveAdminRole(user) {
+  let rtdbRole = null;
+  let adminsFlag = null;
+  try {
+    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
+  } catch {
+  }
+  try {
+    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  return resolveRoleFrom(user.uid, String(user.email || ""), {
+    rtdbRole,
+    adminsFlag,
+    adminEmails: process.env.ADMIN_EMAILS || ""
+  });
+}
 function rtdb() {
   ensureApp();
   return admin.database();
@@ -124,6 +178,7 @@ var admin, HttpError, app;
 var init_firebase = __esm({
   "api/_src/lib/firebase.ts"() {
     "use strict";
+    init_owner();
     admin = adminNamespace.default ?? adminNamespace;
     HttpError = class extends Error {
       constructor(status, code, message) {
@@ -212,21 +267,9 @@ function getFragment(id) {
 
 // api/_src/lib/platform.ts
 init_firebase();
-
-// shared/roles.ts
-var ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
-
-// api/_src/lib/platform.ts
+init_roles();
 async function getAdminRole(user) {
-  try {
-    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
-    if (typeof role === "string" && ADMIN_ROLES.includes(role)) return role;
-  } catch {
-  }
-  const email = String(user.email || "").toLowerCase();
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
-  return null;
+  return resolveAdminRole(user);
 }
 
 // shared/xp.ts
