@@ -85,6 +85,11 @@ test("P101.1 the server refuses claims for accounts that already have a referrer
   const apply = src.slice(src.indexOf('if (action === "apply")'), src.indexOf('if (action === "partner-info")'));
   assert.ok(apply.includes("if (cur?.referredBy) return cur;"), "atomic once-per-account claim");
   assert.ok(apply.includes("ALREADY_REFERRED"), "409 on double claim (other device, retry, replay)");
+  // P101.1 FIX — the win must be detected by a unique claim token: the old
+  // value-returning no-op made a re-apply of the SAME code look like a fresh
+  // win (RTDB commits no-ops), re-running the counter + case grant.
+  assert.ok(apply.includes("claimToken"), "unique claim token on the win");
+  assert.ok(apply.includes("after.claimToken !== claimToken"), "no-op re-apply is refused, not celebrated");
   assert.ok(apply.includes("REFERRAL_EXPIRED"), "server-enforced 30-day expiry");
   assert.ok(apply.includes("REFERRAL_RETROACTIVE"), "server-enforced no-retroactive rule");
   assert.ok(apply.includes("adminAuth().getUser"), "account creation time read from the ADMIN SDK (not the client)");

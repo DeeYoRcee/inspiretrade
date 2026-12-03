@@ -207,18 +207,22 @@ export default handle(async (req, res) => {
       }
     }
 
-    // Claim the referral atomically on the new user's node. Value-returning
-    // no-op pattern: on a concurrent claim we keep the existing referredBy
-    // and detect the loss by comparing the snapshot afterwards.
+    // Claim the referral atomically on the new user's node. P101.1 FIX: the
+    // old "value-returning no-op" pattern could NOT distinguish a real win
+    // from a no-op re-apply of the SAME code (RTDB commits no-ops with
+    // committed=true and the snapshot already holds this referrer) — a
+    // repeated apply re-ran the counter + case grant. A unique claim token
+    // makes the win detectable: only the writer's snapshot carries it.
     const now = Date.now();
+    const claimToken = `${now}-${Math.floor(Math.random() * 1e9)}`;
     const tx = await rtdb()
       .ref(`referrals/${user.uid}`)
       .transaction((cur: any) => {
-        if (cur?.referredBy) return cur; // already referred — no-op
-        return { ...(cur || {}), referredBy: referrerUid, referredByCode: code, referredAt: now };
+        if (cur?.referredBy) return cur; // already referred — no-op (token stays old)
+        return { ...(cur || {}), referredBy: referrerUid, referredByCode: code, referredAt: now, claimToken };
       });
     const after = tx?.snapshot?.val?.() || {};
-    if (!tx.committed || after.referredBy !== referrerUid) {
+    if (!tx.committed || after.claimToken !== claimToken) {
       throw new HttpError(409, "ALREADY_REFERRED", "This account already has a referrer");
     }
 

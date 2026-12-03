@@ -3442,12 +3442,13 @@ var index_default = handle(async (req, res) => {
       }
     }
     const now = Date.now();
+    const claimToken = `${now}-${Math.floor(Math.random() * 1e9)}`;
     const tx = await rtdb().ref(`referrals/${user.uid}`).transaction((cur) => {
       if (cur?.referredBy) return cur;
-      return { ...cur || {}, referredBy: referrerUid, referredByCode: code, referredAt: now };
+      return { ...cur || {}, referredBy: referrerUid, referredByCode: code, referredAt: now, claimToken };
     });
     const after = tx?.snapshot?.val?.() || {};
-    if (!tx.committed || after.referredBy !== referrerUid) {
+    if (!tx.committed || after.claimToken !== claimToken) {
       throw new HttpError(409, "ALREADY_REFERRED", "This account already has a referrer");
     }
     await rtdb().ref(`referrals/${referrerUid}`).transaction((cur) => ({
