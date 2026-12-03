@@ -11,6 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+// PHASE 101 — partner program management (applications/partners/withdrawals)
+import { PartnersAdmin } from "@/components/admin/PartnersAdmin";
+import { Users2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -416,6 +419,7 @@ export default function AdminPage() {
           <TabsTrigger value="deposits" className="gap-1.5 rounded-full"><ArrowDownToLine className="h-4 w-4" />{t("depositsTab")}</TabsTrigger>
           <TabsTrigger value="withdrawals" className="gap-1.5 rounded-full"><Clock className="h-4 w-4" />{t("withdrawalsTab")}</TabsTrigger>
           <TabsTrigger value="payouts" className="gap-1.5 rounded-full"><Wallet className="h-4 w-4" />Payouts{payouts.length ? ` (${payouts.length})` : ""}</TabsTrigger>
+          <TabsTrigger value="partners" className="gap-1.5 rounded-full"><Users2 className="h-4 w-4" />Partners</TabsTrigger>
           <TabsTrigger value="payments" className="gap-1.5 rounded-full"><CreditCard className="h-4 w-4" />402pay</TabsTrigger>
           <TabsTrigger value="owner" className="gap-1.5 rounded-full"><Crown className="h-4 w-4" />{t("ownerTab")}</TabsTrigger>
           <TabsTrigger value="cases" className="gap-1.5 rounded-full"><Box className="h-4 w-4" />{t("adminCasesTab")}</TabsTrigger>
@@ -1174,6 +1178,9 @@ export default function AdminPage() {
         </TabsContent>
 
         {/* P84 §6 — 402pay payments: order id, user, product + config, fees */}
+        <TabsContent value="partners">
+          <PartnersAdmin />
+        </TabsContent>
         <TabsContent value="payments">
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">

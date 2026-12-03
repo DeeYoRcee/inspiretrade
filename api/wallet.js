@@ -1118,7 +1118,7 @@ async function getMids(symbols) {
     else want.push(s);
   }
   if (want.length) {
-    const crypto2 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const crypto3 = want.filter((s) => getInstrument(s)?.feed === "binance");
     const spot = want.filter((s) => GOLD_CODES[s]);
     const yahoo = want.filter((s) => {
       const inst = getInstrument(s);
@@ -1126,10 +1126,10 @@ async function getMids(symbols) {
     });
     await Promise.all([
       (async () => {
-        if (!crypto2.length) return;
-        const binanceSyms = crypto2.map((s) => getInstrument(s).binance);
+        if (!crypto3.length) return;
+        const binanceSyms = crypto3.map((s) => getInstrument(s).binance);
         const byBinance = await fetchCryptoMids(binanceSyms);
-        for (const s of crypto2) {
+        for (const s of crypto3) {
           const p = byBinance[getInstrument(s).binance];
           if (Number.isFinite(p)) {
             out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
@@ -3103,6 +3103,112 @@ async function grantFreePropLevel(db2, uid, now) {
   });
 }
 
+// api/_src/lib/partner-ledger.ts
+init_firebase();
+
+// api/_src/lib/partner-core.ts
+import crypto from "crypto";
+var COMMISSION_PCT = 7;
+var PARTNER_PENDING_MS = 72 * 60 * 60 * 1e3;
+var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
+var ELIGIBLE_KINDS = /* @__PURE__ */ new Set(["1step", "2step", "instant", "custom"]);
+function computeCommission(priceUsd) {
+  const p = Number(priceUsd);
+  if (!Number.isFinite(p) || p <= 0) return { pct: COMMISSION_PCT, amountUsd: 0 };
+  return { pct: COMMISSION_PCT, amountUsd: Math.round(p * COMMISSION_PCT) / 100 };
+}
+function isEligiblePurchase(kind, priceUsd) {
+  const p = Number(priceUsd);
+  if (!Number.isFinite(p) || p <= 0) return false;
+  if (kind == null || kind === "") return true;
+  return ELIGIBLE_KINDS.has(String(kind).toLowerCase());
+}
+function shouldCreateCommission(args) {
+  const { referrerUid, referrerStatus, customerUid, priceUsd, kind } = args;
+  if (!referrerUid || typeof referrerUid !== "string") return { create: false, reason: "no-referrer" };
+  if (referrerUid === customerUid) return { create: false, reason: "self-referral" };
+  if (referrerStatus !== "approved") return { create: false, reason: referrerStatus ? `partner-${referrerStatus}` : "no-partner" };
+  if (!isEligiblePurchase(kind, priceUsd)) return { create: false, reason: "ineligible-purchase" };
+  const { amountUsd } = computeCommission(priceUsd);
+  if (!(amountUsd > 0)) return { create: false, reason: "zero-commission" };
+  return { create: true, pct: COMMISSION_PCT, amountUsd };
+}
+function commissionKey(source, artifactId) {
+  return `${source}:${String(artifactId).slice(0, 120)}`;
+}
+function commissionRowId(source, artifactId) {
+  const raw = commissionKey(source, artifactId);
+  return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
+// api/_src/lib/partner-ledger.ts
+async function creditPartnerCommission(args) {
+  const db2 = rtdb();
+  const refNode = (await db2.ref(`referrals/${args.customerUid}`).get()).val();
+  const referrerUid = refNode?.referredBy ? String(refNode.referredBy) : null;
+  const partner = referrerUid ? (await db2.ref(`partners/${referrerUid}`).get()).val() : null;
+  const decision = shouldCreateCommission({
+    referrerUid,
+    referrerStatus: partner?.status ?? null,
+    customerUid: args.customerUid,
+    priceUsd: args.priceUsd,
+    kind: args.kind
+  });
+  if (!decision.create) return { created: false, reason: decision.reason };
+  const rowId = commissionRowId(args.source, args.artifactId);
+  const rowRef = db2.ref(`partnerCommissions/${rowId}`);
+  const now = Date.now();
+  const { pct, amountUsd } = decision;
+  const token = `${now}-${Math.floor(Math.random() * 1e9)}`;
+  const createTx = await rowRef.transaction((cur) => {
+    if (cur) return cur;
+    return {
+      key: `${args.source}:${args.artifactId}`,
+      partnerUid: referrerUid,
+      customerUid: args.customerUid,
+      source: args.source,
+      artifactId: String(args.artifactId),
+      paymentId: args.paymentId ?? null,
+      reference: args.reference ?? null,
+      providerPaymentId: args.providerPaymentId ?? null,
+      orderRowId: args.orderRowId ?? null,
+      kind: args.kind ?? null,
+      priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
+      pct,
+      amountUsd,
+      currency: "USD",
+      status: "pending",
+      createdAt: now,
+      settledAt: now,
+      token
+    };
+  });
+  const after = createTx?.snapshot?.val?.() || null;
+  if (!createTx.committed || after?.token !== token) {
+    return { created: false, reason: "duplicate-commission" };
+  }
+  const balTx = await db2.ref(`partners/${referrerUid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    const next = Math.round((b.pending + amountUsd) * 100) / 100;
+    if (!(next >= amountUsd - 1e-9)) return;
+    return { ...b, pending: next };
+  });
+  await db2.ref(`partners/${referrerUid}/counters/purchases`).transaction((cur) => (Number(cur) || 0) + 1);
+  await logLedger({
+    type: "partner_commission",
+    partnerUid: referrerUid,
+    customerUid: args.customerUid,
+    source: args.source,
+    artifactId: String(args.artifactId),
+    priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
+    pct,
+    amountUsd,
+    rowId,
+    status: balTx.committed ? "pending" : "balance-missing"
+  });
+  return { created: true };
+}
+
 // shared/wallet.ts
 var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5];
 var PROP_PRICE_TABLES = {
@@ -3220,7 +3326,7 @@ function amountsMatchUsd(a, b, toleranceUsd = 0.01) {
 init_firebase();
 
 // api/_src/wallet/pay402-core.ts
-import crypto from "crypto";
+import crypto2 from "crypto";
 var PAY402_API_BASE = "https://api.402pay.co/api/v1";
 function readPay402Config(env = process.env) {
   const apiKey = String(env.PAY402_SECRET_KEY || env.PAY402_API_KEY || "");
@@ -3232,14 +3338,14 @@ function readPay402Config(env = process.env) {
 function verifyWebhookSignature(rawBody, signatureHeader, secret, webhookId, webhookTimestamp) {
   if (!rawBody || !signatureHeader || !secret || !webhookId || !webhookTimestamp) return false;
   const signedContent = `${webhookId}.${webhookTimestamp}.${rawBody}`;
-  const expected = crypto.createHmac("sha256", secret).update(signedContent, "utf8").digest("base64");
+  const expected = crypto2.createHmac("sha256", secret).update(signedContent, "utf8").digest("base64");
   const provided = String(signatureHeader);
   for (const candidate of provided.split(/[,\s]+/)) {
     const sig = candidate.trim().replace(/^v1,/, "");
     if (!sig) continue;
     const a = Buffer.from(sig, "utf8");
     const b = Buffer.from(expected, "utf8");
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+    if (a.length === b.length && crypto2.timingSafeEqual(a, b)) return true;
   }
   return false;
 }
@@ -3319,7 +3425,7 @@ function parseCheckoutResponse(data) {
   };
 }
 function makePaymentReference(prefix) {
-  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto2.randomBytes(3).toString("hex").toUpperCase()}`;
 }
 function feeArrangementProblem(f) {
   if (!f) return null;
@@ -3613,6 +3719,19 @@ async function createPropOrderWallet(uid, body) {
     accountId: account.id,
     size: challenge.size,
     burnAfterPayout: order.burnAfterPayout
+  });
+  await creditPartnerCommission({
+    source: "wallet",
+    artifactId: String(order.id),
+    customerUid: uid,
+    priceUsd: price.priceUsd,
+    kind: challenge.priceSpec.kind ?? null,
+    paymentId: null,
+    reference: order.reference,
+    providerPaymentId: null,
+    orderRowId: String(order.id)
+  }).catch((e) => {
+    void logLedger({ type: "partner_commission_error", source: "wallet", orderId: String(order.id), detail: String(e?.message || e).slice(0, 200) });
   });
   const purchaseXp = propXpForSize(challenge.size);
   if (purchaseXp > 0) {
@@ -3970,6 +4089,18 @@ async function settle402Event(event) {
       await logLedger({ type: "prop_xp_unlisted", uid: payment.uid, paymentId: refRow.paymentId, size: payment.size }).catch(() => {
       });
     }
+    await creditPartnerCommission({
+      source: "402pay",
+      artifactId: refRow.paymentId,
+      customerUid: payment.uid,
+      priceUsd: Number(payment.amountUsd),
+      kind: ch.kind ?? null,
+      paymentId: refRow.paymentId,
+      reference: event.reference,
+      providerPaymentId: event.paymentId || null
+    }).catch((e) => {
+      void logLedger({ type: "partner_commission_error", source: "402pay", paymentId: refRow.paymentId, detail: String(e?.message || e).slice(0, 200) });
+    });
     return { ok: true, action: "prop-created" };
   }
   return { ok: true, action: "ignored:unknown-kind" };

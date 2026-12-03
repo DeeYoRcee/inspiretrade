@@ -1,0 +1,459 @@
+/**
+ * PartnerSection — PHASE 101: the Partner Program surface inside the Account
+ * (Profile) page. Four states, one component:
+ *   • not applied  — intro + commission (7%) + "Apply Now"
+ *   • pending      — application under review (no link, no commissions)
+ *   • rejected     — status + reason (+ "re-apply" only after the owner allows)
+ *   • approved     — the partner dashboard: referral link + copy, stats
+ *                    (clicks / registered / purchases), balances, commission
+ *                    history and commission withdrawals (min = production
+ *                    minimum, Available balance only, owner-approved).
+ * All money facts come from the server (partner-info) — the client only
+ * displays them. Consistent with the site's glass-panel cards; responsive.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  BadgeCheck, Check, Copy, Handshake, Loader2, Minus, Plus, ShieldAlert,
+  Users, MousePointerClick, ShoppingCart, Wallet, X,
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/hooks/use-toast";
+import { useLanguage } from "@/lib/language-context";
+import {
+  fetchPartnerInfo, requestPartnerWithdrawal, submitPartnerApplication,
+  type PartnerChannel, type PartnerInfo,
+} from "@/lib/partner-api";
+
+const PLATFORMS = [
+  { id: "youtube", label: "YouTube" },
+  { id: "instagram", label: "Instagram" },
+  { id: "telegram", label: "Telegram" },
+  { id: "tiktok", label: "TikTok" },
+  { id: "website", label: "Website" },
+  { id: "discord", label: "Discord" },
+  { id: "other", label: "Other" },
+] as const;
+
+function money(v: number): string {
+  return (Math.round(Number(v) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function PartnerSection() {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const [applyOpen, setApplyOpen] = useState(false);
+  const { data, isLoading, refetch, isFetching } = useQuery<PartnerInfo>({
+    queryKey: ["partner-info"],
+    queryFn: fetchPartnerInfo,
+    staleTime: 30_000,
+  });
+
+  const status = data?.status ?? null;
+
+  return (
+    <Card className="glass-panel mt-6 w-full">
+      <CardHeader className="flex flex-row items-center gap-3">
+        <Handshake className="h-6 w-6 text-primary" />
+        <CardTitle className="text-xl">{t("partnerTitle")}</CardTitle>
+        {status === "approved" && (
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+            <BadgeCheck className="h-3.5 w-3.5" /> {t("partnerStatusApproved")}
+          </span>
+        )}
+        {status === "pending" && (
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("partnerStatusPending")}
+          </span>
+        )}
+        {status === "rejected" && (
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-400">
+            <X className="h-3.5 w-3.5" /> {t("partnerStatusRejected")}
+          </span>
+        )}
+        {status === "suspended" && (
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-slate-500/40 bg-slate-500/10 px-2.5 py-1 text-[11px] font-semibold text-slate-400">
+            <ShieldAlert className="h-3.5 w-3.5" /> {t("partnerStatusSuspended")}
+          </span>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {isLoading ? (
+          <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t("loading")}
+          </div>
+        ) : status === "approved" && data ? (
+          <PartnerDashboard data={data} onRefetch={() => void refetch()} />
+        ) : status === "pending" ? (
+          <p className="text-sm leading-relaxed text-muted-foreground">{t("partnerPendingBody")}</p>
+        ) : status === "rejected" ? (
+          <div className="space-y-2">
+            <p className="text-sm leading-relaxed text-muted-foreground">{t("partnerRejectedBody")}</p>
+            {data?.application?.rejectionReason ? (
+              <p className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-300">{data.application.rejectionReason}</p>
+            ) : null}
+            {data?.application?.canReapply ? (
+              <Button size="sm" className="rounded-xl" onClick={() => setApplyOpen(true)}>{t("partnerApplyAgain")}</Button>
+            ) : null}
+          </div>
+        ) : status === "suspended" ? (
+          <p className="text-sm leading-relaxed text-muted-foreground">{t("partnerSuspendedBody")}</p>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm leading-relaxed text-muted-foreground">{t("partnerIntroBody")}</p>
+            <ul className="space-y-1.5 text-sm text-muted-foreground">
+              <li className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />{t("partnerIntroCommission")}</li>
+              <li className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />{t("partnerIntroLink")}</li>
+              <li className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />{t("partnerIntroWithdraw")}</li>
+            </ul>
+            <Button className="w-full rounded-xl sm:w-auto" onClick={() => setApplyOpen(true)}>{t("partnerApplyNow")}</Button>
+          </div>
+        )}
+      </CardContent>
+
+      {applyOpen && (
+        <PartnerApplicationForm
+          onClose={() => setApplyOpen(false)}
+          onSubmitted={() => { setApplyOpen(false); void refetch(); }}
+        />
+      )}
+      {/* isFetching refresh hint when the owner just reviewed the application */}
+      {status === "pending" && isFetching ? null : null}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Application form
+// ---------------------------------------------------------------------------
+function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void; onSubmitted: () => void }) {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const [name, setName] = useState("");
+  const [country, setCountry] = useState("");
+  const [description, setDescription] = useState("");
+  const [channels, setChannels] = useState<PartnerChannel[]>([
+    { platform: "youtube", username: "", url: "", audience: 0 },
+  ]);
+  const [busy, setBusy] = useState(false);
+
+  const setChannel = (i: number, patch: Partial<PartnerChannel>) => {
+    setChannels((cur) => cur.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await submitPartnerApplication({ name: name.trim(), country: country.trim(), description: description.trim(), channels });
+      toast({ title: t("partnerAppliedTitle"), description: t("partnerAppliedBody") });
+      onSubmitted();
+    } catch (e: any) {
+      toast({ title: t("partnerApplyFailed"), description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const valid = name.trim().length >= 2 && country.trim().length >= 2 && description.trim().length >= 20
+    && channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
+      <div
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border/60 bg-card p-5 shadow-2xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-lg font-semibold">{t("partnerApplyTitle")}</h3>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="h-8 w-8 rounded-full"><X className="h-4 w-4" /></Button>
+        </div>
+
+        <div className="space-y-3">
+          <label className="block">
+            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl" placeholder={t("partnerFieldNamePh")} />
+          </label>
+          <label className="block">
+            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
+            <Input value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl" placeholder={t("partnerFieldCountryPh")} />
+          </label>
+
+          <div className="space-y-2">
+            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldChannels")}</span>
+            {channels.map((ch, i) => (
+              <div key={i} className="space-y-2 rounded-xl border border-border/50 bg-background/40 p-3">
+                <div className="flex items-center gap-2">
+                  <select
+                    value={ch.platform}
+                    onChange={(e) => setChannel(i, { platform: e.target.value })}
+                    aria-label={t("partnerFieldPlatform")}
+                    className="h-9 rounded-xl border border-input bg-background px-2 text-sm"
+                  >
+                    {PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                  {channels.length > 1 && (
+                    <Button variant="ghost" size="icon" aria-label={t("partnerRemoveChannel")} className="ml-auto h-8 w-8 rounded-full text-destructive" onClick={() => setChannels((cur) => cur.filter((_, idx) => idx !== i))}>
+                      <Minus className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <Input value={ch.username} onChange={(e) => setChannel(i, { username: e.target.value })} maxLength={64} className="rounded-xl" placeholder={t("partnerFieldUsername")} />
+                <Input
+                  value={ch.url}
+                  onChange={(e) => setChannel(i, { url: e.target.value })}
+                  maxLength={300}
+                  inputMode="url"
+                  className="rounded-xl"
+                  placeholder="https://…"
+                />
+                <label className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground">{t("partnerFieldAudience")}</span>
+                  <Input
+                    type="number" inputMode="numeric" min={0} max={100_000_000}
+                    value={ch.audience || ""}
+                    onChange={(e) => setChannel(i, { audience: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                    className="h-9 flex-1 rounded-xl text-sm"
+                    placeholder="10000"
+                  />
+                </label>
+              </div>
+            ))}
+            {channels.length < 6 && (
+              <Button variant="outline" size="sm" className="rounded-xl" onClick={() => setChannels((cur) => [...cur, { platform: "instagram", username: "", url: "", audience: 0 }])}>
+                <Plus className="mr-1 h-4 w-4" /> {t("partnerAddChannel")}
+              </Button>
+            )}
+          </div>
+
+          <label className="block">
+            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldPromo")}</span>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={3}
+              maxLength={1000}
+              className="mt-1 w-full resize-none rounded-xl border border-input bg-background/60 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              placeholder={t("partnerFieldPromoPh")}
+            />
+          </label>
+
+          <Button className="w-full rounded-xl" disabled={!valid || busy} onClick={submit}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {t("partnerSubmit")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Partner dashboard (approved)
+// ---------------------------------------------------------------------------
+function PartnerDashboard({ data, onRefetch }: { data: PartnerInfo; onRefetch: () => void }) {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const [copied, setCopied] = useState(false);
+  const [wdOpen, setWdOpen] = useState(false);
+
+  const copy = useCallback(async () => {
+    if (!data.referralLink) return;
+    try {
+      await navigator.clipboard.writeText(data.referralLink);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast({ title: data.referralLink, description: t("partnerCopyManual"), variant: "destructive" });
+    }
+  }, [data.referralLink, t, toast]);
+
+  const statusBadge = (s: PartnerInfo["commissions"][number]["status"]) => {
+    const map: Record<string, string> = {
+      pending: "border-amber-500/40 bg-amber-500/10 text-amber-400",
+      available: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
+      paid: "border-sky-500/40 bg-sky-500/10 text-sky-400",
+      reversed: "border-red-500/40 bg-red-500/10 text-red-400",
+    };
+    return (
+      <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${map[s] ?? ""}`}>
+        {t(`partnerCStatus_${s}`)}
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* referral link */}
+      <div className="space-y-2">
+        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerYourLink")}</p>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <code className="min-w-0 flex-1 truncate rounded-xl border border-border/60 bg-background/60 px-3 py-2.5 text-xs font-semibold sm:py-3">
+            {data.referralLink}
+          </code>
+          <Button className="rounded-xl" onClick={copy}>
+            {copied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+            {copied ? t("partnerCopied") : t("partnerCopyLink")}
+          </Button>
+        </div>
+      </div>
+
+      {/* stats */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <StatCard icon={MousePointerClick} label={t("partnerStatClicks")} value={String(data.stats?.clicks ?? 0)} />
+        <StatCard icon={Users} label={t("partnerStatRegistered")} value={String(data.stats?.registered ?? 0)} />
+        <StatCard icon={ShoppingCart} label={t("partnerStatPurchases")} value={String(data.stats?.purchases ?? 0)} />
+      </div>
+
+      {/* balances */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <StatCard label={t("partnerBalPending")} value={`$${money(data.balances?.pending ?? 0)}`} tone="amber" />
+        <StatCard label={t("partnerBalAvailable")} value={`$${money(data.balances?.available ?? 0)}`} tone="emerald" />
+        <StatCard label={t("partnerBalTotal")} value={`$${money(data.balances?.total ?? 0)}`} />
+        <StatCard label={t("partnerBalPaid")} value={`$${money(data.balances?.paid ?? 0)}`} tone="sky" />
+      </div>
+
+      <Button className="w-full rounded-xl sm:w-auto" onClick={() => setWdOpen((v) => !v)} disabled={(data.balances?.available ?? 0) < data.minWithdrawUsd}>
+        <Wallet className="mr-2 h-4 w-4" /> {t("partnerWithdraw")}
+      </Button>
+
+      {wdOpen && (
+        <WithdrawForm
+          available={data.balances?.available ?? 0}
+          min={data.minWithdrawUsd}
+          onDone={() => { setWdOpen(false); onRefetch(); }}
+        />
+      )}
+
+      {/* commission history */}
+      <div className="space-y-2">
+        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerHistoryTitle")}</p>
+        {data.commissions.length === 0 ? (
+          <p className="rounded-xl border border-border/50 bg-background/40 px-3 py-4 text-center text-xs text-muted-foreground">{t("partnerHistoryEmpty")}</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-border/50">
+            <table className="w-full min-w-[440px] text-left text-xs">
+              <thead className="bg-background/60 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">{t("partnerColDate")}</th>
+                  <th className="px-3 py-2 font-medium">{t("partnerColType")}</th>
+                  <th className="px-3 py-2 font-medium">{t("partnerColPrice")}</th>
+                  <th className="px-3 py-2 font-medium">7%</th>
+                  <th className="px-3 py-2 font-medium">{t("partnerColStatus")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.commissions.map((c, i) => (
+                  <tr key={`${c.createdAt}-${i}`} className="border-t border-border/40">
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{new Date(c.createdAt).toLocaleDateString("en-GB")}</td>
+                    <td className="whitespace-nowrap px-3 py-2 font-medium">{kindLabel(c.kind)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">${money(c.priceUsd)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 font-semibold tabular-nums">${money(c.amountUsd)}</td>
+                    <td className="px-3 py-2">{statusBadge(c.status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* withdrawal requests */}
+      {data.withdrawals.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerWdTitle")}</p>
+          <div className="space-y-1.5">
+            {data.withdrawals.slice(0, 10).map((w) => (
+              <div key={w.id} className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/40 px-3 py-2 text-xs">
+                <span className="font-semibold tabular-nums">${money(w.amount)}</span>
+                <span className="truncate text-muted-foreground">{w.methodLabel}</span>
+                <span className="ml-auto shrink-0">
+                  {w.status === "pending" ? <span className="text-amber-400">{t("partnerWdPending")}</span>
+                    : w.status === "paid" ? <span className="text-sky-400">{t("partnerWdPaid")}</span>
+                    : <span className="text-red-400">{t("partnerWdRejected")}</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function kindLabel(kind: string | null): string {
+  return kind === "1step" ? "1-Step" : kind === "2step" ? "2-Step" : kind === "instant" ? "Instant" : kind === "custom" ? "Custom" : "Prop";
+}
+
+function StatCard({ icon: Icon, label, value, tone }: { icon?: React.ComponentType<{ className?: string }>; label: string; value: string; tone?: "amber" | "emerald" | "sky" }) {
+  const toneCls = tone === "amber" ? "text-amber-400" : tone === "emerald" ? "text-emerald-400" : tone === "sky" ? "text-sky-400" : "text-foreground";
+  return (
+    <div className="rounded-xl border border-border/50 bg-background/40 px-3 py-2.5">
+      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+        {Icon ? <Icon className="h-3.5 w-3.5" /> : null}
+        {label}
+      </div>
+      <p className={`mt-1 text-base font-bold tabular-nums ${toneCls}`}>{value}</p>
+    </div>
+  );
+}
+
+function WithdrawForm({ available, min, onDone }: { available: number; min: number; onDone: () => void }) {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const [amount, setAmount] = useState(String(available >= min ? min : ""));
+  const [method, setMethod] = useState("crypto");
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const num = Number(amount);
+  const valid = Number.isFinite(num) && num >= min && num <= available && details.trim().length > 0;
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await requestPartnerWithdrawal({ amount: Math.round(num * 100) / 100, method, details: details.trim() });
+      toast({ title: t("partnerWdRequestedTitle"), description: t("partnerWdRequestedBody") });
+      onDone();
+    } catch (e: any) {
+      toast({ title: t("partnerWdFailed"), description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-border/50 bg-background/40 p-3">
+      <label className="block">
+        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerWdAmount")} (${money(available)} {t("partnerWdAvailableOf")} — min ${min})</span>
+        <Input
+          type="number" inputMode="decimal" min={min} max={available} step="0.01"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          className="mt-1 rounded-xl"
+        />
+      </label>
+      <label className="block">
+        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerWdMethod")}</span>
+        <select
+          value={method}
+          onChange={(e) => setMethod(e.target.value)}
+          className="mt-1 h-10 w-full rounded-xl border border-input bg-background px-2 text-sm"
+        >
+          <option value="crypto">Crypto (USDT TRC20)</option>
+          <option value="crypto_bep20">Crypto (USDT BEP20)</option>
+          <option value="card">Card (Visa/Mastercard)</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerWdDetails")}</span>
+        <Input value={details} onChange={(e) => setDetails(e.target.value)} maxLength={200} className="mt-1 rounded-xl" placeholder="T… / 0x… / card number" />
+      </label>
+      <Button className="w-full rounded-xl" disabled={!valid || busy} onClick={submit}>
+        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        {t("partnerWdSubmit")}
+      </Button>
+    </div>
+  );
+}

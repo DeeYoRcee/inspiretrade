@@ -185,6 +185,22 @@ function handle(fn) {
     }
   };
 }
+function assertPost(req) {
+  if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+}
+async function decrementAmount(ref, amount, insufficientError) {
+  if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= amount ? v - amount : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
 async function logLedger(entry) {
   try {
     await rtdb().ref("ledger").push({ ...entry, at: Date.now() });
@@ -2914,6 +2930,349 @@ async function grantFreePropLevel(db2, uid, now) {
   });
 }
 
+// api/_src/referral/partner.ts
+init_firebase();
+
+// api/_src/wallet/withdraw.ts
+init_firebase();
+var MIN_WITHDRAW = 10;
+var METHODS = {
+  crypto: "Crypto (USDT TRC20)",
+  crypto_bep20: "Crypto (USDT BEP20)",
+  card: "Card (Visa/Mastercard)"
+};
+var withdraw_default = handle(async (req, res) => {
+  assertPost(req);
+  const user = await requireUser(req);
+  const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+  const amount = Math.floor(Number(body.amount) || 0);
+  const method = String(body.method || "crypto");
+  const details = String(body.details || "").trim().slice(0, 200);
+  if (!METHODS[method]) {
+    throw new HttpError(400, "INVALID_METHOD", "Choose a payout method: USDT TRC20, USDT BEP20 or Card");
+  }
+  if (amount < MIN_WITHDRAW) {
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is $${MIN_WITHDRAW} (USD)`);
+  }
+  if (!details) {
+    throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (wallet address or card number)");
+  }
+  const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
+  await decrementAmount(coinsRef, amount, new HttpError(400, "INSUFFICIENT_BALANCE", "Not enough USD on the balance"));
+  const requestRef = rtdb().ref(`withdrawals/${user.uid}`).push();
+  const request = {
+    id: requestRef.key,
+    uid: user.uid,
+    amount,
+    method,
+    methodLabel: METHODS[method],
+    details,
+    status: "pending",
+    at: Date.now()
+  };
+  await requestRef.set(request);
+  await logLedger({ type: "withdraw_request", uid: user.uid, amount, method });
+  res.status(200).json({ ok: true, request });
+});
+function safeParse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+// api/_src/lib/partner-core.ts
+var PARTNER_PENDING_MS = 72 * 60 * 60 * 1e3;
+var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
+var PARTNER_MIN_WITHDRAW_USD = 10;
+var PARTNER_PLATFORMS = /* @__PURE__ */ new Set([
+  "youtube",
+  "instagram",
+  "telegram",
+  "tiktok",
+  "website",
+  "discord",
+  "other"
+]);
+var URL_RE = /^https?:\/\/[^\s]+\.[^\s]{2,}$/i;
+function cleanStr(v, max) {
+  return String(v ?? "").trim().slice(0, max);
+}
+function cleanChannels(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out = [];
+  for (const item of raw.slice(0, 6)) {
+    if (!item || typeof item !== "object") continue;
+    const platform = cleanStr(item.platform, 24).toLowerCase();
+    if (!PARTNER_PLATFORMS.has(platform)) continue;
+    const username = cleanStr(item.username, 64);
+    const url = cleanStr(item.url, 300);
+    const audience = Math.max(0, Math.min(1e8, Math.floor(Number(item.audience) || 0)));
+    if (!username && !url) continue;
+    if (url && !URL_RE.test(url)) return null;
+    out.push({ platform, username, url, audience });
+  }
+  return out.length ? out : null;
+}
+function validateApplication(body) {
+  const b = body && typeof body === "object" ? body : {};
+  const name = cleanStr(b.name, 80);
+  if (name.length < 2) return { ok: false, error: "NAME_REQUIRED", message: "Enter your full or preferred name" };
+  const country = cleanStr(b.country, 56);
+  if (country.length < 2) return { ok: false, error: "COUNTRY_REQUIRED", message: "Enter your country" };
+  const description = cleanStr(b.description, 1e3);
+  if (description.length < 20) {
+    return { ok: false, error: "DESCRIPTION_SHORT", message: "Describe in at least 20 characters how you will promote InspireTrade" };
+  }
+  const channels = cleanChannels(b.channels);
+  if (!channels) return { ok: false, error: "CHANNELS_REQUIRED", message: "Add at least one valid channel (https:// URL)" };
+  return { ok: true, value: { name, country, description, channels } };
+}
+function applyCommissionTransition(balances, from, to, amountUsd) {
+  const b = { ...balances };
+  const amt = Math.round(Number(amountUsd) * 100) / 100;
+  if (!(amt > 0)) return null;
+  const take = (k) => {
+    if (b[k] + 1e-9 < amt) return false;
+    b[k] = Math.round((b[k] - amt) * 100) / 100;
+    return true;
+  };
+  const give = (k) => {
+    b[k] = Math.round((b[k] + amt) * 100) / 100;
+  };
+  if (from === "pending" && to === "available") {
+    if (!take("pending")) return null;
+    give("available");
+    return b;
+  }
+  if (from === "pending" && to === "reversed") {
+    if (!take("pending")) return null;
+    give("reversed");
+    return b;
+  }
+  if (from === "available" && to === "reversed") {
+    if (!take("available")) return null;
+    give("reversed");
+    return b;
+  }
+  if (from === "available" && to === "paid") {
+    if (!take("available")) return null;
+    give("paid");
+    return b;
+  }
+  return null;
+}
+function commissionShouldPromote(status, settledAt, now = Date.now()) {
+  return status === "pending" && Number(settledAt) > 0 && now - Number(settledAt) >= PARTNER_PENDING_MS;
+}
+
+// api/_src/lib/partner-ledger.ts
+init_firebase();
+async function promotePartnerPending(uid) {
+  const db2 = rtdb();
+  const snap = await db2.ref("partnerCommissions").orderByChild("partnerUid").equalTo(uid).get().catch(() => null);
+  const rows = snap?.val() || {};
+  for (const [rowId, row] of Object.entries(rows)) {
+    if (!commissionShouldPromote(String(row?.status), Number(row?.settledAt))) continue;
+    const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    const tx = await db2.ref(`partnerCommissions/${rowId}`).transaction((cur) => {
+      if (!cur || cur.status !== "pending") return cur;
+      return { ...cur, status: "available", promotedAt: Date.now(), promoteToken: token };
+    });
+    const after = tx?.snapshot?.val?.() || null;
+    if (!tx.committed || after?.promoteToken !== token) continue;
+    const balTx = await db2.ref(`partners/${uid}/balances`).transaction((cur) => {
+      const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+      const moved = applyCommissionTransition(b, "pending", "available", Number(row.amountUsd));
+      if (!moved) return;
+      return moved;
+    });
+    if (balTx.committed) {
+      await logLedger({ type: "partner_commission_available", partnerUid: uid, rowId, amountUsd: row.amountUsd });
+    }
+  }
+}
+
+// api/_src/referral/partner.ts
+function safeParse2(raw) {
+  try {
+    return typeof raw === "string" ? JSON.parse(raw) : raw || {};
+  } catch {
+    return {};
+  }
+}
+var METHODS2 = {
+  crypto: "Crypto (USDT TRC20)",
+  crypto_bep20: "Crypto (USDT BEP20)",
+  card: "Card (Visa/Mastercard)"
+};
+var CODE_RE = /^[A-Z0-9]{4,10}$/;
+async function recordPartnerClick(req, res) {
+  const url = new URL(req.url || "/", "http://localhost");
+  const body = safeParse2(req.body);
+  const code = String(body?.code || url.searchParams.get("code") || "").trim().toUpperCase();
+  if (!CODE_RE.test(code)) return res.status(200).json({ ok: false });
+  const owner = (await rtdb().ref(`refCodes/${code}`).get()).val();
+  if (!owner) return res.status(200).json({ ok: false });
+  const now = Date.now();
+  await rtdb().ref(`partnerClicks/${code}`).transaction((cur) => ({
+    count: (Number(cur?.count) || 0) + 1,
+    lastAt: now,
+    ownerUid: String(owner)
+    // server-side fact — the client can never set it
+  }));
+  return res.status(200).json({ ok: true });
+}
+async function partnerInfo(_req, res, user) {
+  const db2 = rtdb();
+  const partner = (await db2.ref(`partners/${user.uid}`).get()).val();
+  if (partner?.status === "approved") {
+    await promotePartnerPending(user.uid).catch(() => {
+    });
+  }
+  const fresh = (await db2.ref(`partners/${user.uid}`).get()).val() || {};
+  const codeNode = (await db2.ref(`referrals/${user.uid}/code`).get()).val();
+  const referredCount = (await db2.ref(`referrals/${user.uid}/count`).get()).val();
+  const commissions = [];
+  if (partner?.status === "approved") {
+    const snap = await db2.ref("partnerCommissions").orderByChild("partnerUid").equalTo(user.uid).limitToLast(50).get().catch(() => null);
+    const rows = snap?.val() || {};
+    for (const row of Object.values(rows).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0))) {
+      commissions.push({
+        // NO customer PII — the partner sees the purchase facts only
+        createdAt: row.createdAt,
+        kind: row.kind ?? null,
+        priceUsd: row.priceUsd,
+        pct: row.pct,
+        amountUsd: row.amountUsd,
+        status: row.status,
+        currency: row.currency ?? "USD"
+      });
+    }
+  }
+  const withdrawals = [];
+  if (partner?.status === "approved") {
+    const snap = await db2.ref(`partnerWithdrawals/${user.uid}`).get().catch(() => null);
+    const rows = snap?.val() || {};
+    for (const [id, row] of Object.entries(rows)) {
+      withdrawals.push({ id, amount: row.amount, method: row.method, methodLabel: row.methodLabel, status: row.status, at: row.at, reviewedAt: row.reviewedAt ?? null });
+    }
+    withdrawals.sort((a, b) => b.at - a.at);
+  }
+  const approved = fresh.status === "approved";
+  return res.status(200).json({
+    ok: true,
+    status: fresh.status ?? null,
+    application: fresh.status ? {
+      name: fresh.name,
+      country: fresh.country,
+      channels: fresh.channels ?? [],
+      description: fresh.description,
+      appliedAt: fresh.appliedAt,
+      reviewedAt: fresh.reviewedAt ?? null,
+      rejectionReason: fresh.rejectionReason ?? null,
+      canReapply: fresh.status === "rejected" && fresh.allowReapply === true
+    } : null,
+    // the permanent referral link exists for every account (refCodes-backed,
+    // collision-free); only APPROVED partners may DISPLAY or monetize it
+    referralCode: approved ? String(codeNode || "") : null,
+    referralLink: approved && codeNode ? `https://inspiretrade.site/?ref=${String(codeNode)}` : null,
+    commissionPct: 7,
+    stats: approved ? {
+      clicks: Number(fresh.counters?.clicks) || 0,
+      registered: Math.max(Number(fresh.counters?.registered) || 0, Number(referredCount) || 0),
+      purchases: Number(fresh.counters?.purchases) || 0
+    } : null,
+    balances: approved ? {
+      pending: Number(fresh.balances?.pending) || 0,
+      available: Number(fresh.balances?.available) || 0,
+      paid: Number(fresh.balances?.paid) || 0,
+      reversed: Number(fresh.balances?.reversed) || 0,
+      total: Math.round(((Number(fresh.balances?.pending) || 0) + (Number(fresh.balances?.available) || 0) + (Number(fresh.balances?.paid) || 0) + (Number(fresh.balances?.reversed) || 0)) * 100) / 100
+    } : null,
+    minWithdrawUsd: PARTNER_MIN_WITHDRAW_USD,
+    commissions,
+    withdrawals
+  });
+}
+async function partnerApply(req, res, user) {
+  await assertPost(req);
+  const db2 = rtdb();
+  const body = safeParse2(req.body);
+  const existing = (await db2.ref(`partners/${user.uid}`).get()).val();
+  if (existing?.status === "pending" || existing?.status === "approved" || existing?.status === "suspended") {
+    throw new HttpError(409, "ALREADY_APPLIED", "You have already applied \u2014 your application is being reviewed");
+  }
+  if (existing?.status === "rejected" && existing?.allowReapply !== true) {
+    throw new HttpError(403, "REAPPLY_BLOCKED", "Your application was declined \u2014 ask the owner to allow a new application");
+  }
+  const parsed = validateApplication(body);
+  if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message);
+  const now = Date.now();
+  const application = {
+    ...parsed.value,
+    uid: user.uid,
+    // server-side fact — the client can never set it
+    status: "pending",
+    appliedAt: now,
+    reviewedAt: null,
+    rejectionReason: null
+  };
+  const tx = await db2.ref(`partners/${user.uid}`).transaction((cur) => {
+    if (cur?.status === "pending" || cur?.status === "approved" || cur?.status === "suspended") return cur;
+    const prev = cur?.status === "rejected" ? { previousApplication: { status: "rejected", reviewedAt: cur.reviewedAt, rejectionReason: cur.rejectionReason ?? null } } : {};
+    return { ...cur || {}, ...prev, ...application, allowReapply: null };
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  if (!tx.committed || after?.appliedAt !== now) {
+    throw new HttpError(409, "ALREADY_APPLIED", "You have already applied");
+  }
+  await logLedger({ type: "partner_application", uid: user.uid, channels: parsed.value.channels.length });
+  return res.status(200).json({ ok: true, status: "pending" });
+}
+async function partnerWithdraw(req, res, user) {
+  await assertPost(req);
+  const db2 = rtdb();
+  const partner = (await db2.ref(`partners/${user.uid}`).get()).val();
+  if (partner?.status !== "approved") {
+    throw new HttpError(403, "NOT_A_PARTNER", "Partner program membership required");
+  }
+  const body = safeParse2(req.body);
+  const amount = Math.round(Number(body?.amount) * 100) / 100;
+  const method = String(body?.method || "crypto");
+  const details = String(body?.details || "").trim().slice(0, 200);
+  if (!METHODS2[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a payout method: USDT TRC20, USDT BEP20 or Card");
+  if (!Number.isFinite(amount) || amount < Math.max(MIN_WITHDRAW, PARTNER_MIN_WITHDRAW_USD)) {
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum withdrawal is $${Math.max(MIN_WITHDRAW, PARTNER_MIN_WITHDRAW_USD)} (USD)`);
+  }
+  if (!details) throw new HttpError(400, "MISSING_DETAILS", "Provide payout details (wallet address or card number)");
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await db2.ref(`partners/${user.uid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    if (Math.round(b.available * 100) / 100 < amount) return;
+    return { ...b, available: Math.round((b.available - amount) * 100) / 100, withdrawToken: token };
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  if (!tx.committed || after?.withdrawToken !== token) {
+    throw new HttpError(400, "INSUFFICIENT_AVAILABLE", "Not enough available commission for this withdrawal");
+  }
+  const requestRef = db2.ref(`partnerWithdrawals/${user.uid}`).push();
+  const request = {
+    id: requestRef.key,
+    uid: user.uid,
+    amount,
+    method,
+    methodLabel: METHODS2[method],
+    details,
+    status: "pending",
+    at: Date.now()
+  };
+  await requestRef.set(request);
+  await logLedger({ type: "partner_withdraw_request", uid: user.uid, amount, method, requestId: requestRef.key });
+  return res.status(200).json({ ok: true, request });
+}
+
 // api/_src/referral/index.ts
 var BONUS_NEW = 0;
 var REFERRAL_CASES = 0;
@@ -2924,7 +3283,7 @@ function newCode() {
   for (let i = 0; i < 7; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
   return s;
 }
-function safeParse(raw) {
+function safeParse3(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -2933,7 +3292,7 @@ function safeParse(raw) {
 }
 function bodyCode(req) {
   const url = new URL(req.url || "/", "http://localhost");
-  const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
   return String(body?.code || url.searchParams.get("code") || "").trim().toUpperCase();
 }
 async function ensureCode(uid) {
@@ -2956,12 +3315,18 @@ async function ensureCode(uid) {
   throw new HttpError(500, "CODE_GEN_FAILED", "Could not create a referral code, try again");
 }
 var index_default = handle(async (req, res) => {
+  const url = new URL(req.url || "/", "http://localhost");
+  const action = url.searchParams.get("action") || "info";
+  if (action === "partner-click") {
+    if (req.method !== "GET" && req.method !== "POST") {
+      throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET or POST only");
+    }
+    return recordPartnerClick(req, res);
+  }
   if (req.method !== "GET" && req.method !== "POST") {
     throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET or POST only");
   }
   const user = await requireUser(req);
-  const url = new URL(req.url || "/", "http://localhost");
-  const action = url.searchParams.get("action") || "info";
   if (action === "info") {
     const code = await ensureCode(user.uid);
     const node = (await rtdb().ref(`referrals/${user.uid}`).get()).val() || {};
@@ -2978,7 +3343,7 @@ var index_default = handle(async (req, res) => {
     });
   }
   if (action === "milestone") {
-    const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+    const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
     const tierIdx = Number(body?.tier);
     const tier = REFERRAL_MILESTONES[tierIdx];
     if (!tier) throw new HttpError(400, "BAD_TIER", "Unknown milestone tier");
@@ -3055,7 +3420,10 @@ var index_default = handle(async (req, res) => {
     });
     return res.status(200).json({ ok: true, bonusNew: BONUS_NEW, referralCases: REFERRAL_CASES });
   }
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply)");
+  if (action === "partner-info") return partnerInfo(req, res, user);
+  if (action === "partner-apply") return partnerApply(req, res, user);
+  if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|partner-info|partner-apply|partner-withdraw)");
 });
 export {
   index_default as default

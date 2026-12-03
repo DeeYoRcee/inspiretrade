@@ -3077,6 +3077,106 @@ var CUM_TABLE = buildCumTable();
 // api/_src/lib/xp-server.ts
 init_firebase();
 
+// api/_src/lib/partner-ledger.ts
+init_firebase();
+
+// api/_src/lib/partner-core.ts
+var PARTNER_PENDING_MS = 72 * 60 * 60 * 1e3;
+var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
+var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function newPartnerCode() {
+  let s = "";
+  for (let i = 0; i < 7; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  return s;
+}
+function applyCommissionTransition(balances, from, to, amountUsd) {
+  const b = { ...balances };
+  const amt = Math.round(Number(amountUsd) * 100) / 100;
+  if (!(amt > 0)) return null;
+  const take = (k) => {
+    if (b[k] + 1e-9 < amt) return false;
+    b[k] = Math.round((b[k] - amt) * 100) / 100;
+    return true;
+  };
+  const give = (k) => {
+    b[k] = Math.round((b[k] + amt) * 100) / 100;
+  };
+  if (from === "pending" && to === "available") {
+    if (!take("pending")) return null;
+    give("available");
+    return b;
+  }
+  if (from === "pending" && to === "reversed") {
+    if (!take("pending")) return null;
+    give("reversed");
+    return b;
+  }
+  if (from === "available" && to === "reversed") {
+    if (!take("available")) return null;
+    give("reversed");
+    return b;
+  }
+  if (from === "available" && to === "paid") {
+    if (!take("available")) return null;
+    give("paid");
+    return b;
+  }
+  return null;
+}
+
+// api/_src/lib/partner-ledger.ts
+async function reversePartnerCommission(rowId, reason) {
+  const db3 = rtdb();
+  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await rowRef.transaction((cur) => {
+    if (!cur) return cur;
+    if (cur.status === "paid" || cur.status === "reversed") return;
+    return { ...cur, status: "reversed", reversedAt: Date.now(), reverseReason: String(reason || "").slice(0, 300), reverseToken: token };
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  if (!tx.committed || after?.reverseToken !== token) {
+    return { ok: false, error: after?.status === "paid" ? "ALREADY_PAID" : "NOT_REVERSIBLE" };
+  }
+  const row = after;
+  const from = row.createdAt && row.promotedAt ? "available" : "pending";
+  const balTx = await db3.ref(`partners/${row.partnerUid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    const moved = applyCommissionTransition(b, from, "reversed", Number(row.amountUsd));
+    if (!moved) return;
+    return moved;
+  });
+  await logLedger({
+    type: "partner_commission_reversed",
+    partnerUid: row.partnerUid,
+    rowId,
+    amountUsd: row.amountUsd,
+    from,
+    reason: String(reason || "").slice(0, 300),
+    balanceCommitted: balTx.committed
+  });
+  return { ok: true };
+}
+async function releasePartnerCommission(rowId) {
+  const db3 = rtdb();
+  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await rowRef.transaction((cur) => {
+    if (!cur || cur.status !== "pending") return cur;
+    return { ...cur, status: "available", promotedAt: Date.now(), promoteToken: token, releasedByOwner: true };
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  if (!tx.committed || after?.promoteToken !== token) return { ok: false, error: "NOT_PENDING" };
+  const balTx = await db3.ref(`partners/${after.partnerUid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    const moved = applyCommissionTransition(b, "pending", "available", Number(after.amountUsd));
+    if (!moved) return;
+    return moved;
+  });
+  await logLedger({ type: "partner_commission_released", partnerUid: after.partnerUid, rowId, amountUsd: after.amountUsd, balanceCommitted: balTx.committed });
+  return { ok: true };
+}
+
 // api/_src/wallet/pay402.ts
 init_firebase();
 async function probeCardPartner() {
@@ -3412,10 +3512,234 @@ async function payProbe(role, res) {
   res.status(200).json(out);
 }
 
+// api/_src/admin/partners.ts
+init_firebase();
+function safeParse16(raw) {
+  try {
+    return typeof raw === "string" ? JSON.parse(raw) : raw || {};
+  } catch {
+    return {};
+  }
+}
+async function ensurePartnerCode(db3, uid) {
+  const node = (await db3.ref(`referrals/${uid}`).get()).val();
+  if (node?.code) return String(node.code);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newPartnerCode();
+    const taken = (await db3.ref(`refCodes/${code}`).get()).val();
+    if (taken && taken !== uid) continue;
+    const tx = await db3.ref(`referrals/${uid}`).transaction((cur) => {
+      if (cur?.code) return cur;
+      return { ...cur || {}, code, createdAt: Date.now() };
+    });
+    const committed = tx?.snapshot?.val?.()?.code;
+    if (!tx.committed || !committed) continue;
+    if (taken !== uid) await db3.ref(`refCodes/${code}`).set(uid);
+    return String(committed);
+  }
+  throw new HttpError(500, "CODE_GEN_FAILED", "Could not create a referral code, try again");
+}
+async function resolveEmails(db3, uids) {
+  const out = {};
+  await Promise.all(uids.slice(0, 120).map(async (uid) => {
+    try {
+      const prof = (await db3.ref(`users/${uid}`).get()).val();
+      out[uid] = {
+        email: typeof prof?.email === "string" ? prof.email : null,
+        name: typeof prof?.name === "string" ? prof.name : null,
+        username: typeof prof?.username === "string" ? prof.username : null
+      };
+    } catch {
+      out[uid] = { email: null, name: null, username: null };
+    }
+  }));
+  return out;
+}
+var partners_default = handle(async (req, res) => {
+  const admin2 = await requireAdmin(req);
+  void admin2;
+  const db3 = rtdb();
+  const body = safeParse16(req.body);
+  const url = new URL(req.url || "/", "http://localhost");
+  const method = req.method === "POST" ? "POST" : "GET";
+  const action = String(body?.action || url.searchParams.get("action") || "");
+  if (method === "POST") {
+    const uid = String(body?.uid || "").trim();
+    if (!uid) throw new HttpError(400, "UID_REQUIRED", "Partner uid required");
+    if (action === "approve") {
+      const code = await ensurePartnerCode(db3, uid);
+      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+      const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
+        if (!cur) return;
+        if (cur.status !== "pending" && cur.status !== "rejected") return cur;
+        return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
+      });
+      const after = tx?.snapshot?.val?.() || null;
+      if (!tx.committed || after?.approveToken !== token) {
+        throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
+      }
+      await logLedger({ type: "partner_approved", uid, code, by: "owner" });
+      return res.status(200).json({ ok: true, status: "approved", code });
+    }
+    if (action === "reject") {
+      const reason = String(body?.reason || "").trim().slice(0, 500);
+      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+      const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
+        if (!cur) return;
+        if (cur.status !== "pending") return cur;
+        return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
+      });
+      const after = tx?.snapshot?.val?.() || null;
+      if (!tx.committed || after?.rejectToken !== token) {
+        throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
+      }
+      await logLedger({ type: "partner_rejected", uid, reason: reason || null });
+      return res.status(200).json({ ok: true, status: "rejected" });
+    }
+    if (action === "allow-reapply") {
+      await db3.ref(`partners/${uid}/allowReapply`).set(true);
+      await logLedger({ type: "partner_reapply_allowed", uid });
+      return res.status(200).json({ ok: true });
+    }
+    if (action === "suspend" || action === "reactivate") {
+      const to = action === "suspend" ? "suspended" : "approved";
+      const from = action === "suspend" ? "approved" : "suspended";
+      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+      const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
+        if (!cur || cur.status !== from) return cur;
+        return { ...cur, status: to, reviewedAt: Date.now(), reviewedBy: "owner", stateToken: token };
+      });
+      const after = tx?.snapshot?.val?.() || null;
+      if (!tx.committed || after?.stateToken !== token) {
+        throw new HttpError(409, "ALREADY_PROCESSED", `Partner is not ${from}`);
+      }
+      await logLedger({ type: `partner_${action}`, uid });
+      return res.status(200).json({ ok: true, status: to });
+    }
+    if (action === "release") {
+      const r = await releasePartnerCommission(String(body?.rowId || ""));
+      if (!r.ok) throw new HttpError(409, r.error || "NOT_PENDING", "Commission cannot be released");
+      return res.status(200).json({ ok: true });
+    }
+    if (action === "reverse") {
+      const r = await reversePartnerCommission(String(body?.rowId || ""), String(body?.reason || ""));
+      if (!r.ok) throw new HttpError(409, r.error || "NOT_REVERSIBLE", r.error === "ALREADY_PAID" ? "Commission was already paid \u2014 record it manually" : "Commission cannot be reversed");
+      return res.status(200).json({ ok: true });
+    }
+    if (action === "withdrawal") {
+      const wid = String(body?.wid || "");
+      const act = String(body?.widAction || body?.subAction || "");
+      if (!wid || !["paid", "rejected"].includes(act)) {
+        throw new HttpError(400, "BAD_REQUEST", "wid + widAction (paid|rejected) required");
+      }
+      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+      const tx = await db3.ref(`partnerWithdrawals/${uid}/${wid}`).transaction((cur) => {
+        if (!cur || cur.status !== "pending") return cur;
+        return { ...cur, status: act === "paid" ? "paid" : "rejected", reviewedAt: Date.now(), reviewToken: token };
+      });
+      const after = tx?.snapshot?.val?.() || null;
+      if (!tx.committed || after?.reviewToken !== token) {
+        throw new HttpError(409, "ALREADY_PROCESSED", "This withdrawal was already processed");
+      }
+      const amount = Math.round(Number(after.amount) * 100) / 100;
+      const balTx = await db3.ref(`partners/${uid}/balances`).transaction((cur) => {
+        const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+        if (act === "paid") {
+          return { ...b, paid: Math.round((b.paid + amount) * 100) / 100 };
+        }
+        if (b.available + 1e-9 < amount) return;
+        return { ...b, available: Math.round((b.available + amount) * 100) / 100 };
+      });
+      await logLedger({
+        type: `partner_withdrawal_${act}`,
+        uid,
+        requestId: wid,
+        amount,
+        balanceCommitted: balTx.committed
+      });
+      return res.status(200).json({ ok: true, status: act });
+    }
+    throw new HttpError(400, "BAD_ACTION", "Unknown partners action");
+  }
+  const detailUid = String(body?.detail || url.searchParams.get("detail") || "");
+  if (detailUid) {
+    const snap = await db3.ref("partnerCommissions").orderByChild("partnerUid").equalTo(detailUid).limitToLast(100).get().catch(() => null);
+    const rows = snap?.val() || {};
+    const commissions = Object.values(rows).sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0)).map((row) => ({
+      rowId: row.key ?? null,
+      createdAt: row.createdAt,
+      kind: row.kind ?? null,
+      priceUsd: row.priceUsd,
+      pct: row.pct,
+      amountUsd: row.amountUsd,
+      status: row.status,
+      customerUid: row.customerUid,
+      source: row.source
+    }));
+    const wdSnap = await db3.ref(`partnerWithdrawals/${detailUid}`).get().catch(() => null);
+    const wdRows = Object.entries(wdSnap?.val() || {}).map(([wid, w]) => ({
+      wid,
+      amount: w.amount,
+      method: w.method,
+      methodLabel: w.methodLabel,
+      status: w.status,
+      at: w.at,
+      reviewedAt: w.reviewedAt ?? null
+    })).sort((a, b) => b.at - a.at);
+    return res.status(200).json({ ok: true, commissions, withdrawals: wdRows });
+  }
+  const [partnersSnap, withdrawalsSnap] = await Promise.all([
+    db3.ref("partners").get(),
+    db3.ref("partnerWithdrawals").get().catch(() => null)
+  ]);
+  const partnersVal = partnersSnap.val() || {};
+  const applications = [];
+  const approvedRows = [];
+  const uidList = [];
+  for (const [uid, p] of Object.entries(partnersVal)) {
+    uidList.push(uid);
+    const row = {
+      uid,
+      name: p.name,
+      country: p.country,
+      channels: p.channels ?? [],
+      description: p.description,
+      status: p.status,
+      appliedAt: p.appliedAt ?? null,
+      reviewedAt: p.reviewedAt ?? null,
+      rejectionReason: p.rejectionReason ?? null,
+      allowReapply: p.allowReapply === true,
+      referralCode: p.approvedCode ?? null,
+      counters: { clicks: Number(p.counters?.clicks) || 0, registered: Number(p.counters?.registered) || 0, purchases: Number(p.counters?.purchases) || 0 },
+      balances: { pending: Number(p.balances?.pending) || 0, available: Number(p.balances?.available) || 0, paid: Number(p.balances?.paid) || 0, reversed: Number(p.balances?.reversed) || 0 }
+    };
+    if (p.status === "approved" || p.status === "suspended") approvedRows.push(row);
+    else applications.push(row);
+  }
+  applications.sort((a, b) => (b.appliedAt || 0) - (a.appliedAt || 0));
+  approvedRows.sort((a, b) => (b.reviewedAt || 0) - (a.reviewedAt || 0));
+  const wRows = [];
+  const wVal = withdrawalsSnap?.val() || {};
+  for (const [uid, reqs] of Object.entries(wVal)) {
+    for (const [id, w] of Object.entries(reqs || {})) {
+      wRows.push({ uid, wid: id, amount: w.amount, method: w.method, methodLabel: w.methodLabel, details: w.details, status: w.status, at: w.at, reviewedAt: w.reviewedAt ?? null });
+    }
+  }
+  wRows.sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || b.at - a.at);
+  const emails = await resolveEmails(db3, uidList);
+  return res.status(200).json({
+    ok: true,
+    applications,
+    partners: approvedRows,
+    withdrawals: wRows.slice(0, 200),
+    emails
+  });
+});
+
 // api/_src/admin/index.ts
 init_platform();
 init_firebase();
-function safeParse16(raw) {
+function safeParse17(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -3429,7 +3753,7 @@ function getAction3(req) {
     if (q) return String(q);
   } catch {
   }
-  const body = typeof req.body === "string" ? safeParse16(req.body) : req.body;
+  const body = typeof req.body === "string" ? safeParse17(req.body) : req.body;
   return String(body?.action || "");
 }
 var PLATFORM_ACTIONS = {
@@ -3470,7 +3794,7 @@ async function handler(req, res) {
         const url = new URL(req.url || "/", "http://localhost");
         body = Object.fromEntries(url.searchParams.entries());
       } else {
-        body = typeof req.body === "string" ? safeParse16(req.body) : req.body || {};
+        body = typeof req.body === "string" ? safeParse17(req.body) : req.body || {};
       }
       return await platformEntry.run(req, res, admin2, role, body);
     } catch (e) {
@@ -3489,6 +3813,8 @@ async function handler(req, res) {
       return deposits_default(req, res);
     case "payouts":
       return payouts_default(req, res);
+    case "partners":
+      return partners_default(req, res);
     case "diag":
       return diag_default(req, res);
     case "chat-delete":

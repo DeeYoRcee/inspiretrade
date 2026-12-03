@@ -40,6 +40,7 @@ import caseAdmin from "./cases";
 import frameAdmin from "./frame";
 import * as platform from "./platform";
 import { payProbe } from "./pay-probe";
+import partnersAdmin from "./partners";
 import { getAdminRole } from "../lib/platform";
 import { requireUser } from "../lib/firebase";
 
@@ -131,6 +132,11 @@ export default async function handler(req: any, res: any) {
       // all users, POST approves (credits the site balance + burns/keeps per
       // the purchased setting) or rejects one. See ./payouts.ts.
       return payouts(req, res);
+    case "partners":
+      // PHASE 101 — partner program: GET the application queue + approved
+      // partners + commission withdrawals; POST approve/reject/suspend/
+      // reactivate/release/reverse/withdrawal decisions. See ./partners.ts.
+      return partnersAdmin(req, res);
     case "diag":
       // PHASE 98 — owner-only read of the P82 unexpected-error ledger so the
       // real cause of any "Unexpected server error" toast is visible in the

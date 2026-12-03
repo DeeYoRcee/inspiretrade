@@ -18,6 +18,11 @@ import { handle, requireUser, rtdb, HttpError, logLedger } from "../lib/firebase
 import { REFERRAL_MILESTONES } from "../lib/fragments";
 import { grantXpOnce } from "../lib/xp-server";
 import { XP_RULES } from "../../../shared/xp";
+// PHASE 101 — partner program rides the SAME dispatcher (Vercel Hobby = 12
+// functions max): user-facing partner actions + the PUBLIC click recorder.
+import {
+  partnerInfo, partnerApply, partnerWithdraw, recordPartnerClick,
+} from "./partner";
 
 const BONUS_NEW = 0; // no INSP for the invited user (unchanged)
 const REFERRAL_CASES = 0; // no Inspire Cases for the REFERRER (milestones still pay)
@@ -79,13 +84,24 @@ async function ensureCode(uid: string): Promise<string> {
 }
 
 export default handle(async (req, res) => {
+  const url = new URL(req.url || "/", "http://localhost");
+  const action = url.searchParams.get("action") || "info";
+
+  // PHASE 101 — public click recorder: the visitor's browser pings it when a
+  // partner link (?ref=CODE) lands. No auth, no PII — only the aggregate
+  // counter on the code. Must run BEFORE requireUser (no token on first visit).
+  if (action === "partner-click") {
+    if (req.method !== "GET" && req.method !== "POST") {
+      throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET or POST only");
+    }
+    return recordPartnerClick(req, res);
+  }
+
   // info is called with GET (authedFetch without body); apply via POST.
   if (req.method !== "GET" && req.method !== "POST") {
     throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET or POST only");
   }
   const user = await requireUser(req);
-  const url = new URL(req.url || "/", "http://localhost");
-  const action = url.searchParams.get("action") || "info";
 
   if (action === "info") {
     const code = await ensureCode(user.uid);
@@ -209,5 +225,11 @@ export default handle(async (req, res) => {
     return res.status(200).json({ ok: true, bonusNew: BONUS_NEW, referralCases: REFERRAL_CASES });
   }
 
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply)");
+  // PHASE 101 — partner program (user-facing): status + dashboard, apply,
+  // commission withdrawal. See ./partner.ts for the implementation.
+  if (action === "partner-info") return partnerInfo(req, res, user);
+  if (action === "partner-apply") return partnerApply(req, res, user);
+  if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
+
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|partner-info|partner-apply|partner-withdraw)");
 });

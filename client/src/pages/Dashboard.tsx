@@ -1,7 +1,6 @@
 import { StatsCards } from "@/components/dashboard/StatsCards";
 import { TradeTable } from "@/components/trades/TradeTable";
 import { AddTradeDialog } from "@/components/trades/AddTradeDialog";
-import { TopCurrencies } from "@/components/dashboard/TopCurrencies";
 import { DailyPnLChart } from "@/components/dashboard/DailyPnLChart";
 import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog";
 import { Leaderboard } from "@/components/dashboard/Leaderboard";
@@ -299,9 +298,6 @@ export default function Dashboard() {
         );
       })()}
 
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-          <TopCurrencies category={category} />
-        </motion.div>
       </div>
 
       {/* Calendar */}

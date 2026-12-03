@@ -21,6 +21,10 @@ import { rtdb, logLedger, decrementAmount, HttpError } from "../lib/firebase";
 import { createAccount, type CreateAccountOptions } from "../trading/store";
 import { grantXpOnce } from "../lib/xp-server";
 import { propXpForSize } from "../../../shared/xp";
+// PHASE 101 — partner commission: created at the VERIFIED settlement points
+// only (signed webhook w/ exclusive claim; wallet rail after the balance
+// debit). See ../lib/partner-ledger + partner-core for the rules.
+import { creditPartnerCommission } from "../lib/partner-ledger";
 import {
   computePropPriceUsd, validatePropSpec, amountsMatchUsd, storedRulesFromSpec,
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
@@ -148,6 +152,22 @@ export async function createPropOrderWallet(uid: string, body: any) {
   await logLedger({
     type: "prop_order", uid, priceUsd: price.priceUsd, payWith: "wallet",
     accountId: account.id, size: challenge.size, burnAfterPayout: order.burnAfterPayout,
+  });
+  // PHASE 101 — partner commission (7%): the balance debit above already
+  // verified real funds; the deterministic row id (wallet:order.id) keeps it
+  // idempotent. Failure never blocks the purchase itself.
+  await creditPartnerCommission({
+    source: "wallet",
+    artifactId: String(order.id),
+    customerUid: uid,
+    priceUsd: price.priceUsd,
+    kind: challenge.priceSpec.kind ?? null,
+    paymentId: null,
+    reference: order.reference,
+    providerPaymentId: null,
+    orderRowId: String(order.id),
+  }).catch((e) => {
+    void logLedger({ type: "partner_commission_error", source: "wallet", orderId: String(order.id), detail: String(e?.message || e).slice(0, 200) });
   });
   // P76 — purchase XP by account size (30/50/80/150/250/400), once per order,
   // identical for wallet and 402pay purchases; unlisted sizes grant 0 + audit
@@ -571,6 +591,21 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     } else {
       await logLedger({ type: "prop_xp_unlisted", uid: payment.uid, paymentId: refRow.paymentId, size: payment.size }).catch(() => {});
     }
+    // PHASE 101 — partner commission (7%): this branch runs ONLY after the
+    // exclusive-settlement claim, so repeated webhook deliveries can never
+    // double-pay; the deterministic row id makes it idempotent by paymentId.
+    await creditPartnerCommission({
+      source: "402pay",
+      artifactId: refRow.paymentId,
+      customerUid: payment.uid,
+      priceUsd: Number(payment.amountUsd),
+      kind: ch.kind ?? null,
+      paymentId: refRow.paymentId,
+      reference: event.reference,
+      providerPaymentId: event.paymentId || null,
+    }).catch((e) => {
+      void logLedger({ type: "partner_commission_error", source: "402pay", paymentId: refRow.paymentId, detail: String(e?.message || e).slice(0, 200) });
+    });
     return { ok: true, action: "prop-created" };
   }
   return { ok: true, action: "ignored:unknown-kind" };
