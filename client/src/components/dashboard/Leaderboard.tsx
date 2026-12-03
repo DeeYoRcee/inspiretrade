@@ -106,7 +106,7 @@ export function Leaderboard() {
               <div className="text-right shrink-0">
                 <span
                   className="inline-flex h-6 items-center rounded-full px-2 text-xs font-bold font-number text-white"
-                  style={{ backgroundColor: style.color }}
+                  style={{ backgroundColor: style.color, color: style.text }}
                 >
                   LV {entry.level}
                 </span>

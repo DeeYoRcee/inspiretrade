@@ -102,15 +102,23 @@ export interface LevelStyle {
   /** tailwind-safe text/border color (hex) used for the badge */
   color: string;
   minLevel: number;
+  /** P99.11 — badge text color override for LIGHT fills (white LV text washes out on amber/cyan/gold); undefined = white */
+  text?: string;
 }
 
 export const LEVEL_STYLES: LevelStyle[] = [
-  { id: "white", name: "Rookie", color: "#e2e8f0", minLevel: 0 },
+  // P99.11 — the Rookie band (levels 0-8) was near-white (#e2e8f0); every LV
+  // chip paints white text on the tier color, so the number vanished on the
+  // leaderboard (owner report). Slate-500 keeps the "plain" tier identity but
+  // white text on it reads (≈4.9:1); chip tints/text usages stay consistent.
+  // The genuinely LIGHT fills (amber/cyan/gold) get dark badge text instead —
+  // washing the fill out would erase the tier identity.
+  { id: "white", name: "Rookie", color: "#64748b", minLevel: 0 },
   { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 9 },
-  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24 },
+  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24, text: "#1c1917" },
   { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
-  { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100 },
-  { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500 },
+  { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100, text: "#083344" },
+  { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500, text: "#451a03" },
 ];
 
 export function levelStyleFor(level: number): LevelStyle {

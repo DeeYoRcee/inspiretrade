@@ -247,6 +247,37 @@ function AppLayout({ children }: { children: ReactNode }) {
     root.classList.add("it-app-shell");
     return () => root.classList.remove("it-app-shell");
   }, []);
+
+  // P99.11 — scroll-lock leak watchdog. Radix dialogs lock the page behind
+  // them with body[data-scroll-locked] + body { pointer-events: none }; if a
+  // dialog goes away through any path Radix does not see (SPA route change
+  // while a modal is open, an exception during unmount, a counter race) the
+  // lock is never released and the phone cannot scroll or tap anything until
+  // a reload — the intermittent "dashboard is stuck" reports. If NO dialog
+  // content is actually mounted, a stale lock is always wrong: clear it.
+  // Genuinely open dialogs keep their lock (the guard below never fires).
+  useEffect(() => {
+    const heal = () => {
+      const dialogOpen = document.querySelector(
+        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+      );
+      if (dialogOpen) return;
+      if (document.body.getAttribute("data-scroll-locked")) {
+        document.body.removeAttribute("data-scroll-locked");
+      }
+      if (document.body.style.pointerEvents === "none") {
+        document.body.style.pointerEvents = "";
+      }
+    };
+    const id = window.setInterval(heal, 1500);
+    window.addEventListener("popstate", heal);
+    document.addEventListener("visibilitychange", heal);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("popstate", heal);
+      document.removeEventListener("visibilitychange", heal);
+    };
+  }, []);
   if (user && user.emailVerified === false) return <VerifyEmailScreen />;
   return (
     <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
