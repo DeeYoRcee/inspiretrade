@@ -40,5 +40,8 @@
     "api/trading.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "regions": [
+    "fra1"
+  ]
 }
