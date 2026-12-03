@@ -1094,3 +1094,11 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
 @media (prefers-reduced-motion: reduce) {
   .it-bgfx::before, .it-bgfx::after { animation: none !important; }
 }
+/* P101.4 — on the mobile terminal the bottom SELL/lots/BUY bar, equity row
+   and tab bar occupy ~11rem; the default chat FAB position (4.75rem) landed
+   right on the BUY button. :has() reads the shell's data-term attribute so
+   the FAB + open panel lift above the trading controls on phones only. */
+@media (max-width: 767.98px) {
+  body:has([data-term="1"]) .chat-fab { bottom: 11.75rem; }
+  body:has([data-term="1"]) .chat-panel { bottom: 16.25rem; height: min(420px, calc(100dvh - 18rem)); }
+}

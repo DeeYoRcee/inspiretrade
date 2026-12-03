@@ -372,9 +372,12 @@ export function LeftRail({
       setLastTool(next);
       try { localStorage.setItem(LAST_TOOL_KEY, JSON.stringify(next)); } catch { /* private mode */ }
     }
+    // P101.4 — on phones the expanded rail covered half the chart; picking a
+    // tool collapses it back to the 3-button compact strip immediately
+    if (compact) setRailOpen(false);
     onToolSelect(t);
     setOpenGroup(null);
-  }, [lastTool, onToolSelect]);
+  }, [lastTool, onToolSelect, compact]);
 
   const groupOf = (t: DrawingType) => GROUPS.find((grp) => grp.tools.some((x) => x.id === t));
 /** PHASE 62: labels carry " — usage" hints; the flyout rows show the clean

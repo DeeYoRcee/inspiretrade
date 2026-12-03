@@ -24,33 +24,49 @@ import { createAccount } from "../trading/store";
 import { DEFAULT_PROP_RULES } from "../../../shared/trading-engine";
 import { makePaymentReference } from "../wallet/pay402-core";
 import {
-  XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelRewardById, levelTitleById,
+  XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelTitleById,
 } from "../../../shared/xp";
 
 /**
- * P84.1 — the Level-20 reward is now AUTO-GRANTED: the moment a claim lands
- * the trader at level 20 (or the next claim of anyone already past it), a
- * real $5,000 2-Step challenge account (standard rules, burn-after-payout)
- * is created in their prop list. Idempotent via an exclusive transaction on
- * economy.rewardClaims/prop5000 — two devices can never double-grant. On an
- * account-creation failure the flag is released so the next claim retries
- * instead of silently eating the reward. The old pending-review request
- * flow stays for the level-100 weekly reward only.
+ * P84.1 + P101.4 — every LEVEL_REWARD prop account is AUTO-GRANTED, the
+ * request flow is retired (owner request): the moment a claim lands the
+ * trader at the reward's level (or the next claim / Levels-page sync of
+ * anyone already past it), a real 2-Step challenge account (standard rules,
+ * burn-after-payout) is created in their prop list:
+ *   - prop5000 (level 20)   → one ever: "Level-20 Reward — 2-Step $5,000"
+ *   - prop_weekly (level 100) → one per week (weekId-scoped): "Weekly Reward"
+ * Idempotent via an exclusive transaction on economy.rewardClaims/{id} — two
+ * devices can never double-grant. On an account-creation failure the flag is
+ * released so the next claim/sync retries instead of silently eating the
+ * reward. The pending-review rewardRequests queue is no longer written.
  */
-async function grantLevel20Prop(uid: string, economy: any, now: number): Promise<void> {
+const AUTO_PROP_REWARDS: { id: string; minLevel: number; weekly: boolean; label: string; size: number; ledger: string }[] = [
+  { id: "prop5000", minLevel: 20, weekly: false, label: "2-Step $5,000", size: 5000, ledger: "reward_prop5000_granted" },
+  { id: "prop_weekly", minLevel: 100, weekly: true, label: "2-Step $5,000", size: 5000, ledger: "reward_prop_weekly_granted" },
+];
+
+function weeklyScopeId(now: number): string {
+  // same week window the old request flow used: the oldest of the last 7
+  // Asia/Tashkent local dates (UTC+5, no DST)
+  const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 86400000)));
+  return `w-${[...last7].sort()[0]}`;
+}
+
+async function autoGrantPropReward(uid: string, def: (typeof AUTO_PROP_REWARDS)[number], economy: any, now: number): Promise<string | null> {
   const db = rtdb();
+  const level = levelForXp(Number(economy?.xp) || 0);
+  if (level < def.minLevel) return null;
+  const scopedId = def.weekly ? `${def.id}:${weeklyScopeId(now)}` : def.id;
+  const ecoRef = db.ref(`economy/${uid}/rewardClaims/${scopedId}`);
+  const claim = await ecoRef.transaction((cur: any) => {
+    if (cur && cur.status === "granted") return undefined; // already granted
+    return { status: "granted", grantedAt: now, level, rewardId: def.id };
+  });
+  if (!claim.committed) return null;
   try {
-    const level = levelForXp(Number(economy?.xp) || 0);
-    if (level < 20) return;
-    const ecoRef = db.ref(`economy/${uid}/rewardClaims/prop5000`);
-    const claim = await ecoRef.transaction((cur: any) => {
-      if (cur && cur.status === "granted") return undefined; // already granted
-      return { status: "granted", grantedAt: now, level };
-    });
-    if (!claim.committed) return;
-    const account = await createAccount(uid, "2-Step $5,000", 5000, {
+    const account = await createAccount(uid, def.label, def.size, {
       rules: { ...DEFAULT_PROP_RULES },
-      challengeName: "Level-20 Reward — 2-Step $5,000",
+      challengeName: def.weekly ? `Weekly Reward — ${def.label}` : `Level-20 Reward — ${def.label}`,
       burnAfterPayout: true,
       orderId: null,
     });
@@ -59,8 +75,8 @@ async function grantLevel20Prop(uid: string, economy: any, now: number): Promise
       id: orderRef.key,
       uid,
       kind: "prop",
-      label: "2-Step $5,000",
-      size: 5000,
+      label: def.label,
+      size: def.size,
       priceUsd: 20,
       burnAfterPayout: true,
       payWith: "reward",
@@ -69,14 +85,21 @@ async function grantLevel20Prop(uid: string, economy: any, now: number): Promise
       reference: makePaymentReference("PROP"),
       createdAt: now,
       paidAt: now,
-      note: "level-20 reward (auto-granted)",
+      note: def.weekly ? `weekly reward (auto-granted, ${scopedId})` : "level-20 reward (auto-granted)",
     });
-    await logLedger({ type: "reward_prop5000_granted", uid, level, accountId: account.id });
+    await logLedger({ type: def.ledger, uid, level, accountId: account.id, scopedId });
+    return account.id;
   } catch (e: any) {
     // release the flag so the next claim retries; log the failure loudly
-    await rtdb().ref(`economy/${uid}/rewardClaims/prop5000`).set(null).catch(() => {});
-    await logLedger({ type: "reward_prop5000_failed", uid, error: String(e?.code || e?.message || "error") }).catch(() => {});
+    await ecoRef.set(null).catch(() => {});
+    await logLedger({ type: `${def.id}_failed`, uid, scopedId, error: String(e?.code || e?.message || "error") }).catch(() => {});
+    return null;
   }
+}
+
+/** Every claim / Levels-page sync: grant every due prop reward (idempotent). */
+async function autoGrantPropRewards(uid: string, economy: any, now: number): Promise<void> {
+  for (const def of AUTO_PROP_REWARDS) await autoGrantPropReward(uid, def, economy, now);
 }
 
 /** XP response block shared by both actions. */
@@ -96,49 +119,31 @@ function xpBlock(totalXp: number, gained: number, levelUp: boolean) {
 }
 
 /**
- * P74 — prop reward request (level 20 $5k / level 100 weekly). Eligibility is
- * checked SERVER-SIDE from economy.xp (clients cannot forge level or XP). The
- * request lands in rewardRequests/{id} (audit trail) as pending_review and is
- * moved to approved/rejected/delivered ONLY by the owner's admin review — no
- * automatic payouts happen here. The weekly reward is scoped per week and may
- * be re-requested after a rejection; the $5k request is once ever.
+ * P101.4 — prop-reward sync (replaces the retired request flow). Called by
+ * the Levels page on load (no rewardId → all due rewards) or by stale clients
+ * still sending a rewardId. Eligibility is checked SERVER-SIDE from
+ * economy.xp (clients cannot forge level or XP) and eligible prop accounts
+ * are created IMMEDIATELY — no owner review, no rewardRequests writes. The
+ * weekly reward stays scoped per week (one grant per weekId).
  */
-async function requestPropReward(uid: string, body: any, now: number, res: any) {
-  const db = rtdb();
-  const rewardId = String(body?.rewardId || "");
-  const def = levelRewardById(rewardId);
-  if (!def) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
-  const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 86400000)));
-  const weekId = `w-${[...last7].sort()[0]}`;
-  const scopedId = def.kind === "weekly_prop_eligibility" ? `${rewardId}:${weekId}` : rewardId;
-  const ecoRef = db.ref(`economy/${uid}`);
-  const eco = (await ecoRef.get()).val() || {};
+async function syncPropRewards(uid: string, body: any, now: number, res: any) {
+  const eco = (await rtdb().ref(`economy/${uid}`).get()).val() || {};
   const level = levelForXp(Number(eco.xp) || 0);
-  if (level < def.level) {
-    return res.status(200).json({ ok: true, granted: false, reason: "locked", requiredLevel: def.level, level });
+  const defs = AUTO_PROP_REWARDS.filter((d) => !body?.rewardId || d.id === String(body.rewardId));
+  if (!defs.length) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
+  const granted: { rewardId: string; accountId: string }[] = [];
+  for (const def of defs) {
+    if (level < def.minLevel) continue;
+    const accountId = await autoGrantPropReward(uid, def, eco, now);
+    if (accountId) granted.push({ rewardId: def.id, accountId });
   }
-  const existing = eco.rewardClaims?.[scopedId];
-  if (existing && existing.status !== "rejected") {
-    return res.status(200).json({ ok: true, granted: false, reason: "already", status: existing.status });
-  }
-  const requestId = db.ref("rewardRequests").push().key as string;
-  const result = await ecoRef.transaction((e: any) => {
-    const x = e || {};
-    if (x.rewardClaims?.[scopedId] && x.rewardClaims[scopedId].status !== "rejected") return x;
-    return {
-      ...x,
-      rewardClaims: { ...(x.rewardClaims || {}), [scopedId]: { status: "pending_review", requestedAt: now, requestId, level } },
-      updatedAt: now,
-    } as any;
+  return res.status(200).json({
+    ok: true,
+    granted: granted.length > 0,
+    status: granted.length ? "granted" : "already",
+    grantedNow: granted,
+    level,
   });
-  if (!result.committed) throw new HttpError(409, "REWARD_CONFLICT", "Reward request conflict, retry");
-  await db.ref(`rewardRequests/${requestId}`).set({
-    uid, rewardId, scopedId, status: "pending_review", requestedAt: now, levelAtRequest: level,
-    ...(def.kind === "weekly_prop_eligibility" ? { weekId } : {}),
-    history: [{ status: "pending_review", at: now }],
-  });
-  await logLedger({ type: "reward_request", uid, rewardId: scopedId, requestId, level });
-  return res.status(200).json({ ok: true, granted: true, status: "pending_review", requestId });
 }
 
 export default handle(async (req, res) => {
@@ -153,7 +158,7 @@ export default handle(async (req, res) => {
 
   if (action === "prop-reward") {
     const user = await requireUser(req);
-    return requestPropReward(user.uid, body, Date.now(), res);
+    return syncPropRewards(user.uid, body, Date.now(), res);
   }
 
   if (action === "title-equip") {
@@ -275,7 +280,7 @@ export default handle(async (req, res) => {
     // P84.1 — level-20 auto-grant also runs on the duplicate path: a user who
     // crossed level 20 via XP from cases gets the $5k account on their next
     // claim even if today was already claimed
-    await grantLevel20Prop(user.uid, economy, Date.now());
+    await autoGrantPropRewards(user.uid, economy, Date.now());
     return res.status(200).json({
       ok: true,
       already: true,
@@ -301,7 +306,7 @@ export default handle(async (req, res) => {
   });
 
   // P84.1 — level-20 auto-grant rides every successful claim
-  await grantLevel20Prop(user.uid, economy, Date.now());
+  await autoGrantPropRewards(user.uid, economy, Date.now());
 
   res.status(200).json({
     ok: true,

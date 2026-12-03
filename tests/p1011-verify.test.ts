@@ -186,3 +186,25 @@ test("P101.3 BE/TS controls removed from blotter actions + chart trade panel; st
   const dash = readFileSync(new URL("../client/src/pages/Dashboard.tsx", import.meta.url), "utf8");
   assert.ok(!dash.includes("lg:grid-cols-2 items-start"), "community stats row is no longer a 2-col grid");
 });
+
+test("P101.4 prop rewards AUTO-granted (request flow retired)", async () => {
+  const claim = readFileSync(new URL("../api/_src/rewards/claim.ts", import.meta.url), "utf8");
+  assert.ok(claim.includes("AUTO_PROP_REWARDS"), "auto-grant table exists");
+  assert.ok(claim.includes("prop_weekly"), "weekly reward auto-grants too");
+  assert.ok(!claim.includes("pending_review"), "no pending_review writes remain");
+  assert.ok(!claim.includes('ref("rewardRequests")'), "no rewardRequests writes remain (comments excluded)");
+  assert.ok(claim.includes("autoGrantPropRewards"), "claim dispatch grants all due rewards");
+  const page = readFileSync(new URL("../client/src/pages/LevelsPage.tsx", import.meta.url), "utf8");
+  assert.ok(!page.includes("requestReward"), "Request button removed from the roadmap");
+  assert.ok(page.includes("prop-reward"), "silent sync on load calls the grant endpoint");
+});
+
+test("P101.4 mobile terminal fixes: bid/ask stack, chat FAB lift, rail auto-collapse", () => {
+  const shell = readFileSync(new URL("../client/src/components/terminal/mobile/MobileTerminalShell.tsx", import.meta.url), "utf8");
+  assert.ok(shell.includes("ask\n") || shell.includes(">ask<") || shell.includes("ask</span>"), "stacked ask/bid block");
+  assert.ok(!shell.includes("text-lg font-bold tabular-nums text-slate-100"), "overlapping big mid removed from the strip");
+  const css = readFileSync(new URL("../client/src/index.css", import.meta.url), "utf8");
+  assert.ok(css.includes('body:has([data-term="1"]) .chat-fab'), "chat FAB lifted above the order bar on the terminal");
+  const rail = readFileSync(new URL("../client/src/components/terminal/chart/LeftRail.tsx", import.meta.url), "utf8");
+  assert.ok(rail.includes("if (compact) setRailOpen(false)"), "expanded rail collapses after a tool pick");
+});

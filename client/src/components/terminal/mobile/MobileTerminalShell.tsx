@@ -128,7 +128,6 @@ export function MobileTerminalShell({
   // strip + open sheet share ONE poll per symbol (no duplicate subscriptions)
   const bid = quote?.bid ?? (mid != null ? mid - ((inst?.pipSize ?? 0.01) * 1) : null);
   const ask = quote?.ask ?? (mid != null ? mid + ((inst?.pipSize ?? 0.01) * 1) : null);
-  const shown = quote?.mid ?? mid;
   const fmt = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(digits));
 
   const closeSheet = () => setSheet(null);
@@ -169,16 +168,20 @@ export function MobileTerminalShell({
             <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
           </button>
 
-          {/* price: big mid + bid/ask mini (server quote = the fill source) */}
-          <div className="flex min-w-0 flex-1 items-center justify-center gap-2.5" aria-live="off">
-            <div className="flex min-w-0 flex-col items-center leading-none">
-              <span className="font-number truncate text-lg font-bold tabular-nums text-slate-100">{fmt(shown)}</span>
-              <span className="mt-0.5 text-[9px] uppercase tracking-wider text-slate-500">
-                {quote ? (quote.live ? quote.source : `${quote.source} · delayed`) : "…"}
-              </span>
-            </div>
-            <span className="font-number shrink-0 text-xs font-semibold tabular-nums text-red-400">{fmt(bid)}</span>
-            <span className="font-number shrink-0 text-xs font-semibold tabular-nums text-emerald-400">{fmt(ask)}</span>
+          {/* P101.4 FIX — the old row (big mid + bid + ask side by side) could
+              not fit a 360px phone: bid/ask are shrink-0 so the mid truncated
+              to ~0 and every number overlapped into the symbol button. Now a
+              compact MT5-style stacked BID/ASK block that always fits; the
+              last price lives in the chart legend (C value) anyway. */}
+          <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0" aria-live="off">
+            <span className="font-number flex w-full items-center justify-center gap-1 text-[11px] font-bold tabular-nums leading-tight text-emerald-400">
+              <span className="text-[8px] font-semibold uppercase tracking-wider text-emerald-500/70">ask</span>
+              {fmt(ask)}
+            </span>
+            <span className="font-number flex w-full items-center justify-center gap-1 text-[11px] font-bold tabular-nums leading-tight text-red-400">
+              <span className="text-[8px] font-semibold uppercase tracking-wider text-red-500/70">bid</span>
+              {fmt(bid)}
+            </span>
           </div>
 
           {/* account chip → account sheet (Prop/Demo selector + metrics) */}

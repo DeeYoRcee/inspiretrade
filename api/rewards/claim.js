@@ -657,13 +657,6 @@ var XP_RULES = {
   referral: { xp: 20 }
   // per valid completed referral (once per referred user)
 };
-var LEVEL_REWARDS = [
-  { id: "prop5000", level: 20, kind: "prop_eligibility", labelKey: "rewardProp5000" },
-  { id: "prop_weekly", level: 100, kind: "weekly_prop_eligibility", labelKey: "rewardPropWeekly" }
-];
-function levelRewardById(id) {
-  return LEVEL_REWARDS.find((r) => r.id === id);
-}
 var LEVEL_TITLES = [
   { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
   { id: "contender", level: 20, name: "Contender", frame: "contender" },
@@ -675,20 +668,29 @@ function levelTitleById(id) {
 }
 
 // api/_src/rewards/claim.ts
-async function grantLevel20Prop(uid, economy, now) {
+var AUTO_PROP_REWARDS = [
+  { id: "prop5000", minLevel: 20, weekly: false, label: "2-Step $5,000", size: 5e3, ledger: "reward_prop5000_granted" },
+  { id: "prop_weekly", minLevel: 100, weekly: true, label: "2-Step $5,000", size: 5e3, ledger: "reward_prop_weekly_granted" }
+];
+function weeklyScopeId(now) {
+  const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 864e5)));
+  return `w-${[...last7].sort()[0]}`;
+}
+async function autoGrantPropReward(uid, def, economy, now) {
   const db2 = rtdb();
+  const level = levelForXp(Number(economy?.xp) || 0);
+  if (level < def.minLevel) return null;
+  const scopedId = def.weekly ? `${def.id}:${weeklyScopeId(now)}` : def.id;
+  const ecoRef = db2.ref(`economy/${uid}/rewardClaims/${scopedId}`);
+  const claim = await ecoRef.transaction((cur) => {
+    if (cur && cur.status === "granted") return void 0;
+    return { status: "granted", grantedAt: now, level, rewardId: def.id };
+  });
+  if (!claim.committed) return null;
   try {
-    const level = levelForXp(Number(economy?.xp) || 0);
-    if (level < 20) return;
-    const ecoRef = db2.ref(`economy/${uid}/rewardClaims/prop5000`);
-    const claim = await ecoRef.transaction((cur) => {
-      if (cur && cur.status === "granted") return void 0;
-      return { status: "granted", grantedAt: now, level };
-    });
-    if (!claim.committed) return;
-    const account = await createAccount(uid, "2-Step $5,000", 5e3, {
+    const account = await createAccount(uid, def.label, def.size, {
       rules: { ...DEFAULT_PROP_RULES },
-      challengeName: "Level-20 Reward \u2014 2-Step $5,000",
+      challengeName: def.weekly ? `Weekly Reward \u2014 ${def.label}` : `Level-20 Reward \u2014 ${def.label}`,
       burnAfterPayout: true,
       orderId: null
     });
@@ -697,8 +699,8 @@ async function grantLevel20Prop(uid, economy, now) {
       id: orderRef.key,
       uid,
       kind: "prop",
-      label: "2-Step $5,000",
-      size: 5e3,
+      label: def.label,
+      size: def.size,
       priceUsd: 20,
       burnAfterPayout: true,
       payWith: "reward",
@@ -707,15 +709,20 @@ async function grantLevel20Prop(uid, economy, now) {
       reference: makePaymentReference("PROP"),
       createdAt: now,
       paidAt: now,
-      note: "level-20 reward (auto-granted)"
+      note: def.weekly ? `weekly reward (auto-granted, ${scopedId})` : "level-20 reward (auto-granted)"
     });
-    await logLedger({ type: "reward_prop5000_granted", uid, level, accountId: account.id });
+    await logLedger({ type: def.ledger, uid, level, accountId: account.id, scopedId });
+    return account.id;
   } catch (e) {
-    await rtdb().ref(`economy/${uid}/rewardClaims/prop5000`).set(null).catch(() => {
+    await ecoRef.set(null).catch(() => {
     });
-    await logLedger({ type: "reward_prop5000_failed", uid, error: String(e?.code || e?.message || "error") }).catch(() => {
+    await logLedger({ type: `${def.id}_failed`, uid, scopedId, error: String(e?.code || e?.message || "error") }).catch(() => {
     });
+    return null;
   }
+}
+async function autoGrantPropRewards(uid, economy, now) {
+  for (const def of AUTO_PROP_REWARDS) await autoGrantPropReward(uid, def, economy, now);
 }
 function xpBlock(totalXp, gained, levelUp) {
   const level = levelForXp(totalXp);
@@ -731,47 +738,24 @@ function xpBlock(totalXp, gained, levelUp) {
     levelStartXp: totalXpForLevel(level)
   };
 }
-async function requestPropReward(uid, body, now, res) {
-  const db2 = rtdb();
-  const rewardId = String(body?.rewardId || "");
-  const def = levelRewardById(rewardId);
-  if (!def) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
-  const last7 = Array.from({ length: 7 }, (_, i) => localDate(5, new Date(now - i * 864e5)));
-  const weekId = `w-${[...last7].sort()[0]}`;
-  const scopedId = def.kind === "weekly_prop_eligibility" ? `${rewardId}:${weekId}` : rewardId;
-  const ecoRef = db2.ref(`economy/${uid}`);
-  const eco = (await ecoRef.get()).val() || {};
+async function syncPropRewards(uid, body, now, res) {
+  const eco = (await rtdb().ref(`economy/${uid}`).get()).val() || {};
   const level = levelForXp(Number(eco.xp) || 0);
-  if (level < def.level) {
-    return res.status(200).json({ ok: true, granted: false, reason: "locked", requiredLevel: def.level, level });
+  const defs = AUTO_PROP_REWARDS.filter((d) => !body?.rewardId || d.id === String(body.rewardId));
+  if (!defs.length) throw new HttpError(400, "BAD_REWARD", "Unknown reward");
+  const granted = [];
+  for (const def of defs) {
+    if (level < def.minLevel) continue;
+    const accountId = await autoGrantPropReward(uid, def, eco, now);
+    if (accountId) granted.push({ rewardId: def.id, accountId });
   }
-  const existing = eco.rewardClaims?.[scopedId];
-  if (existing && existing.status !== "rejected") {
-    return res.status(200).json({ ok: true, granted: false, reason: "already", status: existing.status });
-  }
-  const requestId = db2.ref("rewardRequests").push().key;
-  const result = await ecoRef.transaction((e) => {
-    const x = e || {};
-    if (x.rewardClaims?.[scopedId] && x.rewardClaims[scopedId].status !== "rejected") return x;
-    return {
-      ...x,
-      rewardClaims: { ...x.rewardClaims || {}, [scopedId]: { status: "pending_review", requestedAt: now, requestId, level } },
-      updatedAt: now
-    };
+  return res.status(200).json({
+    ok: true,
+    granted: granted.length > 0,
+    status: granted.length ? "granted" : "already",
+    grantedNow: granted,
+    level
   });
-  if (!result.committed) throw new HttpError(409, "REWARD_CONFLICT", "Reward request conflict, retry");
-  await db2.ref(`rewardRequests/${requestId}`).set({
-    uid,
-    rewardId,
-    scopedId,
-    status: "pending_review",
-    requestedAt: now,
-    levelAtRequest: level,
-    ...def.kind === "weekly_prop_eligibility" ? { weekId } : {},
-    history: [{ status: "pending_review", at: now }]
-  });
-  await logLedger({ type: "reward_request", uid, rewardId: scopedId, requestId, level });
-  return res.status(200).json({ ok: true, granted: true, status: "pending_review", requestId });
 }
 var claim_default = handle(async (req, res) => {
   assertPost(req);
@@ -782,7 +766,7 @@ var claim_default = handle(async (req, res) => {
   }
   if (action === "prop-reward") {
     const user2 = await requireUser(req);
-    return requestPropReward(user2.uid, body, Date.now(), res);
+    return syncPropRewards(user2.uid, body, Date.now(), res);
   }
   if (action === "title-equip") {
     const user2 = await requireUser(req);
@@ -864,7 +848,7 @@ var claim_default = handle(async (req, res) => {
     const caseType2 = caseTypeForCycleDay(cycleDay2);
     const vipCycleDay2 = isVip ? cycleDayOf(Math.floor(Number(economy2.vipStreak) || 1)) : 0;
     await logLedger({ type: "daily_claim_duplicate", uid: user.uid, day: today, streak: Number(economy2.streak) || 1, vip: isVip });
-    await grantLevel20Prop(user.uid, economy2, Date.now());
+    await autoGrantPropRewards(user.uid, economy2, Date.now());
     return res.status(200).json({
       ok: true,
       already: true,
@@ -891,7 +875,7 @@ var claim_default = handle(async (req, res) => {
     vipCaseType: isVip ? vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold" : void 0,
     xpGained: __xpGained
   });
-  await grantLevel20Prop(user.uid, economy, Date.now());
+  await autoGrantPropRewards(user.uid, economy, Date.now());
   res.status(200).json({
     ok: true,
     economy,

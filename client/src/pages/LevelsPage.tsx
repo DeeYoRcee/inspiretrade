@@ -4,13 +4,12 @@
  * rewards dispatcher — clients can never forge XP) and renders everything
  * from the shared progression math (shared/xp.ts).
  *
- * Sections: hero (level, name, XP, progress bar), how-to-earn, the reward
- * roadmap with per-reward status (locked/eligible/pending_review/approved/
- * rejected/delivered), earned badges and the milestone table. Prop rewards
- * are REQUEST-only — the owner reviews them; nothing here promises or
- * performs an automatic payout.
+ * P101.4 — prop rewards are AUTO-GRANTED (the request flow is retired): this
+ * page fires a silent prop-reward SYNC on load, the server creates the due
+ * prop account(s) immediately (idempotent) and the roadmap just renders the
+ * resulting status — no request button, no owner review.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -65,31 +64,32 @@ export default function LevelsPage() {
   const equippedTitle = (ecoAny?.equippedTitle || "") as string;
 
   const statusFor = (rewardId: string, rewardLevel: number): RewardStatus => {
-    const st = claims[rewardId]?.status;
-    // P84.1 — the level-20 reward is AUTO-GRANTED on claim: "granted" renders
-    // through the delivered meta (account already in the prop list)
+    // P101.4 — the weekly reward is stored under a week-scoped key
+    // ("prop_weekly:w-…"); match any claim key with this reward id
+    const claimKey = Object.keys(claims).find((k) => k === rewardId || k.startsWith(`${rewardId}:`));
+    const st = claimKey ? claims[claimKey]?.status : undefined;
+    // P84.1 — AUTO-GRANTED on claim/sync: "granted" renders through the
+    // delivered meta (the account is already in the prop list)
     if (st === "granted") return "delivered";
     if (st) return st as RewardStatus;
     return level >= rewardLevel ? "eligible" : "locked";
   };
 
-  const requestMutation = useMutation({
-    mutationFn: async (rewardId: string) =>
-      authedFetch("/api/rewards/claim", { action: "prop-reward", rewardId }) as Promise<any>,
+  // P101.4 — silent AUTO-SYNC on load: the server grants every due prop
+  // reward immediately (idempotent), no request button exists anymore. Only
+  // fires while something is actually eligible to spare the endpoint.
+  const anyEligible = LEVEL_REWARDS.some((r) => statusFor(r.id, r.level) === "eligible" || statusFor(r.id, r.level) === "rejected");
+  const syncMutation = useMutation({
+    mutationFn: async () =>
+      authedFetch("/api/rewards/claim", { action: "prop-reward" }) as Promise<any>,
     onSuccess: (data: any) => {
-      invalidate();
-      if (data?.granted) {
-        toast({ title: t("rewardRequestSent"), description: t("rewardPendingNote") });
-      } else if (data?.reason === "locked") {
-        toast({ title: t("statusLocked"), description: t("rewardNeedLevel").replace("{n}", String(data.requiredLevel ?? "")) });
-      } else if (data?.reason === "already") {
-        toast({ title: t("rewardStatusPending"), description: t("rewardPendingNote") });
-      }
-    },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+      if (data?.granted) invalidate();
     },
   });
+  useEffect(() => {
+    if (anyEligible && !syncMutation.isPending && !syncMutation.data) syncMutation.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyEligible]);
 
   // P76 — equip an unlocked level title (server-validated against the
   // authoritative level; writes the matching server-owned frame)
@@ -207,7 +207,7 @@ export default function LevelsPage() {
         </CardContent>
       </Card>
 
-      {/* Request-based rewards (prop eligibility — owner review, never auto payouts) */}
+      {/* Prop rewards — P101.4 AUTO-GRANTED (the request flow is retired) */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><Trophy className="h-5 w-5 text-primary" />{t("rewardsRoadmapTitle")}</CardTitle></CardHeader>
         <CardContent className="space-y-2">
@@ -215,7 +215,6 @@ export default function LevelsPage() {
             const st = statusFor(r.id, r.level);
             const meta = STATUS_META[st];
             const MetaIcon = meta.icon;
-            const canRequest = st === "eligible" || st === "rejected";
             return (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/50 bg-card/40 px-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -229,11 +228,6 @@ export default function LevelsPage() {
                   <Badge variant="outline" className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide", meta.cls)}>
                     <MetaIcon className="mr-1 h-3 w-3" />{t(meta.labelKey)}
                   </Badge>
-                  {canRequest && (
-                    <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={requestMutation.isPending} onClick={() => requestMutation.mutate(r.id)}>
-                      {t("requestReward")}
-                    </Button>
-                  )}
                 </div>
               </div>
             );
