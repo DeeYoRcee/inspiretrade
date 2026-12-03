@@ -3803,6 +3803,7 @@ function requireAccountId(body) {
   if (!id) throw Object.assign(new Error("accountId is required"), { status: 400 });
   return id;
 }
+var binProbeHits = /* @__PURE__ */ new Map();
 async function health(res) {
   json(res, 200, { status: "ok", version: "trading-1", functions: 12, time: (/* @__PURE__ */ new Date()).toISOString() });
 }
@@ -4061,6 +4062,34 @@ var TRADING_GET_ACTIONS = /* @__PURE__ */ new Set([
 var index_default = handle(async (req, res) => {
   const action = getAction(req);
   if (!action) return health(res);
+  if (action === "bin-probe") {
+    const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "direct";
+    const now = Date.now();
+    const hits = (binProbeHits.get(ip) || []).filter((t) => now - t < 6e4);
+    if (hits.length >= 5) return json(res, 429, { ok: false, error: "probe rate limit (5/min/IP)" });
+    hits.push(now);
+    binProbeHits.set(ip, hits);
+    const probe = async (url) => {
+      const t0 = Date.now();
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8e3);
+        try {
+          const r = await fetch(url, { signal: ctrl.signal });
+          return { status: r.status, ms: Date.now() - t0 };
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (e) {
+        return { status: 0, ms: Date.now() - t0, error: String(e?.message || e).slice(0, 80) };
+      }
+    };
+    const [fapi, spot] = await Promise.all([
+      probe("https://fapi.binance.com/fapi/v1/ticker/price?symbol=XAUUSDT"),
+      probe("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")
+    ]);
+    return json(res, 200, { ok: true, at: now, egress: { fapi, spot } });
+  }
   if (action === "platform-status") {
     const settings = await getPlatformSettings();
     let cron = null;

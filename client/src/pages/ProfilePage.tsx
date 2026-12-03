@@ -798,7 +798,7 @@ export default function ProfilePage() {
           </div>
           {/* P67 user request: earned titles (CEO / VIP / Collector) show on
               the profile card for everyone */}
-          <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile?.ceo, isPremium: isVip, usernames: profile?.usernames, level: traderLevel })} />
+          <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile?.ceo, isPremium: isVip, usernames: profile?.usernames, level: traderLevel, titleHidden: profile?.titleHidden })} />
           {/* P72 user request: the held-username chips moved out of the card —
               they now sit in the Telegram-style info card above the bio */}
           {/* social handles — Instagram / Telegram / X */}

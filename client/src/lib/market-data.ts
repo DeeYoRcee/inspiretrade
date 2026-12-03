@@ -102,11 +102,20 @@ async function fapiGet(path: string): Promise<any> {
   if (q && q.length === 2) {
     const action = q[0] === "klines" ? "bin-klines" : q[0] === "ticker/24hr" ? "bin-ticker24" : null;
     if (action) {
-      const proxied = await authedFetch<{ ok: boolean; klines?: any[]; ticker?: any }>(
-        `/api/quotes?action=${action}&${q[1]}`,
-      );
-      if (proxied?.ok && proxied.klines) return proxied.klines;
-      if (proxied?.ok && proxied.ticker) return proxied.ticker;
+      try {
+        const proxied = await authedFetch<{ ok: boolean; klines?: any[]; ticker?: any; error?: string }>(
+          `/api/quotes?action=${action}&${q[1]}`,
+        );
+        if (proxied?.ok && proxied.klines) return proxied.klines;
+        if (proxied?.ok && proxied.ticker) return proxied.ticker;
+        // P99.1 — surface the PROXY's real upstream reason (the honest
+        // unavailable state) instead of the misleading browser "Failed to
+        // fetch": the owner must see WHERE the feed died.
+        throw new Error(`proxy: ${proxied?.error || "no data"}`);
+      } catch (e: any) {
+        if (String(e?.message || "").startsWith("proxy:")) throw e;
+        throw new Error(`proxy: ${e?.message || e}`);
+      }
     }
   }
   throw lastErr ?? new Error("fapi unreachable");

@@ -473,7 +473,11 @@ export default handle(async (req, res) => {
     const sym = /^XAUUSDT$/i.test(url.searchParams.get("symbol") || "") ? "XAUUSDT" : null;
     const iv = url.searchParams.get("interval") || "1m";
     const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 500, 1), 1500);
-    const endMs = toSec(url.searchParams.get("endTime"));
+    // P99.1 FIX — the client paginates with endTime in MILLISECONDS (Binance
+    // klines take ms). The old toSec() mangled it to seconds → every proxied
+    // scroll-back page came back empty. Accept ms epoch only.
+    const rawEnd = Number(url.searchParams.get("endTime"));
+    const endMs = Number.isFinite(rawEnd) && rawEnd > 1e11 ? rawEnd : 0;
     if (!sym || !["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M"].includes(iv)) {
       return res.json({ ok: false, error: "bad symbol/interval" });
     }

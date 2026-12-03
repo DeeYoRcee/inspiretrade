@@ -1,6 +1,11 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff } from "lucide-react";
+import { ref, update } from "firebase/database";
+import { db } from "@/lib/firebase";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useUserProfile } from "@/hooks/use-premium";
 import { useEconomy } from "@/hooks/use-economy";
@@ -87,19 +92,23 @@ export function titlesForProfile(profile: {
   titles?: Record<string, { title?: string; color?: string; at?: number }>;
   /** P99.6 — trader level (XP-derived; publish-time snapshot or live economy) */
   level?: number;
+  /** P99.10 — ids the owner chose to HIDE from their profile */
+  titleHidden?: Record<string, true> | null;
 } | null | undefined): TitleDef[] {
   if (!profile) return [];
   const out: TitleDef[] = [];
-  if (profile.ceo) out.push(TITLE_DEFS[0]);
-  if (profile.isPremium || profile.premiumPlan) out.push(TITLE_DEFS[1]);
+  const hidden = profile.titleHidden || {};
+  if (profile.ceo && !hidden["ceo"]) out.push(TITLE_DEFS[0]);
+  if ((profile.isPremium || profile.premiumPlan) && !hidden["vip"]) out.push(TITLE_DEFS[1]);
   const held = profile.usernames ? Object.keys(profile.usernames as Record<string, unknown>).length : 0;
   // Phase 33: find by id — TITLE_DEFS[3] broke when the Verified title was removed
   const collector = TITLE_DEFS.find((tt) => tt.id === "collector");
-  if (held > 0 && collector) out.push(collector);
+  if (held > 0 && collector && !hidden["collector"]) out.push(collector);
   // P99.6 — the earned progression title (the HIGHEST unlocked milestone —
-  // one family, same semantics as the XP system itself)
+  // one family, same semantics as the XP system itself). P99.10 — hidden
+  // titles are skipped: hiding the highest shows the next earned one below.
   const lvl = Number(profile.level) || 0;
-  const earned = [...LEVEL_TITLE_DEFS].reverse().find((tt) => lvl >= (tt.level ?? Infinity));
+  const earned = [...LEVEL_TITLE_DEFS].reverse().find((tt) => lvl >= (tt.level ?? Infinity) && !hidden[tt.id]);
   if (earned) out.push(earned);
   // owner-granted custom titles (profile.titles) render as neutral gold chips
   void profile.titles;
@@ -140,6 +149,26 @@ export default function TitlesPage() {
   const ownedIds = new Set(titles.map((tt) => tt.id));
   // lower level milestones are also "owned" once passed (progression history)
   const unlockedLevelIds = new Set(LEVEL_TITLE_DEFS.filter((tt) => traderLevel >= (tt.level ?? Infinity)).map((tt) => tt.id));
+  // P99.10 — the owner picks which titles SHOW on the profile (per-title
+  // toggle; hidden = skipped by titlesForProfile on every surface). Hiding
+  // the highest level title naturally falls back to the next earned one.
+  const hidden: Record<string, true> = (profile?.titleHidden as Record<string, true> | null) || {};
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [titleBusy, setTitleBusy] = useState<string | null>(null);
+  const toggleTitle = async (id: string, show: boolean) => {
+    if (!user) return;
+    setTitleBusy(id);
+    try {
+      await update(ref(db, `users/${user.uid}/profile/titleHidden`), show ? { [id]: null } : { [id]: true });
+      queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
+      toast({ title: show ? "Title will show on your profile" : "Title hidden from your profile" });
+      setTitleBusy(null);
+    } catch (e: any) {
+      setTitleBusy(null);
+      toast({ title: "Could not update title visibility", description: String(e?.message || e).slice(0, 140), variant: "destructive" });
+    }
+  };
 
   return (
     <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
@@ -154,6 +183,7 @@ export default function TitlesPage() {
       <Card className="glass-panel border-amber-500/25">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-lg"><Crown className="h-5 w-5 text-amber-400" />Your titles</CardTitle>
+          <CardDescription className="pt-1 text-xs">Use the eye toggle to choose which earned titles show on your profile.</CardDescription>
         </CardHeader>
         <CardContent>
           {titles.length ? (
@@ -186,16 +216,38 @@ export default function TitlesPage() {
           {[...TITLE_DEFS.filter((tt) => tt.id !== "ceo"), ...LEVEL_TITLE_DEFS].map((tt) => {
             // P99.6 — level titles unlock progressively; every PASSED milestone counts as owned
             const owned = tt.level != null ? unlockedLevelIds.has(tt.id) || ownedIds.has(tt.id) : ownedIds.has(tt.id);
+            const isHidden = !!hidden[tt.id];
+            const onStrip = ownedIds.has(tt.id); // the strip titlesForProfile currently returns
             return (
             <div key={tt.id} className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/40 px-3.5 py-2.5">
               <div className="flex items-center gap-3 min-w-0">
-                <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider", tt.border, tt.bg, tt.color, !owned && "opacity-60 grayscale")}>
+                <span className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                  !owned
+                    ? "border-border/40 bg-black/20 text-muted-foreground" // P99.10 — locked rows stay muted, not black plates
+                    : tt.border, tt.bg, tt.color,
+                  isHidden && owned && "opacity-50 line-through decoration-1",
+                )}>
                   <tt.icon className="h-3 w-3" />{tt.label}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">{tt.description}</span>
               </div>
               {owned ? (
-                <Badge variant="outline" className="shrink-0 border-emerald-500/50 text-emerald-400">Owned</Badge>
+                <div className="flex shrink-0 items-center gap-2">
+                  {onStrip ? (
+                    <Badge variant="outline" className="border-emerald-500/50 text-emerald-400">Shown</Badge>
+                  ) : (
+                    <Badge variant="outline" className="border-border/60 text-muted-foreground">Hidden</Badge>
+                  )}
+                  <button
+                    onClick={() => void toggleTitle(tt.id, isHidden)}
+                    disabled={titleBusy === tt.id}
+                    title={isHidden ? "Show this title on your profile" : "Hide this title from your profile"}
+                    className="rounded-md border border-border/50 p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {isHidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
               ) : tt.level != null ? (
                 <Badge variant="outline" className="shrink-0 border-border/60 text-muted-foreground">Level {tt.level}</Badge>
               ) : null}

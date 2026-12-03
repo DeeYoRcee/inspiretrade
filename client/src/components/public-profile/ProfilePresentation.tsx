@@ -215,7 +215,7 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
         <p className="relative text-sm text-emerald-50/60">@{profile.username}</p>
         {/* P67 user request: earned titles (CEO / VIP / Collector) render on
             every public profile — computed from the published snapshot. */}
-        <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile.ceo, isPremium: profile.vip, usernames: profile.usernames, level: profile.traderLevel })} />
+        <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile.ceo, isPremium: profile.vip, usernames: profile.usernames, level: profile.traderLevel, titleHidden: profile.titleHidden })} />
 
         {/* P74 user request: the held-username chips moved out of the poster —
             they render in the info card above the bio, like the own-profile */}

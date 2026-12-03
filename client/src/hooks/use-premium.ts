@@ -29,6 +29,8 @@ export interface UserProfile {
   media?: import("@/lib/profile-media").ProfileMediaMap;
   /** social handles shown on the profile + public profile */
   social?: { instagram?: string; telegram?: string; x?: string };
+  /** P99.10 — per-title visibility choices (id → true = hidden from the profile) */
+  titleHidden?: Record<string, true> | null;
 }
 
 export function useUserProfile() {
