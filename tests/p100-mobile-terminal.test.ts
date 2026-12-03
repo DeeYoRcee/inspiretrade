@@ -37,7 +37,7 @@ test("P100 shell: execution bar + collapsed strip in live mode, replay disables 
 
 test("P100 the floating chart overlay no longer duplicates execution on phones", () => {
   const chart = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(chart.includes("accountId && !coarseUI && <ChartTradeOverlay"), "overlay hidden on coarse pointers");
+  assert.ok(chart.includes("accountId && !coarseUI && !phoneViewport && <ChartTradeOverlay"), "overlay hidden on coarse pointers AND phone viewports");
   const overlay = read("../client/src/components/terminal/chart/ChartTradeOverlay.tsx");
   assert.ok(overlay.includes("it_chart_trade_prefs_v1"), "desktop overlay keeps its pref (same key)");
 });

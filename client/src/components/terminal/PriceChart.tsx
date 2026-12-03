@@ -707,6 +707,17 @@ export function PriceChart({
   // PHASE 94 — coarse-pointer (touch) detection: gates every mobile-only UI
   // bit (selection action chip) INSIDE this component; mouse paths unaffected
   const coarseUI = useCoarsePointer();
+  // PHASE 100 — phones get the shell's ExecutionBar instead of the floating
+  // quick-trade card; the same max-width breakpoint as useIsMobile keeps the
+  // two decisions consistent (emulated/touch-laptop coarse mismatches aside)
+  const [phoneViewport, setPhoneViewport] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767.98px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767.98px)");
+    const sync = () => setPhoneViewport(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
   const [editingIndicator, setEditingIndicator] = useState<IndicatorConfig | null>(null);
   /** Phase 36 §7 — searchable indicator library */
@@ -3692,7 +3703,7 @@ export function PriceChart({
         {/* PHASE 100 — phones get the MT5-style ExecutionBar in the shell
             instead: the floating card duplicated SELL/BUY right where the
             top toolbar already sits. Desktop/multi-chart keeps it. */}
-        {accountId && !coarseUI && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
+        {accountId && !coarseUI && !phoneViewport && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
 
         {/* Phase 35 §6 — drawings restore feedback is now INVISIBLE per user
             request: the restore flow itself (subscribe → LWW merge) keeps
