@@ -409,6 +409,7 @@ export default function TerminalPage() {
               : <TradingBlotter symbol={symbol} className="h-full w-full" />
           }
           onOpenExplorer={() => setExplorerOpen(true)}
+          eventGuard={eventGuard}
         />
         <NewAccountDialog open={newAccountOpen} onClose={() => setNewAccountOpen(false)} />
         <InstrumentExplorer

@@ -3689,7 +3689,10 @@ export function PriceChart({
 
         {/* PHASE 61 §2/§3 — TradingView-style quick execution overlay:
             live server Bid/Ask + BUY/SELL with idempotent submit */}
-        {accountId && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
+        {/* PHASE 100 — phones get the MT5-style ExecutionBar in the shell
+            instead: the floating card duplicated SELL/BUY right where the
+            top toolbar already sits. Desktop/multi-chart keeps it. */}
+        {accountId && !coarseUI && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
 
         {/* Phase 35 §6 — drawings restore feedback is now INVISIBLE per user
             request: the restore flow itself (subscribe → LWW merge) keeps

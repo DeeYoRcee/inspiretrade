@@ -29,7 +29,7 @@
  */
 import { useMemo, useState } from "react";
 import {
-  ArrowLeftRight, CalendarDays, Check, ChevronDown, ListOrdered, Newspaper,
+  ArrowLeftRight, CalendarDays, Check, ChevronDown, ChevronUp, ListOrdered, Newspaper,
   Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Wrench,
 } from "lucide-react";
 import { availableTimeframes, getInstrument, type Timeframe } from "@shared/terminal";
@@ -43,6 +43,12 @@ import {
 // same server mutations): ticket/blotter come in as `orderPanel`/`bookPanel`
 // props; info/alerts/settings panels are wired here directly.
 import { MarketInfoPanel } from "@/components/terminal/MarketInfoPanel";
+// PHASE 100 — MT5-style one-tap execution (SELL/BUY + lot stepper + SL/TP)
+// pinned above the action bar; same server path + confirm preference as the
+// chart's quick-execution overlay, no duplicated trading logic.
+import { ExecutionBar } from "./ExecutionBar";
+import { useTrading } from "@/hooks/use-trading";
+import type { EventGuardInfo } from "@/components/terminal/TradingPanel";
 import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDialog";
 import { InstrumentSettingsPanel } from "@/components/terminal/InstrumentSettingsPanel";
@@ -81,6 +87,8 @@ export interface MobileTerminalShellProps {
   replayControls?: React.ReactNode;
   /** existing order ticket node — TradingPanel, or the replay ticket during a session */
   orderPanel: React.ReactNode;
+  /** PHASE 100 — "confirm trades near events" guard, wired from TerminalPage */
+  eventGuard?: EventGuardInfo | null;
   /** existing positions/orders node — TradingBlotter, or the replay book during a session */
   bookPanel: React.ReactNode;
   /** opens the existing InstrumentExplorer (owned + rendered by TerminalPage) */
@@ -101,7 +109,7 @@ export function MobileTerminalShell({
   onRefresh, onReset, onNewAccount,
   chart, replayActive, replayControls,
   orderPanel, bookPanel,
-  onOpenExplorer,
+  onOpenExplorer, eventGuard = null,
 }: MobileTerminalShellProps) {
   const [sheet, setSheet] = useState<ShellSheet>(null);
   const [toolsTab, setToolsTab] = useState<"info" | "alerts">("info");
@@ -134,6 +142,10 @@ export function MobileTerminalShell({
 
   const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const pnl = metrics?.floatingPnl ?? 0;
+  // PHASE 100 — collapsed book strip data (singleton store read)
+  const { positions: livePositions, orders: liveOrders } = useTrading();
+  const nPos = replayActive ? 0 : livePositions.length;
+  const nOrd = replayActive ? 0 : liveOrders.length;
 
   return (
     <div data-term="1" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0b1220]">
@@ -193,7 +205,7 @@ export function MobileTerminalShell({
               onClick={() => onTimeframeChange(tf)}
               disabled={replayActive}
               className={cn(
-                "flex h-9 min-w-[44px] shrink-0 items-center justify-center rounded-md px-2 text-xs font-semibold transition-colors",
+                "flex h-8 min-w-[40px] shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold transition-colors",
                 replayActive && "pointer-events-none opacity-60",
                 tf === timeframe ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200",
               )}
@@ -209,6 +221,36 @@ export function MobileTerminalShell({
 
       {/* P76 replay playback bar (compact, above the action bar) */}
       {replayActive && replayControls}
+
+      {/* ---- PHASE 100: MT5-style one-tap execution (live mode only) -------- */}
+      {!replayActive && (
+        <ExecutionBar
+          symbol={symbol}
+          accountId={activeId}
+          eventGuard={eventGuard}
+          disabled={replayActive}
+        />
+      )}
+
+      {/* ---- PHASE 100: collapsed book strip — always-visible essentials,
+           tap/swipe-up opens the full positions sheet (does not cover the
+           chart; the expanded state IS the existing book BottomSheet) ------ */}
+      <button
+        onClick={() => setSheet((s) => (s === "book" ? null : "book"))}
+        aria-expanded={sheet === "book"}
+        aria-label="Open positions and orders"
+        className="flex h-9 w-full shrink-0 items-center gap-3 border-t border-slate-800 bg-slate-950/80 px-3 text-[11px] font-semibold text-slate-300 transition-colors active:bg-slate-800"
+      >
+        <span className="font-number tabular-nums">Eq <b className="text-slate-100">${money(metrics?.equity ?? 0)}</b></span>
+        <span className={cn("font-number tabular-nums", pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-red-400" : "text-slate-400")}>
+          P/L {pnl >= 0 ? "+" : "−"}${money(Math.abs(pnl))}
+        </span>
+        <span className="ml-auto flex items-center gap-1 text-slate-400">
+          <ListOrdered className="h-3.5 w-3.5" />
+          {nPos} pos · {nOrd} pend
+          <ChevronUp className={cn("h-3.5 w-3.5 transition-transform", sheet === "book" && "rotate-180")} />
+        </span>
+      </button>
 
       {/* ---- bottom action bar — 4 targets, h-14 (56px ≥ 44px) -------------- */}
       <nav
