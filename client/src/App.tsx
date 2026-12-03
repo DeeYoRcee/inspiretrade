@@ -546,6 +546,7 @@ function Router() {
         <Route path="/rewards" component={AuthedShell} />
         <Route path="/levels" component={AuthedShell} />
         <Route path="/profile" component={AuthedShell} />
+        <Route path="/partner" component={AuthedShell} />
         <Route path="/market" component={AuthedShell} />
         <Route path="/inventory" component={AuthedShell} />
         <Route path="/terminal" component={AuthedShell} />
