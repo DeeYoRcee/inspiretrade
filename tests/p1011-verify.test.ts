@@ -157,3 +157,32 @@ test("P101.1 partner admin surface stays behind requireAdmin", () => {
   const firebase = readFileSync(new URL("../api/_src/lib/firebase.ts", import.meta.url), "utf8");
   assert.ok(firebase.includes("resolveAdminRole"), "role resolution untouched");
 });
+
+// ---------------------------------------------------------------------------
+// P101.3 — XAUUSDT PnL fix + terminal UI changes
+// ---------------------------------------------------------------------------
+test("P101.3 USDT/USDC quote currencies convert 1:1 to USD (XAUUSDT PnL was $0)", async () => {
+  const { convQuoteToUsd, positionPnlUsd } = await import("../shared/trading-engine.ts");
+  const { getInstrument } = await import("../shared/terminal.ts");
+  assert.equal(convQuoteToUsd("USDT", {}), 1, "USDT is 1:1 USD");
+  assert.equal(convQuoteToUsd("USDC", {}), 1, "USDC is 1:1 USD");
+  const inst = getInstrument("XAUUSDT");
+  assert.ok(inst, "XAUUSDT spec exists");
+  // BUY 1.00 lot @3753.97, price moved to 3754.13 → +0.16 × 100 oz = +$16.00
+  const pnl = positionPnlUsd(inst, "buy", 1.0, 3753.97, 3754.13, {});
+  assert.equal(pnl, 16.00, `floating PnL must be +16.00, got ${pnl}`);
+  // SELL 0.10 lot @3750 → 3755 = -5 × (0.1 × 100 oz) = -$50.00
+  assert.equal(positionPnlUsd(inst, "sell", 0.1, 3750, 3755, {}), -50.00);
+});
+
+test("P101.3 BE/TS controls removed from blotter actions + chart trade panel; stats full width", () => {
+  const blotter = readFileSync(new URL("../client/src/components/terminal/TradingBlotter.tsx", import.meta.url), "utf8");
+  assert.ok(!blotter.includes(">BE</button>"), "BE button gone from the positions row");
+  assert.ok(!blotter.includes("TS off"), "TS select gone from the positions row");
+  const chart = readFileSync(new URL("../client/src/components/terminal/PriceChart.tsx", import.meta.url), "utf8");
+  const panel = chart.slice(chart.indexOf("Set TP line"), chart.indexOf("Close partial"));
+  assert.ok(!panel.includes(">BE</button>"), "BE gone from the trade details panel");
+  assert.ok(!panel.includes("TS {v}%"), "TS 0.5/1/2 buttons gone from the trade details panel");
+  const dash = readFileSync(new URL("../client/src/pages/Dashboard.tsx", import.meta.url), "utf8");
+  assert.ok(!dash.includes("lg:grid-cols-2 items-start"), "community stats row is no longer a 2-col grid");
+});

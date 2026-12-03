@@ -1416,6 +1416,14 @@ function convQuoteToUsd(quoteCcy, prices) {
   if (!quoteCcy || quoteCcy === "USD") return 1;
   const px = (sym) => prices[sym] || 0;
   switch (quoteCcy) {
+    // P101.3 FIX — the Binance-feed instruments quote in USDT (XAUUSDT Gold
+    // Perpetual, crypto pairs): a stablecoin is 1:1 USD. Missing here, every
+    // XAUUSDT position fell to `default: return 0` → floating P/L stuck at
+    // +$0.00 while the price moved, USED MARGIN $0.00 and every chart trade
+    // line label (BUY/SL/TP) showed +$0.00.
+    case "USDT":
+    case "USDC":
+      return 1;
     case "JPY":
       return px("USDJPY") ? 1 / px("USDJPY") : 0;
     case "CHF":

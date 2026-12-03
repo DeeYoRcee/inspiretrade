@@ -322,32 +322,9 @@ function PositionsTable({
               </td>
               <td>
                 <div className="flex items-center justify-end gap-1">
-                  {/* P54 §4 — breakeven: SL to the entry price (server re-validates
-                      against the live price and rejects with a clear error if the
-                      market has already moved past entry) */}
-                  <button
-                    disabled={busy || (p.side === "buy" ? p.sl != null && p.sl >= p.entry : p.sl != null && p.sl <= p.entry)}
-                    onClick={() => onModify(p, { sl: p.entry })}
-                    className="rounded border border-border/60 px-1.5 py-0.5 font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40"
-                    title="Breakeven — move Stop Loss to the entry price"
-                  >BE</button>
-                  {/* P54 §4 — trailing stop: ratcheting SL in % of price (0 = off) */}
-                  <select
-                    aria-label="Trailing stop"
-                    title="Trailing stop — the stop follows the price in your favor"
-                    disabled={busy}
-                    value={p.tsPct ? String(p.tsPct) : "0"}
-                    onChange={(e) => onModify(p, { tsPct: Number(e.target.value) })}
-                    className={cn(
-                      "h-5 rounded border border-border/60 bg-transparent px-0.5 text-[10px] font-semibold",
-                      p.tsPct ? "text-emerald-400" : "text-muted-foreground",
-                    )}
-                  >
-                    <option value="0">TS off</option>
-                    <option value="0.5">TS 0.5%</option>
-                    <option value="1">TS 1%</option>
-                    <option value="2">TS 2%</option>
-                  </select>
+                  {/* P101.3 user request — BE and TS (off/0.5/1/2%) controls
+                      removed from the row; SL is edited by dragging the SL
+                      line on the chart (confirm bubble) or the SL column */}
                   {p.lots >= 0.02 && (
                     <button disabled={busy} onClick={() => onCloseHalf(p)} className="rounded border border-border/60 px-1.5 py-0.5 font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40" title="Close half">½</button>
                   )}

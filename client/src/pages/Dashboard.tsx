@@ -189,8 +189,9 @@ export default function Dashboard() {
 
       <StatsCards category={category} />
 
-      {/* Community stats + Top Currencies — Phase 34d: one compact row */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2 items-start">
+      {/* Community stats — P101.3 user request: full width (Top Currencies
+          was removed in P101, leaving an empty right half in the old 2-col row) */}
+      <div className="mt-6">
       {(() => {
         const PERIODS: { key: StatsPeriod; label: string }[] = [
           { key: "daily",   label: t("daily") },

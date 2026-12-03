@@ -3653,24 +3653,10 @@ export function PriceChart({
                       })()}
                     </div>
                   )}
-                  <div className="mt-2 grid grid-cols-3 gap-1">
-                    <button
-                      disabled={busyTrade || (pos!.side === "buy" ? pos!.sl != null && pos!.sl >= pos!.entry : pos!.sl != null && pos!.sl <= pos!.entry)}
-                      onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { sl: pos!.entry })).catch((e: any) => toast({ title: "Breakeven rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }))}
-                      className="rounded border border-border/60 py-1 font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40"
-                      title="Breakeven — SL to entry"
-                    >BE</button>
-                    {([0.5, 1, 2] as const).map((v) => (
-                      <button
-                        key={v}
-                        disabled={busyTrade}
-                        onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { tsPct: v })).catch((e: any) => toast({ title: "Trailing stop rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }))}
-                        className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
-                          pos!.tsPct === v ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
-                        title={`Trailing stop ${v}%`}
-                      >TS {v}%</button>
-                    ))}
-                  </div>
+                  {/* P101.3 user request — BE and TS 0.5/1/2% buttons removed
+                      from the trade details panel: SL/TP are edited with the
+                      draggable lines + confirm bubble or the Set SL/TP line
+                      buttons above */}
                   <div className="mt-1 flex items-center gap-1">
                     <input
                       type="number" step="0.01" min="0.01" inputMode="decimal"
