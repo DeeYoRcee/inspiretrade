@@ -72,10 +72,51 @@ import { upsertBar, wsBackoffDelay, nextEndpointIndex } from "@shared/candle-cor
 // different domain (binance.vision) — ISP-level blocks of binance.com (common
 // in several regions) do not take the live feed down with them.
 const WS_ENDPOINTS = ["wss://stream.binance.com:9443", "wss://stream.binance.com:443", "wss://data-stream.binance.vision"];
-const REST_HOSTS = ["api.binance.com", "data-api.binance.vision"];
+const REST_HOSTS = ["https://api.binance.com", "https://data-api.binance.vision"];
 const CONNECT_TIMEOUT_MS = 4000; // a blocked socket often hangs CONNECTING forever — force failover
 
+// ---- PHASE 99 — Binance USDⓈ-M FUTURES (XAUUSDT Perpetual) ---------------
+// Official futures endpoints, no keys, public market data only. There is NO
+// official binance.vision mirror for futures, so the REST failover is the
+// server's own /api/quotes?action=bin-klines proxy (cached, rate-limit-aware).
+// Price convention for the whole instrument: Binance LAST price — klines are
+// last-price candles, execution quotes come from the same last price; Mark
+// and Index prices are never mixed in (audit measured them ~0.1 / ~1.8 apart).
+const WS_ENDPOINTS_FUT = ["wss://fstream.binance.com"];
+const FAPI_HOSTS = ["https://fapi.binance.com"];
+
+/** futures REST: direct fapi first, then the server proxy (20s cache + retry
+ *  upstream). The proxy is ALSO what keeps US/geo-restricted networks alive
+ *  when they can reach neither fapi directly nor through their ISP. */
+async function fapiGet(path: string): Promise<any> {
+  let lastErr: unknown;
+  for (const host of FAPI_HOSTS) {
+    try {
+      const res = await fetch(`${host}${path}`, { signal: AbortSignal.timeout(12000) });
+      if (!res.ok) throw new Error(`fapi ${res.status}`);
+      return await res.json();
+    } catch (e) { lastErr = e; }
+  }
+  // proxy fallback — only for the GET paths the proxy actually serves
+  const q = path.startsWith("/fapi/v1/") ? path.slice("/fapi/v1/".length).split("?") : null;
+  if (q && q.length === 2) {
+    const action = q[0] === "klines" ? "bin-klines" : q[0] === "ticker/24hr" ? "bin-ticker24" : null;
+    if (action) {
+      const proxied = await authedFetch<{ ok: boolean; klines?: any[]; ticker?: any }>(
+        `/api/quotes?action=${action}&${q[1]}`,
+      );
+      if (proxied?.ok && proxied.klines) return proxied.klines;
+      if (proxied?.ok && proxied.ticker) return proxied.ticker;
+    }
+  }
+  throw lastErr ?? new Error("fapi unreachable");
+}
+
 class BinanceProvider {
+  /** false = spot family (crypto) · true = USDⓈ-M futures family (XAUUSDT).
+   *  The flag chooses the WS host family only — REST routes by the
+   *  instrument's underlier so one instance can serve both safely. */
+  constructor(private fut = false) {}
   private ws: WebSocket | null = null;
   private streams = new Map<string, string>();     // "SYM:tf" → "sym@kline_int"
   private streamToKey = new Map<string, string>(); // incoming frame route
@@ -117,9 +158,25 @@ class BinanceProvider {
    */
   async ticker24h(binanceSymbols: string[]): Promise<Record<string, { price: number; changePct: number; open: number | null; high: number | null; low: number | null }>> {
     if (!binanceSymbols.length) return {};
-    const q = encodeURIComponent(JSON.stringify(binanceSymbols));
-    const raw: any[] = await this.restGet(`/api/v3/ticker/24hr?symbols=${q}`);
     const out: Record<string, { price: number; changePct: number; open: number | null; high: number | null; low: number | null }> = {};
+    // P99 — futures perps cannot join the spot batch (different host, single-
+    // symbol endpoint): fetch each through fapiGet; a perp failure must never
+    // kill the crypto rows (and vice versa).
+    const futSyms = binanceSymbols.filter((b) => INSTRUMENTS.find((i) => i.binance === b)?.underlier === "futures");
+    const spotSyms = binanceSymbols.filter((b) => !futSyms.includes(b));
+    for (const b of futSyms) {
+      try {
+        const t: any = await fapiGet(`/fapi/v1/ticker/24hr?symbol=${b}`);
+        const price = Number(t.lastPrice);
+        const changePct = Number(t.priceChangePercent);
+        if (!(price > 0)) continue;
+        const open = Number(t.openPrice), high = Number(t.highPrice), low = Number(t.lowPrice);
+        out[String(t.symbol)] = { price, changePct: Number.isFinite(changePct) ? changePct : 0, open: open > 0 ? open : null, high: high > 0 ? high : null, low: low > 0 ? low : null };
+      } catch { /* perp ticker transient — next refresh retries */ }
+    }
+    if (!spotSyms.length) return out;
+    const q = encodeURIComponent(JSON.stringify(spotSyms));
+    const raw: any[] = await this.restGet(`/api/v3/ticker/24hr?symbols=${q}`);
     for (const t of raw) {
       const price = Number(t.lastPrice);
       const changePct = Number(t.priceChangePercent);
@@ -151,7 +208,11 @@ class BinanceProvider {
   private async fetchRecent(symbol: string, tf: Timeframe, limit: number, endTime?: number): Promise<Bar[]> {
     const inst = getInstrument(symbol)!;
     const endQ = endTime != null ? `&endTime=${endTime}` : "";
-    const raw: any[] = await this.restGet(`/api/v3/klines?symbol=${inst.binance}&interval=${BINANCE_INTERVAL[tf]}&limit=${limit}${endQ}`);
+    // P99 — futures perps (XAUUSDT) read /fapi/v1 klines (LAST-price candles);
+    // spot crypto keeps /api/v3. Same raw kline shape (12 fields), same mapping.
+    const raw: any[] = inst.underlier === "futures"
+      ? await fapiGet(`/fapi/v1/klines?symbol=${inst.binance}&interval=${BINANCE_INTERVAL[tf]}&limit=${limit}${endQ}`)
+      : await this.restGet(`/api/v3/klines?symbol=${inst.binance}&interval=${BINANCE_INTERVAL[tf]}&limit=${limit}${endQ}`);
     const mapped: RawBar[] = raw.map((k) => ({
       time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5],
       takerBuy: k[9] != null ? +k[9] : undefined,
@@ -196,7 +257,7 @@ class BinanceProvider {
     for (let attempt = 0; attempt < REST_HOSTS.length; attempt++) {
       const idx = (this.restHostIdx + attempt) % REST_HOSTS.length;
       try {
-        const res = await fetch(`https://${REST_HOSTS[idx]}${path}`);
+        const res = await fetch(`${REST_HOSTS[idx]}${path}`);
         if (!res.ok) throw new Error(`binance ${res.status}`);
         const json = await res.json();
         this.restHostIdx = idx; // remember the working host
@@ -315,7 +376,8 @@ class BinanceProvider {
     const list = [...this.streams.values()];
     if (!list.length || this.ws) return;
     setConn({ binance: "connecting" });
-    const host = WS_ENDPOINTS[this.wsEpIdx];
+    const epList = this.fut ? WS_ENDPOINTS_FUT : WS_ENDPOINTS;
+    const host = epList[this.wsEpIdx % epList.length];
     const ws = new WebSocket(`${host}/stream?streams=${list.join("/")}`);
     this.ws = ws;
     this.lastMsgAt = Date.now();
@@ -362,7 +424,7 @@ class BinanceProvider {
       if (this.streams.size === 0) { setConn({ binance: "offline" }); return; } // last chart unmounted — normal shutdown
       setConn({ binance: "reconnecting" });
       // an endpoint that never delivered a frame is effectively blocked → rotate
-      this.wsEpIdx = nextEndpointIndex(this.wsEpIdx, WS_ENDPOINTS.length, this.wsWorks);
+      this.wsEpIdx = nextEndpointIndex(this.wsEpIdx, (this.fut ? WS_ENDPOINTS_FUT : WS_ENDPOINTS).length, this.wsWorks);
       this.wsWorks = false;
       const delay = this.backoff;
       this.backoff = wsBackoffDelay(this.backoff);
@@ -1622,7 +1684,13 @@ export function subscribeSpot(cb: () => void): () => void {
 // Public API
 // ---------------------------------------------------------------------------
 
-export const binanceProvider = new BinanceProvider();
+export const binanceProvider = new BinanceProvider(false);
+// P99 — USDⓈ-M futures family socket (fstream.binance.com) for XAUUSDT; the
+// dispatch below routes every binance-fed symbol to the right WS family.
+export const futuresProvider = new BinanceProvider(true);
+export function binanceProviderFor(symbol: string): BinanceProvider {
+  return getInstrument(symbol)?.underlier === "futures" ? futuresProvider : binanceProvider;
+}
 export const quotesProvider = new QuotesProvider();
 
 /** Phase 33: resolves when the background deep-history merge for this
@@ -1845,7 +1913,7 @@ async function loadFeedNetwork(symbol: string, tf: Timeframe): Promise<LoadResul
   const inst = getInstrument(symbol);
   if (!inst) throw new Error(`Unknown instrument: ${symbol}`);
   if (inst.feed === "binance") {
-    const bars = await binanceProvider.load(symbol, tf);
+    const bars = await binanceProviderFor(symbol).load(symbol, tf);
     assertPriceIdentity(inst, bars);
     return { bars, status: "live" };
   }
@@ -1902,7 +1970,7 @@ export function subscribeFeed(symbol: string, tf: Timeframe, cb: UpdateCb): () =
   const inst = getInstrument(symbol);
   if (!inst) return () => {};
   if (inst.feed === "binance") {
-    try { return binanceProvider.subscribe(symbol, tf, cb); } catch { return () => {}; }
+    try { return binanceProviderFor(symbol).subscribe(symbol, tf, cb); } catch { return () => {}; }
   }
   try { return quotesProvider.subscribe(symbol, tf, cb); } catch { return () => {}; }
 }
@@ -1988,7 +2056,7 @@ async function cryptoSpark(symbol: string): Promise<number[] | undefined> {
   const hit = sparkCache.get(symbol);
   const now = Date.now();
   if (hit && now - hit.at < SPARK_TTL && hit.points.length >= 2) return hit.points;
-  const points = await binanceProvider.dailyCloses(symbol);
+  const points = await binanceProviderFor(symbol).dailyCloses(symbol);
   if (points.length >= 2) sparkCache.set(symbol, { points, at: now });
   return points.length >= 2 ? points : hit?.points;
 }

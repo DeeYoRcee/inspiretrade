@@ -10,7 +10,7 @@
  * date pickers instead of guessing.
  */
 import { authedFetch } from "@/lib/api";
-import { binanceProvider } from "@/lib/market-data";
+import { binanceProviderFor } from "@/lib/market-data";
 import {
   getInstrument, YAHOO_INTERVAL, aggregateBars, TF_SECONDS,
   type Bar, type Timeframe,
@@ -95,7 +95,7 @@ async function loadBinanceRange(
   // loadOlder (endTime exclusive) collecting 1000-candle pages.
   let endExclusive = toSec;
   while (endExclusive > fromSec && collected.length < MAX_BARS) {
-    const older = await binanceProvider.loadOlder(symbol, tf, endExclusive, 1000);
+    const older = await binanceProviderFor(symbol).loadOlder(symbol, tf, endExclusive, 1000);
     if (!older.length) break;
     collected.push(...older);
     onProgress?.(Math.min(collected.length, totalEstimate), totalEstimate);

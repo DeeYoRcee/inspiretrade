@@ -25,6 +25,7 @@ import { ALL_FRAGMENTS } from "@shared/fragments";
 import { useTrades } from "@/hooks/use-trades";
 import { useEconomy } from "@/hooks/use-economy";
 import { levelForXp, levelStyleFor, xpForNextLevel, totalXpForLevel } from "@shared/xp";
+import { tradingApi } from "@/lib/trading-api";
 import { usePublicProfileSettings, useSavePublicProfile } from "@/hooks/use-public-profile";
 import { authedFetch } from "@/lib/api";
 import { UsernameDialog } from "@/components/dashboard/UsernameDialog";
@@ -296,6 +297,20 @@ export default function ProfilePage() {
   // Phase 33: video avatars are a VIP feature (server-enforced on media-upload)
   const canUploadVideo = !!(profile?.ceo || profile?.isPremium || profile?.premiumPlan);
   // Telegram-collectible style: every handle this account holds
+  // P99.7 — one tap on a held username makes it the PRIMARY profile handle
+  const [primaryBusy, setPrimaryBusy] = useState<string | null>(null);
+  const pickPrimaryUsername = async (key: string) => {
+    setPrimaryBusy(key);
+    try {
+      const out = await tradingApi.selectUsername(key);
+      toast({ title: "Primary username updated", description: `@${out.username} now shows on your profile.` });
+      queryClient.invalidateQueries({ queryKey: ["userProfile", user?.uid] });
+      setPrimaryBusy(null);
+    } catch (e: any) {
+      setPrimaryBusy(null);
+      toast({ title: "Could not switch username", description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    }
+  };
   const heldUsernames = useMemo(
     () => Object.entries(profile?.usernames || {})
       .map(([key, v]) => ({ key: key.toLowerCase(), username: v?.username || key }))
@@ -783,7 +798,7 @@ export default function ProfilePage() {
           </div>
           {/* P67 user request: earned titles (CEO / VIP / Collector) show on
               the profile card for everyone */}
-          <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile?.ceo, isPremium: isVip, usernames: profile?.usernames })} />
+          <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile?.ceo, isPremium: isVip, usernames: profile?.usernames, level: traderLevel })} />
           {/* P72 user request: the held-username chips moved out of the card —
               they now sit in the Telegram-style info card above the bio */}
           {/* social handles — Instagram / Telegram / X */}
@@ -875,19 +890,27 @@ export default function ProfilePage() {
           <div className="px-4 py-3">
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("profileUsernameRow")}</p>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-              {heldUsernames.slice(0, 10).map((u) => (
-                <span
+              {heldUsernames.slice(0, 10).map((u) => {
+                const isPrimary = u.key === username?.toLowerCase();
+                return (
+                <button
                   key={u.key}
+                  onClick={() => !isPrimary && void pickPrimaryUsername(u.key)}
+                  disabled={isPrimary || primaryBusy === u.key}
+                  title={isPrimary ? "Primary username — shown on your profile" : "Make this your primary username"}
                   className={cn(
-                    "inline-flex max-w-[130px] items-center truncate rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                    u.key === username?.toLowerCase()
+                    "inline-flex max-w-[130px] items-center truncate rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
+                    isPrimary
                       ? "border-[#3390ec]/40 bg-[#3390ec]/15 text-[#3390ec]"
-                      : "border-border/60 bg-black/25 text-white/70",
+                      : "border-border/60 bg-black/25 text-white/70 hover:border-[#3390ec]/60 hover:text-[#3390ec]",
+                    primaryBusy === u.key && "opacity-60",
                   )}
                 >
+                  {primaryBusy === u.key && <Loader2 className="mr-1 h-2.5 w-2.5 animate-spin" />}
                   @{u.username}
-                </span>
-              ))}
+                </button>
+                );
+              })}
             </div>
           </div>
         )}

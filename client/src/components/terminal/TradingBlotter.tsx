@@ -12,6 +12,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { getInstrument } from "@shared/terminal";
+// P99.5 — shared journal-sync core (manual saves mark the same dedupe keys
+// as the always-on background sync)
+import { journalKeyFor, loadJournalMarkers, saveJournalMarkers, writeJournalEntry } from "@/lib/journal-sync";
 import { exitPriceFor, positionPnlUsd, quoteFromMid } from "@shared/trading-engine";
 import { useTrading } from "@/hooks/use-trading";
 import { tradingApi, type ServerOrder, type ServerPosition, type ServerTrade, endOfUtcDay } from "@/lib/trading-api";
@@ -110,65 +113,6 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
     queryFn: () => tradingApi.getHistory(account!.id, 200),
   });
 
-  // ---- auto-journal: every closed server trade lands in the user's journal ----
-  // Phase 57: entries carry source:"prop" + the server trade id. Deduped by a
-  // per-uid marker mirrored in RTDB (users/{uid}/journalSync — owner-writable)
-  // AND localStorage, so refreshes, refetches and OTHER DEVICES never create
-  // duplicate entries (the old localStorage-only marker duplicated across
-  // browsers). The user can still journal manually too.
-  const autoSavedRef = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const uid = auth.currentUser?.uid;
-    const trades: ServerTrade[] | undefined = historyQ.data;
-    if (!uid || !trades?.length) return;
-    let cancelled = false;
-    const boot = async () => {
-      if (!autoSavedRef.current) {
-        const merged = new Set<string>();
-        try { for (const k of JSON.parse(localStorage.getItem(`it_journal_auto_${uid}`) || "[]") as string[]) merged.add(k); }
-        catch { /* fresh */ }
-        try {
-          // cross-device dedupe: the RTDB mirror is the source of truth
-          const snap = await get(ref(db, `users/${uid}/journalSync`));
-          const val = snap.val() as Record<string, number> | null;
-          if (val && typeof val === "object") {
-            for (const k of Object.keys(val)) merged.add(k);
-          }
-        } catch { /* rules/offline — LS marker still guards */ }
-        if (cancelled) return;
-        autoSavedRef.current = merged;
-      }
-      const saved = autoSavedRef.current!;
-      let dirty = false;
-      // P82 §3c — only PROP (CHALLENGE) accounts auto-journal: the owner wants
-      // demo fills out of the journal (they were flooding real statistics).
-      // Manual "journal" buttons stay available on every account.
-      if (account?.type !== "CHALLENGE") return;
-      for (const tr of trades) {
-        // server trade id is stable across devices; the derived key only as a
-        // fallback for historical records without an id
-        const key = tr.id ? `p:${tr.id}` : `d:${tr.symbol}-${tr.entry}-${tr.closedAt}-${tr.side}`;
-        if (saved.has(key)) continue;
-        saved.add(key);
-        dirty = true;
-        void saveToJournal(tr, true, key);
-      }
-      if (dirty) {
-        try { localStorage.setItem(`it_journal_auto_${uid}`, JSON.stringify([...saved].slice(-500))); }
-        catch { /* quota — best effort */ }
-        // persist the marker cross-device (bounded: 500 newest by timestamp)
-        try {
-          const marker: Record<string, number> = {};
-          const now = Date.now();
-          [...saved].slice(-500).forEach((k, i) => { marker[k] = now - (500 - i); });
-          await set(ref(db, `users/${uid}/journalSync`), marker);
-        } catch { /* offline — retried on the next history load */ }
-      }
-    };
-    void boot();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyQ.data]);
 
   useEffect(() => {
     if (account && (tab === "history" || tab === "stats")) {
@@ -176,39 +120,19 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
     }
   }, [tab, account?.id, qc]);
 
-  const saveToJournal = async (tr: ServerTrade, silent = false, dedupeKey?: string) => {
-    if (!auth.currentUser) return;
+  // P99.5 — manual saves ride the SAME shared markers as the always-on
+  // PropJournalSync (TerminalPage level), so a hand-journaled trade can never
+  // be double-saved by the background sync.
+  const saveToJournal = async (tr: ServerTrade, silent = false) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
     try {
-      const pushed = await push(ref(db, `trades/${auth.currentUser.uid}`), {
-        assetName: getInstrument(tr.symbol)?.name ?? tr.symbol,
-        entryPrice: tr.entry,
-        exitPrice: tr.exit,
-        lotSize: tr.lots,
-        profit: tr.pnl,
-        type: tr.side === "buy" ? "BUY" : "SELL",
-        category: getInstrument(tr.symbol)?.assetClass === "crypto" ? "CRYPTO" : "FOREX",
-        timestamp: tr.closedAt,
-        exitTime: tr.closedAt,
-        instrumentSymbol: tr.symbol,
-        instrumentName: getInstrument(tr.symbol)?.name ?? tr.symbol,
-        emotion: "neutral",
-        comment: `Terminal ${account?.label ?? "DEMO"} (${tr.reason})`,
-        // Phase 57: provenance — official prop trade, auto-synced + verified
-        source: "prop",
-        serverTradeId: tr.id,
-        ...(account?.id ? { propAccountId: account.id } : {}),
-        propAccountLabel: account?.label ?? "DEMO",
-      });
-      // P77 — journal XP was retired; the journal save itself is unchanged
-      // manual saves mark the same key so the auto-sync never double-journals
-      if (dedupeKey && autoSavedRef.current) {
-        autoSavedRef.current.add(dedupeKey);
-        try {
-          localStorage.setItem(`it_journal_auto_${auth.currentUser.uid}`, JSON.stringify([...autoSavedRef.current].slice(-500)));
-          await set(ref(db, `users/${auth.currentUser.uid}/journalSync`),
-            Object.fromEntries([...autoSavedRef.current].slice(-500).map((k, i, arr) => [k, Date.now() - (arr.length - i)])));
-        } catch { /* best effort */ }
-      }
+      await writeJournalEntry(uid, tr, account);
+      try {
+        const markers = await loadJournalMarkers(uid);
+        markers.add(journalKeyFor(tr));
+        await saveJournalMarkers(uid, markers);
+      } catch { /* marker write is best effort */ }
       if (!silent) toast({ title: t("journalSaved") });
     } catch (e: any) {
       if (!silent) toast({ title: t("serverError"), description: String(e?.message || e), variant: "destructive" });

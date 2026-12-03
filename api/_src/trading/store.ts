@@ -31,7 +31,7 @@ import {
   type PayoutAccount, type PayoutSettings, type PayoutLedgerRow, type PayoutDoc, type PayoutState,
 } from "../../../shared/prop-payout-core";
 
-const MAX_ACCOUNTS = 10;
+const MAX_ACCOUNTS = 20; // P99.6 — owner raised the prop-account ceiling from 10 to 20
 const MAX_OPEN_POSITIONS = 30;
 const MAX_PENDING_ORDERS = 30;
 const TRADE_HISTORY_KEEP = 500;
@@ -1015,6 +1015,32 @@ export async function setLeverage(uid: string, aid: string, leverageRaw: number)
  * FAILED after a rename. Renaming works on any own account (failed or
  * completed included); admin/ownership gating happens on the route.
  */
+/**
+ * P99.7 — pick which HELD username is the PRIMARY profile handle.
+ * The registry (`usernames/{key}` → uid) must point at the caller and the
+ * key must already sit in the caller's profile.usernames collection — a
+ * user can only switch among handles they provably own. An atomic RTDB
+ * transaction flips exactly two fields (username + usernameKey); public
+ * snapshot republishing stays on the client's existing publish flow.
+ */
+export async function selectUsername(uid: string, rawKey: string) {
+  const key = String(rawKey || "").trim().toLowerCase();
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(key)) throw new HttpError(400, "BAD_KEY", "Invalid username");
+  const owner = (await rtdb().ref(`usernames/${key}`).get()).val() || null;
+  if (owner !== uid) throw new HttpError(403, "NOT_OWNED", "That username is not yours");
+  const profRef = rtdb().ref(`users/${uid}/profile`);
+  const out: { username: string; usernameKey: string } | null = await profRef.transaction((profile: any) => {
+    if (!profile) return profile; // profile not loaded yet — abort without change
+    const entry = profile.usernames?.[key] || null;
+    if (!entry || typeof entry !== "object") throw new HttpError(404, "NOT_HELD", "That username is not in your collection");
+    profile.username = String(entry.username || key);
+    profile.usernameKey = key;
+    return profile;
+  });
+  if (!out) throw new HttpError(409, "PROFILE_BUSY", "Profile is not loaded — try again in a moment");
+  return out;
+}
+
 export async function renameAccount(uid: string, aid: string, rawName: unknown) {
   // null (JSON null) = explicit RESET — clear the custom name and fall back
   // to the original label. An empty STRING is still rejected (a user clearing

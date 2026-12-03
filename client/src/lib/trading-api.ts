@@ -200,6 +200,12 @@ export const tradingApi = {
       "/api/trading?action=set-leverage", { accountId, leverage },
     ),
 
+  /** P99.7 — make one of the user's HELD usernames the primary profile handle */
+  selectUsername: (key: string) =>
+    authedFetch<{ username: string; usernameKey: string }>(
+      "/api/trading?action=username-select", { key },
+    ),
+
   /** P99.4 — custom account name (metadata only; server validates + writes one
    *  field atomically). null = explicit reset (fall back to the original label). */
   renameAccount: (accountId: string, name: string | null) =>

@@ -191,6 +191,12 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     json(res, 200, await store.setLeverage(user.uid, String(body.accountId), Number(body.leverage)));
   },
+  async "username-select"(_req, res, user, body) {
+    // P99.7 — switch the PRIMARY profile handle among the user's OWN held
+    // usernames (registry + collection verified server-side, atomic flip)
+    rlGuard(user, "modify");
+    json(res, 200, await store.selectUsername(user.uid, String(body?.key || "")));
+  },
   async "rename-account"(_req, res, user, body) {
     // P99.4 — custom account name: METADATA ONLY. Ownership is enforced here
     // (requireAccountAccess) and the store transaction reads the EXACT account

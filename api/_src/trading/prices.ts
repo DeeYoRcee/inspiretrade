@@ -48,18 +48,38 @@ async function fetchJson(url: string, timeoutMs = 6000, headers: Record<string, 
 }
 
 async function fetchCryptoMids(binanceSyms: string[]): Promise<Record<string, number>> {
-  let lastErr: unknown;
-  for (let i = 0; i < BINANCE_HOSTS.length; i++) {
+  const out: Record<string, number> = {};
+  // PHASE 99 — futures perps (XAUUSDT) price from /fapi/v1/ticker/price —
+  // the SAME LAST-price convention the chart paints. Spot crypto keeps the
+  // batched spot call. One upstream call without a symbol returns every
+  // futures symbol at once (weight-cheap); it must never fail the spot batch.
+  const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+  const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+  if (futSyms.length) {
     try {
-      const host = BINANCE_HOSTS[i];
-      const q = encodeURIComponent(JSON.stringify(binanceSyms));
-      const arr: any[] = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-      const out: Record<string, number> = {};
-      for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-      return out;
-    } catch (e) { lastErr = e; }
+      const arr: any[] = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price`);
+      for (const row of arr) {
+        if (!futSyms.includes(row.symbol)) continue;
+        if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+      }
+    } catch { /* perp quote unavailable — those symbols simply get no mid */ }
   }
-  throw lastErr ?? new Error("binance unreachable");
+  if (spotSyms.length) {
+    let lastErr: unknown;
+    for (let i = 0; i < BINANCE_HOSTS.length; i++) {
+      try {
+        const host = BINANCE_HOSTS[i];
+        const q = encodeURIComponent(JSON.stringify(spotSyms));
+        const arr: any[] = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+        for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+        lastErr = null;
+        break;
+      } catch (e) { lastErr = e; }
+    }
+    if (lastErr && !Object.keys(out).length) throw lastErr;
+  }
+  if (!Object.keys(out).length) throw new Error("binance unreachable");
+  return out;
 }
 
 // XAUUSD AND XAGUSD price from gold-api spot (the catalog feed stays

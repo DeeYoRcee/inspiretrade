@@ -117,8 +117,12 @@ function fxWindow(symbol: string, inst: { assetClass: string }, at: number): { o
 }
 
 /** Instrument class → session-window check WITHOUT next-open resolution. */
-function windowAt(symbol: string, inst: { assetClass: string } | undefined, at: number): { open: boolean; reason: MarketClosedReason } {
+function windowAt(symbol: string, inst: { assetClass: string; session?: string } | undefined, at: number): { open: boolean; reason: MarketClosedReason } {
   if (!inst) return { open: false, reason: "unknown" }; // unknown symbol: closed (phase 21 contract — a watchlist dot must never fake green)
+  // P99 — instruments whose spec declares a 24/7 session (crypto feeds, the
+  // Binance XAUUSDT Perpetual) never close: weekends and daily breaks are
+  // CME/FX conventions, not properties of their venues.
+  if (inst.session === "24/7") return { open: true, reason: "open" };
   if (inst.assetClass === "crypto") return { open: true, reason: "open" };
   if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
   if (inst.assetClass === "index") {
@@ -182,6 +186,8 @@ export function closedIntervals(symbol: string, fromSec: number, toSec: number):
   const inst = getInstrument(symbol);
   if (!inst) return [];
   const cls = inst.assetClass;
+  // P99 — a declared 24/7 session has no closed intervals (see windowAt)
+  if ((inst as { session?: string }).session === "24/7") return [];
   if (cls === "crypto" || (cls !== "forex" && cls !== "metal" && cls !== "index")) return [];
   const out: ClosedInterval[] = [];
   const fromDay = Math.floor(fromSec / 86400);

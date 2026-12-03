@@ -258,6 +258,14 @@ var init_terminal = __esm({
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
       { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
+      // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
+      // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
+      // XAUUSD spot (different underlier, different price convention: Binance
+      // LAST price; gold-api spot keeps powering XAUUSD untouched). Simulated
+      // trading only — no orders ever reach Binance. contractSize 100 mirrors the
+      // XAUUSD lot convention so sizing/P&L feel identical to gold traders.
+      { symbol: "XAUUSDT", name: "Gold Perpetual / TetherUS (Binance Futures)", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USDT", feed: "binance", binance: "XAUUSDT", underlier: "futures", session: "24/7", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "Binance XAUUSDT Perpetual \xB7 LAST price (chart + execution)" },
       { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
       // the chart paints BID to match Dukascopy's BID-side history, execution
@@ -370,6 +378,7 @@ function fxWindow(symbol, inst, at) {
 }
 function windowAt(symbol, inst, at) {
   if (!inst) return { open: false, reason: "unknown" };
+  if (inst.session === "24/7") return { open: true, reason: "open" };
   if (inst.assetClass === "crypto") return { open: true, reason: "open" };
   if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
   if (inst.assetClass === "index") {
@@ -410,6 +419,7 @@ function closedIntervals(symbol, fromSec, toSec) {
   const inst = getInstrument(symbol);
   if (!inst) return [];
   const cls = inst.assetClass;
+  if (inst.session === "24/7") return [];
   if (cls === "crypto" || cls !== "forex" && cls !== "metal" && cls !== "index") return [];
   const out = [];
   const fromDay = Math.floor(fromSec / 86400);
@@ -2124,6 +2134,7 @@ var truefxQuotes = async () => {
 
 // api/_src/quotes.ts
 var UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+var binKlineCache = /* @__PURE__ */ new Map();
 var STOOQ_MAP = {
   "GC=F": "xauusd",
   "SI=F": "xagusd",
@@ -2401,6 +2412,59 @@ var quotes_default = handle(async (req, res) => {
   const period2 = toSec(url.searchParams.get("period2"));
   const periodMode = period1 != null && period2 != null && period2 > period1;
   const action = (url.searchParams.get("action") || "").trim();
+  const BIN_FAPI = "https://fapi.binance.com";
+  const binFetch = async (path, tries = 2) => {
+    let lastErr;
+    for (let i = 0; i < tries; i++) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8e3);
+        try {
+          const r = await fetch(`${BIN_FAPI}${path}`, { signal: ctrl.signal });
+          if (!r.ok) throw new Error(`fapi ${r.status}`);
+          return await r.json();
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch (e) {
+        lastErr = e;
+        const st = String(e?.message || e);
+        if (!st.includes("418") && !st.includes("429")) break;
+        await new Promise((r2) => setTimeout(r2, 1500 * (i + 1)));
+      }
+    }
+    throw lastErr ?? new Error("fapi unreachable");
+  };
+  if (action === "bin-klines") {
+    const sym = /^XAUUSDT$/i.test(url.searchParams.get("symbol") || "") ? "XAUUSDT" : null;
+    const iv = url.searchParams.get("interval") || "1m";
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 500, 1), 1500);
+    const endMs = toSec(url.searchParams.get("endTime"));
+    if (!sym || !["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M"].includes(iv)) {
+      return res.json({ ok: false, error: "bad symbol/interval" });
+    }
+    const key = `${sym}:${iv}:${limit}:${endMs ?? 0}:${Math.floor(Date.now() / 2e4)}`;
+    const hit = binKlineCache.get(key);
+    if (hit) return res.json(hit.body);
+    try {
+      const klines = await binFetch(`/fapi/v1/klines?symbol=${sym}&interval=${iv}&limit=${limit}${endMs ? `&endTime=${endMs}` : ""}`);
+      const body = { ok: true, klines };
+      if (binKlineCache.size > 400) binKlineCache.clear();
+      binKlineCache.set(key, { at: Date.now(), body });
+      return res.json(body);
+    } catch (e) {
+      return res.json({ ok: false, error: String(e?.message || e).slice(0, 120) });
+    }
+  }
+  if (action === "bin-ticker24") {
+    const sym = /^XAUUSDT$/i.test(url.searchParams.get("symbol") || "") ? "XAUUSDT" : null;
+    if (!sym) return res.json({ ok: false, error: "bad symbol" });
+    try {
+      return res.json({ ok: true, ticker: await binFetch(`/fapi/v1/ticker/24hr?symbol=${sym}`) });
+    } catch (e) {
+      return res.json({ ok: false, error: String(e?.message || e).slice(0, 120) });
+    }
+  }
   if (action === "spot-history") {
     const code = (url.searchParams.get("code") || "XAU").toUpperCase() === "XAG" ? "XAG" : "XAU";
     const now = Math.floor(Date.now() / 1e3);

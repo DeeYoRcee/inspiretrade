@@ -83,6 +83,23 @@ export function timeToLogical(data: Bar[], tfSec: number, time: number): number 
   return lo + (span ? (time - data[lo].time) / span : 0);
 }
 
+/** P99.8 — logical position for a DRAWING anchor with left-edge pinning.
+ *
+ * The "stretched trendline" bug: a drawing anchored in an era the CURRENT
+ * timeframe's series does not cover (a TF whose deep history has not
+ * backfilled yet, a failed/empty hist fetch, a short Yahoo range) fell into
+ * timeToLogical's left EXTRAPOLATION — the anchor got a far off-pane
+ * coordinate and the trendline stretched across the whole canvas. Anchors
+ * older than the loaded series now PIN to index 0 instead; because anchors
+ * are stored in market time, the pin is temporary — the drawing jumps to its
+ * true position the moment the history loads. The 0.5·tfSec tolerance keeps
+ * genuinely adjacent anchors exact. */
+export function anchorLogical(data: Bar[], tfSec: number, time: number): number | null {
+  if (!data.length || !tfSec) return null;
+  if (time < data[0].time - 0.5 * tfSec) return 0;
+  return timeToLogical(data, tfSec, time);
+}
+
 /** epoch time for a bar-index space position (exact inverse of timeToLogical;
  *  interpolates across real gap spans, extrapolates along the end slopes) */
 export function logicalToTime(data: Bar[], tfSec: number, logical: number): number | null {

@@ -335,6 +335,14 @@ var INSTRUMENTS = [
   // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
   // deliberately NOT used — they are different financial instruments.
   { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+  // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
+  // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
+  // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
+  // XAUUSD spot (different underlier, different price convention: Binance
+  // LAST price; gold-api spot keeps powering XAUUSD untouched). Simulated
+  // trading only — no orders ever reach Binance. contractSize 100 mirrors the
+  // XAUUSD lot convention so sizing/P&L feel identical to gold traders.
+  { symbol: "XAUUSDT", name: "Gold Perpetual / TetherUS (Binance Futures)", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USDT", feed: "binance", binance: "XAUUSDT", underlier: "futures", session: "24/7", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "Binance XAUUSDT Perpetual \xB7 LAST price (chart + execution)" },
   { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
   // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
   // the chart paints BID to match Dukascopy's BID-side history, execution
@@ -481,7 +489,7 @@ var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
 init_firebase();
 
 // api/_src/trading/store.ts
-var MAX_ACCOUNTS = 10;
+var MAX_ACCOUNTS = 20;
 var ALLOWED_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
 var db = () => firestore();
 var accountsCol = (uid) => db().collection("users").doc(uid).collection("accounts");

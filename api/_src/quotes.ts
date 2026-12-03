@@ -17,6 +17,9 @@ import { handle, requireUser, requireAdmin, rtdb } from "./lib/firebase";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
+// PHASE 99 — 20s response cache for the Binance futures proxy (bounded)
+const binKlineCache = new Map<string, { at: number; body: any }>();
+
 /** yahoo symbol → stooq symbol (verified against stooq's CSV endpoints). */
 const STOOQ_MAP: Record<string, string> = {
   "GC=F": "xauusd",
@@ -437,6 +440,63 @@ export default handle(async (req, res) => {
   // minute candle and merged here (o=earliest, c=latest, h/l envelope,
   // samples=max). Gaps stay gaps — nothing is fabricated.
   const action = (url.searchParams.get("action") || "").trim();
+
+  // ---- PHASE 99 — Binance USDⓈ-M futures proxy (XAUUSDT Perpetual) ------
+  // The chart reads fapi.binance.com DIRECTLY from the browser; this cached
+  // proxy is the fallback for networks/regions that cannot reach fapi.
+  // Public market data only, no keys, no trading. Hardened: the symbol is
+  // pinned to XAUUSDT, intervals whitelisted, limit clamped to 1500, the
+  // route sits behind requireUser, responses cache 20s, and 418/429 replies
+  // get exactly one backoff retry before an honest ok:false.
+  const BIN_FAPI = "https://fapi.binance.com";
+  const binFetch = async (path: string, tries = 2): Promise<any> => {
+    let lastErr: unknown;
+    for (let i = 0; i < tries; i++) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        try {
+          const r = await fetch(`${BIN_FAPI}${path}`, { signal: ctrl.signal });
+          if (!r.ok) throw new Error(`fapi ${r.status}`);
+          return await r.json();
+        } finally { clearTimeout(timer); }
+      } catch (e) {
+        lastErr = e;
+        const st = String((e as any)?.message || e);
+        if (!st.includes("418") && !st.includes("429")) break; // backoff only on rate/abuse replies
+        await new Promise((r2) => setTimeout(r2, 1500 * (i + 1)));
+      }
+    }
+    throw lastErr ?? new Error("fapi unreachable");
+  };
+  if (action === "bin-klines") {
+    const sym = /^XAUUSDT$/i.test(url.searchParams.get("symbol") || "") ? "XAUUSDT" : null;
+    const iv = url.searchParams.get("interval") || "1m";
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 500, 1), 1500);
+    const endMs = toSec(url.searchParams.get("endTime"));
+    if (!sym || !["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1w", "1M"].includes(iv)) {
+      return res.json({ ok: false, error: "bad symbol/interval" });
+    }
+    const key = `${sym}:${iv}:${limit}:${endMs ?? 0}:${Math.floor(Date.now() / 20000)}`;
+    const hit = binKlineCache.get(key);
+    if (hit) return res.json(hit.body);
+    try {
+      const klines = await binFetch(`/fapi/v1/klines?symbol=${sym}&interval=${iv}&limit=${limit}${endMs ? `&endTime=${endMs}` : ""}`);
+      const body = { ok: true, klines };
+      if (binKlineCache.size > 400) binKlineCache.clear();
+      binKlineCache.set(key, { at: Date.now(), body });
+      return res.json(body);
+    } catch (e: any) {
+      return res.json({ ok: false, error: String(e?.message || e).slice(0, 120) });
+    }
+  }
+  if (action === "bin-ticker24") {
+    const sym = /^XAUUSDT$/i.test(url.searchParams.get("symbol") || "") ? "XAUUSDT" : null;
+    if (!sym) return res.json({ ok: false, error: "bad symbol" });
+    try { return res.json({ ok: true, ticker: await binFetch(`/fapi/v1/ticker/24hr?symbol=${sym}`) }); }
+    catch (e: any) { return res.json({ ok: false, error: String(e?.message || e).slice(0, 120) }); }
+  }
+
   if (action === "spot-history") {
     const code = (url.searchParams.get("code") || "XAU").toUpperCase() === "XAG" ? "XAG" : "XAU";
     const now = Math.floor(Date.now() / 1000);

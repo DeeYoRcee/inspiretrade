@@ -22,7 +22,7 @@ import {
   type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import { spotActiveSource, spotSanityRejects,
-  loadFeed, subscribeFeed, binanceProvider, getConnectionState, markChartUpdate,
+  loadFeed, subscribeFeed, binanceProviderFor, getConnectionState, markChartUpdate,
   getSpotState, spotMeasuredUpdateSec,
   type FeedStatus,
 } from "@/lib/market-data";
@@ -55,6 +55,7 @@ import {
   reorderDrawing, effectiveName, isVisibleOnTf, __sanitizeDrawingList,
   mergeDrawingLists, stampChangedDrawings, newDrawingId, magnetSnapTime, type Drawing, type DrawingType, type DrawingRenderEnv } from "@/lib/drawings";
 import { readFavoritesLocal, toggleFavorite, reorderFavorites } from "@/lib/drawing-favorites";
+import { anchorLogical } from "@/lib/chart-coords";
 import { saveFavorites, subscribeFavorites } from "@/lib/chart-persistence";
 import { saveDrawingDefaults, subscribeDrawingDefaults } from "@/lib/chart-persistence";
 import { styleForTool, newDefaultFromStyle, type DrawingDefaultsMap } from "@/lib/drawing-defaults";
@@ -1341,7 +1342,7 @@ export function PriceChart({
           // next live delivery must carry the same extended series, or the
           // freshly loaded history is wiped 1-2s later and every scroll
           // re-fetches in a loop
-          if (instNow.feed === "binance") binanceProvider.prependHistory(symNow, tfNow, older);
+          if (instNow.feed === "binance") binanceProviderFor(symNow).prependHistory(symNow, tfNow, older);
           else quotesPrependHistory(symNow, tfNow, older);
           // preserve the user's zoom: shift the logical window right by the
           // number of prepended bars (the old full-series setVisibleRange
@@ -1360,7 +1361,7 @@ export function PriceChart({
         setOlderLoading(true);
         const oldest = data[0].time;
         const job = instNow.feed === "binance"
-          ? binanceProvider.loadOlder(symNow, tfNow, oldest, 1000)      // native kline pagination
+          ? binanceProviderFor(symNow).loadOlder(symNow, tfNow, oldest, 1000)      // native kline pagination
           : quotesHistOlder(symNow, tfNow, oldest, 3000);               // Phase 23 day-shard store (stooq/Dukascopy/TD)
         job
           .then(prependOlder)
@@ -1500,7 +1501,9 @@ export function PriceChart({
         const ts = chart.timeScale();
         const direct = ts.timeToCoordinate(time as UTCTimestamp);
         if (direct != null) return direct;
-        const logical = timeToLogical(barsRef.current, tfSecRef.current, time);
+        // P99.8 — left-edge pinning for anchors older than the loaded series
+        // (the stretched-trendline bug; see chart-coords.anchorLogical)
+        const logical = anchorLogical(barsRef.current, tfSecRef.current, time);
         if (logical == null) return null;
         return ts.logicalToCoordinate(logical as any);
       },

@@ -6575,6 +6575,14 @@ var init_terminal = __esm({
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
       { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
+      // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
+      // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
+      // XAUUSD spot (different underlier, different price convention: Binance
+      // LAST price; gold-api spot keeps powering XAUUSD untouched). Simulated
+      // trading only — no orders ever reach Binance. contractSize 100 mirrors the
+      // XAUUSD lot convention so sizing/P&L feel identical to gold traders.
+      { symbol: "XAUUSDT", name: "Gold Perpetual / TetherUS (Binance Futures)", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USDT", feed: "binance", binance: "XAUUSDT", underlier: "futures", session: "24/7", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "Binance XAUUSDT Perpetual \xB7 LAST price (chart + execution)" },
       { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
       // the chart paints BID to match Dukascopy's BID-side history, execution
@@ -6683,6 +6691,7 @@ function fxWindow(symbol, inst, at) {
 }
 function windowAt(symbol, inst, at) {
   if (!inst) return { open: false, reason: "unknown" };
+  if (inst.session === "24/7") return { open: true, reason: "open" };
   if (inst.assetClass === "crypto") return { open: true, reason: "open" };
   if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
   if (inst.assetClass === "index") {
@@ -8266,20 +8275,37 @@ async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
   }
 }
 async function fetchCryptoMids(binanceSyms) {
-  let lastErr;
-  for (let i = 0; i < BINANCE_HOSTS.length; i++) {
+  const out = {};
+  const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+  const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+  if (futSyms.length) {
     try {
-      const host = BINANCE_HOSTS[i];
-      const q = encodeURIComponent(JSON.stringify(binanceSyms));
-      const arr = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-      const out = {};
-      for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-      return out;
-    } catch (e) {
-      lastErr = e;
+      const arr = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price`);
+      for (const row of arr) {
+        if (!futSyms.includes(row.symbol)) continue;
+        if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+      }
+    } catch {
     }
   }
-  throw lastErr ?? new Error("binance unreachable");
+  if (spotSyms.length) {
+    let lastErr;
+    for (let i = 0; i < BINANCE_HOSTS.length; i++) {
+      try {
+        const host = BINANCE_HOSTS[i];
+        const q = encodeURIComponent(JSON.stringify(spotSyms));
+        const arr = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+        for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (lastErr && !Object.keys(out).length) throw lastErr;
+  }
+  if (!Object.keys(out).length) throw new Error("binance unreachable");
+  return out;
 }
 var GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
 async function fetchSpot(code) {

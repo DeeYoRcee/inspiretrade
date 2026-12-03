@@ -30,6 +30,8 @@ import { TerminalShell, type ShellPanel } from "@/components/terminal/TerminalSh
 // PHASE 94 — phone-only chart-first shell (desktop keeps TerminalShell)
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileTerminalShell } from "@/components/terminal/mobile/MobileTerminalShell";
+// P99.5 — always-on prop journal sync (runs regardless of the active blotter tab)
+import { PropJournalSync } from "@/components/terminal/PropJournalSync";
 import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { NewAccountDialog } from "@/components/terminal/NewAccountDialog";
 // P99.4 — custom account names (selector display + compact rename dialog)
@@ -99,6 +101,8 @@ export default function TerminalPage() {
   // PHASE 94 — phones get the chart-first MobileTerminalShell (live mode);
   // every desktop class string is untouched, so ≥768px stays pixel-identical.
   const isMobile = useIsMobile();
+  // P99.5 — prop trades auto-journal even with no History tab open
+  const journalSync = <PropJournalSync account={account} />;
   const [newAccountOpen, setNewAccountOpen] = useState(false);
   const { toast } = useToast();
   const [mode, setMode] = useState<TerminalMode>((() => { const saved = localStorage.getItem(MODE_KEY) as TerminalMode | null; return saved && MODES.some((mm) => mm.id === saved) ? saved : "live"; })());
@@ -375,6 +379,7 @@ export default function TerminalPage() {
   if (isMobile) {
     return (
       <>
+        {journalSync}
         <MobileTerminalShell
           symbol={symbol}
           timeframe={timeframe}
@@ -421,6 +426,7 @@ export default function TerminalPage() {
        chrome follows the site theme, while the chart canvas keeps its own
        dark background (the [data-chart-dark] subtree is excluded in CSS) */
     <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
+      {journalSync}
       <Toolbar
         mode={mode} onModeChange={setMode}
         symbol={symbol} onSymbolChange={setSymbol}
