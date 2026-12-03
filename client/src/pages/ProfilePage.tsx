@@ -40,8 +40,6 @@ import { getFrame } from "@shared/frames";
 const USERNAME_TEST = /^[a-zA-Z0-9_]{3,20}$/;
 import { getProfileBackground, PROFILE_BACKGROUNDS, BackgroundVideo } from "@/lib/profile-backgrounds";
 import { useLanguage } from "@/lib/language-context";
-// PHASE 101 — Partner Program section (Account → Partner)
-import { PartnerSection } from "@/components/profile/PartnerSection";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -934,10 +932,6 @@ export default function ProfilePage() {
           ) : undefined}
         />
       </motion.div>
-
-      {/* PHASE 101 — Partner Program: intro → application → status → the
-          partner dashboard (link, stats, balances, history, withdrawals) */}
-      <PartnerSection />
 
       {/* Actions */}
 

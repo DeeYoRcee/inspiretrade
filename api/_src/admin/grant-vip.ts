@@ -5,7 +5,9 @@
  * profile flags every VIP check already reads: isPremium + premiumPlan (+vip).
  * Written through the admin SDK, so RTDB rules do not apply.
  */
-import { handle, requireAdmin, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { HttpError, assertPost, handle, logLedger, requireAdmin, rtdb } from "../lib/firebase";
+import { grantXpOnce } from "../lib/xp-server";
+import { XP_RULES } from "../../../shared/xp";
 
 export default handle(async (req, res) => {
   assertPost(req);
@@ -52,6 +54,14 @@ export default handle(async (req, res) => {
     premiumUntil,
   });
 
+  // P101.1 user request — premium granted by the OWNER (the "gift" path)
+  // earns the SAME first-time +500 XP as a Whop purchase: grantXpOnce's
+  // lifetime xpGrants/vip_first marker means whichever path reaches premium
+  // first pays once and only once (re-gifts, renewals and refund→re-buy
+  // sequences can never farm it again).
+  if (vip) {
+    await grantXpOnce(rtdb(), targetUid, "vip_first", "first", XP_RULES.vipFirst.xp, Date.now(), (e) => logLedger(e as any)).catch(() => { /* XP must never break the grant */ });
+  }
   await logLedger({
     type: "admin_grant_vip",
     target: targetUid,

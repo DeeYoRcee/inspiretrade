@@ -33,6 +33,7 @@ const LeaderboardPage = React.lazy(() => import("@/pages/LeaderboardPage"));
 const RewardsPage = React.lazy(() => import("@/pages/RewardsPage"));
 const LevelsPage = React.lazy(() => import("@/pages/LevelsPage"));
 const ProfilePage = React.lazy(() => import("@/pages/ProfilePage"));
+const PartnerPage = React.lazy(() => import("@/pages/PartnerPage"));
 const MarketPage = React.lazy(() => import("@/pages/MarketPage"));
 const InventoryPage = React.lazy(() => import("@/pages/InventoryPage"));
 // Phase 23 BUG-2: lazy route — the terminal is the heaviest page (chart
@@ -57,7 +58,7 @@ import { MusicPlayer } from "@/components/music/MusicPlayer";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useEconomyInvalidator } from "@/hooks/use-economy";
 import { authedFetch } from "@/lib/api";
-import { captureRefFromUrl, popStoredRef, clearStoredRef } from "@/lib/referral";
+import { captureRefFromUrl, clearStoredRef, peekStoredRef, shouldAttemptStoredReferral } from "@/lib/referral";
 import { useTerminalSettings, setTerminalSettingsUser } from "@/lib/terminal-settings";
 import { setInstrumentSettingsUser } from "@/lib/instrument-settings";
 import { setWatchlistsUser } from "@/lib/watchlists";
@@ -181,25 +182,29 @@ function ReferralApplier() {
 
   useEffect(() => {
     if (!user) return;
-    const code = popStoredRef();
-    if (!code) return;
+    const stored = peekStoredRef();
+    if (!stored) return;
     (async () => {
       try {
-        // Only fresh accounts can claim the referral bonus (24-hour window —
-        // the server is the final authority; this just avoids doomed calls).
+        // PHASE 101.1 — the agreed 30-day window, measured on REGISTRATION:
+        // an account created within 30 days of the click claims (retries after
+        // a transient failure included); an account older than the click never
+        // claims (no retroactive attribution). The server re-checks both rules
+        // (REFERRAL_EXPIRED / REFERRAL_RETROACTIVE) with its own clocks — this
+        // guard only avoids doomed calls.
         const created = new Date(user.metadata.creationTime || Date.now()).getTime();
-        if (Date.now() - created > 24 * 60 * 60 * 1000) {
+        if (!shouldAttemptStoredReferral(created)) {
           clearStoredRef();
           return;
         }
-        await authedFetch("/api/referral?action=apply", { code });
+        await authedFetch("/api/referral?action=apply", { code: stored.code, clickedAt: stored.clickedAt ?? undefined });
         clearStoredRef();
         invalidate();
         toast({ title: t("referralAppliedTitle"), description: t("referralAppliedBody") });
       } catch (error: any) {
         const msg = String(error?.message || "");
         // Permanent rejections — give up and surface WHY (was silent before).
-        if (/ALREADY_REFERRED|BAD_CODE|CODE_NOT_FOUND|SELF_REFERRAL|409|400|404/.test(msg)) {
+        if (/ALREADY_REFERRED|BAD_CODE|CODE_NOT_FOUND|SELF_REFERRAL|REFERRAL_EXPIRED|REFERRAL_RETROACTIVE|409|400|404|410/.test(msg)) {
           clearStoredRef();
           toast({ title: t("referralFailedTitle"), description: msg.slice(0, 140), variant: "destructive" });
         }
@@ -379,6 +384,7 @@ function AuthedPages() {
         <Route path="/rewards" component={RewardsPage} />
         <Route path="/levels" component={LevelsPage} />
         <Route path="/profile" component={ProfilePage} />
+        <Route path="/partner" component={PartnerPage} />
         <Route path="/market" component={MarketPage} />
         <Route path="/inventory" component={InventoryPage} />
         <Route path="/terminal" component={TerminalPage} />

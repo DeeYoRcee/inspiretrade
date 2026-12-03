@@ -14,10 +14,10 @@
  *  • the stored row carries its capture time (it_ = initial timestamp)
  */
 
+import { ATTRIBUTION_WINDOW_MS, shouldAttemptReferralApply } from "../../../shared/referral";
+
 const REF_KEY = "inspire_ref";
 const CODE_RE = /^[A-Za-z0-9]{4,10}$/;
-/** PHASE 101 — 30-day attribution window for a stored click. */
-const ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 function readStored(): { code: string; at: number } | null {
   try {
@@ -60,6 +60,17 @@ export function captureRefFromUrl(): void {
   }
 }
 
+/** Read the stored referral WITHOUT touching it: { code, clickedAt }. */
+export function peekStoredRef(): { code: string; clickedAt: number | null } | null {
+  try {
+    const stored = readStored();
+    if (!stored) return null;
+    return { code: stored.code, clickedAt: stored.at > 0 ? stored.at : null };
+  } catch {
+    return null;
+  }
+}
+
 /** Take the stored referral code out of localStorage (leaves it on failure). */
 export function popStoredRef(): string | null {
   try {
@@ -74,6 +85,21 @@ export function popStoredRef(): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * PHASE 101.1 — should this account claim the stored referral? The window is
+ * measured on the ACCOUNT CREATION TIME (registration inside 30 days of the
+ * click claims — even on a later retry); an account that already existed
+ * before the click never claims. Legacy rows (no timestamp) still attempt.
+ */
+export function shouldAttemptStoredReferral(accountCreatedAt: number): boolean {
+  const stored = peekStoredRef();
+  if (!stored) return false;
+  return shouldAttemptReferralApply({
+    clickedAt: stored.clickedAt,
+    accountCreatedAt,
+  });
 }
 
 export function clearStoredRef(): void {

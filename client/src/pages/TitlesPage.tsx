@@ -77,7 +77,7 @@ export const TITLE_DEFS: TitleDef[] = [
     bg: "bg-gradient-to-br from-sky-500/20 via-sky-500/10 to-transparent",
     glow: "shadow-[0_0_22px_-4px_rgba(56,189,248,0.6)]",
     icon: Gem,
-    description: "Owns at least one collectible username.",
+    description: "Owns at least two collectible usernames.",
   },
 ];
 
@@ -103,7 +103,8 @@ export function titlesForProfile(profile: {
   const held = profile.usernames ? Object.keys(profile.usernames as Record<string, unknown>).length : 0;
   // Phase 33: find by id — TITLE_DEFS[3] broke when the Verified title was removed
   const collector = TITLE_DEFS.find((tt) => tt.id === "collector");
-  if (held > 0 && collector && !hidden["collector"]) out.push(collector);
+  // P101.1 user request — Collector now requires at least TWO usernames
+  if (held >= 2 && collector && !hidden["collector"]) out.push(collector);
   // P99.6 — the earned progression title (the HIGHEST unlocked milestone —
   // one family, same semantics as the XP system itself). P99.10 — hidden
   // titles are skipped: hiding the highest shows the next earned one below.

@@ -14,7 +14,8 @@
  *                       referredBy?, referredByCode?, referredAt? }
  *   refCodes/{CODE} = uid            (code → owner lookup)
  */
-import { handle, requireUser, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { handle, requireUser, rtdb, HttpError, logLedger, adminAuth } from "../lib/firebase";
+import { referralClaimVerdict, ATTRIBUTION_WINDOW_MS } from "../../../shared/referral";
 import { REFERRAL_MILESTONES } from "../lib/fragments";
 import { grantXpOnce } from "../lib/xp-server";
 import { XP_RULES } from "../../../shared/xp";
@@ -57,6 +58,14 @@ function bodyCode(req: any): string {
   const url = new URL(req.url || "/", "http://localhost");
   const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
   return String(body?.code || url.searchParams.get("code") || "").trim().toUpperCase();
+}
+
+/** PHASE 101.1 — the stored capture time the client sends with the claim. */
+function bodyClickedAt(req: any): number | null {
+  const url = new URL(req.url || "/", "http://localhost");
+  const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+  const raw = Number(body?.clickedAt ?? url.searchParams.get("clickedAt")) || 0;
+  return raw > 0 ? raw : null;
 }
 
 /** Get (or lazily create) the caller's referral code. */
@@ -173,6 +182,29 @@ export default handle(async (req, res) => {
     }
     if (referrerUid === user.uid) {
       throw new HttpError(400, "SELF_REFERRAL", "You cannot use your own referral code");
+    }
+
+    // PHASE 101.1 — the agreed 30-day attribution window, SERVER-enforced:
+    //  • registration must have happened within 30 days of the stored click
+    //    (measured on the ACCOUNT CREATION TIME, not on this call — a retry
+    //    after a transient failure never loses the referral);
+    //  • an account that already existed before the click can never claim
+    //    (no retroactive attribution). Legacy clients that send no clickedAt
+    //    keep working — the atomic once-per-account claim still guards all.
+    const clickedAt = bodyClickedAt(req);
+    if (clickedAt) {
+      let accountCreatedAt = Date.now();
+      try {
+        const rec = await adminAuth().getUser(user.uid);
+        accountCreatedAt = new Date(rec.metadata.creationTime).getTime();
+      } catch { /* creationTime unavailable — treat as fresh (window still checked) */ }
+      const verdict = referralClaimVerdict({ clickedAt, accountCreatedAt });
+      if (!verdict.ok) {
+        if (verdict.reason === "expired") {
+          throw new HttpError(410, "REFERRAL_EXPIRED", "This referral link expired (30-day window)");
+        }
+        throw new HttpError(409, "REFERRAL_RETROACTIVE", "This account existed before the referral click");
+      }
     }
 
     // Claim the referral atomically on the new user's node. Value-returning

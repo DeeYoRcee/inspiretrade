@@ -212,6 +212,10 @@ function firestore() {
   ensureApp();
   return admin.firestore();
 }
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
+}
 var admin, HttpError, app;
 var init_firebase = __esm({
   "api/_src/lib/firebase.ts"() {
@@ -2721,6 +2725,31 @@ var init_store = __esm({
 // api/_src/referral/index.ts
 init_firebase();
 
+// shared/referral.ts
+var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
+var CLICK_CLOCK_SKEW_MS = 5 * 60 * 1e3;
+function referralClaimVerdict(args) {
+  const { clickedAt, accountCreatedAt } = args;
+  const now = Number(args.now ?? Date.now());
+  const click = Number(clickedAt) || 0;
+  if (!(click > 0)) return { ok: true };
+  if (accountCreatedAt + CLICK_CLOCK_SKEW_MS < click) {
+    return {
+      ok: false,
+      reason: "retroactive",
+      detail: `account created ${Math.round((click - accountCreatedAt) / 6e4)}min before the referral click`
+    };
+  }
+  if (accountCreatedAt >= click + ATTRIBUTION_WINDOW_MS) {
+    return {
+      ok: false,
+      reason: "expired",
+      detail: `registered ${Math.round((accountCreatedAt - click) / 864e5)}d after the click (window: 30d)`
+    };
+  }
+  return { ok: true };
+}
+
 // shared/fragments.ts
 var FRAGMENTS = [
   { id: "discipline", name: "5k$ 1", icon: "ShieldCheck", rarity: "common", dropPercent: 35 },
@@ -2984,7 +3013,7 @@ function safeParse(raw) {
 
 // api/_src/lib/partner-core.ts
 var PARTNER_PENDING_MS = 72 * 60 * 60 * 1e3;
-var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
+var ATTRIBUTION_WINDOW_MS2 = 30 * 24 * 60 * 60 * 1e3;
 var PARTNER_MIN_WITHDRAW_USD = 10;
 var PARTNER_PLATFORMS = /* @__PURE__ */ new Set([
   "youtube",
@@ -3295,6 +3324,12 @@ function bodyCode(req) {
   const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
   return String(body?.code || url.searchParams.get("code") || "").trim().toUpperCase();
 }
+function bodyClickedAt(req) {
+  const url = new URL(req.url || "/", "http://localhost");
+  const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
+  const raw = Number(body?.clickedAt ?? url.searchParams.get("clickedAt")) || 0;
+  return raw > 0 ? raw : null;
+}
 async function ensureCode(uid) {
   const nodeRef = rtdb().ref(`referrals/${uid}`);
   const existing = (await nodeRef.get()).val();
@@ -3389,6 +3424,22 @@ var index_default = handle(async (req, res) => {
     }
     if (referrerUid === user.uid) {
       throw new HttpError(400, "SELF_REFERRAL", "You cannot use your own referral code");
+    }
+    const clickedAt = bodyClickedAt(req);
+    if (clickedAt) {
+      let accountCreatedAt = Date.now();
+      try {
+        const rec = await adminAuth().getUser(user.uid);
+        accountCreatedAt = new Date(rec.metadata.creationTime).getTime();
+      } catch {
+      }
+      const verdict = referralClaimVerdict({ clickedAt, accountCreatedAt });
+      if (!verdict.ok) {
+        if (verdict.reason === "expired") {
+          throw new HttpError(410, "REFERRAL_EXPIRED", "This referral link expired (30-day window)");
+        }
+        throw new HttpError(409, "REFERRAL_RETROACTIVE", "This account existed before the referral click");
+      }
     }
     const now = Date.now();
     const tx = await rtdb().ref(`referrals/${user.uid}`).transaction((cur) => {
