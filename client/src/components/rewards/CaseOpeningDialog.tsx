@@ -387,8 +387,18 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
 
   const meta = RARITY_META[activeBlack ? "black" : (activeFragment?.rarity ?? "common")];
 
+  // P100 — ONE dismissal path for the X close, "Nice!" and "Not now": stop
+  // the show's audio (idempotent) and hand the close to the parent. The
+  // parent only nulls its result state and refreshes the reward queries —
+  // the drop was already credited server-side, so closing never re-claims,
+  // re-rolls or undoes anything. Repeated clicks are equally safe.
+  const dismissResult = () => {
+    caseSpinStop();
+    onClose();
+  };
+
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) { caseSpinStop(); onClose(); } }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) dismissResult(); }}>
       <DialogContent className="glass-panel max-w-3xl overflow-hidden border-border/60 p-5 sm:p-6">
         <DialogTitle className="sr-only">{t("caseOpeningTitle")}</DialogTitle>
 
@@ -546,18 +556,18 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
                   </span>
                   {activeBlack.reference && <span className="text-[9px] text-muted-foreground/70">Ref {activeBlack.reference}</span>}
                 </div>
-              ) : (
+              ) : activeFragment ? (
                 <div className="relative z-10 w-44">
-                  <FragmentCard fragmentId={activeFragment!.id} highlight className="shadow-2xl" />
+                  <FragmentCard fragmentId={activeFragment.id} highlight className="shadow-2xl" />
                 </div>
-              )}
+              ) : null}
               <div className="relative z-10 flex flex-col items-center gap-2">
                 <p className="text-sm text-muted-foreground">{activeBlack ? "Prop account deposited" : t("fragmentCollected")}</p>
                 <div className="flex items-center gap-2">
-                  <Button onClick={onClose} className="rounded-xl font-semibold" style={{ backgroundColor: activeBlack ? "rgba(200,210,225,0.14)" : `${meta.color}26`, color: activeBlack ? "#dfe6ef" : meta.color, border: `1px solid ${activeBlack ? "rgba(230,240,255,0.4)" : meta.color + "55"}` }}>
+                  <Button onClick={dismissResult} className="rounded-xl font-semibold" style={{ backgroundColor: activeBlack ? "rgba(200,210,225,0.14)" : `${meta.color}26`, color: activeBlack ? "#dfe6ef" : meta.color, border: `1px solid ${activeBlack ? "rgba(230,240,255,0.4)" : meta.color + "55"}` }}>
                     {activeBlack ? "Collect" : t("addToCollection")}
                   </Button>
-                  <Button variant="ghost" onClick={onClose} className="rounded-xl text-muted-foreground">
+                  <Button variant="ghost" onClick={dismissResult} className="rounded-xl text-muted-foreground">
                     {t("notNow")}
                   </Button>
                 </div>
