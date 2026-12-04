@@ -92,9 +92,21 @@ export function levelForXp(xp: number): number {
 }
 
 /**
- * Visual progression bands. Level 0 uses the white/basic Rookie style; level
- * 9 introduces the red style (exactly at the spec's 1620 XP anchor); higher
- * tiers keep the planned escalation.
+ * Visual progression bands — PHASE 104 (owner spec) — the 1000-LEVEL RANK &
+ * PRESTIGE SYSTEM. One shared source of truth for every rank name, range and
+ * color in the app (dashboard card, profile, public profiles, leaderboards,
+ * reward pages, trader cards, server XP responses). The XP thresholds and the
+ * level math above are UNCHANGED — this is purely the visual/title layer.
+ *
+ *   · 0–99   Foundation ranks (ten 10-level bands, exact spec names/colors)
+ *   · 100    TRADING LEGEND — first prestige milestone (gold, animated badge)
+ *   · 101–999 Prestige ranks (nine 100-level tiers, distinct identities)
+ *   · 1000   INFINITE LEGEND — the unique ultimate rank (MAX LEVEL)
+ *
+ * Light fills (white/yellow/platinum/silver/gold/iridescent) carry a `text`
+ * override so the LV chip's white label never washes out (P99.11 lesson).
+ * `gradient` tiers render an iridescent badge background; `animated` tiers
+ * get the shimmering badge treatment (reduced-motion users see static).
  */
 export interface LevelStyle {
   id: string;
@@ -102,36 +114,123 @@ export interface LevelStyle {
   /** tailwind-safe text/border color (hex) used for the badge */
   color: string;
   minLevel: number;
-  /** P99.11 — badge text color override for LIGHT fills (white LV text washes out on amber/cyan/gold); undefined = white */
+  /** inclusive upper bound of the band (spec: no gaps, no overlaps) */
+  maxLevel: number;
+  /** P99.11 — badge text color override for LIGHT fills; undefined = white */
   text?: string;
+  /** PHASE 104 — CSS background for gradient/iridescent badges */
+  gradient?: string;
+  /** PHASE 104 — animated shimmer badge (TRADING LEGEND / INFINITE LEGEND) */
+  animated?: boolean;
+  /** PHASE 104 — band kind: foundation 0-99, the 100 milestone, prestige 101-999, ultimate 1000 */
+  kind: "foundation" | "milestone" | "prestige" | "ultimate";
 }
 
-export const LEVEL_STYLES: LevelStyle[] = [
-  // P99.11 — the Rookie band (levels 0-8) was near-white (#e2e8f0); every LV
-  // chip paints white text on the tier color, so the number vanished on the
-  // leaderboard (owner report). Slate-500 keeps the "plain" tier identity but
-  // white text on it reads (≈4.9:1); chip tints/text usages stay consistent.
-  // The genuinely LIGHT fills (amber/cyan/gold) get dark badge text instead —
-  // washing the fill out would erase the tier identity.
-  //
-  // PHASE 102 — owner-specified color TIERS (exact ranges, never a blanket
-  // color): 10-19 RED, 20-29 BLUE, 30-39 YELLOW. Levels 40+ keep the
-  // pre-existing progression (amber continues to 49, violet @50, cyan @100,
-  // gold @500) — no new tier colors beyond the mandated blue.
-  { id: "white", name: "Rookie", color: "#64748b", minLevel: 0 },
-  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 10 },
-  { id: "blue", name: "Blue Trader", color: "#3b82f6", minLevel: 20 },
-  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 30, text: "#1c1917" },
-  { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
-  { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100, text: "#083344" },
-  { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500, text: "#451a03" },
+const FOUNDATION: Array<[string, string, string, number, string | undefined]> = [
+  // [id, name, color, minLevel, dark-text override for light fills]
+  ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+  ["skilled", "Skilled Trader", "#ef4444", 10, undefined],
+  ["elite", "Elite Trader", "#3b82f6", 20, undefined],
+  ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
+  ["expert", "Expert Trader", "#a855f7", 40, undefined],
+  ["master", "Master Trader", "#ea580c", 50, undefined],
+  ["senior", "Senior Trader", "#16a34a", 60, undefined],
+  ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],
+  ["legendary", "Legendary Trader", "#ec4899", 80, undefined],
+  ["eliteGrandmaster", "Elite Grandmaster", "#cbd5e1", 90, "#0f172a"],
 ];
+
+const PRESTIGE: Array<[string, string, string, number, string | undefined]> = [
+  ["eliteLegend", "Elite Legend", "#dc2626", 101, undefined],
+  ["mythic", "Mythic Trader", "#8b5cf6", 200, undefined],
+  ["immortal", "Immortal Trader", "#2e90fa", 300, undefined],
+  ["supreme", "Supreme Trader", "#059669", 400, undefined],
+  ["titan", "Titan Trader", "#fbbf24", 500, "#451a03"],
+  ["ascendant", "Ascendant Trader", "#22d3ee", 600, "#083344"],
+  ["celestial", "Celestial Trader", "#cbd5e1", 700, "#0f172a"],
+  ["eternal", "Eternal Trader", "#d946ef", 800, undefined],
+  // Godlike — diamond/iridescent: gradient fill, dark text keeps the label legible
+  ["godlike", "Godlike Trader", "#c084fc", 900, "#1e1b4b"],
+];
+
+function buildTiers(): LevelStyle[] {
+  const tiers: LevelStyle[] = [];
+  for (const [id, name, color, min, text] of FOUNDATION) {
+    tiers.push({ id, name, color, minLevel: min, maxLevel: min + 9, text, kind: "foundation" });
+  }
+  tiers.push({
+    id: "tradingLegend", name: "Trading Legend", color: "#fbbf24", minLevel: 100, maxLevel: 100,
+    text: "#451a03", gradient: "linear-gradient(135deg,#fde68a,#fbbf24 45%,#f59e0b)",
+    animated: true, kind: "milestone",
+  });
+  for (const [id, name, color, min, text] of PRESTIGE) {
+    // 101-199 spans 99 levels (min+98); every later tier spans exactly 100
+    // (200-299 ... 900-999 = min+99) — min+99 on the FIRST tier would
+    // overlap Mythic's level 200 (the 0..1000 audit caught this)
+    tiers.push({ id, name, color, minLevel: min, maxLevel: min === 101 ? min + 98 : min + 99, text, kind: "prestige" });
+  }
+  tiers.push({
+    id: "infiniteLegend", name: "Infinite Legend", color: "#fbbf24", minLevel: 1000, maxLevel: MAX_LEVEL,
+    text: "#451a03",
+    gradient: "linear-gradient(135deg,#ffd700,#fbbf24 25%,#f0abfc 50%,#7dd3fc 75%,#ffd700)",
+    animated: true, kind: "ultimate",
+  });
+  return tiers;
+}
+
+export const LEVEL_STYLES: LevelStyle[] = buildTiers();
+
+/** Every prestige boundary (the tier-entry celebrations). */
+export const RANK_MILESTONES = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000] as const;
+
+/** The spec's special-celebration subset (100 / 200 / 300 / 500 / 900 / 1000). */
+export const RANK_MAJOR_MILESTONES = [100, 200, 300, 500, 900, 1000] as const;
 
 export function levelStyleFor(level: number): LevelStyle {
   const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   let style = LEVEL_STYLES[0];
   for (const s of LEVEL_STYLES) if (l >= s.minLevel) style = s;
   return style;
+}
+
+/** The rank ABOVE the given level's band (null at MAX LEVEL — nothing above INFINITE LEGEND). */
+export function nextRankFor(level: number): LevelStyle | null {
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  for (const s of LEVEL_STYLES) if (s.minLevel > l) return s;
+  return null;
+}
+
+/**
+ * PHASE 104 §4 — within-band progress toward the NEXT prestige tier for
+ * levels 100–999 (level 150 → 50% of the way from Elite Legend to Mythic).
+ * Null at the ultimate rank: nothing left to progress toward.
+ */
+export function prestigeProgressFor(level: number): { current: LevelStyle; next: LevelStyle; pct: number } | null {
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  if (l >= MAX_LEVEL) return null;
+  const current = levelStyleFor(l);
+  const next = nextRankFor(l);
+  if (!next) return null;
+  const span = next.minLevel - current.minLevel;
+  const pct = span > 0 ? Math.min(100, Math.max(0, ((l - current.minLevel) / span) * 100)) : 100;
+  return { current, next, pct };
+}
+
+/** True when `level` is a rank-tier entry boundary (celebration hook). */
+export function isRankMilestone(level: number): boolean {
+  const l = Math.floor(level);
+  return (RANK_MILESTONES as readonly number[]).includes(l);
+}
+
+/** The next milestone level (100/200/…/1000) above `level`, with its rank — null at MAX. */
+export function nextMilestoneFor(level: number): { level: number; rank: LevelStyle; major: boolean } | null {
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  for (const m of RANK_MILESTONES) {
+    if (m > l) {
+      return { level: m, rank: levelStyleFor(m), major: (RANK_MAJOR_MILESTONES as readonly number[]).includes(m) };
+    }
+  }
+  return null;
 }
 
 /** Planned reward eligibility gates (display-only unlocks, no auto payouts). */

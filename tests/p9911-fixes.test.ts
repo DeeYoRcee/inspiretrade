@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { LEVEL_STYLES } from "../shared/xp.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
@@ -17,32 +18,25 @@ function lum(hex: string): number {
   return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
 }
 
-test("P99.11 leaderboard: every tier's EFFECTIVE badge text passes AA-large contrast", () => {
-  const xp = read("../shared/xp.ts");
-  // id, fill, optional explicit text color (undefined = the badge's text-white class)
-  // parse the LEVEL_STYLES table lines (color first, optional text anywhere after)
-  const tiers = xp.split("\n")
-    .filter((l) => l.includes("minLevel:") && l.includes('id: "'))
-    .map((l) => ({
-      id: (l.match(/id: "([^"]+)"/) || [])[1]!,
-      fill: (l.match(/color: "(#[0-9a-fA-F]{6})"/) || [])[1]!,
-      text: l.match(/text: "(#[0-9a-fA-F]{6})"/)?.[1] ?? "#ffffff",
-    }));
-  assert.equal(tiers.length, 7, "all seven tiers parsed (PHASE 102 adds the blue tier)");
-  for (const t of tiers) {
-    const c = (Math.max(lum(t.fill), lum(t.text)) + 0.05) / (Math.min(lum(t.fill), lum(t.text)) + 0.05);
-    assert.ok(c >= 3, `${t.id} chip ${t.fill} vs text ${t.text}: ${c.toFixed(2)} >= 3`);
+test("P104 leaderboard: every tier's EFFECTIVE badge text passes AA-large contrast", () => {
+  // PHASE 104 — the tier table lives in shared/xp.ts (FOUNDATION/PRESTIGE
+  // tuples + the two animated tiers); audit every one of the 21 bands.
+  for (const st of LEVEL_STYLES) {
+    const text = st.text ?? "#ffffff";
+    const c = (Math.max(lum(st.color), lum(text)) + 0.05) / (Math.min(lum(st.color), lum(text)) + 0.05);
+    assert.ok(c >= 3, `${st.id} chip ${st.color} vs text ${text}: ${c.toFixed(2)} >= 3`);
   }
+  assert.equal(LEVEL_STYLES.length, 21, "10 foundation + legend + 9 prestige + ultimate");
   const lb = read("../client/src/components/dashboard/Leaderboard.tsx");
   assert.ok(lb.includes("color: style.text"), "badge honors the per-tier text override");
 });
 
-test("P99.11 Rookie band is no longer near-white (owner report: 0-9 numbers invisible)", () => {
-  const xp = read("../shared/xp.ts");
-  const rookie = xp.match(/id: "white", name: "Rookie", color: "(#[0-9a-fA-F]{6})"/);
-  assert.ok(rookie, "Rookie tier entry found");
-  assert.notEqual(rookie![1].toLowerCase(), "#e2e8f0", "the old near-white color is gone");
-  assert.ok(lum(rookie![1]) < 0.35, "Rookie is a genuinely gray/dark tier now");
+test("P104 light tiers carry dark badge text (the P99.11 invisible-numbers lesson)", () => {
+  for (const id of ["rookie", "professional", "grandmaster", "eliteGrandmaster", "tradingLegend", "titan", "ascendant", "celestial", "godlike", "infiniteLegend"]) {
+    const st = LEVEL_STYLES.find((x) => x.id === id)!;
+    assert.ok(st.text, `${id} has an explicit dark text override`);
+    assert.ok(lum(st.text!) < 0.2, `${id} text is genuinely dark`);
+  }
 });
 
 test("P99.11 mobile: stale Radix scroll-lock self-heals when no dialog is mounted", () => {

@@ -129,8 +129,20 @@ export default function CertificatePage() {
         a.download = `${base}.png`;
         a.click();
       } else {
-        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 297, 210);
+        // PHASE 104 — the PDF page follows the CAPTURE's real aspect: phones
+        // render the sheet taller than A4 (the sheet only locks the 297/210
+        // ratio from sm up), and forcing 297×210 squashed/stretched the image
+        // and visually cut the footer. The page is now 297mm wide and
+        // 297/ratio mm tall — the certificate prints complete at any size.
+        const img = new Image();
+        const ratio = await new Promise<number>((resolve) => {
+          img.onload = () => resolve(img.naturalWidth / Math.max(1, img.naturalHeight));
+          img.onerror = () => resolve(297 / 210);
+          img.src = dataUrl;
+        });
+        const pageH = Math.min(400, Math.max(180, 297 / Math.max(0.75, ratio)));
+        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [297, pageH], compress: true });
+        pdf.addImage(dataUrl, "PNG", 0, 0, 297, pageH);
         pdf.save(`${base}.pdf`);
       }
     } catch {
@@ -172,21 +184,28 @@ export default function CertificatePage() {
         </div>
       </div>
 
-      {/* ============ A4 landscape achievement certificate ============ */}
+      {/* ============ A4 landscape achievement certificate ============
+          PHASE 104 — the sheet only locks the A4 ratio from sm up: on phones
+          it grows to its content (the old hard aspect CLIPPED the footer —
+          "the bottom of the certificate is missing"), and the PDF page
+          follows the capture's real ratio. The gold frame is a static h-full
+          wrapper now (absolute inset-0 collapses when the parent stops being
+          aspect-locked). Desktop spacing tightened ~28px so the footer keeps
+          breathing room above the frame at every width. */}
       <div ref={certRef} className="flex justify-center">
         <div
-          className="relative flex aspect-[297/210] w-full max-w-[1000px] flex-col justify-between overflow-hidden rounded-sm p-1"
+          className="relative flex w-full max-w-[1000px] flex-col overflow-hidden rounded-sm p-1 sm:aspect-[297/210]"
           style={{
             background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)",
           }}
         >
           {/* gold frame */}
-          <div className="absolute inset-0 rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
-            <div className="flex h-full w-full flex-col justify-between p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
+          <div className="h-full rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
+            <div className="flex h-full w-full flex-col justify-between p-5 sm:p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
               {/* header */}
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-11 w-auto object-contain" />
+                  <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-9 w-auto object-contain sm:h-11" />
                 </div>
                 <div className="text-right">
                   <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5e08a]">Certificate ID</p>
@@ -198,7 +217,7 @@ export default function CertificatePage() {
               <div className="text-center">
                 <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">InspireTrade Trading Journal</p>
                 <h1
-                  className="mt-1 text-4xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl"
+                  className="mt-1 text-3xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl"
                   style={{
                     background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
                     WebkitBackgroundClip: "text",
@@ -217,7 +236,7 @@ export default function CertificatePage() {
                     gold gradient as the title (system fonts only, no network
                     font downloads) */}
                 <p
-                  className="mt-1 text-3xl italic text-transparent sm:text-4xl"
+                  className="mt-1 text-2xl italic text-transparent sm:text-4xl"
                   style={{
                     fontFamily: "Georgia, 'Times New Roman', serif",
                     letterSpacing: "0.06em",
@@ -235,10 +254,10 @@ export default function CertificatePage() {
                   rate / total trades / best day are no longer shown on the
                   certificate): a big gold payout-style amount, visually the
                   same language as the payout certificate */}
-              <div className="mx-auto w-full max-w-2xl rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-6 py-5 text-center">
+              <div className="mx-auto w-full max-w-2xl rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-5 py-4 text-center sm:px-6 sm:py-5">
                 <p className="text-[10px] uppercase tracking-[0.3em] text-white/50">{t("certNetPnl")}</p>
                 <p
-                  className="mt-1 font-mono text-4xl font-bold leading-none sm:text-5xl"
+                  className="mt-1 font-mono text-3xl font-bold leading-none sm:text-5xl"
                   style={{
                     background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
                     WebkitBackgroundClip: "text",
@@ -264,7 +283,7 @@ export default function CertificatePage() {
                     <img
                       src="/signature.png"
                       alt="DeeYoRcee signature"
-                      className="mx-auto h-11 w-auto max-w-[180px] object-contain"
+                      className="mx-auto h-9 w-auto max-w-[150px] object-contain sm:h-11 sm:max-w-[180px]"
                       style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
                     />
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
@@ -303,15 +322,15 @@ export default function CertificatePage() {
 
         <div ref={calendarRef} className="flex justify-center">
           <div
-            className="relative flex aspect-[297/210] w-full max-w-[1000px] flex-col justify-between overflow-hidden rounded-sm p-1"
+            className="relative flex w-full max-w-[1000px] flex-col overflow-hidden rounded-sm p-1 sm:aspect-[297/210]"
             style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}
           >
-            <div className="absolute inset-0 rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
-              <div className="flex h-full w-full flex-col justify-between p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
+            <div className="h-full rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
+              <div className="flex h-full w-full flex-col justify-between p-5 sm:p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
                 {/* header */}
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
-                    <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-11 w-auto object-contain" />
+                    <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-9 w-auto object-contain sm:h-11" />
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5e08a]">Calendar ID</p>
@@ -324,7 +343,7 @@ export default function CertificatePage() {
                   <div className="text-center">
                     <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">InspireTrade Performance Calendar</p>
                     <h2
-                      className="mt-1 text-3xl font-black uppercase tracking-[0.14em] text-transparent"
+                      className="mt-1 text-2xl font-black uppercase tracking-[0.14em] text-transparent sm:text-3xl"
                       style={{
                         background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
                         WebkitBackgroundClip: "text",
@@ -388,12 +407,16 @@ export default function CertificatePage() {
                   </div>
                 </div>
 
-                {/* footer: name + CEO signature */}
-                <div className="flex items-end justify-between">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificatePresentedTo")}</p>
+                {/* footer: name + CEO signature — PHASE 104: the SHORT label
+                    ("Presented to") can never wrap under the signature column,
+                    and the name now has its own margin — the long label used
+                    to wrap onto a second line and "Jonny" printed on top of
+                    the trailing "TO" */}
+                <div className="flex items-end justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="whitespace-nowrap text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certPresentedShort")}</p>
                     <p
-                      className="text-xl italic text-transparent"
+                      className="mt-1.5 text-xl italic text-transparent"
                       style={{
                         fontFamily: "Georgia, 'Times New Roman', serif",
                         letterSpacing: "0.06em",
@@ -411,7 +434,7 @@ export default function CertificatePage() {
                     <img
                       src="/signature.png"
                       alt="DeeYoRcee signature"
-                      className="mx-auto h-11 w-auto max-w-[180px] object-contain"
+                      className="mx-auto h-9 w-auto max-w-[150px] object-contain sm:h-11 sm:max-w-[180px]"
                       style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
                     />
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />

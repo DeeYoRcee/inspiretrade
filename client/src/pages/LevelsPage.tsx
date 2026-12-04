@@ -26,7 +26,8 @@ import { useLanguage } from "@/lib/language-context";
 import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
 import { authedFetch } from "@/lib/api";
 import {
-  levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel,
+  isRankMilestone, levelForXp, levelStyleFor, nextMilestoneFor,
+  nextRankFor, prestigeProgressFor, RANK_MAJOR_MILESTONES, totalXpForLevel, xpForNextLevel,
   LEVEL_REWARDS, MAX_LEVEL, XP_RULES, rewardsForLevel, REWARD_SCHEDULE_MAX_LEVEL,
   LEVEL_TITLES,
   type RewardStatus,
@@ -58,6 +59,11 @@ export default function LevelsPage() {
   const isMax = level >= MAX_LEVEL;
   const into = Math.max(0, xpTotal - levelStart);
   const remaining = Math.max(0, levelNeed - into);
+  // PHASE 104 — prestige progression display (next rank + next milestone)
+  const prestige = prestigeProgressFor(level);
+  const milestone = nextMilestoneFor(level);
+  const nextRank = nextRankFor(level);
+  const isMajorMilestone = (RANK_MAJOR_MILESTONES as readonly number[]).includes(level);
 
   const claims = (ecoAny?.rewardClaims || {}) as Record<string, { status?: string; requestedAt?: number }>;
   // P76 — level titles replace badges: an owner-set equipped title id
@@ -136,16 +142,24 @@ export default function LevelsPage() {
             initial={{ scale: 0.82, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: "spring", stiffness: 240, damping: 18 }}
-            className="flex h-24 w-24 items-center justify-center rounded-full border-4 font-black"
-            style={{
-              borderColor: style.color, color: style.color, background: `${style.color}14`,
-              boxShadow: `0 0 36px ${style.color}30`, fontSize: "2.5rem",
-            }}
+            className={`flex h-24 w-24 items-center justify-center rounded-full border-4 font-black ${style.animated ? "it-rank-badge-shimmer" : ""}`}
+            style={style.gradient
+              ? { borderColor: style.color, color: style.text, background: style.gradient, boxShadow: `0 0 36px ${style.color}55`, fontSize: "2.5rem" }
+              : {
+                  borderColor: style.color, color: style.color, background: `${style.color}14`,
+                  boxShadow: `0 0 36px ${style.color}30`, fontSize: "2.5rem",
+                }}
           >
             {level}
           </motion.div>
           <div className="text-center">
             <p className="text-lg font-bold tracking-tight">{t("traderLevel")} · {style.name}</p>
+            {/* PHASE 104 — the 100/200/…/1000 prestige boundaries get their own caption */}
+            {isRankMilestone(level) && (
+              <p className="text-[10px] font-bold uppercase tracking-[0.3em]" style={{ color: style.color }}>
+                {level >= MAX_LEVEL ? "MAX LEVEL 1000 · INFINITE LEGEND" : isMajorMilestone ? "Prestige Rank" : "New Rank"}
+              </p>
+            )}
             <p className="font-number text-sm text-muted-foreground">{xpTotal.toLocaleString()} XP</p>
           </div>
           <div className="w-full max-w-sm space-y-1.5">
@@ -153,6 +167,29 @@ export default function LevelsPage() {
             <p className="text-center text-xs text-muted-foreground">
               {isMax ? t("levelMaxReached") : t("xpToNext").replace("{n}", remaining.toLocaleString()).replace("{m}", String(level + 1))}
             </p>
+            {/* PHASE 104 — within-tier progress toward the next 100-level
+                prestige tier (101-999) or the next rank/milestone */}
+            {prestige && (
+              <div className="pt-1">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span>→ {prestige.next.name} @ {prestige.next.minLevel}</span>
+                  <span className="font-number">{Math.floor(prestige.pct)}%</span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary">
+                  <div className="h-full rounded-full" style={{ width: `${prestige.pct}%`, background: prestige.next.gradient ?? prestige.next.color }} />
+                </div>
+              </div>
+            )}
+            {!prestige && nextRank && (
+              <p className="pt-1 text-center text-[11px] text-muted-foreground">
+                → {nextRank.name} @ {nextRank.minLevel}
+              </p>
+            )}
+            {milestone && (
+              <p className="pt-0.5 text-center text-[11px] text-muted-foreground">
+                {t("dashNextMilestone").replace("{r}", milestone.rank.name).replace("{n}", String(milestone.level))}
+              </p>
+            )}
           </div>
         </CardContent>
       </Card>

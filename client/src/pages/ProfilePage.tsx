@@ -776,9 +776,12 @@ export default function ProfilePage() {
               </span>
             )}
             {/* P74 — Trader Level badge with live XP progress (band-colored) */}
+            {/* PHASE 104 — legend/ultimate tiers wear the iridescent badge */}
             <span
-              className="inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-bold uppercase tracking-wider"
-              style={{ borderColor: `${traderStyle.color}66`, color: traderStyle.color, background: `${traderStyle.color}14` }}
+              className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-bold uppercase tracking-wider ${traderStyle.animated ? "it-rank-badge-shimmer" : ""}`}
+              style={traderStyle.gradient
+                ? { borderColor: `${traderStyle.color}66`, background: traderStyle.gradient, color: traderStyle.text }
+                : { borderColor: `${traderStyle.color}66`, color: traderStyle.color, background: `${traderStyle.color}14` }}
               title={`${t("traderLevel")} · ${traderStyle.name}`}
             >
               <Zap className="h-2.5 w-2.5" />Lv {traderLevel}

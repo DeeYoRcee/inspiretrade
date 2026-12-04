@@ -58,19 +58,29 @@ test("levelForXp inverts the threshold table exactly", () => {
   }
 });
 
-test("PHASE 102 level styles: Rookie band starts at L0; owner tiers 10-19 red / 20-29 blue / 30-39 yellow", () => {
-  assert.equal(levelStyleFor(0).id, "white");
-  assert.equal(levelStyleFor(8).id, "white");
+test("PHASE 104 level styles: every level 0-1000 maps to exactly one rank (contiguous, no gaps)", () => {
+  assert.equal(levelStyleFor(0).id, "rookie");
+  assert.equal(levelStyleFor(8).id, "rookie");
   assert.equal(levelForXp(1619), 8);
   assert.equal(levelForXp(1620), 9);
-  // PHASE 102 — level 9 returns to the Rookie band; tiers start at 10
-  assert.equal(levelStyleFor(9).id, "white");
-  assert.equal(levelStyleFor(10).id, "red");
-  assert.equal(levelStyleFor(20).id, "blue");
-  assert.equal(levelStyleFor(30).id, "amber");
-  const mins = LEVEL_STYLES.map((s) => s.minLevel);
-  for (let i = 1; i < mins.length; i++) assert.ok(mins[i] > mins[i - 1], "bands must ascend");
-  assert.equal(LEVEL_STYLES[0].minLevel, 0);
+  assert.equal(levelStyleFor(9).id, "rookie");
+  assert.equal(levelStyleFor(10).id, "skilled");
+  assert.equal(levelStyleFor(20).id, "elite");
+  assert.equal(levelStyleFor(30).id, "professional");
+  // full 0..1000 audit: bands ascend, every level resolves, MAX_LEVEL clamps
+  const mins = LEVEL_STYLES.map((st) => st.minLevel);
+  const maxes = LEVEL_STYLES.map((st) => st.maxLevel);
+  assert.equal(mins[0], 0);
+  assert.equal(maxes[maxes.length - 1], 1000);
+  for (let i = 1; i < mins.length; i++) {
+    assert.ok(mins[i] === maxes[i - 1] + 1, `band ${i} starts exactly one level after the previous ends`);
+  }
+  for (let l = 0; l <= 1000; l++) {
+    const st = levelStyleFor(l);
+    assert.ok(l >= st.minLevel && l <= st.maxLevel, `level ${l} inside ${st.id}`);
+    assert.ok(st.name.length > 0, `level ${l} has a rank name`);
+  }
+  assert.equal(levelStyleFor(2000).id, "infiniteLegend", "clamps above MAX_LEVEL");
 });
 
 test("PHASE 76 XP rules: exact amounts for every listed activity", () => {

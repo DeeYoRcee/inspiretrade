@@ -27,7 +27,10 @@ import { useAuth } from "@/hooks/use-auth";
 import { useEconomy } from "@/hooks/use-economy";
 import { useLanguage } from "@/lib/language-context";
 import { Button } from "@/components/ui/button";
-import { levelForXp, levelStyleFor, rewardsForLevel, unlockedTitleForLevel } from "@shared/xp";
+import {
+  MAX_LEVEL, RANK_MAJOR_MILESTONES, isRankMilestone, levelForXp, levelStyleFor,
+  rewardsForLevel, unlockedTitleForLevel,
+} from "@shared/xp";
 import { cn } from "@/lib/utils";
 
 const CONFETTI_COLORS = ["#fbbf24", "#f472b6", "#34d399", "#38bdf8", "#a78bfa", "#fb7185", "#f97316"];
@@ -155,7 +158,17 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
   const title = unlockedTitleForLevel(to);
   const prevTitle = unlockedTitleForLevel(from);
   const newTitle = title && title.id !== prevTitle?.id ? title : null;
-  const bursts = useMemo(() => makeBursts(38), []);
+  // PHASE 104 — rank & prestige treatment: a tier ENTRY (Rookie Trader to
+  // Skilled Trader, 99 to 100 TRADING LEGEND, any prestige tier, 1000) shows
+  // the new rank name big in its own colors; the spec's special milestones
+  // (100/200/300/500/900/1000) get a bigger celebration and the ultimate rank
+  // gets the most exclusive one. Ordinary level-ups stay exactly as they
+  // were (no extra animation noise during normal XP updates).
+  const enteredNewTier = style.id !== prevStyle.id;
+  const isMilestone = isRankMilestone(to);
+  const isMajor = (RANK_MAJOR_MILESTONES as readonly number[]).includes(to);
+  const isUltimate = to >= MAX_LEVEL;
+  const bursts = useMemo(() => makeBursts(isUltimate ? 90 : isMajor ? 60 : 38), [isUltimate, isMajor]);
 
   return (
     <div
@@ -209,10 +222,12 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
           initial={reduced ? undefined : { rotate: -12, scale: 0.8 }}
           animate={reduced ? undefined : { rotate: 0, scale: 1 }}
           transition={{ delay: 0.15, type: "spring", stiffness: 260, damping: 14 }}
-          className="mx-auto mt-6 flex h-16 w-16 items-center justify-center rounded-full"
-          style={{ backgroundColor: `${style.color}1f`, border: `2px solid ${style.color}66`, boxShadow: `0 0 34px ${style.color}55` }}
+          className={`mx-auto mt-6 flex h-16 w-16 items-center justify-center rounded-full ${style.animated && !reduced ? "it-rank-badge-shimmer" : ""}`}
+          style={style.gradient
+            ? { background: style.gradient, border: `2px solid ${style.color}66`, boxShadow: `0 0 34px ${style.color}55` }
+            : { backgroundColor: `${style.color}1f`, border: `2px solid ${style.color}66`, boxShadow: `0 0 34px ${style.color}55` }}
         >
-          <PartyPopper className="h-8 w-8" style={{ color: style.color }} />
+          <PartyPopper className="h-8 w-8" style={{ color: style.text ?? style.color }} />
         </motion.div>
 
         <h2 className="mt-4 font-display text-3xl font-black uppercase tracking-wide sm:text-4xl">
@@ -228,6 +243,39 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
         <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
           Congratulations, Trader!
         </p>
+
+        {/* PHASE 104 - the new RANK, in its own colors (tier entries only) */}
+        {enteredNewTier && (
+          <div className="mt-3">
+            {isUltimate && (
+              <p className="text-[10px] font-black uppercase tracking-[0.3em] text-amber-300">MAX LEVEL 1000</p>
+            )}
+            {isMilestone && !isUltimate && (
+              <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">
+                {isMajor ? "Prestige Rank" : "New Rank"}
+              </p>
+            )}
+            <motion.p
+              initial={reduced ? undefined : { scale: 0.7, opacity: 0 }}
+              animate={reduced ? undefined : { scale: 1, opacity: 1 }}
+              transition={{ delay: 0.5, type: "spring", stiffness: 260, damping: 14 }}
+              className={`mt-0.5 text-2xl font-black uppercase tracking-wide ${style.animated && !reduced ? "it-rank-badge-shimmer" : ""}`}
+              style={style.gradient
+                ? {
+                    backgroundImage: style.gradient,
+                    WebkitBackgroundClip: "text", backgroundClip: "text",
+                    color: "transparent",
+                    backgroundSize: "220% auto",
+                  }
+                : { color: style.color, textShadow: `0 0 26px ${style.color}55` }}
+            >
+              {style.name}
+            </motion.p>
+            <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/80">
+              {isUltimate ? "The ultimate InspireTrade rank" : t("rankUnlockedSubtitle")}
+            </p>
+          </div>
+        )}
 
         {/* from → to transition */}
         <div className="mt-6 flex items-center justify-center gap-3 sm:gap-4">
@@ -280,6 +328,11 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
           </div>
         )}
 
+        {isUltimate && (
+          <p className="mt-5 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-300">
+            INFINITE LEGEND — MAX LEVEL 1000. There is nothing above this rank.
+          </p>
+        )}
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
           {/* P81 §9 — the inline level-color background left the label unreadable
               on light fills (white-on-white). Theme classes guarantee contrast. */}

@@ -213,16 +213,18 @@ export default function Dashboard() {
                     <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>
                   </div>
                   {/* Period selector — PHASE 103 (phone): one nowrap swipe
-                      strip instead of wrapping onto two rows ("Hamma vaqt",
-                      "Ежегодно" overflow horizontally instead of eating the
-                      card's height); wrapping returns from sm up */}
-                  <div className="flex-nowrap overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
+                      strip instead of wrapping onto two rows. PHASE 104 fix:
+                      `flex` was missing from the strip (flex-nowrap alone
+                      never sets display:flex) so the pills wrapped anyway and
+                      "All Time" dropped under "Yearly" — all five pills now
+                      share ONE row, All Time right beside Yearly. */}
+                  <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
                     {PERIODS.map(({ key, label }) => (
                       <button
                         key={key}
                         onClick={() => setStatsPeriod(key)}
                         className={cn(
-                          "shrink-0 px-2.5 py-1 text-[11px] sm:text-xs rounded-md font-medium transition-all",
+                          "shrink-0 whitespace-nowrap px-2 py-1 text-[11px] sm:px-2.5 sm:text-xs rounded-md font-medium transition-all",
                           statsPeriod === key
                             ? "bg-primary text-primary-foreground shadow"
                             : "text-muted-foreground hover:text-foreground"

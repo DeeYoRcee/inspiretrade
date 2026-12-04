@@ -60,7 +60,7 @@ test("P103 phone dashboard: tracker countdown rides the header, stats share one 
   assert.ok(tracker.includes("hidden items-center justify-end gap-1.5 text-[11px] text-muted-foreground sm:flex"), "bottom countdown row removed on phones");
   const dash = read("../client/src/pages/Dashboard.tsx");
   assert.ok(dash.includes("grid grid-cols-3 gap-2 sm:flex sm:flex-wrap"), "community stats: one 3-col row on phones");
-  assert.ok(dash.includes("flex-nowrap overflow-x-auto rounded-lg bg-secondary/60"), "period selector: nowrap swipe strip on phones");
+  assert.ok(dash.includes("flex flex-nowrap gap-1 overflow-x-auto rounded-lg bg-secondary/60"), "period selector: ONE nowrap row (P104 fix — display:flex was missing)");
   const cards = read("../client/src/components/dashboard/StatsCards.tsx");
   assert.ok(cards.includes("grid grid-cols-3 md:grid-cols-3 gap-2 md:gap-6"), "PNL/WinRate/Trades cards: single compact row");
   assert.ok(cards.includes("hidden md:block text-sm text-muted-foreground mt-2"), "the verbose wins line is phone-hidden");

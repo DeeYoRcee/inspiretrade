@@ -1102,3 +1102,21 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
   body:has([data-term="1"]) .chat-fab { bottom: 11.75rem; }
   body:has([data-term="1"]) .chat-panel { bottom: 16.25rem; height: min(420px, calc(100dvh - 18rem)); }
 }
+
+/* ---------------------------------------------------------------------------
+ * PHASE 104 — 1000-level rank & prestige system: animated badges for the
+ * milestone/ultimate tiers (TRADING LEGEND @100, INFINITE LEGEND @1000).
+ * The shimmer sweeps the tier's gradient across the badge; reduced-motion
+ * users keep a static gradient (the class only animates background-position).
+ * -------------------------------------------------------------------------- */
+.it-rank-badge-shimmer {
+  background-size: 220% auto !important;
+  animation: it-rank-shimmer 3.2s linear infinite;
+}
+@keyframes it-rank-shimmer {
+  0% { background-position: 0% center; }
+  100% { background-position: 200% center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .it-rank-badge-shimmer { animation: none; }
+}

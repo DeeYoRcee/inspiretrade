@@ -779,6 +779,64 @@ function levelForXp(xp) {
   }
   return lo;
 }
+var FOUNDATION = [
+  // [id, name, color, minLevel, dark-text override for light fills]
+  ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+  ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
+  ["elite", "Elite Trader", "#3b82f6", 20, void 0],
+  ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
+  ["expert", "Expert Trader", "#a855f7", 40, void 0],
+  ["master", "Master Trader", "#ea580c", 50, void 0],
+  ["senior", "Senior Trader", "#16a34a", 60, void 0],
+  ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],
+  ["legendary", "Legendary Trader", "#ec4899", 80, void 0],
+  ["eliteGrandmaster", "Elite Grandmaster", "#cbd5e1", 90, "#0f172a"]
+];
+var PRESTIGE = [
+  ["eliteLegend", "Elite Legend", "#dc2626", 101, void 0],
+  ["mythic", "Mythic Trader", "#8b5cf6", 200, void 0],
+  ["immortal", "Immortal Trader", "#2e90fa", 300, void 0],
+  ["supreme", "Supreme Trader", "#059669", 400, void 0],
+  ["titan", "Titan Trader", "#fbbf24", 500, "#451a03"],
+  ["ascendant", "Ascendant Trader", "#22d3ee", 600, "#083344"],
+  ["celestial", "Celestial Trader", "#cbd5e1", 700, "#0f172a"],
+  ["eternal", "Eternal Trader", "#d946ef", 800, void 0],
+  // Godlike — diamond/iridescent: gradient fill, dark text keeps the label legible
+  ["godlike", "Godlike Trader", "#c084fc", 900, "#1e1b4b"]
+];
+function buildTiers() {
+  const tiers = [];
+  for (const [id, name, color, min, text] of FOUNDATION) {
+    tiers.push({ id, name, color, minLevel: min, maxLevel: min + 9, text, kind: "foundation" });
+  }
+  tiers.push({
+    id: "tradingLegend",
+    name: "Trading Legend",
+    color: "#fbbf24",
+    minLevel: 100,
+    maxLevel: 100,
+    text: "#451a03",
+    gradient: "linear-gradient(135deg,#fde68a,#fbbf24 45%,#f59e0b)",
+    animated: true,
+    kind: "milestone"
+  });
+  for (const [id, name, color, min, text] of PRESTIGE) {
+    tiers.push({ id, name, color, minLevel: min, maxLevel: min === 101 ? min + 98 : min + 99, text, kind: "prestige" });
+  }
+  tiers.push({
+    id: "infiniteLegend",
+    name: "Infinite Legend",
+    color: "#fbbf24",
+    minLevel: 1e3,
+    maxLevel: MAX_LEVEL,
+    text: "#451a03",
+    gradient: "linear-gradient(135deg,#ffd700,#fbbf24 25%,#f0abfc 50%,#7dd3fc 75%,#ffd700)",
+    animated: true,
+    kind: "ultimate"
+  });
+  return tiers;
+}
+var LEVEL_STYLES = buildTiers();
 
 // api/_src/lib/platform.ts
 init_firebase();

@@ -79,8 +79,18 @@ export default function PayoutCertificatePage() {
         a.click();
       } else {
         const { jsPDF } = await import("jspdf");
-        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 297, 210);
+        // PHASE 104 — the PDF page follows the capture's real aspect (the
+        // sheet locks 297/210 only from sm up; phone captures are taller and
+        // used to be squashed onto A4, cutting the footer)
+        const img = new Image();
+        const ratio = await new Promise<number>((resolve) => {
+          img.onload = () => resolve(img.naturalWidth / Math.max(1, img.naturalHeight));
+          img.onerror = () => resolve(297 / 210);
+          img.src = dataUrl;
+        });
+        const pageH = Math.min(400, Math.max(180, 297 / Math.max(0.75, ratio)));
+        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [297, pageH], compress: true });
+        pdf.addImage(dataUrl, "PNG", 0, 0, 297, pageH);
         pdf.save(`${base}.pdf`);
       }
     } catch {
@@ -150,10 +160,12 @@ export default function PayoutCertificatePage() {
       </div>
       <div
         id="payout-cert-sheet"
-        className="relative mx-auto aspect-[1.414/1] w-full overflow-hidden rounded-lg p-[3px]"
+        className="relative mx-auto w-full overflow-hidden rounded-lg p-[3px] sm:aspect-[1.414/1]"
         style={{ background: "linear-gradient(120deg,#b8912c,#f3dd82 30%,#c9a53a 55%,#f9ec9f 80%,#b8912c)" }}
       >
-        <div className="flex h-full w-full flex-col items-center justify-between rounded-[5px] px-[5%] py-[4%] text-center" style={{ background: "radial-gradient(120% 90% at 50% 0%,#141a22 0%,#0b0d10 70%)" }}>
+        {/* PHASE 104 — the sheet grows with its content on phones instead of
+            clipping the footer (the ratio locks from sm up) */}
+        <div className="flex min-h-[220px] w-full flex-col items-center justify-between rounded-[5px] px-[5%] py-[4%] text-center sm:h-full sm:min-h-0" style={{ background: "radial-gradient(120% 90% at 50% 0%,#141a22 0%,#0b0d10 70%)" }}>
           <div>
             <p className="text-[9px] uppercase tracking-[0.35em] text-amber-200/70 sm:text-[11px]">InspireTrade</p>
             <h1 className="mt-[2%] font-serif text-xl font-bold sm:text-3xl" style={gold}>Payout Certificate</h1>

@@ -102,11 +102,17 @@ export function Leaderboard() {
                 <p className="text-xs text-muted-foreground font-number tabular-nums">{entry.xp.toLocaleString("en-US")} XP</p>
               </div>
 
-              {/* Level badge + progress to next */}
+              {/* Level badge + progress to next — PHASE 104: legend/ultimate
+                  tiers render the iridescent gradient + shimmer badge */}
               <div className="text-right shrink-0">
                 <span
-                  className="inline-flex h-6 items-center rounded-full px-2 text-xs font-bold font-number text-white"
-                  style={{ backgroundColor: style.color, color: style.text }}
+                  className={cn(
+                    "inline-flex h-6 items-center rounded-full px-2 text-xs font-bold font-number",
+                    style.animated && "it-rank-badge-shimmer",
+                  )}
+                  style={style.gradient
+                    ? { background: style.gradient, color: style.text }
+                    : { backgroundColor: style.color, color: style.text }}
                 >
                   LV {entry.level}
                 </span>

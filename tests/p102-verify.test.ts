@@ -14,27 +14,45 @@ import { applyLevelBundles } from "../shared/level-rewards.ts";
 // ---------------------------------------------------------------------------
 // PART 1 — level color tiers (10-19 RED, 20-29 BLUE, 30-39 YELLOW, 40+ legacy)
 // ---------------------------------------------------------------------------
-test("P102 tiers: every level 10-19 RED, 20-29 BLUE, 30-39 YELLOW", () => {
-  for (let l = 10; l <= 19; l++) assert.equal(levelStyleFor(l).id, "red", `level ${l} red`);
-  for (let l = 20; l <= 29; l++) assert.equal(levelStyleFor(l).id, "blue", `level ${l} blue`);
-  for (let l = 30; l <= 39; l++) assert.equal(levelStyleFor(l).id, "amber", `level ${l} yellow/amber`);
+test("P104 foundation ranks: the owner's exact names and colors (0-99)", () => {
+  const EXPECTED: Array<[number, string, string]> = [
+    [0, "rookie", "#f8fafc"], [10, "skilled", "#ef4444"], [20, "elite", "#3b82f6"],
+    [30, "professional", "#facc15"], [40, "expert", "#a855f7"], [50, "master", "#ea580c"],
+    [60, "senior", "#16a34a"], [70, "grandmaster", "#22d3ee"], [80, "legendary", "#ec4899"],
+    [90, "eliteGrandmaster", "#cbd5e1"],
+  ];
+  for (const [min, id, color] of EXPECTED) {
+    for (let l = min; l < min + 10; l++) {
+      assert.equal(levelStyleFor(l).id, id, `level ${l} → ${id}`);
+      assert.equal(levelStyleFor(l).color, color, `level ${l} color`);
+    }
+  }
 });
 
-test("P102 tier boundaries are exclusive — never one color for every level", () => {
-  assert.equal(levelStyleFor(9).id, "white"); // below the tier range
-  assert.notEqual(levelStyleFor(19).id, levelStyleFor(20).id, "19 red ≠ 20 blue");
-  assert.notEqual(levelStyleFor(29).id, levelStyleFor(30).id, "29 blue ≠ 30 yellow");
-  assert.equal(levelStyleFor(20).color, "#3b82f6"); // the one NEW tier color
+test("P104 tier boundaries are exclusive — no gaps, no overlaps, distinct colors", () => {
+  assert.notEqual(levelStyleFor(19).id, levelStyleFor(20).id, "19 skilled ≠ 20 elite");
+  assert.notEqual(levelStyleFor(29).id, levelStyleFor(30).id, "29 elite ≠ 30 professional");
+  assert.notEqual(levelStyleFor(99).id, levelStyleFor(100).id, "99 Elite Grandmaster ≠ 100 Trading Legend");
+  assert.notEqual(levelStyleFor(100).id, levelStyleFor(101).id, "100 Trading Legend ≠ 101 Elite Legend");
+  assert.equal(levelStyleFor(20).color, "#3b82f6");
   assert.equal(levelStyleFor(10).color, "#ef4444");
-  assert.equal(levelStyleFor(30).color, "#f59e0b");
 });
 
-test("P102 levels 40+ keep the existing progression (no new colors)", () => {
-  assert.equal(levelStyleFor(40).id, "amber"); // amber continues to 49
-  assert.equal(levelStyleFor(49).id, "amber");
-  assert.equal(levelStyleFor(50).id, "violet");
-  assert.equal(levelStyleFor(100).id, "cyan");
-  assert.equal(levelStyleFor(500).id, "black");
+test("P104 prestige ranks: Trading Legend @100, nine 100-level tiers, Infinite Legend @1000", () => {
+  assert.equal(levelStyleFor(100).id, "tradingLegend");
+  assert.equal(levelStyleFor(100).name, "Trading Legend");
+  assert.equal(levelStyleFor(100).animated, true, "the golden milestone badge is animated");
+  const EXPECTED: Array<[number, string]> = [
+    [101, "eliteLegend"], [200, "mythic"], [300, "immortal"], [400, "supreme"],
+    [500, "titan"], [600, "ascendant"], [700, "celestial"], [800, "eternal"], [900, "godlike"],
+  ];
+  for (const [min, id] of EXPECTED) {
+    for (let l = min; l < min + 99; l += 50) assert.equal(levelStyleFor(l).id, id, `level ${l} → ${id}`);
+    assert.equal(levelStyleFor(min + 98).id, id, `level ${min + 98} still ${id}`);
+  }
+  assert.equal(levelStyleFor(1000).id, "infiniteLegend");
+  assert.equal(levelStyleFor(1000).name, "Infinite Legend");
+  assert.equal(levelStyleFor(1000).kind, "ultimate");
 });
 
 // ---------------------------------------------------------------------------

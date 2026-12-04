@@ -191,9 +191,12 @@ export default function RewardsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center justify-between gap-2 text-lg">
             <span className="flex items-center gap-2"><Zap className="h-5 w-5 text-primary" />{t("traderLevel")}</span>
+            {/* PHASE 104 — legend/ultimate tiers wear the iridescent badge */}
             <span
-              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold uppercase tracking-wider"
-              style={{ borderColor: `${levelStyle.color}66`, color: levelStyle.color, background: `${levelStyle.color}14` }}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold uppercase tracking-wider ${levelStyle.animated ? "it-rank-badge-shimmer" : ""}`}
+              style={levelStyle.gradient
+                ? { borderColor: `${levelStyle.color}66`, background: levelStyle.gradient, color: levelStyle.text }
+                : { borderColor: `${levelStyle.color}66`, color: levelStyle.color, background: `${levelStyle.color}14` }}
             >
               Lv. {level} · {levelStyle.name}
             </span>

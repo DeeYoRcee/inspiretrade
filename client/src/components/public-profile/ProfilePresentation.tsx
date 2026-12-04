@@ -192,11 +192,14 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
               <Crown className="h-2.5 w-2.5" />VIP
             </span>
           )}
-          {/* P74 — trader level badge, colored by the progression band */}
+          {/* P74 — trader level badge, colored by the progression band.
+              PHASE 104 — legend/ultimate tiers wear the iridescent badge */}
           {(profile.traderLevel ?? 0) > 0 && (
             <span
-              className="inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-bold uppercase tracking-wider"
-              style={{ borderColor: `${lvlStyle.color}66`, color: lvlStyle.color, background: `${lvlStyle.color}1f` }}
+              className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-bold uppercase tracking-wider ${lvlStyle.animated ? "it-rank-badge-shimmer" : ""}`}
+              style={lvlStyle.gradient
+                ? { borderColor: `${lvlStyle.color}66`, background: lvlStyle.gradient, color: lvlStyle.text }
+                : { borderColor: `${lvlStyle.color}66`, color: lvlStyle.color, background: `${lvlStyle.color}1f` }}
               title={t("traderLevel")}
             >
               <Zap className="h-2.5 w-2.5" />Lv {profile.traderLevel}
