@@ -55,7 +55,11 @@ export const INSTRUMENTS: InstrumentSpec[] = [
   // explicitly as futures. The live tail is gold-api's keyless spot feed.
   // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
   // deliberately NOT used — they are different financial instruments.
-  { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 – Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1000, 20000], feedLabel: "gold-api spot (chart + execution) · history stooq (spot)" },
+    // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
+  // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
+  // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
+  // entries still resolve and price — restore by deleting the hidden flag.
+  { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 – Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1000, 20000], feedLabel: "gold-api spot (chart + execution) · history stooq (spot)" },
 
   // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
   // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
@@ -94,6 +98,16 @@ export const INSTRUMENTS: InstrumentSpec[] = [
 
 /** P90.5 — every user-facing picker uses this; XAGUSD is not offered. */
 export const VISIBLE_INSTRUMENTS: InstrumentSpec[] = INSTRUMENTS.filter((i) => !i.hidden);
+
+/**
+ * P110 (owner) — the on-screen name for the gold perp is "XAUUSD" (the word
+ * "XAUUSDT" was confusing traders). The wire/storage identity stays XAUUSDT
+ * (positions, watchlists, feeds, the Binance market-data config), so every
+ * UI site that PRINTS a symbol text calls this — internal lookups never do.
+ */
+export function displaySymbol(symbol: string): string {
+  return symbol.toUpperCase() === "XAUUSDT" ? "XAUUSD" : symbol;
+}
 
 export function getInstrument(symbol: string): InstrumentSpec | undefined {
   return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());

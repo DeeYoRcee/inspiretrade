@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { marketHoursInfo } from "@/lib/market-status";
 import { useLanguage } from "@/lib/language-context";
-import { getInstrument } from "@shared/terminal";
+import { displaySymbol, getInstrument } from "@shared/terminal";
 import { SPREAD_PIPS, type OrderKind } from "@shared/trading-engine";
 import { Minus, Plus } from "lucide-react";
 import { useTrading } from "@/hooks/use-trading";
@@ -195,8 +195,8 @@ export function TradingPanel({
       // P99.3 — the server's own stage timing is surfaced (totalMs = checks +
       // quotes + transaction) so execution speed is observable, not guessed
       const t = (res as { timing?: { totalMs?: number } })?.timing?.totalMs;
-      if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${symbol} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""}${t != null ? ` · ${t}ms` : ""})` });
-      else if (res.order) toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${symbol} trigger ${res.order.price}${t != null ? ` · server ${t}ms` : ""}` });
+      if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${displaySymbol(symbol)} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""}${t != null ? ` · ${t}ms` : ""})` });
+      else if (res.order) toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${displaySymbol(symbol)} trigger ${res.order.price}${t != null ? ` · server ${t}ms` : ""}` });
     }
   };
 
@@ -348,7 +348,7 @@ export function TradingPanel({
             disabled={busy || price == null || locked || (mobile && marketClosed)}
             className={cn("w-full rounded-lg font-bold transition-opacity disabled:opacity-40", mobile ? "min-h-[52px] py-3 text-sm" : "py-2.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-black")}
           >
-            {busy ? "Sending…" : marketClosed && mobile ? "MARKET CLOSED" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${symbol}`}
+            {busy ? "Sending…" : marketClosed && mobile ? "MARKET CLOSED" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${displaySymbol(symbol)}`}
           </button>
         </div>
       </div>
@@ -358,7 +358,7 @@ export function TradingPanel({
             <AlertDialogTitle>
               {confirmMode === "event"
                 ? "Major event imminent — place this order?"
-                : `Confirm ${side.toUpperCase()} ${symbol} — ${orderKind} order`}
+                : `Confirm ${side.toUpperCase()} ${displaySymbol(symbol)} — ${orderKind} order`}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-left">

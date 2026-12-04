@@ -26,7 +26,7 @@ import { spotActiveSource, spotSanityRejects,
   getSpotState, spotMeasuredUpdateSec,
   type FeedStatus,
 } from "@/lib/market-data";
-import { getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
+import { displaySymbol, getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
 import { findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { loadChartType, saveChartType, type ChartType } from "@/lib/chart-types";
@@ -2571,7 +2571,7 @@ export function PriceChart({
         return;
       }
       setSltpEdit((cur) => (cur && cur.positionId === c.positionId && cur.kind === c.kind ? null : cur));
-      toast({ title: `${c.kind === "sl" ? "Stop Loss" : "Take Profit"} saved`, description: `${c.symbol} @ ${snapped.toFixed(inst.digits)}` });
+      toast({ title: `${c.kind === "sl" ? "Stop Loss" : "Take Profit"} saved`, description: `${displaySymbol(c.symbol)} @ ${snapped.toFixed(inst.digits)}` });
     }).catch((e: any) => {
       // P99.2 — the server's REAL reason is shown; the bubble stays open and
       // the user can reposition the line and confirm again
@@ -2924,7 +2924,7 @@ export function PriceChart({
     const sp = fmtStampParts(ts2);
     const stamp = tfSec2 >= 86400 ? `${sp.day} ${sp.mon} ${sp.year}` : `${sp.day} ${sp.mon} ${sp.year} ${sp.hm}`;
     const instL2 = getInstrument(symbolRef.current);
-    let html = `<span class="font-bold text-slate-200">${symbolRef.current}</span> <span class="text-slate-400">— ${instL2?.name ?? ""}</span> · ${timeframeRef.current.toUpperCase()} <span class="text-slate-500">O</span> <span class="font-number ${cls}">${fmt(b.open)}</span> <span class="text-slate-500">H</span> <span class="font-number ${cls}">${fmt(b.high)}</span> <span class="text-slate-500">L</span> <span class="font-number ${cls}">${fmt(b.low)}</span> <span class="text-slate-500">C</span> <span class="font-number ${cls}">${fmt(b.close)}</span> <span class="font-number ${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span> <span class="text-slate-500 font-number">${stamp}</span>`;
+    let html = `<span class="font-bold text-slate-200">${displaySymbol(symbolRef.current)}</span> <span class="text-slate-400">— ${instL2?.name ?? ""}</span> · ${timeframeRef.current.toUpperCase()} <span class="text-slate-500">O</span> <span class="font-number ${cls}">${fmt(b.open)}</span> <span class="text-slate-500">H</span> <span class="font-number ${cls}">${fmt(b.high)}</span> <span class="text-slate-500">L</span> <span class="font-number ${cls}">${fmt(b.low)}</span> <span class="text-slate-500">C</span> <span class="font-number ${cls}">${fmt(b.close)}</span> <span class="font-number ${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span> <span class="text-slate-500 font-number">${stamp}</span>`;
     if (b.volume) html += ` <span class="text-slate-500">Vol</span> <span class="font-number text-slate-400">${compactNum(b.volume)}</span>`;
     if (settingsRef.current.bidAsk && lastMidRef.current != null) {
       const instL = getInstrument(symbolRef.current);
@@ -3578,8 +3578,8 @@ export function PriceChart({
               <div className="mb-2 flex items-center justify-between">
                 <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold",
                   (pos?.side ?? ord?.side) === "buy" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")}>
-                  {ord ? `${ord.kind.toUpperCase()} ${ord.side.toUpperCase()} ${ord.lots.toFixed(2)} ${ord.symbol}`
-                       : `${pos!.side.toUpperCase()} ${pos!.lots.toFixed(2)} ${pos!.symbol}`}
+                  {ord ? `${ord.kind.toUpperCase()} ${ord.side.toUpperCase()} ${ord.lots.toFixed(2)} ${displaySymbol(ord.symbol)}`
+                       : `${pos!.side.toUpperCase()} ${pos!.lots.toFixed(2)} ${displaySymbol(pos!.symbol)}`}
                 </span>
                 <button onClick={() => { setTradeDetails(null); setSelectedTradeId(null); }} aria-label="Close details" className="rounded p-0.5 text-slate-500 hover:bg-slate-800 hover:text-slate-300"><X className="h-3 w-3" /></button>
               </div>

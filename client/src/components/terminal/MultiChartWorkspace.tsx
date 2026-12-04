@@ -25,7 +25,7 @@ import { loadSyncSettings, saveSyncSettings, type SyncSettings } from "@/lib/cha
 import { WorkspaceDialog } from "@/components/terminal/chart/WorkspaceDialog";
 import type { WorkspacePreset } from "@/lib/workspace-presets";
 import type { ChartType } from "@/lib/chart-types";
-import type { Timeframe } from "@shared/terminal";
+import { displaySymbol, type Timeframe } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 
@@ -388,7 +388,7 @@ export function MultiChartWorkspace({
               onClick={() => setMobilePanel(i)}
               className={cn("shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold", mobilePanel === i ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200")}
             >
-              {i + 1} · {p.symbol}
+              {i + 1} · {displaySymbol(p.symbol)}
             </button>
           ))}
         </div>

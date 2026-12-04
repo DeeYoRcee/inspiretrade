@@ -17,8 +17,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Settings2 } from "lucide-react";
-import { getInstrument } from "@shared/terminal";
+import { displaySymbol, getInstrument } from "@shared/terminal";
 import { tradingApi } from "@/lib/trading-api";
+import { adoptPlacedOrder } from "@/hooks/use-trading";
 import { useServerQuote } from "@/hooks/use-server-quote";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -83,16 +84,18 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
         tp: null,
         expiryAt: null,
       });
+      // P110 — the blotter sees the fill instantly (was: next 10s heartbeat)
+      adoptPlacedOrder(accountId, result);
       const entry = result?.position?.entry;
       if (entry != null) {
         toast({
-          title: `${side === "buy" ? "BUY" : "SELL"} ${prefs.lots.toFixed(2)} ${symbol}`,
+          title: `${side === "buy" ? "BUY" : "SELL"} ${prefs.lots.toFixed(2)} ${displaySymbol(symbol)}`,
           description: `Filled @ ${entry.toFixed(dg)} · server-confirmed`,
         });
       } else {
         // a market order can settle as a pending fill receipt in rare races —
         // the store refresh will reflect the true state either way
-        toast({ title: "Order submitted", description: `${symbol} — check the blotter for the fill` });
+        toast({ title: "Order submitted", description: `${displaySymbol(symbol)} — check the blotter for the fill` });
       }
     } catch (e) {
       toast({
@@ -120,7 +123,7 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
   return (
     <div data-chart-ui className="absolute right-2 top-9 z-40 w-[124px] select-none rounded-xl border border-slate-700/80 bg-[#0d1526]/95 p-1.5 shadow-2xl backdrop-blur">
       <div className="mb-1 flex items-center justify-between px-0.5">
-        <span className="truncate text-[9px] font-bold uppercase tracking-wider text-slate-400">{symbol}</span>
+        <span className="truncate text-[9px] font-bold uppercase tracking-wider text-slate-400">{displaySymbol(symbol)}</span>
         <button
           onClick={() => setSettingsOpen((v) => !v)}
           className="rounded p-0.5 text-slate-500 hover:bg-slate-800 hover:text-slate-300"

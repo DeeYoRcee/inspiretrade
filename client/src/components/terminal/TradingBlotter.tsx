@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
-import { getInstrument } from "@shared/terminal";
+import { displaySymbol, getInstrument } from "@shared/terminal";
 // P99.5 — shared journal-sync core (manual saves mark the same dedupe keys
 // as the always-on background sync)
 import { journalKeyFor, loadJournalMarkers, saveJournalMarkers, writeJournalEntry } from "@/lib/journal-sync";
@@ -141,12 +141,12 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
 
   const closeWithConfirm = async (p: ServerPosition) => {
     const r = await closePosition(p.id);
-    if (r) toast({ title: `Closed ${p.symbol}`, description: `${r.closed.pnl >= 0 ? "+" : ""}$${r.closed.pnl.toFixed(2)} @ ${r.closed.exit.toFixed(getInstrument(p.symbol)?.digits ?? 2)}` });
+    if (r) toast({ title: `Closed ${displaySymbol(p.symbol)}`, description: `${r.closed.pnl >= 0 ? "+" : ""}$${r.closed.pnl.toFixed(2)} @ ${r.closed.exit.toFixed(getInstrument(p.symbol)?.digits ?? 2)}` });
   };
 
   const closeHalf = async (p: ServerPosition) => {
     const r = await closePosition(p.id, Math.max(0.01, Math.round((p.lots / 2) * 100) / 100));
-    if (r) toast({ title: `Closed 50% of ${p.symbol}`, description: `${r.closed.pnl >= 0 ? "+" : ""}$${r.closed.pnl.toFixed(2)}` });
+    if (r) toast({ title: `Closed 50% of ${displaySymbol(p.symbol)}`, description: `${r.closed.pnl >= 0 ? "+" : ""}$${r.closed.pnl.toFixed(2)}` });
   };
 
   return (
@@ -292,7 +292,7 @@ function PositionsTable({
           const swap = p.swapAccrued ?? 0;
           return (
             <tr key={p.id} className="border-t border-border/30 hover:bg-card/40 [&>td]:px-2 [&>td]:py-1">
-              <td className="font-semibold">{p.symbol}</td>
+              <td className="font-semibold">{displaySymbol(p.symbol)}</td>
               <td><span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold", p.side === "buy" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")}>{p.side.toUpperCase()}</span></td>
               <td className="text-right font-number">{p.lots.toFixed(2)}</td>
               <td className="text-right font-number">{p.entry.toFixed(dg)}</td>
@@ -304,7 +304,7 @@ function PositionsTable({
                 <SyncNumberInput
                   className="num-input h-6 w-20 text-right"
                   value={p.sl ?? ""}
-                  placeholder="—"
+                  placeholder="SL line"
                   onCommit={(v) => { if (v !== p.sl) onModify(p, { sl: v }); }}
                 />
               </td>
@@ -312,7 +312,7 @@ function PositionsTable({
                 <SyncNumberInput
                   className="num-input h-6 w-20 text-right"
                   value={p.tp ?? ""}
-                  placeholder="—"
+                  placeholder="TP line"
                   onCommit={(v) => { if (v !== p.tp) onModify(p, { tp: v }); }}
                 />
               </td>
@@ -334,7 +334,7 @@ function PositionsTable({
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
-                        <AlertDialogTitle>Close {p.side.toUpperCase()} {p.lots.toFixed(2)} {p.symbol}?</AlertDialogTitle>
+                        <AlertDialogTitle>Close {p.side.toUpperCase()} {p.lots.toFixed(2)} {displaySymbol(p.symbol)}?</AlertDialogTitle>
                         <AlertDialogDescription>
                           The position closes at the current server price; the realized result is booked
                           to the account balance immediately.
@@ -383,13 +383,13 @@ function OrdersTable({
           const dg = getInstrument(o.symbol)?.digits ?? 2;
           return (
             <tr key={o.id} className="border-t border-border/30 hover:bg-card/40 [&>td]:px-2 [&>td]:py-1">
-              <td className="font-semibold">{o.symbol}</td>
+              <td className="font-semibold">{displaySymbol(o.symbol)}</td>
               <td><span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold", o.side === "buy" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")}>{o.side.toUpperCase()}</span></td>
               <td className="font-semibold capitalize text-amber-400">{o.side === "buy" ? (o.kind === "limit" ? "Buy Limit" : "Buy Stop") : (o.kind === "limit" ? "Sell Limit" : "Sell Stop")}</td>
               <td className="text-right font-number">{o.lots.toFixed(2)}</td>
               <td className="text-right font-number">{o.price.toFixed(dg)}</td>
-              <td className="text-right font-number">{o.sl?.toFixed(dg) ?? "—"}</td>
-              <td className="text-right font-number">{o.tp?.toFixed(dg) ?? "—"}</td>
+              <td className="text-right font-number">{o.sl?.toFixed(dg) ?? "SL line"}</td>
+              <td className="text-right font-number">{o.tp?.toFixed(dg) ?? "TP line"}</td>
               <td>
                 <div className="flex items-center justify-end gap-1">
                   <button disabled={busy} onClick={() => onEdit(o)} className="rounded border border-border/60 px-2 py-0.5 font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40">Modify</button>
@@ -423,7 +423,7 @@ function ModifyOrderDialog({
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Modify {order.side === "buy" ? "Buy" : "Sell"} {order.kind} — {order.symbol}</DialogTitle>
+          <DialogTitle>Modify {order.side === "buy" ? "Buy" : "Sell"} {order.kind} — {displaySymbol(order.symbol)}</DialogTitle>
           <DialogDescription>Trigger price, volume, Stop Loss and Take Profit are re-validated against the live market price server-side.</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2 text-xs">

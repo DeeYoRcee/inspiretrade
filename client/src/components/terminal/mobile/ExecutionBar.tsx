@@ -22,10 +22,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Minus, Plus } from "lucide-react";
-import { getInstrument } from "@shared/terminal";
+import { displaySymbol, getInstrument } from "@shared/terminal";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { marketHoursInfo } from "@/lib/market-status";
 import { tradingApi } from "@/lib/trading-api";
+import { adoptPlacedOrder } from "@/hooks/use-trading";
 import { useServerQuote } from "@/hooks/use-server-quote";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 import { useInstrumentSettings } from "@/lib/instrument-settings";
@@ -149,14 +150,16 @@ export function ExecutionBar({
           ? crypto.randomUUID()
           : `m${Date.now()}${Math.random().toString(36).slice(2, 10)}`,
       });
+      // P110 — the blotter sees the fill instantly (was: next 10s heartbeat)
+      adoptPlacedOrder(accountId, result);
       const entry = result?.position?.entry;
       if (entry != null) {
         toast({
-          title: `${side === "buy" ? "BUY" : "SELL"} ${lotsNum.toFixed(2)} ${symbol}`,
+          title: `${side === "buy" ? "BUY" : "SELL"} ${lotsNum.toFixed(2)} ${displaySymbol(symbol)}`,
           description: `Filled @ ${entry.toFixed(dg)} · server-confirmed`,
         });
       } else {
-        toast({ title: "Order submitted", description: `${symbol} — check the blotter for the fill` });
+        toast({ title: "Order submitted", description: `${displaySymbol(symbol)} — check the blotter for the fill` });
       }
     } catch (e) {
       toast({

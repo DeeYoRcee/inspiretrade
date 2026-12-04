@@ -8,7 +8,7 @@
  * The currently selected instrument is highlighted.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { VISIBLE_INSTRUMENTS, INSTRUMENTS, type InstrumentSpec } from "@shared/terminal";
+import { displaySymbol, VISIBLE_INSTRUMENTS, INSTRUMENTS, type InstrumentSpec } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { useQuotes } from "@/lib/quotes-context";
 import { marketStatus } from "@/lib/market-status";
@@ -75,7 +75,8 @@ export function InstrumentExplorer({
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let base = INSTRUMENTS;
+    // P110 — hidden instruments (temporarily delisted XAUUSD spot) never list
+    let base = INSTRUMENTS.filter((i) => !i.hidden);
     if (cat !== "all") base = base.filter((i) => i.assetClass === cat);
     if (needle) base = base.filter((i) => `${i.symbol} ${i.name}`.toLowerCase().includes(needle));
     return base;
@@ -147,7 +148,7 @@ export function InstrumentExplorer({
                   onClick={() => select(s)}
                   className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-300 hover:border-sky-600 hover:text-sky-300"
                 >
-                  {inst.symbol}
+                  {displaySymbol(inst.symbol)}
                 </button>
               );
             })}
@@ -228,7 +229,7 @@ function ExplorerRow({
         {favorite ? "★" : "☆"}
       </button>
       <div className="w-24 shrink-0">
-        <span className={cn("font-bold", current ? "text-sky-300" : "text-slate-100")}>{inst.symbol}</span>
+        <span className={cn("font-bold", current ? "text-sky-300" : "text-slate-100")}>{displaySymbol(inst.symbol)}</span>
       </div>
       <span className="min-w-0 flex-1 truncate text-slate-400">{inst.name}</span>
       <span className="font-number w-24 shrink-0 text-right text-slate-100">{price}</span>

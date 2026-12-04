@@ -153,6 +153,35 @@ async function runThrow<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * P110 (owner) — the chart's SELL/BUY overlay and the mobile ExecutionBar call
+ * tradingApi.placeOrder DIRECTLY (they need the raw fill receipt for their
+ * toasts), which bypassed the store's optimistic append: the new position
+ * appeared only when the next heartbeat refresh landed (~5-10s). They adopt
+ * the server's response into the store here — the blotter shows the position
+ * instantly and the authoritative refresh finalizes in the background.
+ */
+export function adoptPlacedOrder(
+  accountId: string,
+  result: { position?: ServerAccount["positions"][number] | null; order?: ServerAccount["orders"][number] | null } | null,
+) {
+  if (!result?.position && !result?.order) return;
+  const accounts = state.accounts.map((a) => {
+    if (a.id !== accountId) return a;
+    const positions = [
+      ...asArray<ServerAccount["positions"][number]>(a.positions).filter((p) => p.id !== result.position?.id),
+      ...(result.position ? [result.position] : []),
+    ];
+    const orders = [
+      ...asArray<ServerAccount["orders"][number]>(a.orders).filter((o) => o.id !== result.order?.id),
+      ...(result.order ? [result.order] : []),
+    ];
+    return { ...a, positions, orders };
+  });
+  patch({ accounts });
+  void refresh();
+}
+
 export const tradingActions = {
   setActiveId(id: string) {
     patch({ activeId: id });

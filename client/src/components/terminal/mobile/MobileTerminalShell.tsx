@@ -32,7 +32,7 @@ import {
   ArrowLeftRight, CalendarDays, Check, ChevronDown, ChevronUp, ListOrdered, Newspaper,
   Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Wrench,
 } from "lucide-react";
-import { getInstrument, type Timeframe } from "@shared/terminal";
+import { displaySymbol, getInstrument, type Timeframe } from "@shared/terminal";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -262,7 +262,7 @@ export function MobileTerminalShell({
          z-[45]: above the page, BELOW Radix dialogs (z-50) so the order
          confirm, explorer and account dialogs always stack on top. The site
          tab bar is hidden on /terminal so nothing at z-60 competes. */}
-      <BottomSheet open={sheet === "order"} onClose={closeSheet} title={`Order · ${symbol}`} bodyClassName="h-[min(76dvh,640px)] px-0">
+      <BottomSheet open={sheet === "order"} onClose={closeSheet} title={`Order · ${displaySymbol(symbol)}`} bodyClassName="h-[min(76dvh,640px)] px-0">
         {orderPanel}
       </BottomSheet>
 

@@ -18,7 +18,7 @@
  * Every live mutation hits the server; the client never touches live balances.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
+import { displaySymbol, VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
 import { useTrading } from "@/hooks/use-trading";
 import { useReplay } from "@/hooks/use-replay";
 import { PriceChart, type PriceMark } from "@/components/terminal/PriceChart";
@@ -572,7 +572,7 @@ function Toolbar({
               className="flex h-9 w-[150px] items-center justify-between rounded-md border border-slate-700/70 px-2 text-sm font-semibold sm:w-[210px] sm:px-3 text-slate-100 transition-colors hover:border-slate-500"
             >
               <span className="min-w-0 truncate">
-                {symbol} <span className="ml-1 text-xs font-normal text-slate-400">{getInstrument(symbol)?.name}</span>
+                {displaySymbol(symbol)} <span className="ml-1 text-xs font-normal text-slate-400">{getInstrument(symbol)?.name}</span>
               </span>
               <Search className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-500" />
             </button>
@@ -596,7 +596,7 @@ function Toolbar({
           {/* Phase 34 — per-instrument settings */}
           <button
             onClick={onOpenInstrumentSettings}
-            title={`Instrument settings · ${symbol}`}
+            title={`Instrument settings · ${displaySymbol(symbol)}`}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-700/70 text-slate-400 transition-colors hover:border-primary/60 hover:text-primary"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />

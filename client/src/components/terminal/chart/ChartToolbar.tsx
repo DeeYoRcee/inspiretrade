@@ -11,6 +11,7 @@ import {
 import type { ChartType } from "@/lib/chart-types";
 import type { DrawingType } from "@/lib/drawings";
 import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/indicators-config";
+import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/chart/dialogs";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
@@ -188,7 +189,7 @@ export function ChartToolbar({
         title="Symbol search (/)"
         className="flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-slate-700/70 px-2 text-[11px] font-bold text-slate-100 hover:bg-slate-800"
       >
-        {symbol}
+        {displaySymbol(symbol)}
         <ChevronDown className="h-3 w-3 text-slate-500" />
       </button>
 

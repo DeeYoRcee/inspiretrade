@@ -18,7 +18,7 @@ import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
   ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { getInstrument } from "@shared/terminal";
+import { displaySymbol, getInstrument } from "@shared/terminal";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { usePrice } from "@/lib/price-store";
 import { useQuotes } from "@/lib/quotes-context";
@@ -131,7 +131,7 @@ function WatchRow({
       </button>
       <span className="min-w-0 flex-1">
         <span className={cn("block truncate font-bold leading-tight", compact ? "text-[11px]" : "text-[11px]", active ? "text-sky-300" : "text-slate-200")}>
-          {symbol}
+          {displaySymbol(symbol)}
           <span className={cn("ml-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle", status === "open" ? "bg-emerald-400" : "bg-slate-600")} title={status === "open" ? "Market open" : "Market closed"} />
         </span>
         {!compact && <span className="block truncate text-[9px] text-slate-500">{inst.name}</span>}

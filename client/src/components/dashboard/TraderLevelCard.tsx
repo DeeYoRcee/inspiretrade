@@ -25,9 +25,11 @@ import {
   totalXpForLevel, xpForNextLevel,
 } from "@shared/xp";
 import { useLanguage } from "@/lib/language-context";
+import { useLocation } from "wouter";
 
 export function TraderLevelCard() {
   const { t } = useLanguage();
+  const [, navigate] = useLocation();
   const { data: economy } = useEconomy();
   const xp = Number((economy as unknown as { xp?: number })?.xp) || 0;
   const level = levelForXp(xp);
@@ -41,7 +43,13 @@ export function TraderLevelCard() {
     : { backgroundColor: `${style.color}22`, color: style.color, border: `1px solid ${style.color}55` };
 
   return (
-    <div className="flex h-full flex-col justify-between gap-2.5 rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2.5 sm:px-4">
+    <button
+      type="button"
+      onClick={() => navigate("/levels")}
+      title="Open Trader Levels"
+      aria-label="Open Trader Levels"
+      className="flex h-full w-full cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2.5 text-left transition-colors hover:border-primary/50 sm:px-4"
+    >
       {/* header: title · rank chip (animated tiers get the shimmer) */}
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-primary">
@@ -79,6 +87,6 @@ export function TraderLevelCard() {
             : t("dashLevelTotal").replace("{n}", xp.toLocaleString())}
         </p>
       </div>
-    </div>
+    </button>
   );
 }
