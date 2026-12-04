@@ -313,6 +313,11 @@ export function MultiChartWorkspace({
           "relative min-h-0 min-w-0 overflow-hidden rounded-md border border-slate-800 bg-[#0b1220]",
           !narrow && "hover:border-slate-600",
           narrow && !isActive && "hidden",
+          /* P106 — on phones the container is display:block (P94), so the
+             panel loses its grid-cell height and the chart collapsed to 0px
+             (toolbar + TF bar stacked at the top, Retry hidden behind the TF
+             row). The one visible panel now fills the definite flex-1 height. */
+          narrow && isActive && "h-full",
         )}
         style={{
           gridColumn: `${cell.c + 1} / span ${cell.cs ?? 1}`,

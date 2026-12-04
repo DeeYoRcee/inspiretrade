@@ -80,7 +80,9 @@ export function TraderLevelCard() {
                 <Sparkles className="mr-0.5 inline h-2.5 w-2.5" style={{ color: prestige.next.color }} />
                 {prestige.next.name} @ {prestige.next.minLevel}
               </span>
-              <span className="font-number shrink-0">{Math.floor(prestige.pct)}%</span>
+              {/* P106 (owner) — the raw percent ("10%") read as a stray label
+                  next to "@ 30" and is gone; the bar below shows the progress */}
+              <span />
             </div>
             <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-secondary">
               <div

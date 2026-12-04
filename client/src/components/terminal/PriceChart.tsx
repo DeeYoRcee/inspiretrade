@@ -85,7 +85,7 @@ import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDi
 import { TradingAlertDialog } from "@/components/terminal/TradingAlertDialog";
 import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publishRange, isApplyingSync, markApplyingSync } from "@/lib/chart-sync";
 import { publishChartSnapshot } from "@/components/terminal/TradingAlertsEngine";
-import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History, Palette, Check, Trash2, PencilLine } from "lucide-react";
+import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History, Palette, Check, Trash2, PencilLine, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
@@ -4012,6 +4012,23 @@ export function PriceChart({
               {label}
             </button>
           ))}
+          {/* P106 (owner) — a fullscreen toggle the phone user can actually
+              SEE: the toolbar's right cluster (where the existing Fullscreen
+              button lives) scrolls off-screen on phones. Same toggleFullscreen
+              as the toolbar — desktop is unchanged. */}
+          {phoneViewport && (
+            <>
+              <div className="mx-1 h-4 w-px bg-slate-800" />
+              <button
+                onClick={toggleFullscreen}
+                title={isChartFs ? "Exit fullscreen" : "Fullscreen chart"}
+                aria-label={isChartFs ? "Exit fullscreen" : "Fullscreen chart"}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                {isChartFs ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
