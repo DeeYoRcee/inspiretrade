@@ -1,0 +1,162 @@
+/**
+ * PHASE 102 — verification tests: level color tiers, the 30-39 case-reward
+ * schedule + idempotent backfill, the level-30 $10K 2-Step grant, the
+ * dark-chart default (white-area root cause) and the mobile terminal
+ * chart-first layout.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { levelStyleFor, rewardsForLevel, REWARD_SCHEDULE_MAX_LEVEL } from "../shared/xp.ts";
+import { applyLevelBundles } from "../shared/level-rewards.ts";
+
+// ---------------------------------------------------------------------------
+// PART 1 — level color tiers (10-19 RED, 20-29 BLUE, 30-39 YELLOW, 40+ legacy)
+// ---------------------------------------------------------------------------
+test("P102 tiers: every level 10-19 RED, 20-29 BLUE, 30-39 YELLOW", () => {
+  for (let l = 10; l <= 19; l++) assert.equal(levelStyleFor(l).id, "red", `level ${l} red`);
+  for (let l = 20; l <= 29; l++) assert.equal(levelStyleFor(l).id, "blue", `level ${l} blue`);
+  for (let l = 30; l <= 39; l++) assert.equal(levelStyleFor(l).id, "amber", `level ${l} yellow/amber`);
+});
+
+test("P102 tier boundaries are exclusive — never one color for every level", () => {
+  assert.equal(levelStyleFor(9).id, "white"); // below the tier range
+  assert.notEqual(levelStyleFor(19).id, levelStyleFor(20).id, "19 red ≠ 20 blue");
+  assert.notEqual(levelStyleFor(29).id, levelStyleFor(30).id, "29 blue ≠ 30 yellow");
+  assert.equal(levelStyleFor(20).color, "#3b82f6"); // the one NEW tier color
+  assert.equal(levelStyleFor(10).color, "#ef4444");
+  assert.equal(levelStyleFor(30).color, "#f59e0b");
+});
+
+test("P102 levels 40+ keep the existing progression (no new colors)", () => {
+  assert.equal(levelStyleFor(40).id, "amber"); // amber continues to 49
+  assert.equal(levelStyleFor(49).id, "amber");
+  assert.equal(levelStyleFor(50).id, "violet");
+  assert.equal(levelStyleFor(100).id, "cyan");
+  assert.equal(levelStyleFor(500).id, "black");
+});
+
+// ---------------------------------------------------------------------------
+// PART 2 — the 30-39 case schedule (3 Inspire + 3 Gold per level)
+// ---------------------------------------------------------------------------
+test("P102 schedule: levels 30-39 grant 3 Inspire + 3 Gold + 0 Trading each", () => {
+  for (let l = 30; l <= 39; l++) {
+    assert.deepEqual(rewardsForLevel(l), { inspire: 3, gold: 3, trading: 0 }, `level ${l}`);
+  }
+  assert.equal(REWARD_SCHEDULE_MAX_LEVEL, 39);
+});
+
+test("P102 schedule: levels 1-29 are byte-identical to the old schedule", () => {
+  const expected = (l: number) =>
+    l <= 4 ? { inspire: 1, gold: 0, trading: 0 }
+    : l <= 9 ? { inspire: 1, gold: 1, trading: 0 }
+    : l <= 14 ? { inspire: 1, gold: 1, trading: 1 }
+    : l <= 19 ? { inspire: 2, gold: 1, trading: 1 }
+    : l <= 24 ? { inspire: 2, gold: 2, trading: 1 }
+    : { inspire: 2, gold: 2, trading: 2 };
+  for (let l = 1; l <= 29; l++) assert.deepEqual(rewardsForLevel(l), expected(l), `level ${l}`);
+  assert.equal(rewardsForLevel(40), null); // nothing invented beyond 39
+});
+
+// ---------------------------------------------------------------------------
+// PART 2 — idempotent BACKFILL for users already past level 30 (pure engine)
+// ---------------------------------------------------------------------------
+test("P102 backfill: a user already at level 35 receives exactly one 30-35 bundle set", () => {
+  const first = applyLevelBundles(35, 35, undefined, 0, 0, 0, 1_000);
+  // 6 levels × (3 inspire + 3 gold)
+  assert.equal(first.cases, 18);
+  assert.equal(first.goldCases, 18);
+  assert.equal(first.tradingCases, 0);
+  for (let l = 30; l <= 35; l++) assert.ok(first.markers[l], `marker ${l}`);
+  for (let l = 36; l <= 39; l++) assert.ok(!first.markers[l], `no marker ${l}`);
+  assert.ok((first.markers[30] as any).backfill === true, "backfill rows are flagged");
+  // replay / refresh / second device — the persisted markers never re-credit
+  const replay = applyLevelBundles(35, 35, first.markers, first.cases, first.goldCases, 0, 2_000);
+  assert.equal(replay.cases, 18, "cases unchanged after replay");
+  assert.equal(replay.goldCases, 18, "gold unchanged after replay");
+  assert.equal(replay.levelRewards.length, 0, "no new rows on replay");
+});
+
+test("P102 backfill: a user at level 40+ gets exactly the 30-39 bundles once", () => {
+  const first = applyLevelBundles(40, 40, undefined, 0, 0, 0, 1_000);
+  assert.equal(first.cases, 30);    // 10 levels × 3
+  assert.equal(first.goldCases, 30); // 10 levels × 3
+  const replay = applyLevelBundles(40, 40, first.markers, first.cases, first.goldCases, 0, 2_000);
+  assert.equal(replay.cases, 30, "never duplicated");
+});
+
+test("P102 crossing 29→31 credits levels 30 and 31 exactly once (both loops cooperate)", () => {
+  const r = applyLevelBundles(29, 31, undefined, 0, 0, 0, 1_000);
+  assert.equal(r.cases, 6);    // (3+3) × 1
+  assert.equal(r.goldCases, 6);
+  assert.deepEqual(r.levelRewards.map((x) => x.level).sort(), [30, 31]);
+});
+
+// ---------------------------------------------------------------------------
+// PART 2b — the level-30 $10K 2-Step grant (official config, idempotent)
+// ---------------------------------------------------------------------------
+test("P102 level-30 prop: $10,000 official 2-Step, marker-first idempotency", () => {
+  const src = readFileSync(new URL("../api/_src/lib/xp-server.ts", import.meta.url), "utf8");
+  assert.ok(src.includes("applyLevelBundles(prevLevel, newLevel, grants.levelRewards"), "grantXpOnce runs the shared pure engine (production logic = tested logic)");
+  assert.ok(src.includes('createAccount(uid, "Level 30 Reward", 10000'), "$10,000 account size");
+  assert.ok(src.includes('kind: "2step"'), "real 2-Step phase machine (phase 2 = ×0.5 = 5%)");
+  assert.ok(src.includes("profitSplitPct: 80"), "80/20 profit split");
+  assert.ok(src.includes("profitTargetPct: 10"), "phase-1 target 10%");
+  assert.ok(src.includes("maxDrawdownPct: 6"), "max drawdown 6%");
+  assert.ok(src.includes("dailyLossLimitPct: 3"), "daily drawdown 3%");
+  // idempotency: marker written BEFORE createAccount, released on failure
+  const fnStart = src.indexOf("async function grantFreePropLevel");
+  const fnBody = src.slice(fnStart, src.indexOf("\n}", fnStart) + 1);
+  const markerPos = fnBody.indexOf("pending: true");
+  const createPos = fnBody.indexOf("createAccount");
+  assert.ok(markerPos > 0 && createPos > markerPos, "marker set BEFORE account creation");
+  assert.ok(fnBody.includes("markerRef.set(null)"), "failed creation releases the marker for retry");
+  assert.ok(fnBody.includes("if (existing.exists()) return;"), "existing marker never re-grants");
+});
+
+// ---------------------------------------------------------------------------
+// PART 3H — white chart root cause (P65 white default → app-matching dark)
+// ---------------------------------------------------------------------------
+test("P102 chart default matches the app theme; explicit light presets remain", () => {
+  const dialogs = readFileSync(new URL("../client/src/components/terminal/chart/dialogs.tsx", import.meta.url), "utf8");
+  const defStart = dialogs.indexOf("export const DEFAULT_SETTINGS");
+  const defBody = dialogs.slice(defStart, dialogs.indexOf("};", defStart));
+  assert.ok(defBody.includes('bgColor: "#0b1220"'), "first-visit background is the app dark");
+  assert.ok(defBody.includes('gridColor: "#16213a"'), "grid matches the dark surface");
+  const presetBody = dialogs.slice(dialogs.indexOf("APPEARANCE_PRESETS"));
+  assert.ok(presetBody.includes('bgColor: "#0b1220"'), "the Default preset resets dark");
+  assert.ok(presetBody.includes('bgColor: "#ffffff"'), "white remains an explicit user preset");
+});
+
+// ---------------------------------------------------------------------------
+// PART 3 — mobile terminal chart-first layout
+// ---------------------------------------------------------------------------
+test("P102 shell: one-row strip, on-demand TF row, inline positions panel", () => {
+  const shell = readFileSync(new URL("../client/src/components/terminal/mobile/MobileTerminalShell.tsx", import.meta.url), "utf8");
+  assert.ok(shell.includes("tfOpen ? \"mt-1 max-h-16 opacity-100\" : \"max-h-0 opacity-0\""), "TF row is on-demand (collapsed by default)");
+  assert.ok(shell.includes("onTimeframeChange(tf); setTfOpen(false);"), "picking a TF closes the row");
+  assert.ok(shell.includes('["1m", "5m", "15m", "30m", "1h", "4h"]'), "common timeframes highlighted");
+  assert.ok(shell.includes('style={{ height: sheet === "book" ? "min(46dvh, 420px)" : "0px" }}'), "positions expand INLINE (chart resizes)");
+  assert.ok(shell.includes("transition-[height] duration-300"), "smooth chart resize");
+  assert.ok(!shell.includes('BottomSheet open={sheet === "book"}'), "the book is no longer a covering overlay sheet");
+  assert.ok(shell.includes("min-[360px]"), "progressive compression for narrow phones");
+});
+
+test("P102 chart: drawing rail hidden on phones (FAB + floating overlay), desktop unchanged", () => {
+  const pc = readFileSync(new URL("../client/src/components/terminal/PriceChart.tsx", import.meta.url), "utf8");
+  assert.ok(pc.includes("const [mobileRailOpen, setMobileRailOpen] = useState(false);"), "phone rail state");
+  assert.ok(pc.includes("!isChartFs && !phoneViewport && railNode"), "desktop keeps the inline rail");
+  assert.ok(pc.includes('aria-label="Open drawing tools"'), "one compact Tools FAB on the chart");
+  assert.ok(pc.includes("floatingMode={phoneViewport}"), "rail floats with full tool set + close-on-pick");
+  const rail = readFileSync(new URL("../client/src/components/terminal/chart/LeftRail.tsx", import.meta.url), "utf8");
+  assert.ok(rail.includes("floatingMode = false"), "LeftRail floating mode prop");
+  assert.ok(rail.includes("const showAll = !compact || railOpen || floatingMode;"), "floating mode shows the FULL tool rail");
+});
+
+test("P102 levels UI: schedule shows 1-39 + the level-30 $10K badge", () => {
+  const page = readFileSync(new URL("../client/src/pages/LevelsPage.tsx", import.meta.url), "utf8");
+  assert.ok(page.includes("L === 30"), "level-30 prop badge in the schedule");
+  assert.ok(page.includes("$10K 2-Step"), "$10K reward description visible before claiming");
+  assert.ok(page.includes('REWARD_SCHEDULE_MAX_LEVEL'), "schedule length rides the shared constant");
+});

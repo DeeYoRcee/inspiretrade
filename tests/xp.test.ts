@@ -58,12 +58,16 @@ test("levelForXp inverts the threshold table exactly", () => {
   }
 });
 
-test("PHASE 76 level styles: Rookie band starts at L0; red from 9 (the 1620 anchor)", () => {
+test("PHASE 102 level styles: Rookie band starts at L0; owner tiers 10-19 red / 20-29 blue / 30-39 yellow", () => {
   assert.equal(levelStyleFor(0).id, "white");
   assert.equal(levelStyleFor(8).id, "white");
   assert.equal(levelForXp(1619), 8);
   assert.equal(levelForXp(1620), 9);
-  assert.equal(levelStyleFor(9).id, "red");
+  // PHASE 102 — level 9 returns to the Rookie band; tiers start at 10
+  assert.equal(levelStyleFor(9).id, "white");
+  assert.equal(levelStyleFor(10).id, "red");
+  assert.equal(levelStyleFor(20).id, "blue");
+  assert.equal(levelStyleFor(30).id, "amber");
   const mins = LEVEL_STYLES.map((s) => s.minLevel);
   for (let i = 1; i < mins.length; i++) assert.ok(mins[i] > mins[i - 1], "bands must ascend");
   assert.equal(LEVEL_STYLES[0].minLevel, 0);
@@ -104,11 +108,16 @@ test("PHASE 76 reward schedule is correct at EVERY level 1–29 and TBA beyond",
   for (let L = 1; L <= REWARD_SCHEDULE_MAX_LEVEL; L++) {
     const b = rewardsForLevel(L);
     assert.ok(b, `level ${L} must have a bundle`);
-    const [i, g, t] = expect[L];
-    assert.deepEqual(b, { inspire: i, gold: g, trading: t }, `level ${L} bundle`);
+    if (expect[L]) {
+      const [i, g, t] = expect[L];
+      assert.deepEqual(b, { inspire: i, gold: g, trading: t }, `level ${L} bundle`);
+    } else {
+      // PHASE 102 — levels 30-39: 3 Inspire + 3 Gold (the owner's spec)
+      assert.deepEqual(b, { inspire: 3, gold: 3, trading: 0 }, `level ${L} bundle`);
+    }
   }
-  // future levels: defined but TBA — never invented
-  assert.equal(rewardsForLevel(30), null);
+  // future levels: defined but TBA — never invented (40+ stays null)
+  assert.equal(rewardsForLevel(40), null);
   assert.equal(rewardsForLevel(100), null);
 });
 

@@ -634,9 +634,15 @@ var LEVEL_STYLES = [
   // white text on it reads (≈4.9:1); chip tints/text usages stay consistent.
   // The genuinely LIGHT fills (amber/cyan/gold) get dark badge text instead —
   // washing the fill out would erase the tier identity.
+  //
+  // PHASE 102 — owner-specified color TIERS (exact ranges, never a blanket
+  // color): 10-19 RED, 20-29 BLUE, 30-39 YELLOW. Levels 40+ keep the
+  // pre-existing progression (amber continues to 49, violet @50, cyan @100,
+  // gold @500) — no new tier colors beyond the mandated blue.
   { id: "white", name: "Rookie", color: "#64748b", minLevel: 0 },
-  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 9 },
-  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24, text: "#1c1917" },
+  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 10 },
+  { id: "blue", name: "Blue Trader", color: "#3b82f6", minLevel: 20 },
+  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 30, text: "#1c1917" },
   { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
   { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100, text: "#083344" },
   { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500, text: "#451a03" }

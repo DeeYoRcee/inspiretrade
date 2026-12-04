@@ -285,6 +285,10 @@ export function LeftRail({
   objectsOpen, onObjectsToggle,
   cursorMode, onCursorMode,
   favs: favsProp, onToggleFav,
+  /** PHASE 102 — phone floating mode: the rail renders FULL (no compact
+      strip) inside PriceChart's absolute overlay; picks close the overlay */
+  floatingMode = false,
+  onFloatingPick,
 }: {
   activeTool: DrawingType | "cursor";
   onToolSelect: (t: DrawingType | "cursor") => void;
@@ -311,6 +315,9 @@ export function LeftRail({
    *  the rail falls back to its own local pinned list (standalone usage) */
   favs?: string[];
   onToggleFav?: (id: string) => void;
+  /** PHASE 102 — phone floating overlay mode (see the destructure above) */
+  floatingMode?: boolean;
+  onFloatingPick?: () => void;
 }) {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   // P78 — measure the open flyout's room once per open: flip to the left edge
@@ -336,7 +343,7 @@ export function LeftRail({
     mq.addEventListener?.("change", sync);
     return () => mq.removeEventListener?.("change", sync);
   }, []);
-  const showAll = !compact || railOpen;
+  const showAll = !compact || railOpen || floatingMode;
   // P41 — the shared per-user store wins when PriceChart provides it
   const favs = favsProp ?? localFavs;
   const toggleFav = useCallback((id: string) => {
@@ -373,11 +380,13 @@ export function LeftRail({
       try { localStorage.setItem(LAST_TOOL_KEY, JSON.stringify(next)); } catch { /* private mode */ }
     }
     // P101.4 — on phones the expanded rail covered half the chart; picking a
-    // tool collapses it back to the 3-button compact strip immediately
+    // tool collapses it back to the 3-button compact strip immediately.
+    // PHASE 102 — in floating mode the pick closes PriceChart's overlay.
     if (compact) setRailOpen(false);
+    if (floatingMode) onFloatingPick?.();
     onToolSelect(t);
     setOpenGroup(null);
-  }, [lastTool, onToolSelect, compact]);
+  }, [lastTool, onToolSelect, compact, floatingMode, onFloatingPick]);
 
   const groupOf = (t: DrawingType) => GROUPS.find((grp) => grp.tools.some((x) => x.id === t));
 /** PHASE 62: labels carry " — usage" hints; the flyout rows show the clean

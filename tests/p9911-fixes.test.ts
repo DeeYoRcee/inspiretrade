@@ -28,7 +28,7 @@ test("P99.11 leaderboard: every tier's EFFECTIVE badge text passes AA-large cont
       fill: (l.match(/color: "(#[0-9a-fA-F]{6})"/) || [])[1]!,
       text: l.match(/text: "(#[0-9a-fA-F]{6})"/)?.[1] ?? "#ffffff",
     }));
-  assert.equal(tiers.length, 6, "all six tiers parsed");
+  assert.equal(tiers.length, 7, "all seven tiers parsed (PHASE 102 adds the blue tier)");
   for (const t of tiers) {
     const c = (Math.max(lum(t.fill), lum(t.text)) + 0.05) / (Math.min(lum(t.fill), lum(t.text)) + 0.05);
     assert.ok(c >= 3, `${t.id} chip ${t.fill} vs text ${t.text}: ${c.toFixed(2)} >= 3`);

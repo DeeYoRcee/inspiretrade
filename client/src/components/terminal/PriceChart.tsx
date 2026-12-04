@@ -85,7 +85,7 @@ import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDi
 import { TradingAlertDialog } from "@/components/terminal/TradingAlertDialog";
 import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publishRange, isApplyingSync, markApplyingSync } from "@/lib/chart-sync";
 import { publishChartSnapshot } from "@/components/terminal/TradingAlertsEngine";
-import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History, Palette, Check, Trash2 } from "lucide-react";
+import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History, Palette, Check, Trash2, PencilLine } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
@@ -718,6 +718,11 @@ export function PriceChart({
     mq.addEventListener?.("change", sync);
     return () => mq.removeEventListener?.("change", sync);
   }, []);
+  // PHASE 102 — the drawing rail is HIDDEN on phones (chart-first): a compact
+  // pencil FAB floats on the chart's left edge; tapping it slides the FULL
+  // tool rail out as an absolute overlay that never consumes chart width and
+  // closes again on a tool pick (LeftRail floatingMode).
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
   const [editingIndicator, setEditingIndicator] = useState<IndicatorConfig | null>(null);
   /** Phase 36 §7 — searchable indicator library */
@@ -3229,6 +3234,52 @@ export function PriceChart({
   // and the gold-api poller lives in market-data (independent of React).
   // The last-tick span is gone with it; the imperative updater guards null.
 
+  // PHASE 102 — the drawing rail node shared by the desktop inline mount and
+  // the phone floating overlay (identical props, floatingMode only engages
+  // the full-rail + close-on-pick behavior which is harmless on desktop).
+  const railNode = (
+    <LeftRail
+      activeTool={activeTool}
+          favs={favTools}
+          onToggleFav={toggleFavTool}
+          onToolSelect={(t) => setActiveTool((cur) => (cur === t ? "cursor" : t))}
+          magnetMode={magnetModeOf(settings)}
+          onMagnetCycle={() => setSettings((s) => {
+            const next = ((magnetModeOf(s) + 1) % 3) as 0 | 1 | 2;
+            return { ...s, magnetMode: next, magnet: next > 0 }; // keep the legacy boolean in sync
+          })}
+          locked={locked}
+          onLockToggle={() => setLocked((v) => { try { localStorage.setItem("it_chart_lock", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
+          hiddenAll={hiddenAll}
+          onHideAllToggle={() => setHiddenAll((v) => { try { localStorage.setItem("it_chart_hideall", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
+          drawingsCount={drawings.length}
+          stayDrawing={stayDrawing}
+          onStayDrawingToggle={onStayDrawingToggle}
+          hasSelected={!!selectedDrawingId || selectedIds.length > 0}
+          onDeleteSelected={() => {
+            // P38 §3 — toolbar Delete for the SELECTED drawing (mouse-first;
+            // the keyboard Delete path already existed). Phase 59: routed
+            // through the canonical locked-aware delete.
+            const ids = selectedIds.length ? selectedIds : (selectedDrawingId ? [selectedDrawingId] : []);
+            if (!ids.length) return;
+            deleteManyTree(ids);
+          }}
+          onDeleteAll={() => {
+            if (!drawingsRef.current.length) return;
+            if (!window.confirm(`Delete all ${drawingsRef.current.length} drawings on ${symbolRef.current}?`)) return;
+            commitDrawings([]);
+            setSelectedDrawingId(null);
+            if (uid) clearDrawingsRemote(uid, symbolRef.current);
+          }}
+
+      objectsOpen={objectsOpen}
+      onObjectsToggle={() => setObjectsOpen((v) => !v)}
+      cursorMode={cursorMode}
+      onCursorMode={setCursorMode}
+      floatingMode={phoneViewport}
+      onFloatingPick={() => setMobileRailOpen(false)}
+    />
+  );
   return (
     <div ref={wrapperRef} data-chart-dark="1" className={cn("relative flex h-full w-full min-h-0 flex-col bg-[#0b1220]", className)} style={height ? { height } : undefined}>
       {olderLoading && (
@@ -3262,46 +3313,34 @@ export function PriceChart({
         onScreenshot={screenshot}
       />
 
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {!isChartFs && (
-        <LeftRail
-          activeTool={activeTool}
-          favs={favTools}
-          onToggleFav={toggleFavTool}
-          onToolSelect={(t) => setActiveTool((cur) => (cur === t ? "cursor" : t))}
-          magnetMode={magnetModeOf(settings)}
-          onMagnetCycle={() => setSettings((s) => {
-            const next = ((magnetModeOf(s) + 1) % 3) as 0 | 1 | 2;
-            return { ...s, magnetMode: next, magnet: next > 0 }; // keep the legacy boolean in sync
-          })}
-          locked={locked}
-          onLockToggle={() => setLocked((v) => { try { localStorage.setItem("it_chart_lock", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
-          hiddenAll={hiddenAll}
-          onHideAllToggle={() => setHiddenAll((v) => { try { localStorage.setItem("it_chart_hideall", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
-          drawingsCount={drawings.length}
-          stayDrawing={stayDrawing}
-          onStayDrawingToggle={onStayDrawingToggle}
-          hasSelected={!!selectedDrawingId || selectedIds.length > 0}
-          onDeleteSelected={() => {
-            // P38 §3 — toolbar Delete for the SELECTED drawing (mouse-first;
-            // the keyboard Delete path already existed). Phase 59: routed
-            // through the canonical locked-aware delete.
-            const ids = selectedIds.length ? selectedIds : (selectedDrawingId ? [selectedDrawingId] : []);
-            if (!ids.length) return;
-            deleteManyTree(ids);
-          }}
-          onDeleteAll={() => {
-            if (!drawingsRef.current.length) return;
-            if (!window.confirm(`Delete all ${drawingsRef.current.length} drawings on ${symbolRef.current}?`)) return;
-            commitDrawings([]);
-            setSelectedDrawingId(null);
-            if (uid) clearDrawingsRemote(uid, symbolRef.current);
-          }}
-          objectsOpen={objectsOpen}
-          onObjectsToggle={() => setObjectsOpen((v) => !v)}
-          cursorMode={cursorMode}
-          onCursorMode={setCursorMode}
-        />
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {/* PHASE 102 — phones: floating tools instead of the permanent 48px
+            column (spec D): a compact pencil FAB floats mid-left; tapping it
+            slides the FULL tool rail out as an absolute overlay that never
+            consumes chart width; a pick closes it again (LeftRail
+            floatingMode). Desktop keeps the exact inline rail layout. */}
+        {!isChartFs && !phoneViewport && railNode}
+        {!isChartFs && phoneViewport && mobileRailOpen && (
+          <div className="absolute inset-y-0 left-0 z-30 flex w-12 flex-col border-r border-slate-800 bg-[#0b1220] shadow-xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-1 py-0.5">
+              <span className="pl-1 text-[8px] font-bold uppercase tracking-wider text-slate-500">tools</span>
+              <button onClick={() => setMobileRailOpen(false)} aria-label="Close drawing tools" className="rounded p-1 text-slate-400 hover:text-slate-200">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {railNode}
+            </div>
+          </div>
+        )}
+        {!isChartFs && phoneViewport && !mobileRailOpen && (
+          <button
+            onClick={() => setMobileRailOpen(true)}
+            aria-label="Open drawing tools"
+            className="absolute left-1.5 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/85 text-slate-300 shadow-lg backdrop-blur transition-colors active:bg-slate-800"
+          >
+            <PencilLine className="h-5 w-5" />
+          </button>
         )}
         <div ref={chartAreaRef} className="relative min-h-0 min-w-0 flex-1">
         {/* P76 — replay selection mode hint (candle click → session start) */}

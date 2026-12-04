@@ -26,7 +26,7 @@ test("P100 shell: execution bar + collapsed strip in live mode, replay disables 
   const shell = read("../client/src/components/terminal/mobile/MobileTerminalShell.tsx");
   assert.ok(shell.includes("<ExecutionBar"), "bar mounted in the shell");
   assert.ok(shell.includes("!replayActive && ("), "bar skipped during replay sessions");
-  assert.ok(shell.includes('setSheet((s) => (s === "book" ? null : "book"))'), "strip opens the existing book sheet");
+  assert.ok(shell.includes('setSheet((s) => (s === "book" ? null : "book"))'), "strip toggles the positions panel");
   assert.ok(shell.includes("useTrading()"), "positions/orders counts from the singleton store");
   assert.ok(shell.includes("safe-area-inset-bottom"), "safe area preserved on the action bar");
   const desktop = read("../client/src/components/terminal/TerminalShell.tsx");

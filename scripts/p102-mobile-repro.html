@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { margin:0; box-sizing:border-box; }
+  body { background:#0b1220; color:#e2e8f0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial; overflow:hidden; position:relative; }
+  .frame { width:100vw; height:100dvh; display:flex; flex-direction:column; background:#0b1220; }
+  /* PHASE 102 single-row strip */
+  .strip { display:flex; align-items:center; gap:6px; padding:0 6px 4px; padding-top:8px; border-bottom:1px solid #1e293b; background:rgba(15,23,42,.7); flex-shrink:0; }
+  .sym { display:flex; height:44px; min-width:0; max-width:34%; flex-shrink:1; align-items:center; gap:4px; border-radius:8px; border:1px solid #33415580; background:rgba(15,23,42,.6); padding:0 10px; }
+  .sym b { display:block; font-size:14px; color:#f1f5f9; white-space:nowrap; } .sym small { display:none; font-size:10px; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  @media (min-width:360px) { .sym small { display:block; } }
+  .px { display:flex; min-width:0; flex:1; flex-direction:column; align-items:center; justify-content:center; }
+  .px span { display:flex; width:100%; align-items:center; justify-content:center; gap:4px; font-size:10px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.25; }
+  @media (min-width:360px) { .px span { font-size:11px; } }
+  .lab { display:none; font-size:8px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; }
+  @media (min-width:360px) { .lab { display:inline; } }
+  .ask { color:#34d399; } .ask .lab { color:#10b98199; } .bid { color:#f87171; } .bid .lab { color:#ef444499; }
+  .tf { display:flex; height:44px; flex-shrink:0; align-items:center; gap:4px; border-radius:8px; border:1px solid #33415580; background:rgba(15,23,42,.6); padding:0 8px; font-size:12px; font-weight:700; color:#e2e8f0; }
+  .acct { display:flex; height:44px; max-width:26%; flex-shrink:0; align-items:center; gap:4px; border-radius:8px; border:1px solid #0369a1; background:rgba(8,47,73,.4); padding:0 8px; }
+  @media (min-width:360px) { .acct { max-width:30%; padding:0 10px; } }
+  .acct b { display:block; font-size:12px; color:#f1f5f9; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .acct small { display:none; font-size:10px; color:#7dd3fc; text-transform:uppercase; }
+  @media (min-width:360px) { .acct small { display:block; } }
+  .tfsheet { max-height:0; opacity:0; overflow:hidden; transition:max-height .2s, opacity .2s; }
+  .tfsheet.open { max-height:64px; opacity:1; }
+  .tfsheet .row { display:flex; gap:2px; overflow-x:auto; padding:4px 6px 6px; }
+  .tfsheet button { height:32px; min-width:40px; flex-shrink:0; border-radius:6px; font-size:11px; font-weight:600; background:none; border:none; color:#e2e8f0; }
+  .tfsheet button.on { background:#0284c7; color:#fff; }
+  .tfsheet button.rest { border:1px solid #1e293b; color:#64748b; }
+  /* chart area */
+  .chartwrap { position:relative; min-height:0; width:100%; flex:1; display:flex; }
+  .chart { position:relative; min-height:0; min-width:0; flex:1; background:#0b1220; }
+  .legend { position:absolute; top:6px; left:8px; font-size:11px; color:#94a3b8; z-index:5; }
+  .fab { position:absolute; left:6px; top:50%; transform:translateY(-50%); z-index:30; width:40px; height:40px; border-radius:12px; border:1px solid #33415599; background:rgba(15,23,42,.85); color:#cbd5e1; display:flex; align-items:center; justify-content:center; font-size:16px; box-shadow:0 8px 16px -8px #000; }
+  /* execution bar */
+  .obar { display:flex; gap:6px; padding:6px; flex-shrink:0; border-top:1px solid #1e293b; }
+  .sell, .buy { flex:1; height:48px; border-radius:8px; padding:4px; text-align:center; font-weight:800; font-size:11px; display:flex; flex-direction:column; justify-content:center; }
+  .sell { background:#450a0a40; color:#f87171; border:1px solid #7f1d1d; } .buy { background:#052e1640; color:#34d399; border:1px solid #166534; }
+  .sell b, .buy b { font-size:12px; font-variant-numeric:tabular-nums; }
+  .lots { width:110px; border:1px solid #334155; border-radius:8px; background:#0f172a; color:#e2e8f0; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:800; font-size:14px; }
+  .lots small { font-size:9px; color:#64748b; font-weight:600; }
+  /* inline positions (collapsed = h-0) */
+  .book { height:0; overflow:hidden; border-top:0; transition:height .3s; background:rgba(2,6,23,.95); flex-shrink:0; }
+  .book.open { height:min(46dvh,420px); border-top:1px solid #1e293b; }
+  .book .head { display:flex; justify-content:space-between; align-items:center; padding:6px 12px; border-bottom:1px solid #1e293b; font-size:12px; font-weight:700; }
+  .book .body { padding:12px; color:#64748b; font-size:12px; }
+  /* book strip */
+  .bstrip { height:36px; display:flex; align-items:center; gap:12px; border-top:1px solid #1e293b; background:rgba(2,6,23,.8); padding:0 12px; font-size:11px; font-weight:600; color:#cbd5e1; flex-shrink:0; }
+  .bstrip .ml { margin-left:auto; color:#94a3b8; }
+  /* bottom nav */
+  .nav { display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid #1e293b; background:rgba(15,23,42,.9); flex-shrink:0; padding-bottom:env(safe-area-inset-bottom); }
+  .nav button { height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:10px; font-weight:600; color:#cbd5e1; background:none; border:none; }
+  .nav .trade { color:#34d399; } .nav .on { background:#1e293b; color:#7dd3fc; }
+  .badge { position:fixed; top:4px; right:6px; z-index:99; font-size:11px; color:#64748b; }
+</style></head><body>
+<div class="badge" id="lbl"></div>
+<div class="frame">
+  <div class="strip">
+    <button class="sym"><span style="min-width:0"><b>BTCUSD</b><small>Bitcoin / U.S. Dollar</small></span><span style="color:#64748b">▾</span></button>
+    <div class="px">
+      <span class="ask"><span class="lab">ask</span>53046.61</span>
+      <span class="bid"><span class="lab">bid</span>53046.49</span>
+    </div>
+    <button class="tf" onclick="document.getElementById('tfs').classList.toggle('open')">5M ▾</button>
+    <button class="acct"><span style="min-width:0"><small>DEMO</small><b>$98,552.97</b></span><span style="color:#0ea5e999">▾</span></button>
+  </div>
+  <div class="tfsheet" id="tfs"><div class="row">
+    <button class="on">5M</button><button>1M</button><button>15M</button><button>30M</button><button>1H</button><button>4H</button>
+    <button class="rest">2H</button><button class="rest">8H</button><button class="rest">1D</button><button class="rest">1W</button><button class="rest">1M·</button>
+  </div></div>
+  <div class="chartwrap">
+    <div class="chart">
+      <div class="legend">BTCUSD · 5M · O 53137.92 H 53137.92 L 53000.53 C 53030.31 · ASK 53030.37</div>
+      CANDLE CHART (dark default)
+    </div>
+    <button class="fab">✎</button>
+  </div>
+  <div class="obook book" id="bk"><div class="head"><span>Positions &amp; orders</span><span onclick="document.getElementById('bk').classList.remove('open')" style="cursor:pointer">▾</span></div><div class="body">Full blotter: positions, entry, P/L, SL/TP, close, pending management</div></div>
+  <div class="obar">
+    <div class="sell">SELL<b>53046.49</b></div>
+    <div class="lots">0,10<small>SL/TP ⌄</small></div>
+    <div class="buy">BUY<b>53046.61</b></div>
+  </div>
+  <div class="bstrip" onclick="document.getElementById('bk').classList.toggle('open')" style="cursor:pointer">
+    <span>Eq <b style="color:#f1f5f9">$98,552.97</b></span>
+    <span style="color:#f87171">P/L −$1,437.43</span>
+    <span class="ml">☰ 2 pos · 0 pend ▴</span>
+  </div>
+  <div class="nav">
+    <button class="trade">⇄ Order</button>
+    <button onclick="document.getElementById('bk').classList.toggle('open')">☰ Positions</button>
+    <button>🔧 Tools</button>
+    <button>⚙ Settings</button>
+  </div>
+</div>
+<script>document.getElementById('lbl').textContent = innerWidth + '×' + innerHeight + ' chart:' + Math.round(document.querySelector('.chart').getBoundingClientRect().height) + 'px';</script>
+</body></html>

@@ -113,9 +113,15 @@ export const LEVEL_STYLES: LevelStyle[] = [
   // white text on it reads (≈4.9:1); chip tints/text usages stay consistent.
   // The genuinely LIGHT fills (amber/cyan/gold) get dark badge text instead —
   // washing the fill out would erase the tier identity.
+  //
+  // PHASE 102 — owner-specified color TIERS (exact ranges, never a blanket
+  // color): 10-19 RED, 20-29 BLUE, 30-39 YELLOW. Levels 40+ keep the
+  // pre-existing progression (amber continues to 49, violet @50, cyan @100,
+  // gold @500) — no new tier colors beyond the mandated blue.
   { id: "white", name: "Rookie", color: "#64748b", minLevel: 0 },
-  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 9 },
-  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 24, text: "#1c1917" },
+  { id: "red", name: "Red Trader", color: "#ef4444", minLevel: 10 },
+  { id: "blue", name: "Blue Trader", color: "#3b82f6", minLevel: 20 },
+  { id: "amber", name: "Gold Trader", color: "#f59e0b", minLevel: 30, text: "#1c1917" },
   { id: "violet", name: "Elite", color: "#a855f7", minLevel: 50 },
   { id: "cyan", name: "Legend", color: "#22d3ee", minLevel: 100, text: "#083344" },
   { id: "black", name: "Mythic", color: "#fbbf24", minLevel: 500, text: "#451a03" },
@@ -198,7 +204,7 @@ export interface LevelRewardBuckets {
 
 /**
  * Reward for EACH level in the range, granted ONCE when that level is
- * reached (server-authoritative, idempotent per level). Levels beyond 29
+ * reached (server-authoritative, idempotent per level). Levels beyond 39
  * return null — future schedules are announced by the owner, never invented.
  */
 export function rewardsForLevel(level: number): LevelRewardBuckets | null {
@@ -209,11 +215,16 @@ export function rewardsForLevel(level: number): LevelRewardBuckets | null {
   if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
   if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
   if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  // PHASE 102 — levels 30-39 each grant 3 Inspire Trading cases + 3 Gold
+  // cases (the owner's spec; no Trading case in this range). The $10,000
+  // 2-Step prop account at level 30 is granted separately by
+  // xp-server.ts grantFreePropLevel (marker xpGrants/freeProp30).
+  if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
   return null;
 }
 
 /** Highest level with a defined case reward (the scrollable list's end). */
-export const REWARD_SCHEDULE_MAX_LEVEL = 29;
+export const REWARD_SCHEDULE_MAX_LEVEL = 39;
 
 export type RewardStatus =
   | "locked" // level below the requirement

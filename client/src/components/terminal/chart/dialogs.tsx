@@ -76,14 +76,18 @@ export interface ChartSettings {
 export const DEFAULT_SETTINGS: ChartSettings = {
   // the chart grid ships OFF for everyone — the background lines stay quiet
   // unless a user turns "Show grid" on in the settings.
-  // PHASE 65 (user request) — TradingView-style FIRST-VISIT defaults: clean
-  // white chart, classic green/red candles. Users who already saved settings
-  // (localStorage it_chart_settings) keep their own values.
+  // PHASE 65 set the FIRST-VISIT chart to clean white ("TradingView-style").
+  // PHASE 102 (owner report) — on the dark app that white canvas read as a
+  // broken render ("large white chart area" screenshot). ROOT CAUSE was this
+  // default, not a canvas failure: candles/data always rendered. The
+  // first-visit default now MATCHES THE APP THEME (#0b1220 family, the
+  // pre-P65 look); users who saved settings keep theirs, and the explicit
+  // white/ICT presets remain available in Terminal Settings → Appearance.
   // P64R4 user request — the magnet must NEVER turn itself on: ships OFF now,
   // user toggles it on (rail/settings) and it then stays until they turn it off.
   grid: false, countdown: true, legend: true, magnet: false, magnetMode: 0, bidAsk: true,
   upColor: "#22c55e", downColor: "#ef4444",
-  bgColor: "#ffffff", gridColor: "#e5e7eb", crosshairColor: "rgba(120,123,134,0.5)",
+  bgColor: "#0b1220", gridColor: "#16213a", crosshairColor: "rgba(120,123,134,0.5)",
   drawColor: "#2962ff", drawWidth: 2, drawDash: "solid", drawFontSize: 12,
   bgImage: "",
   bgOpacity: 0.45,
@@ -111,8 +115,9 @@ export function applyGridDefaultOff(s: ChartSettings): ChartSettings {
  *  one and the black-border candles read best on light. */
 export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSettings> }[] = [
   {
+    // PHASE 102 — "Default" resets to the app-matching dark theme (was white)
     id: "default", label: "Default",
-    s: { bgColor: "#ffffff", gridColor: "#e5e7eb", crosshairColor: "rgba(120,123,134,0.5)", upColor: "#22c55e", downColor: "#ef4444", borderUpColor: undefined, borderDownColor: undefined, wickUpColor: undefined, wickDownColor: undefined, borderColor: undefined, wickColor: undefined, bgImage: "" },
+    s: { bgColor: "#0b1220", gridColor: "#16213a", crosshairColor: "rgba(120,123,134,0.5)", upColor: "#22c55e", downColor: "#ef4444", borderUpColor: undefined, borderDownColor: undefined, wickUpColor: undefined, wickDownColor: undefined, borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
   {
     id: "inspire", label: "Inspire",

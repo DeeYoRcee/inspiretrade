@@ -171,9 +171,10 @@ export default function LevelsPage() {
         </CardContent>
       </Card>
 
-      {/* P76 — FULL per-level reward schedule (every level 1–29, vertically
-          scrollable; future levels are shown as TBA, never invented). Case
-          bundles are credited automatically on level-up by the server. */}
+      {/* P76 + PHASE 102 — FULL per-level reward schedule (every level 1–39,
+          vertically scrollable; beyond 39 nothing is invented). Case bundles
+          are credited automatically on level-up by the server; level 30
+          additionally carries the free $10,000 2-Step prop account. */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><Layers className="h-5 w-5 text-primary" />{t("rewardsScheduleTitle")}</CardTitle></CardHeader>
         <CardContent>
@@ -194,12 +195,20 @@ export default function LevelsPage() {
                     {reached ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                     {t("levelReached").replace("{n}", String(L))}
                   </span>
-                  <span className={cn("truncate text-[11px]", reached ? "text-foreground" : "text-muted-foreground")}>{parts}</span>
+                  <span className={cn("truncate text-right text-[11px]", reached ? "text-foreground" : "text-muted-foreground")}>
+                    {parts}
+                    {/* PHASE 102 — the level-30 free $10K 2-Step prop (auto-granted) */}
+                    {L === 30 && (
+                      <span className="ml-1 inline-flex items-center gap-1 rounded-full border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-300">
+                        <Trophy className="h-3 w-3" />$10K 2-Step
+                      </span>
+                    )}
+                  </span>
                 </div>
               );
             })}
             <div className="flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-card/20 px-3 py-2 text-xs opacity-70">
-              <span className="shrink-0 font-semibold">{t("levelReached").replace("{n}", "30+")}</span>
+              <span className="shrink-0 font-semibold">{t("levelReached").replace("{n}", "40+")}</span>
               <span className="text-[11px] text-muted-foreground">{t("rewardTba")}</span>
             </div>
           </div>

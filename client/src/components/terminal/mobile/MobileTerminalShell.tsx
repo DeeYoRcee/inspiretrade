@@ -112,6 +112,11 @@ export function MobileTerminalShell({
   onOpenExplorer, eventGuard = null,
 }: MobileTerminalShellProps) {
   const [sheet, setSheet] = useState<ShellSheet>(null);
+  // PHASE 102 — the timeframe row is ON-DEMAND (chart-first): the strip shows
+  // the active TF chip only; tapping it slides the TF selector open. All
+  // supported timeframes stay available (common ones inline, the rest in the
+  // same row's scrollable tail).
+  const [tfOpen, setTfOpen] = useState(false);
   const [toolsTab, setToolsTab] = useState<"info" | "alerts">("info");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [instSettingsOpen, setInstSettingsOpen] = useState(false);
@@ -148,7 +153,10 @@ export function MobileTerminalShell({
 
   return (
     <div data-term="1" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0b1220]">
-      {/* ---- top strip ----------------------------------------------------- */}
+      {/* ---- top strip — PHASE 102: ONE compact row (was two) --------------
+          [SYMBOL ⌄] [ask/bid] [TF ⌄] [ACCT ⌄] — the TF row only exists while
+          tfOpen, so the chart reclaims ~40px of permanent height. Values
+          compress progressively on narrow phones (320px keeps everything). */}
       <div className="shrink-0 border-b border-slate-800 bg-slate-900/70 pb-1 pt-[max(env(safe-area-inset-top),0.25rem)]">
         <div className="flex items-center gap-1.5 px-1.5">
           {/* symbol → existing InstrumentExplorer */}
@@ -157,41 +165,54 @@ export function MobileTerminalShell({
             disabled={replayActive}
             aria-label={`Change instrument — current ${symbol}`}
             className={cn(
-              "flex h-11 min-w-0 max-w-[42%] shrink items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/60 px-2.5 text-left transition-colors hover:border-slate-500",
+              "flex h-11 min-w-0 max-w-[34%] shrink items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/60 px-2.5 text-left transition-colors hover:border-slate-500",
               replayActive && "pointer-events-none opacity-60",
             )}
           >
             <span className="min-w-0">
               <span className="block truncate text-sm font-bold leading-tight text-slate-100">{symbol}</span>
-              <span className="block truncate text-[10px] leading-tight text-slate-500">{inst?.name}</span>
+              <span className="hidden truncate text-[10px] leading-tight text-slate-500 min-[360px]:block">{inst?.name}</span>
             </span>
             <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
           </button>
 
-          {/* P101.4 FIX — the old row (big mid + bid + ask side by side) could
-              not fit a 360px phone: bid/ask are shrink-0 so the mid truncated
-              to ~0 and every number overlapped into the symbol button. Now a
-              compact MT5-style stacked BID/ASK block that always fits; the
-              last price lives in the chart legend (C value) anyway. */}
+          {/* P101.4 — stacked ask/bid (server quote = the fill source) */}
           <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0" aria-live="off">
-            <span className="font-number flex w-full items-center justify-center gap-1 text-[11px] font-bold tabular-nums leading-tight text-emerald-400">
-              <span className="text-[8px] font-semibold uppercase tracking-wider text-emerald-500/70">ask</span>
+            <span className="font-number flex w-full items-center justify-center gap-1 text-[10px] font-bold tabular-nums leading-tight text-emerald-400 min-[360px]:text-[11px]">
+              <span className="hidden text-[8px] font-semibold uppercase tracking-wider text-emerald-500/70 min-[360px]:inline">ask</span>
               {fmt(ask)}
             </span>
-            <span className="font-number flex w-full items-center justify-center gap-1 text-[11px] font-bold tabular-nums leading-tight text-red-400">
-              <span className="text-[8px] font-semibold uppercase tracking-wider text-red-500/70">bid</span>
+            <span className="font-number flex w-full items-center justify-center gap-1 text-[10px] font-bold tabular-nums leading-tight text-red-400 min-[360px]:text-[11px]">
+              <span className="hidden text-[8px] font-semibold uppercase tracking-wider text-red-500/70 min-[360px]:inline">bid</span>
               {fmt(bid)}
             </span>
           </div>
+
+          {/* PHASE 102 — active-timeframe chip: opens the on-demand TF row */}
+          <button
+            onClick={() => setTfOpen((v) => !v)}
+            disabled={replayActive}
+            aria-expanded={tfOpen}
+            aria-label={`Timeframe ${timeframe.toUpperCase()} — change`}
+            className={cn(
+              "flex h-11 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-bold transition-colors",
+              tfOpen || replayActive
+                ? "border-sky-600/70 bg-sky-600/15 text-sky-200"
+                : "border-slate-700/70 bg-slate-900/60 text-slate-200 hover:border-slate-500",
+            )}
+          >
+            {timeframe.toUpperCase()}
+            <ChevronDown className={cn("h-3.5 w-3.5 text-slate-500 transition-transform", tfOpen && "rotate-180")} />
+          </button>
 
           {/* account chip → account sheet (Prop/Demo selector + metrics) */}
           <button
             onClick={() => setSheet("account")}
             aria-label="Account — balance, equity, margin"
-            className="flex h-11 max-w-[34%] shrink-0 items-center gap-1.5 rounded-lg border border-sky-700/60 bg-sky-950/40 px-2.5 text-left"
+            className="flex h-11 max-w-[26%] shrink-0 items-center gap-1 rounded-lg border border-sky-700/60 bg-sky-950/40 px-2 text-left min-[360px]:max-w-[30%] min-[360px]:px-2.5"
           >
             <span className="min-w-0">
-              <span className="block truncate text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-300">{account ? accountDisplayName(account) : "Account"}</span>
+              <span className="hidden truncate text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-300 min-[360px]:block">{account ? accountDisplayName(account) : "Account"}</span>
               <span className="font-number block truncate text-xs font-bold leading-tight tabular-nums text-slate-100">
                 {metrics ? `$${money(metrics.equity)}` : "—"}
               </span>
@@ -200,27 +221,63 @@ export function MobileTerminalShell({
           </button>
         </div>
 
-        {/* timeframe chips — the desktop toolbar's TF buttons, compacted */}
-        <div className="mt-1 flex items-center gap-0.5 overflow-x-auto px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {availableTimeframes(symbol).map((tf) => (
-            <button
-              key={tf}
-              onClick={() => onTimeframeChange(tf)}
-              disabled={replayActive}
-              className={cn(
-                "flex h-8 min-w-[40px] shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold transition-colors",
-                replayActive && "pointer-events-none opacity-60",
-                tf === timeframe ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200",
-              )}
-            >
-              {tf.toUpperCase()}
-            </button>
-          ))}
+        {/* PHASE 102 — on-demand timeframe row: the most common TFs sit
+            inline, every other supported timeframe follows in the SAME row's
+            scrollable tail (no second row, nothing permanent). Selecting a
+            timeframe closes the row so the chart gets the space back. */}
+        <div
+          className={cn(
+            "overflow-hidden transition-[max-height,opacity] duration-200",
+            tfOpen ? "mt-1 max-h-16 opacity-100" : "max-h-0 opacity-0",
+          )}
+        >
+          <div className="flex items-center gap-0.5 overflow-x-auto px-1.5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {availableTimeframes(symbol).map((tf) => {
+              const common = ["1m", "5m", "15m", "30m", "1h", "4h"].includes(tf);
+              return (
+                <button
+                  key={tf}
+                  onClick={() => { onTimeframeChange(tf); setTfOpen(false); }}
+                  disabled={replayActive}
+                  className={cn(
+                    "flex h-8 min-w-[40px] shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold transition-colors",
+                    replayActive && "pointer-events-none opacity-60",
+                    tf === timeframe ? "bg-sky-600 text-white" : common ? "text-slate-200 hover:text-white" : "border border-slate-800 text-slate-500 hover:text-slate-300",
+                  )}
+                >
+                  {tf.toUpperCase()}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* ---- chart: fills every remaining px (the shell never scrolls) ------ */}
       <div className="min-h-0 w-full flex-1">{chart}</div>
+
+      {/* PHASE 102 — INLINE positions panel (spec F): expanding Positions
+          RESIZES the chart smoothly instead of covering it. The full existing
+          blotter (details, entry, P/L, SL/TP, close, pending management) rides
+          in unchanged; the flex chart above shrinks to make room. */}
+      <div
+        className={cn(
+          "shrink-0 overflow-hidden border-slate-800 bg-slate-950/95 transition-[height] duration-300",
+          sheet === "book" ? "border-t" : "h-0 border-t-0",
+        )}
+        style={{ height: sheet === "book" ? "min(46dvh, 420px)" : "0px" }}
+        aria-hidden={sheet !== "book"}
+      >
+        <div className="flex h-full flex-col">
+          <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-3 py-1.5">
+            <span className="text-xs font-bold text-slate-200">Positions &amp; orders</span>
+            <button onClick={closeSheet} aria-label="Close positions panel" className="rounded p-1 text-slate-400 hover:text-slate-200">
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{bookPanel}</div>
+        </div>
+      </div>
 
       {/* P76 replay playback bar (compact, above the action bar) */}
       {replayActive && replayControls}
@@ -294,10 +351,6 @@ export function MobileTerminalShell({
          tab bar is hidden on /terminal so nothing at z-60 competes. */}
       <BottomSheet open={sheet === "order"} onClose={closeSheet} title={`Order · ${symbol}`} bodyClassName="h-[min(76dvh,640px)] px-0">
         {orderPanel}
-      </BottomSheet>
-
-      <BottomSheet open={sheet === "book"} onClose={closeSheet} title="Positions & orders" bodyClassName="h-[min(72dvh,560px)] px-0">
-        {bookPanel}
       </BottomSheet>
 
       <BottomSheet open={sheet === "tools"} onClose={closeSheet} title="Tools" bodyClassName="px-3">

@@ -10704,9 +10704,33 @@ function rewardsForLevel(level) {
   if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
   if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
   if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
   return null;
 }
-var REWARD_SCHEDULE_MAX_LEVEL = 29;
+var REWARD_SCHEDULE_MAX_LEVEL = 39;
+
+// shared/level-rewards.ts
+var BACKFILL_FROM = 30;
+function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCases, tradingCases, now) {
+  const markers = { ...existingMarkers || {} };
+  const levelRewards = [];
+  let c = cases;
+  let g = goldCases;
+  let t = tradingCases;
+  const credit = (L, backfill) => {
+    if (markers[L]) return;
+    const bundle = rewardsForLevel(L);
+    if (!bundle) return;
+    c += bundle.inspire;
+    g += bundle.gold;
+    t += bundle.trading;
+    markers[L] = backfill ? { at: now, backfill: true } : { at: now };
+    levelRewards.push({ level: L, ...bundle });
+  };
+  for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) credit(L, false);
+  for (let L = BACKFILL_FROM; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) credit(L, true);
+  return { cases: c, goldCases: g, tradingCases: t, markers, levelRewards };
+}
 
 // api/_src/lib/xp-server.ts
 init_firebase();
@@ -10720,21 +10744,15 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     const prevLevel = levelForXp(Number(e.xp) || 0);
     const newXp = (Number(e.xp) || 0) + gained;
     const newLevel = levelForXp(newXp);
-    const levelRewards = [];
     let cases = Number(e.cases) || 0;
     let goldCases = Number(e.goldCases) || 0;
     let tradingCases = Number(e.tradingCases) || 0;
-    const levelRewardMarkers = { ...grants.levelRewards || {} };
-    for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) {
-      if (levelRewardMarkers[L]) continue;
-      const bundle = rewardsForLevel(L);
-      if (!bundle) continue;
-      cases += bundle.inspire;
-      goldCases += bundle.gold;
-      tradingCases += bundle.trading;
-      levelRewardMarkers[L] = { at: now };
-      levelRewards.push({ level: L, ...bundle });
-    }
+    const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+    cases = bundles.cases;
+    goldCases = bundles.goldCases;
+    tradingCases = bundles.tradingCases;
+    const levelRewardMarkers = bundles.markers;
+    const levelRewards = bundles.levelRewards;
     const nextGrants = { ...grants };
     if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
@@ -10781,24 +10799,32 @@ async function grantFreePropLevel(db2, uid, now) {
   const existing = await markerRef.get();
   if (existing.exists()) return;
   await markerRef.set({ at: now, pending: true });
-  const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-  const account = await createAccount2(uid, "Level 30 Reward", 5e3, {
-    rules: {
-      profitTargetPct: 10,
-      maxDrawdownPct: 6,
-      dailyLossLimitPct: 3,
-      minTradingDays: null,
-      maxLotsTotal: null,
-      maxLotsPerOrder: null,
-      maxOpenPositions: null,
-      maxTradingDays: null
-    },
-    challengeName: "Level 30 reward \u2014 free 2-Step",
-    burnAfterPayout: true
-  });
-  await markerRef.set({ at: now, accountId: account.id });
-  await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL }).catch(() => {
-  });
+  try {
+    const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const account = await createAccount2(uid, "Level 30 Reward", 1e4, {
+      rules: {
+        profitTargetPct: 10,
+        maxDrawdownPct: 6,
+        dailyLossLimitPct: 3,
+        minTradingDays: null,
+        maxLotsTotal: null,
+        maxLotsPerOrder: null,
+        maxOpenPositions: null,
+        maxTradingDays: null
+      },
+      challengeName: "Level 30 reward \u2014 free 2-Step $10K",
+      burnAfterPayout: true,
+      kind: "2step",
+      profitSplitPct: 80
+    });
+    await markerRef.set({ at: now, accountId: account.id });
+    await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 1e4 }).catch(() => {
+    });
+  } catch (e) {
+    await markerRef.set(null).catch(() => {
+    });
+    throw e;
+  }
 }
 
 // api/_src/whop/webhook.ts

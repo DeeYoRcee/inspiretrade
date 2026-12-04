@@ -14,7 +14,8 @@
  * Request-based rewards (prop eligibility) are NOT touched here — they follow
  * the owner-review flow.
  */
-import { levelForXp, XP_RULES, rewardsForLevel, propXpForSize, REWARD_SCHEDULE_MAX_LEVEL, type XpSource } from "../../../shared/xp";
+import { levelForXp, XP_RULES, propXpForSize, type XpSource } from "../../../shared/xp";
+import { applyLevelBundles } from "../../../shared/level-rewards";
 import { logLedger } from "./firebase";
 
 type Rtdb = { ref: (p: string) => any };
@@ -59,22 +60,18 @@ export async function grantXpOnce(
     const newXp = (Number(e.xp) || 0) + gained;
     const newLevel = levelForXp(newXp);
 
-    // credit case bundles for every newly reached level (1..29)
-    const levelRewards: { level: number; inspire: number; gold: number; trading: number }[] = [];
+    // credit case bundles for every newly reached level + the PHASE 102
+    // backfill for users already past level 30 (shared pure engine — the
+    // marker logic is the single idempotency guard, see shared/level-rewards)
     let cases = Number(e.cases) || 0;
     let goldCases = Number(e.goldCases) || 0;
     let tradingCases = Number(e.tradingCases) || 0;
-    const levelRewardMarkers: Record<string, unknown> = { ...(grants.levelRewards || {}) };
-    for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) {
-      if (levelRewardMarkers[L]) continue;
-      const bundle = rewardsForLevel(L);
-      if (!bundle) continue;
-      cases += bundle.inspire;
-      goldCases += bundle.gold;
-      tradingCases += bundle.trading;
-      levelRewardMarkers[L] = { at: now };
-      levelRewards.push({ level: L, ...bundle });
-    }
+    const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+    cases = bundles.cases;
+    goldCases = bundles.goldCases;
+    tradingCases = bundles.tradingCases;
+    const levelRewardMarkers = bundles.markers;
+    const levelRewards = bundles.levelRewards;
 
     const nextGrants = { ...grants };
     if (gained > 0) nextGrants[source] = { ...(nextGrants[source] || {}), [refKey]: { xp: gained, at: now } };
@@ -121,7 +118,20 @@ export async function grantXpOnce(
   return out;
 }
 
-/** P81 §8 — the Level-30 reward account (idempotent via economy xpGrants). */
+/**
+ * PHASE 102 — the Level-30 reward: ONE free $10,000 2-Step challenge in the
+ * OFFICIAL configuration — phase-1 target 10% (phase 2 = ×0.5 = 5% via the
+ * existing PHASE2_FACTOR machine), 3% max daily loss, 6% max drawdown, 80/20
+ * profit split, Burn-after-payout ON, no charge. Granted through the SAME
+ * createAccount path every purchased challenge uses.
+ *
+ * Idempotency: the xpGrants/freeProp30 marker is written BEFORE the account
+ * is created, so a concurrent/crashed/replayed grant can never create two
+ * accounts; if the creation itself fails the marker is released so the next
+ * level-up or claim retries instead of silently eating the reward. Users who
+ * already received the earlier $5,000 level-30 account keep it (their marker
+ * exists) — no retroactive re-grant, no duplicates.
+ */
 const FREE_PROP_LEVEL = 30;
 
 async function grantFreePropLevel(db: any, uid: string, now: number) {
@@ -129,23 +139,30 @@ async function grantFreePropLevel(db: any, uid: string, now: number) {
   const existing = await markerRef.get();
   if (existing.exists()) return;
   await markerRef.set({ at: now, pending: true });
-  const { createAccount } = await import("../trading/store");
-  const account = await createAccount(uid, "Level 30 Reward", 5000, {
-    rules: {
-      profitTargetPct: 10,
-      maxDrawdownPct: 6,
-      dailyLossLimitPct: 3,
-      minTradingDays: null,
-      maxLotsTotal: null,
-      maxLotsPerOrder: null,
-      maxOpenPositions: null,
-      maxTradingDays: null,
-    } as any,
-    challengeName: "Level 30 reward — free 2-Step",
-    burnAfterPayout: true,
-  });
-  await markerRef.set({ at: now, accountId: account.id });
-  await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL }).catch(() => {});
+  try {
+    const { createAccount } = await import("../trading/store");
+    const account = await createAccount(uid, "Level 30 Reward", 10000, {
+      rules: {
+        profitTargetPct: 10,
+        maxDrawdownPct: 6,
+        dailyLossLimitPct: 3,
+        minTradingDays: null,
+        maxLotsTotal: null,
+        maxLotsPerOrder: null,
+        maxOpenPositions: null,
+        maxTradingDays: null,
+      } as any,
+      challengeName: "Level 30 reward — free 2-Step $10K",
+      burnAfterPayout: true,
+      kind: "2step",
+      profitSplitPct: 80,
+    });
+    await markerRef.set({ at: now, accountId: account.id });
+    await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 10000 }).catch(() => {});
+  } catch (e) {
+    await markerRef.set(null).catch(() => {});
+    throw e;
+  }
 }
 
 /** Prop-purchase XP: standard sizes grant per the P76 table, unlisted sizes 0. */

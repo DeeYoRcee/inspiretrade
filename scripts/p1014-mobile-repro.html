@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { margin:0; box-sizing:border-box; }
+  body { width:390px; height:844px; background:#0b1220; color:#e2e8f0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial; overflow:hidden; position:relative; }
+  .strip { display:flex; align-items:center; gap:6px; padding:0 6px 4px; padding-top:24px; border-bottom:1px solid #1e293b; background:rgba(15,23,42,.7); }
+  .sym { display:flex; height:44px; min-width:0; max-width:42%; flex-shrink:1; align-items:center; gap:4px; border-radius:8px; border:1px solid #33415580; background:rgba(15,23,42,.6); padding:0 10px; }
+  .sym .t { min-width:0; } .sym b { display:block; font-size:14px; color:#f1f5f9; white-space:nowrap; } .sym small { display:block; font-size:10px; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .px { display:flex; min-width:0; flex:1; flex-direction:column; align-items:center; justify-content:center; }
+  .px span { display:flex; width:100%; align-items:center; justify-content:center; gap:4px; font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.25; }
+  .px .lab { font-size:8px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; }
+  .ask { color:#34d399; } .ask .lab { color:#10b98199; } .bid { color:#f87171; } .bid .lab { color:#ef444499; }
+  .acct { display:flex; height:44px; max-width:34%; flex-shrink:0; align-items:center; gap:6px; border-radius:8px; border:1px solid #0369a1; background:rgba(8,47,73,.4); padding:0 10px; }
+  .acct b { display:block; font-size:12px; color:#f1f5f9; font-variant-numeric:tabular-nums; } .acct small { display:block; font-size:10px; color:#7dd3fc; text-transform:uppercase; }
+  .tfs { display:flex; gap:14px; padding:8px 10px; font-size:12px; color:#94a3b8; border-bottom:1px solid #1e293b; }
+  .tfs .on { background:#4f46e5; color:#fff; border-radius:8px; padding:4px 10px; }
+  .chart { height:300px; background:linear-gradient(#101826,#0b1220); display:flex; align-items:center; justify-content:center; color:#475569; font-size:12px; }
+  .obar { position:absolute; bottom:44px; left:0; right:0; display:flex; gap:8px; padding:10px 8px; }
+  .sell, .buy { flex:1; border-radius:10px; padding:8px; text-align:center; font-weight:800; font-size:13px; }
+  .sell { background:#3b0d0d; color:#f87171; border:1px solid #7f1d1d; } .buy { background:#052e16; color:#34d399; border:1px solid #166534; }
+  .lots { width:120px; border:1px solid #334155; border-radius:10px; background:#0f172a; color:#e2e8f0; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:800; font-size:15px; }
+  .lots small { font-size:9px; color:#64748b; font-weight:600; }
+  .eq { position:absolute; bottom:14px; left:0; right:0; display:flex; justify-content:space-between; padding:0 12px; font-size:12px; color:#94a3b8; }
+  .fab { position:absolute; right:20px; bottom:11.75rem; width:52px; height:52px; border-radius:50%; background:#dc2626; border:1px solid #dc262680; display:flex; align-items:center; justify-content:center; color:#fff; font-size:20px; box-shadow:0 4px 24px -4px #dc2626b3; z-index:50; }
+  .rule { position:absolute; bottom:calc(11.75rem + 58px); right:20px; width:2px; height:0; }
+</style></head><body>
+  <div class="strip">
+    <button class="sym"><span class="t"><b>BTCUSD</b><small>Bitcoin / U.S. Dollar</small></span><span style="color:#64748b">▾</span></button>
+    <div class="px">
+      <span class="ask"><span class="lab">ask</span>53046.61</span>
+      <span class="bid"><span class="lab">bid</span>53046.49</span>
+    </div>
+    <button class="acct"><span><small>DEMO</small><b>$98,552.97</b></span><span style="color:#0ea5e999">▾</span></button>
+  </div>
+  <div class="tfs"><span>1M</span><span>3M</span><span class="on">5M</span><span>15M</span><span>30M</span><span>1H</span><span>2H</span><span>4H</span></div>
+  <div class="chart">CHART</div>
+  <div class="obar">
+    <div class="sell">SELL<br>53046.49</div>
+    <div class="lots">0,10<small>SL/TP ⌄</small></div>
+    <div class="buy">BUY<br>53046.61</div>
+  </div>
+  <div class="eq"><span>Eq $98,552.97</span><span>P/L -$1,437.43</span><span>2 pos · 0 pend</span></div>
+  <div class="fab">💬</div>
+</body></html>
