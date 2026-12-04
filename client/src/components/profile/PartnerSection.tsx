@@ -158,6 +158,15 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
 
   const valid = name.trim().length >= 2 && country.trim().length >= 2 && description.trim().length >= 20
     && channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())));
+  // P109 (owner) — the disabled button only said "no" without saying WHY (the
+  // name field sits above the fold and is easy to skip). Mirror the same
+  // conditions into an explicit list shown under the button, so the
+  // application can actually be submitted.
+  const missing: string[] = [];
+  if (name.trim().length < 2) missing.push(t("partnerFieldName"));
+  if (country.trim().length < 2) missing.push(t("partnerFieldCountry"));
+  if (description.trim().length < 20) missing.push(t("partnerFieldPromo"));
+  if (!channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())))) missing.push(t("partnerChannelMissing"));
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
@@ -243,6 +252,14 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t("partnerSubmit")}
           </Button>
+          {!valid && !busy && missing.length > 0 && (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
+              <p className="font-semibold">{t("partnerMissingHint")}</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {missing.map((m, i) => <li key={i}>{m}</li>)}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </div>
