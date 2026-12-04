@@ -10547,6 +10547,10 @@ async function handler2(req, res) {
       currentPeriodEnd: null,
       manageUrl: null,
       premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      // PHASE 103 — the owner-facing exact expiry: admin grants carry
+      // premiumUntil (30/365 days); surface it so Get Premium can show the
+      // precise date+time the VIP access ends.
+      premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
       source: profile.premiumSource === "whop" ? "whop" : "admin",
       configured: false
     });
@@ -10590,6 +10594,7 @@ async function handler2(req, res) {
         status: decision.status,
         premiumSince: since,
         currentPeriodEnd: best.renewal_period_end ?? null,
+        premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
         manageUrl: best.manage_url ?? null,
         source: "whop",
         configured: true
@@ -10617,6 +10622,7 @@ async function handler2(req, res) {
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null,
       currentPeriodEnd: null,
+      premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
       manageUrl: null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true
@@ -10629,6 +10635,7 @@ async function handler2(req, res) {
       status: null,
       currentPeriodEnd: null,
       manageUrl: null,
+      premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true,
       degraded: true

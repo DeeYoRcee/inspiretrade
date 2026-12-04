@@ -132,15 +132,19 @@ test("P102 chart default matches the app theme; explicit light presets remain", 
 // ---------------------------------------------------------------------------
 // PART 3 — mobile terminal chart-first layout
 // ---------------------------------------------------------------------------
-test("P102 shell: one-row strip, on-demand TF row, inline positions panel", () => {
+test("P103 shell: strip-free chart-first frame, inline positions panel (supersedes the P102 strip)", () => {
   const shell = readFileSync(new URL("../client/src/components/terminal/mobile/MobileTerminalShell.tsx", import.meta.url), "utf8");
-  assert.ok(shell.includes("tfOpen ? \"mt-1 max-h-16 opacity-100\" : \"max-h-0 opacity-0\""), "TF row is on-demand (collapsed by default)");
-  assert.ok(shell.includes("onTimeframeChange(tf); setTfOpen(false);"), "picking a TF closes the row");
-  assert.ok(shell.includes('["1m", "5m", "15m", "30m", "1h", "4h"]'), "common timeframes highlighted");
+  // PHASE 103 supersession — the owner removed the top strip entirely:
+  // symbol + timeframe live in the chart toolbar, the account chip moved
+  // into it (before Indicators), the chart owns the strip's height.
+  assert.ok(!shell.includes("tfOpen"), "no on-demand TF row in the shell anymore");
+  assert.ok(shell.includes("ToolbarSlotsContext.Provider"), "account chip rides the chart toolbar via slots");
+  assert.ok(shell.includes("aria-label=\"Account — balance, equity, margin\""), "the account switcher survived the strip removal");
   assert.ok(shell.includes('style={{ height: sheet === "book" ? "min(46dvh, 420px)" : "0px" }}'), "positions expand INLINE (chart resizes)");
   assert.ok(shell.includes("transition-[height] duration-300"), "smooth chart resize");
   assert.ok(!shell.includes('BottomSheet open={sheet === "book"}'), "the book is no longer a covering overlay sheet");
-  assert.ok(shell.includes("min-[360px]"), "progressive compression for narrow phones");
+  const pc = readFileSync(new URL("../client/src/components/terminal/PriceChart.tsx", import.meta.url), "utf8");
+  assert.ok(pc.includes('(["1m", "5m", "15m", "1h", "4h", "1d", "1W"] as Timeframe[])'), "timeframes live in the chart's own bottom row");
 });
 
 test("P102 chart: drawing rail hidden on phones (FAB + floating overlay), desktop unchanged", () => {

@@ -146,7 +146,7 @@ export function PartnersAdmin() {
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {a.channels.map((ch, i) => (
+                    {(Array.isArray(a.channels) ? a.channels : []).map((ch, i) => (
                       <a key={i} href={ch.url || "#"} target="_blank" rel="noreferrer" className="rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-primary/50 hover:text-foreground">
                         {ch.platform}{ch.username ? ` · ${ch.username}` : ""}{ch.audience ? ` · ${ch.audience.toLocaleString("en-US")}` : ""}
                       </a>
@@ -169,16 +169,15 @@ export function PartnersAdmin() {
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-2">
-                      {a.status === "pending" && (
-                        <Button size="sm" className="rounded-xl bg-emerald-600 hover:bg-emerald-500" disabled={act.isPending} onClick={() => act.mutate({ uid: a.uid, action: "approve" })}>
-                          <Check className="mr-1 h-4 w-4" /> {t("partnerAdminApprove")}
-                        </Button>
-                      )}
-                      {a.status === "pending" && (
-                        <Button size="sm" variant="destructive" className="rounded-xl" onClick={() => { setRejectUid(a.uid); setRejectReason(""); }}>
-                          <X className="mr-1 h-4 w-4" /> {t("partnerAdminReject")}
-                        </Button>
-                      )}
+                      {/* PHASE 103 — Approve + Reject on EVERY application row
+                          (pending, rejected, or any odd status the owner needs
+                          to clean up); the server guards the transitions. */}
+                      <Button size="sm" className="rounded-xl bg-emerald-600 hover:bg-emerald-500" disabled={act.isPending} onClick={() => act.mutate({ uid: a.uid, action: "approve" })}>
+                        <Check className="mr-1 h-4 w-4" /> {t("partnerAdminApprove")}
+                      </Button>
+                      <Button size="sm" variant="destructive" className="rounded-xl" disabled={act.isPending} onClick={() => { setRejectUid(a.uid); setRejectReason(""); }}>
+                        <X className="mr-1 h-4 w-4" /> {t("partnerAdminReject")}
+                      </Button>
                       {a.status === "rejected" && !a.allowReapply && (
                         <Button size="sm" variant="outline" className="rounded-xl" disabled={act.isPending} onClick={() => act.mutate({ uid: a.uid, action: "allow-reapply" })}>
                           {t("partnerAdminAllowReapply")}
@@ -224,9 +223,18 @@ export function PartnersAdmin() {
                       {t("partnerAdminHistory")}
                     </Button>
                     {p.status === "approved" ? (
-                      <Button size="sm" variant="destructive" className="rounded-xl" disabled={act.isPending} onClick={() => act.mutate({ uid: p.uid, action: "suspend" })}>
-                        {t("partnerAdminSuspend")}
-                      </Button>
+                      <>
+                        <Button size="sm" variant="destructive" className="rounded-xl" disabled={act.isPending} onClick={() => act.mutate({ uid: p.uid, action: "suspend" })}>
+                          {t("partnerAdminSuspend")}
+                        </Button>
+                        {/* PHASE 103 — full REVOKE: the two test partnerships
+                            (and any real one) can be completely rejected from
+                            here, not only suspended — commissions stop because
+                            every payout gate reads partner.status. */}
+                        <Button size="sm" variant="outline" className="rounded-xl text-red-400" disabled={act.isPending} onClick={() => { setRejectUid(p.uid); setRejectReason(""); }}>
+                          <X className="mr-1 h-4 w-4" /> {t("partnerAdminReject")}
+                        </Button>
+                      </>
                     ) : (
                       <Button size="sm" className="rounded-xl bg-emerald-600 hover:bg-emerald-500" disabled={act.isPending} onClick={() => act.mutate({ uid: p.uid, action: "reactivate" })}>
                         {t("partnerAdminReactivate")}

@@ -16,6 +16,7 @@ import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/ch
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { SYMBOLS } from "@/lib/news-api";
+import { useToolbarSlots } from "@/components/terminal/chart/ToolbarSlots";
 import { useAuth } from "@/hooks/use-auth";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useIsAdmin } from "@/hooks/use-admin";
@@ -70,6 +71,8 @@ export function ChartToolbar({
   const [bgOpen, setBgOpen] = useState(false);
   const bgRef = useRef<HTMLDivElement | null>(null);
   const { user } = useAuth();
+  // PHASE 103 — optional shell-injected slots (mobile account chip)
+  const slots = useToolbarSlots();
   const { data: bgIsPremium = false } = usePremiumStatus();
   const bgProfileQ = useUserProfile();
   const bgIsAdmin = useIsAdmin();
@@ -218,6 +221,11 @@ export function ChartToolbar({
           </div>
         )}
       </div>
+
+      {/* PHASE 103 — the mobile shell injects the ACCOUNT chip here (before
+          Indicators): the shell's own top strip is gone on phones, so this is
+          the account switcher's new home. Desktop provides no slots → no-op. */}
+      {slots?.accountSlot}
 
       {/* indicators dropdown + chips */}
       <div>

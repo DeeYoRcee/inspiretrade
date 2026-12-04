@@ -3337,7 +3337,11 @@ export function PriceChart({
           <button
             onClick={() => setMobileRailOpen(true)}
             aria-label="Open drawing tools"
-            className="absolute left-1.5 top-1/2 z-30 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/85 text-slate-300 shadow-lg backdrop-blur transition-colors active:bg-slate-800"
+            /* PHASE 103 — the pencil FAB sits at the chart's BOTTOM-LEFT, above
+               the TF row: mid-left used to float over the candles the user is
+               reading; the corner is dead space and the thumb naturally rests
+               there. */
+            className="absolute bottom-9 left-1.5 z-30 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/85 text-slate-300 shadow-lg backdrop-blur transition-colors active:bg-slate-800"
           >
             <PencilLine className="h-5 w-5" />
           </button>

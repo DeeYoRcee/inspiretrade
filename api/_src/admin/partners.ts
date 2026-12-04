@@ -90,9 +90,12 @@ export default handle(async (req: any, res: any) => {
     if (action === "approve") {
       const code = await ensurePartnerCode(db, uid);
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+      // PHASE 103 — approve works from ANY stored state except an already
+      // active partner (approved/suspended keep their own transitions); a
+      // malformed/legacy record with a missing status is still approvable.
       const tx = await db.ref(`partners/${uid}`).transaction((cur: any) => {
         if (!cur) return; // nothing to approve — abort
-        if (cur.status !== "pending" && cur.status !== "rejected") return cur; // no-op (loser of a race keeps existing)
+        if (cur.status === "approved" || cur.status === "suspended") return cur; // no-op (loser of a race keeps existing)
         return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
@@ -105,10 +108,18 @@ export default handle(async (req: any, res: any) => {
 
     if (action === "reject") {
       const reason = String(body?.reason || "").trim().slice(0, 500);
+      // PHASE 103 — the owner reported being unable to reject the two test
+      // applications: reject now works from EVERY state except an active
+      // partner record (approved partners get an explicit revoke path that
+      // also lands here — commissions stop because every payout gate reads
+      // partner.status). Missing/unknown statuses are rejectable too; only a
+      // record that does not exist at all is a hard error.
+      const existing = (await db.ref(`partners/${uid}`).get()).val() as any;
+      if (!existing) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
       const tx = await db.ref(`partners/${uid}`).transaction((cur: any) => {
         if (!cur) return;
-        if (cur.status !== "pending") return cur;
+        if (cur.status === "suspended") return cur; // suspend → reactivate instead
         return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
@@ -222,8 +233,12 @@ export default handle(async (req: any, res: any) => {
     uidList.push(uid);
     const row = {
       uid,
-      name: p.name, country: p.country, channels: p.channels ?? [],
-      description: p.description, status: p.status,
+      name: p.name, country: p.country,
+      // PHASE 103 — the owner's panel must never crash on odd record shapes:
+      // channels written as an object instead of an array (script-created test
+      // applications) used to break the applications section client-side.
+      channels: Array.isArray(p.channels) ? p.channels : p.channels && typeof p.channels === "object" ? Object.values(p.channels) : [],
+      description: typeof p.description === "string" ? p.description : "", status: p.status,
       appliedAt: p.appliedAt ?? null, reviewedAt: p.reviewedAt ?? null,
       rejectionReason: p.rejectionReason ?? null, allowReapply: p.allowReapply === true,
       referralCode: p.approvedCode ?? null,

@@ -362,7 +362,12 @@ export default function TerminalPage() {
   }
 
   // ---- loading gate (live account) ------------------------------------------
-  if (loading && !account && mode === "live") {
+  // PHASE 103 — PHONES SKIP THE GATE: the old full-page spinner delayed the
+  // chart by the whole accounts round-trip ("terminal opens slowly"). On
+  // mobile the shell renders immediately so the candles fetch starts in
+  // parallel with the accounts fetch; the chart paints as soon as data
+  // arrives and the account chip/blotter fill in when the API answers.
+  if (loading && !account && mode === "live" && !isMobile) {
     return (
       <div className="flex h-[60vh] items-center justify-center">
         <span className="text-sm text-slate-400">loading…</span>

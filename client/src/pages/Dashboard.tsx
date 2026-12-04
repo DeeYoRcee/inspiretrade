@@ -212,15 +212,17 @@ export default function Dashboard() {
                     <Globe className="w-5 h-5" />
                     <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>
                   </div>
-                  {/* Period selector — flex-wrap: long UZ/RU labels ("Hamma vaqt",
-                      "Ежегодно") must wrap, not squeeze or overlap on phones */}
-                  <div className="flex flex-wrap gap-1 bg-secondary/60 rounded-lg p-1">
+                  {/* Period selector — PHASE 103 (phone): one nowrap swipe
+                      strip instead of wrapping onto two rows ("Hamma vaqt",
+                      "Ежегодно" overflow horizontally instead of eating the
+                      card's height); wrapping returns from sm up */}
+                  <div className="flex-nowrap overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
                     {PERIODS.map(({ key, label }) => (
                       <button
                         key={key}
                         onClick={() => setStatsPeriod(key)}
                         className={cn(
-                          "px-2.5 py-1 text-[11px] sm:text-xs rounded-md font-medium transition-all",
+                          "shrink-0 px-2.5 py-1 text-[11px] sm:text-xs rounded-md font-medium transition-all",
                           statsPeriod === key
                             ? "bg-primary text-primary-foreground shadow"
                             : "text-muted-foreground hover:text-foreground"
@@ -232,14 +234,17 @@ export default function Dashboard() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="px-5 pb-4 pt-0">
-                <div className="flex flex-wrap gap-x-6 gap-y-3">
+              <CardContent className="px-4 pb-3 pt-0 sm:px-5 sm:pb-4">
+                {/* PHASE 103 (phone) — the three stats share ONE row in a
+                    3-column grid with compact numbers instead of stacking
+                    three tall blocks; sm+ keeps the old wide layout. */}
+                <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
                   {/* Win Rate */}
                   <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground mb-0.5">{t("winRate")}</span>
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("winRate")}</span>
                     <div className="flex items-baseline gap-1.5">
                       <span className={cn(
-                        "text-2xl font-bold font-number",
+                        "text-lg font-bold font-number sm:text-2xl",
                         !globalStats || globalStats.totalTrades === 0
                           ? "text-muted-foreground"
                           : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive"
@@ -248,7 +253,7 @@ export default function Dashboard() {
                       </span>
                     </div>
                     {/* Win rate bar */}
-                    <div className="mt-1.5 h-1.5 w-28 rounded-full bg-secondary overflow-hidden">
+                    <div className="mt-1 h-1 w-full max-w-28 rounded-full bg-secondary overflow-hidden sm:mt-1.5 sm:h-1.5">
                       <div
                         className={cn(
                           "h-full rounded-full transition-all duration-500",
@@ -259,32 +264,32 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="w-px bg-border/40 hidden sm:block" />
+                  <div className="hidden w-px bg-border/40 sm:block" />
 
                   {/* Total Trades */}
                   <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground mb-0.5">{t("totalTrades")}</span>
-                    <span className="text-2xl font-bold font-number">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("totalTrades")}</span>
+                    <span className="text-lg font-bold font-number sm:text-2xl">
                       {globalStats?.totalTrades?.toLocaleString() ?? "—"}
                     </span>
-                    <div className="mt-1.5 flex gap-2 text-xs">
+                    <div className="mt-1 flex flex-col gap-0.5 text-[10px] leading-tight sm:mt-1.5 sm:flex-row sm:gap-2 sm:text-xs">
                       <span className="text-success font-number">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
                       <span className="text-destructive font-number">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
                     </div>
                   </div>
 
-                  <div className="w-px bg-border/40 hidden sm:block" />
+                  <div className="hidden w-px bg-border/40 sm:block" />
 
                   {/* Active Traders */}
                   <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground mb-0.5">{t("activeTraders")}</span>
-                    <div className="flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-muted-foreground" />
-                      <span className="text-2xl font-bold font-number">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("activeTraders")}</span>
+                    <div className="flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5 text-muted-foreground sm:h-4 sm:w-4" />
+                      <span className="text-lg font-bold font-number sm:text-2xl">
                         {globalStats?.totalUsers ?? "—"}
                       </span>
                     </div>
-                    <span className="text-xs text-muted-foreground mt-1.5">
+                    <span className="text-[10px] leading-tight text-muted-foreground mt-1 sm:mt-1.5 sm:text-xs truncate">
                        {statsPeriod === "daily"   && t("today")}
                        {statsPeriod === "weekly"  && t("thisWeek")}
                        {statsPeriod === "monthly" && t("thisMonth")}

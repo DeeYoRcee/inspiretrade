@@ -18,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
-import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, type WhopPlanKey } from "@/lib/whop";
+import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, type WhopPlanKey } from "@/lib/whop";
 
 // P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
 // (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
@@ -63,6 +63,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const manageUrl = sub.data?.manageUrl ?? null;
   const periodEnd = sub.data?.currentPeriodEnd ?? null;
   const premiumSince = sub.data?.premiumSince ?? null;
+  // PHASE 103 — the exact VIP end time (admin grants carry premiumUntil;
+  // Whop subscriptions show the renewal date instead)
+  const premiumUntil = sub.data?.premiumUntil ?? null;
 
   const statusKey = status === "past_due" ? "whopStatusPastDue"
     : status === "canceling" ? "whopStatusCanceling"
@@ -166,12 +169,17 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                   <p className="text-sm font-semibold font-number">{whopFormatDate(new Date(premiumSince).toISOString(), language)}</p>
                 </div>
               )}
-              {periodEnd && (
+              {premiumUntil ? (
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("whopExpires")}</p>
+                  <p className="text-sm font-semibold font-number text-amber-400">{whopFormatExpiry(premiumUntil, language)}</p>
+                </div>
+              ) : periodEnd ? (
                 <div>
                   <p className="text-xs text-muted-foreground">{t("whopRenews")}</p>
                   <p className="text-sm font-semibold font-number">{whopFormatDate(periodEnd, language)}</p>
                 </div>
-              )}
+              ) : null}
               <div className="ms-auto flex items-center gap-2">
                 <Button size="sm" variant="ghost" onClick={reverify} disabled={sub.isFetching} className="gap-1.5">
                   {sub.isFetching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}

@@ -199,10 +199,12 @@ test("P101.4 prop rewards AUTO-granted (request flow retired)", async () => {
   assert.ok(page.includes("prop-reward"), "silent sync on load calls the grant endpoint");
 });
 
-test("P101.4 mobile terminal fixes: bid/ask stack, chat FAB lift, rail auto-collapse", () => {
+test("P101.4 mobile terminal fixes: prices live in the execution bar, chat FAB lift, rail auto-collapse", () => {
   const shell = readFileSync(new URL("../client/src/components/terminal/mobile/MobileTerminalShell.tsx", import.meta.url), "utf8");
-  assert.ok(shell.includes("ask\n") || shell.includes(">ask<") || shell.includes("ask</span>"), "stacked ask/bid block");
-  assert.ok(!shell.includes("text-lg font-bold tabular-nums text-slate-100"), "overlapping big mid removed from the strip");
+  // PHASE 103 supersession — the owner removed the whole top strip (ask/bid
+  // included): the live prices belong to the SELL/BUY execution bar only.
+  assert.ok(!shell.includes("ask</span>"), "PHASE 103: the strip's ask/bid stack is gone");
+  assert.ok(shell.includes("<ExecutionBar"), "live bid/ask render in the execution bar");
   const css = readFileSync(new URL("../client/src/index.css", import.meta.url), "utf8");
   assert.ok(css.includes('body:has([data-term="1"]) .chat-fab'), "chat FAB lifted above the order bar on the terminal");
   const rail = readFileSync(new URL("../client/src/components/terminal/chart/LeftRail.tsx", import.meta.url), "utf8");

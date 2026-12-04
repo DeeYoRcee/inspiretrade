@@ -194,20 +194,23 @@ export function ExecutionBar({
   };
 
   return (
+    /* PHASE 103 — tighter strip (owner: SELL/BUY took too much height):
+       h-10 buttons + py-1 (was taller) — ~12px back to the chart, all
+       touch targets still ≥40px. */
     <div data-term-exec="1" className="shrink-0 border-t border-slate-800 bg-slate-900/90">
-      <div className="flex items-stretch gap-1.5 px-1.5 py-1.5">
+      <div className="flex items-stretch gap-1.5 px-1.5 py-1">
         {/* SELL — fills at Bid (server-computed) */}
         <button
           onClick={() => press("sell")}
           disabled={marketClosed || !accountId || (!quoteFresh && !armedSide)}
           aria-label={`Sell market ${lotsNum} lots at bid ${fmt(bid)}`}
           className={cn(
-            "flex h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-lg font-bold transition-colors disabled:opacity-40",
+            "flex h-10 min-w-0 flex-1 flex-col items-center justify-center rounded-lg font-bold transition-colors disabled:opacity-40",
             armedSide === "sell" ? "bg-red-500 text-white ring-2 ring-red-300" : "bg-red-500/15 text-red-400 active:bg-red-500/30",
           )}
         >
           <span className="text-[11px] leading-none tracking-wide">{sideLabel("sell")}</span>
-          <span className="font-number mt-1 text-xs leading-none tabular-nums opacity-90">{fmt(bid)}</span>
+          <span className="font-number mt-0.5 text-xs leading-none tabular-nums opacity-90">{fmt(bid)}</span>
         </button>
 
         {/* lot stepper — the ticket's defaults, ±0.01, tap value to edit */}
@@ -246,12 +249,12 @@ export function ExecutionBar({
           disabled={marketClosed || !accountId || (!quoteFresh && !armedSide)}
           aria-label={`Buy market ${lotsNum} lots at ask ${fmt(ask)}`}
           className={cn(
-            "flex h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-lg font-bold transition-colors disabled:opacity-40",
+            "flex h-10 min-w-0 flex-1 flex-col items-center justify-center rounded-lg font-bold transition-colors disabled:opacity-40",
             armedSide === "buy" ? "bg-emerald-500 text-white ring-2 ring-emerald-300" : "bg-emerald-500/15 text-emerald-400 active:bg-emerald-500/30",
           )}
         >
           <span className="text-[11px] leading-none tracking-wide">{sideLabel("buy")}</span>
-          <span className="font-number mt-1 text-xs leading-none tabular-nums opacity-90">{fmt(ask)}</span>
+          <span className="font-number mt-0.5 text-xs leading-none tabular-nums opacity-90">{fmt(ask)}</span>
         </button>
       </div>
 

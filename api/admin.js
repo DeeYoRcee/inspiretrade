@@ -5450,7 +5450,7 @@ var partners_default = handle(async (req, res) => {
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
       const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
         if (!cur) return;
-        if (cur.status !== "pending" && cur.status !== "rejected") return cur;
+        if (cur.status === "approved" || cur.status === "suspended") return cur;
         return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
@@ -5462,10 +5462,12 @@ var partners_default = handle(async (req, res) => {
     }
     if (action === "reject") {
       const reason = String(body?.reason || "").trim().slice(0, 500);
+      const existing = (await db3.ref(`partners/${uid}`).get()).val();
+      if (!existing) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
       const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
         if (!cur) return;
-        if (cur.status !== "pending") return cur;
+        if (cur.status === "suspended") return cur;
         return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
@@ -5581,8 +5583,11 @@ var partners_default = handle(async (req, res) => {
       uid,
       name: p.name,
       country: p.country,
-      channels: p.channels ?? [],
-      description: p.description,
+      // PHASE 103 — the owner's panel must never crash on odd record shapes:
+      // channels written as an object instead of an array (script-created test
+      // applications) used to break the applications section client-side.
+      channels: Array.isArray(p.channels) ? p.channels : p.channels && typeof p.channels === "object" ? Object.values(p.channels) : [],
+      description: typeof p.description === "string" ? p.description : "",
       status: p.status,
       appliedAt: p.appliedAt ?? null,
       reviewedAt: p.reviewedAt ?? null,

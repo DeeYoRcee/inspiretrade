@@ -29,6 +29,9 @@ export interface WhopSubscription {
   currentPeriodEnd: string | null;
   /** epoch ms — when premium was first obtained (null = unknown) */
   premiumSince: number | null;
+  /** PHASE 103 — epoch ms: the exact VIP access end (admin grants only;
+   *  Whop subscriptions renew instead). null = lifetime / unknown */
+  premiumUntil: number | null;
   manageUrl: string | null;
   source: "whop" | "admin" | null;
   /** true when the Whop API could not be reached (persisted profile used) */
@@ -47,6 +50,7 @@ export function parseWhopSubscription(data: unknown): WhopSubscription {
     status: typeof d.status === "string" ? d.status : null,
     currentPeriodEnd: typeof d.currentPeriodEnd === "string" ? d.currentPeriodEnd : null,
     premiumSince: typeof d.premiumSince === "number" ? d.premiumSince : null,
+    premiumUntil: typeof d.premiumUntil === "number" ? d.premiumUntil : null,
     manageUrl: typeof d.manageUrl === "string" && d.manageUrl.startsWith("https://") ? d.manageUrl : null,
     source: d.source === "whop" || d.source === "admin" ? d.source : null,
     degraded: d.degraded === true,
@@ -85,6 +89,17 @@ export function whopPendingMs(uid: string): number | null {
 export function clearWhopPending(uid: string): void {
   if (!uid) return;
   try { localStorage.removeItem(PENDING_PREFIX + uid); } catch { /* private mode */ }
+}
+
+/** PHASE 103 — localized DATE + TIME for the exact VIP expiry (user request:
+ *  "qachon aniq sanada tugashi korinmayapti" — a date alone is not enough) */
+export function whopFormatExpiry(ms: number | null | undefined, lang: string): string {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat(lang === "uz" ? "en-GB" : lang, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+  } catch { return d.toISOString().slice(0, 16).replace("T", " "); }
 }
 
 /** localized date for renewal/expiration display */

@@ -32,9 +32,7 @@ import {
   ArrowLeftRight, CalendarDays, Check, ChevronDown, ChevronUp, ListOrdered, Newspaper,
   Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Wrench,
 } from "lucide-react";
-import { availableTimeframes, getInstrument, type Timeframe } from "@shared/terminal";
-import { usePrice } from "@/lib/price-store";
-import { useServerQuote } from "@/hooks/use-server-quote";
+import { getInstrument, type Timeframe } from "@shared/terminal";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -58,6 +56,9 @@ import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
 import { accountDisplayName } from "@shared/account-name";
 import { Pencil } from "lucide-react";
 import { BottomSheet } from "./BottomSheet";
+// PHASE 103 — the account chip rides INSIDE the chart toolbar (before
+// Indicators) through this context; the shell's own top strip is gone.
+import { ToolbarSlotsContext } from "@/components/terminal/chart/ToolbarSlots";
 
 type ShellSheet = "order" | "book" | "tools" | "account" | null;
 
@@ -112,11 +113,11 @@ export function MobileTerminalShell({
   onOpenExplorer, eventGuard = null,
 }: MobileTerminalShellProps) {
   const [sheet, setSheet] = useState<ShellSheet>(null);
-  // PHASE 102 — the timeframe row is ON-DEMAND (chart-first): the strip shows
-  // the active TF chip only; tapping it slides the TF selector open. All
-  // supported timeframes stay available (common ones inline, the rest in the
-  // same row's scrollable tail).
-  const [tfOpen, setTfOpen] = useState(false);
+  // PHASE 103 — the shell's top strip (symbol · ask/bid · timeframe · account)
+  // is REMOVED on the owner's request: the chart toolbar below already owns
+  // symbol + timeframe, the SELL/BUY bar shows the live prices, and the
+  // account switcher moved INTO the chart toolbar (before Indicators) via
+  // ToolbarSlotsContext. The chart gains the strip's ~52px permanently.
   const [toolsTab, setToolsTab] = useState<"info" | "alerts">("info");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [instSettingsOpen, setInstSettingsOpen] = useState(false);
@@ -125,15 +126,7 @@ export function MobileTerminalShell({
   const [renameTarget, setRenameTarget] = useState<{ id: string; label: string; customName?: string | null } | null>(null);
 
   const inst = getInstrument(symbol);
-  const digits = inst?.digits ?? 2;
-  const quote = useServerQuote(symbol);
-  const mid = usePrice(symbol);
-  // the strip's price — server quote (same source that fills orders) with the
-  // shared price-bus mid as fallback; both are ref-counted singletons, so the
-  // strip + open sheet share ONE poll per symbol (no duplicate subscriptions)
-  const bid = quote?.bid ?? (mid != null ? mid - ((inst?.pipSize ?? 0.01) * 1) : null);
-  const ask = quote?.ask ?? (mid != null ? mid + ((inst?.pipSize ?? 0.01) * 1) : null);
-  const fmt = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(digits));
+  void inst;
 
   const closeSheet = () => setSheet(null);
 
@@ -151,110 +144,30 @@ export function MobileTerminalShell({
   const nPos = replayActive ? 0 : livePositions.length;
   const nOrd = replayActive ? 0 : liveOrders.length;
 
+  // PHASE 103 — the account chip that now lives in the chart toolbar row,
+  // between the chart-type button and Indicators (owner's exact placement)
+  const accountChip = (
+    <button
+      onClick={() => setSheet("account")}
+      aria-label="Account — balance, equity, margin"
+      className="flex h-6 max-w-[46vw] shrink-0 items-center gap-1 rounded-md border border-sky-700/60 bg-sky-950/40 px-1.5 sm:max-w-none"
+    >
+      <span className="hidden truncate text-[9px] font-bold uppercase tracking-wide text-sky-300 min-[370px]:block">
+        {account ? accountDisplayName(account) : "Account"}
+      </span>
+      <span className="font-number truncate text-[11px] font-bold tabular-nums text-slate-100">
+        {metrics ? `$${money(metrics.equity)}` : "—"}
+      </span>
+      <ChevronDown className="h-3 w-3 shrink-0 text-sky-500/70" />
+    </button>
+  );
+
   return (
-    <div data-term="1" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0b1220]">
-      {/* ---- top strip — PHASE 102: ONE compact row (was two) --------------
-          [SYMBOL ⌄] [ask/bid] [TF ⌄] [ACCT ⌄] — the TF row only exists while
-          tfOpen, so the chart reclaims ~40px of permanent height. Values
-          compress progressively on narrow phones (320px keeps everything). */}
-      <div className="shrink-0 border-b border-slate-800 bg-slate-900/70 pb-1 pt-[max(env(safe-area-inset-top),0.25rem)]">
-        <div className="flex items-center gap-1.5 px-1.5">
-          {/* symbol → existing InstrumentExplorer */}
-          <button
-            onClick={onOpenExplorer}
-            disabled={replayActive}
-            aria-label={`Change instrument — current ${symbol}`}
-            className={cn(
-              "flex h-11 min-w-0 max-w-[34%] shrink items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/60 px-2.5 text-left transition-colors hover:border-slate-500",
-              replayActive && "pointer-events-none opacity-60",
-            )}
-          >
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold leading-tight text-slate-100">{symbol}</span>
-              <span className="hidden truncate text-[10px] leading-tight text-slate-500 min-[360px]:block">{inst?.name}</span>
-            </span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
-          </button>
-
-          {/* P101.4 — stacked ask/bid (server quote = the fill source) */}
-          <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0" aria-live="off">
-            <span className="font-number flex w-full items-center justify-center gap-1 text-[10px] font-bold tabular-nums leading-tight text-emerald-400 min-[360px]:text-[11px]">
-              <span className="hidden text-[8px] font-semibold uppercase tracking-wider text-emerald-500/70 min-[360px]:inline">ask</span>
-              {fmt(ask)}
-            </span>
-            <span className="font-number flex w-full items-center justify-center gap-1 text-[10px] font-bold tabular-nums leading-tight text-red-400 min-[360px]:text-[11px]">
-              <span className="hidden text-[8px] font-semibold uppercase tracking-wider text-red-500/70 min-[360px]:inline">bid</span>
-              {fmt(bid)}
-            </span>
-          </div>
-
-          {/* PHASE 102 — active-timeframe chip: opens the on-demand TF row */}
-          <button
-            onClick={() => setTfOpen((v) => !v)}
-            disabled={replayActive}
-            aria-expanded={tfOpen}
-            aria-label={`Timeframe ${timeframe.toUpperCase()} — change`}
-            className={cn(
-              "flex h-11 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-bold transition-colors",
-              tfOpen || replayActive
-                ? "border-sky-600/70 bg-sky-600/15 text-sky-200"
-                : "border-slate-700/70 bg-slate-900/60 text-slate-200 hover:border-slate-500",
-            )}
-          >
-            {timeframe.toUpperCase()}
-            <ChevronDown className={cn("h-3.5 w-3.5 text-slate-500 transition-transform", tfOpen && "rotate-180")} />
-          </button>
-
-          {/* account chip → account sheet (Prop/Demo selector + metrics) */}
-          <button
-            onClick={() => setSheet("account")}
-            aria-label="Account — balance, equity, margin"
-            className="flex h-11 max-w-[26%] shrink-0 items-center gap-1 rounded-lg border border-sky-700/60 bg-sky-950/40 px-2 text-left min-[360px]:max-w-[30%] min-[360px]:px-2.5"
-          >
-            <span className="min-w-0">
-              <span className="hidden truncate text-[10px] font-semibold uppercase leading-tight tracking-wide text-sky-300 min-[360px]:block">{account ? accountDisplayName(account) : "Account"}</span>
-              <span className="font-number block truncate text-xs font-bold leading-tight tabular-nums text-slate-100">
-                {metrics ? `$${money(metrics.equity)}` : "—"}
-              </span>
-            </span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-sky-500/70" />
-          </button>
-        </div>
-
-        {/* PHASE 102 — on-demand timeframe row: the most common TFs sit
-            inline, every other supported timeframe follows in the SAME row's
-            scrollable tail (no second row, nothing permanent). Selecting a
-            timeframe closes the row so the chart gets the space back. */}
-        <div
-          className={cn(
-            "overflow-hidden transition-[max-height,opacity] duration-200",
-            tfOpen ? "mt-1 max-h-16 opacity-100" : "max-h-0 opacity-0",
-          )}
-        >
-          <div className="flex items-center gap-0.5 overflow-x-auto px-1.5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {availableTimeframes(symbol).map((tf) => {
-              const common = ["1m", "5m", "15m", "30m", "1h", "4h"].includes(tf);
-              return (
-                <button
-                  key={tf}
-                  onClick={() => { onTimeframeChange(tf); setTfOpen(false); }}
-                  disabled={replayActive}
-                  className={cn(
-                    "flex h-8 min-w-[40px] shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold transition-colors",
-                    replayActive && "pointer-events-none opacity-60",
-                    tf === timeframe ? "bg-sky-600 text-white" : common ? "text-slate-200 hover:text-white" : "border border-slate-800 text-slate-500 hover:text-slate-300",
-                  )}
-                >
-                  {tf.toUpperCase()}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* ---- chart: fills every remaining px (the shell never scrolls) ------ */}
-      <div className="min-h-0 w-full flex-1">{chart}</div>
+    <ToolbarSlotsContext.Provider value={{ accountSlot: accountChip }}>
+      <div data-term="1" className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0b1220]">
+        {/* PHASE 103 — the old top strip is gone; the chart area starts right
+            here and owns every remaining px (the shell never scrolls) ------ */}
+        <div className="min-h-0 w-full flex-1">{chart}</div>
 
       {/* PHASE 102 — INLINE positions panel (spec F): expanding Positions
           RESIZES the chart smoothly instead of covering it. The full existing
@@ -486,11 +399,12 @@ export function MobileTerminalShell({
       {/* P99.4 — account rename (mobile accounts list) */}
       <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />
 
-      {/* terminal settings — the EXISTING dialog (z-50, stacks above sheets) */}
-      <TerminalSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} symbol={symbol} />
-      {/* per-instrument chart settings — the EXISTING panel */}
-      <InstrumentSettingsPanel symbol={symbol} open={instSettingsOpen} onClose={() => setInstSettingsOpen(false)} />
-    </div>
+        {/* terminal settings — the EXISTING dialog (z-50, stacks above sheets) */}
+        <TerminalSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} symbol={symbol} />
+        {/* per-instrument chart settings — the EXISTING panel */}
+        <InstrumentSettingsPanel symbol={symbol} open={instSettingsOpen} onClose={() => setInstSettingsOpen(false)} />
+      </div>
+    </ToolbarSlotsContext.Provider>
   );
 }
 

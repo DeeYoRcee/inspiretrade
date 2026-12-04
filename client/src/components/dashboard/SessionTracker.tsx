@@ -122,9 +122,12 @@ export function SessionTracker() {
 
   return (
     /* P77 — the old mb-6 became the parent grid's gap: the tracker now sits
-       in a 4/5 column next to the TraderLevelCard */
-    <div className="h-full rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2.5 sm:px-4">
-      {/* Compact header: title · status · UTC clock */}
+       in a 4/5 column next to the TraderLevelCard.
+       PHASE 103 (phone) — the countdown rides the header's second line next
+       to the UTC clock and the bottom row disappears below sm: the card
+       stops eating the dashboard's first screen. */
+    <div className="h-full rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2 sm:px-4 sm:py-2.5">
+      {/* Compact header: title · status · (phone: countdown + UTC) */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex items-center gap-1.5 text-primary">
           <Clock3 className="h-3.5 w-3.5" />
@@ -139,18 +142,25 @@ export function SessionTracker() {
           </span>
           {trackerStatus}
         </span>
-        <span className="ml-auto rounded bg-secondary/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          UTC {utcTime}
+        <span className="ml-auto flex items-center gap-2">
+          {!allSessionsComplete && (
+            <span className="font-mono text-[10px] text-muted-foreground sm:hidden">
+              {sessionLabel(nextSession.key)} → {formatCountdown(Math.max(0, Math.floor(secondsUntilNext)))}
+            </span>
+          )}
+          <span className="rounded bg-secondary/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            UTC {utcTime}
+          </span>
         </span>
       </div>
 
       {/* One slim row per session */}
-      <div className="mt-2 space-y-1.5">
+      <div className="mt-1.5 space-y-1 sm:mt-2 sm:space-y-1.5">
         {sessions.map((session) => (
           <div key={session.key} className="flex items-center gap-2 sm:gap-3">
             <span
               className={cn(
-                "w-16 shrink-0 truncate text-[11px] font-semibold sm:w-20 sm:text-xs",
+                "w-14 shrink-0 truncate text-[11px] font-semibold sm:w-20 sm:text-xs",
                 session.color,
                 session.isActive && "drop-shadow-[0_0_6px_currentColor]",
               )}
@@ -180,8 +190,8 @@ export function SessionTracker() {
         ))}
       </div>
 
-      {/* Next session countdown */}
-      <div className="mt-1.5 flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
+      {/* Next session countdown — sm+ only (phones read it in the header) */}
+      <div className="mt-1.5 hidden items-center justify-end gap-1.5 text-[11px] text-muted-foreground sm:flex">
         {allSessionsComplete ? (
           <span className="font-mono text-success">{t("sessionComplete")}</span>
         ) : (
