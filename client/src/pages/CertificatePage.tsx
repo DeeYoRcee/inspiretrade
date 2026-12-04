@@ -7,6 +7,7 @@ import { useUserProfile } from "@/hooks/use-premium";
 import { useTrades } from "@/hooks/use-trades";
 import { useLanguage } from "@/lib/language-context";
 import { useEconomy, useClaims } from "@/hooks/use-economy";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS_EN = [
@@ -185,116 +186,26 @@ export default function CertificatePage() {
       </div>
 
       {/* ============ A4 landscape achievement certificate ============
-          PHASE 104 — the sheet only locks the A4 ratio from sm up: on phones
-          it grows to its content (the old hard aspect CLIPPED the footer —
-          "the bottom of the certificate is missing"), and the PDF page
-          follows the capture's real ratio. The gold frame is a static h-full
-          wrapper now (absolute inset-0 collapses when the parent stops being
-          aspect-locked). Desktop spacing tightened ~28px so the footer keeps
-          breathing room above the frame at every width. */}
-      <div ref={certRef} className="flex justify-center">
-        <div
-          className="relative flex w-full max-w-[1000px] flex-col overflow-hidden rounded-sm p-1 sm:aspect-[297/210]"
-          style={{
-            background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)",
-          }}
-        >
-          {/* gold frame */}
-          <div className="h-full rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
-            <div className="flex h-full w-full flex-col justify-between p-5 sm:p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
-              {/* header */}
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-9 w-auto object-contain sm:h-11" />
-                </div>
-                <div className="text-right">
-                  <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5e08a]">Certificate ID</p>
-                  <p className="font-mono text-sm font-bold text-[#f5e08a]">{certId}</p>
-                </div>
-              </div>
-
-              {/* title */}
-              <div className="text-center">
-                <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">InspireTrade Trading Journal</p>
-                <h1
-                  className="mt-1 text-3xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl"
-                  style={{
-                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
-                    WebkitBackgroundClip: "text",
-                    backgroundClip: "text",
-                  }}
-                >
-                  Certificate of Achievement
-                </h1>
-                <p className="mt-2 text-xs uppercase tracking-[0.25em] text-white/60">Trading Performance Verification</p>
-              </div>
-
-              {/* presented to */}
-              <div className="text-center">
-                <p className="text-[11px] uppercase tracking-[0.3em] text-white/50">{t("certificatePresentedTo")}</p>
-                {/* the recipient's name — elegant serif italic in the same
-                    gold gradient as the title (system fonts only, no network
-                    font downloads) */}
-                <p
-                  className="mt-1 text-2xl italic text-transparent sm:text-4xl"
-                  style={{
-                    fontFamily: "Georgia, 'Times New Roman', serif",
-                    letterSpacing: "0.06em",
-                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
-                    WebkitBackgroundClip: "text",
-                    backgroundClip: "text",
-                  }}
-                >
-                  {name}
-                </p>
-                <div className="mx-auto mt-2 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-              </div>
-
-              {/* P98.7 — ONE hero figure replaces the four stat boxes (win
-                  rate / total trades / best day are no longer shown on the
-                  certificate): a big gold payout-style amount, visually the
-                  same language as the payout certificate */}
-              <div className="mx-auto w-full max-w-2xl rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-5 py-4 text-center sm:px-6 sm:py-5">
-                <p className="text-[10px] uppercase tracking-[0.3em] text-white/50">{t("certNetPnl")}</p>
-                <p
-                  className="mt-1 font-mono text-3xl font-bold leading-none sm:text-5xl"
-                  style={{
-                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
-                    WebkitBackgroundClip: "text",
-                    backgroundClip: "text",
-                    color: "transparent",
-                  }}
-                >
-                  {stats.netPnl >= 0 ? "+" : "-"}${Math.abs(stats.netPnl).toFixed(2)}
-                </p>
-                <div className="mx-auto mt-3 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-              </div>
-
-              {/* footer: date + signature */}
-              <div className="flex items-end justify-between">
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificateIssued")}</p>
-                  <p className="text-sm font-semibold text-white">{issued}</p>
-                </div>
-                <div className="flex items-end gap-10">
-                  <div className="text-center">
-                    {/* P96 (owner) — the real CEO signature artwork replaces
-                        the cursive text rendering */}
-                    <img
-                      src="/signature.png"
-                      alt="DeeYoRcee signature"
-                      className="mx-auto h-9 w-auto max-w-[150px] object-contain sm:h-11 sm:max-w-[180px]"
-                      style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
-                    />
-                    <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+          PHASE 105 — the sheet markup moved into the SHARED
+          CertificateTemplate so the payout certificate renders the EXACT
+          same design with only its texts different (owner request). The
+          PHASE 104 sheet behaviour is unchanged: A4 ratio locks from sm up,
+          the capture pipeline (ref + html-to-image) stays as it was. */}
+      <CertificateTemplate
+        sheetId="achievement-cert-sheet"
+        innerRef={certRef}
+        headerIdLabel="Certificate ID"
+        headerId={certId}
+        kicker="InspireTrade Trading Journal"
+        title="Certificate of Achievement"
+        subtitle="Trading Performance Verification"
+        presentedLabel={t("certificatePresentedTo")}
+        name={name}
+        statLabel={t("certNetPnl")}
+        statValue={`${stats.netPnl >= 0 ? "+" : "-"}$${Math.abs(stats.netPnl).toFixed(2)}`}
+        footerDateLabel={t("certificateIssued")}
+        footerDate={issued}
+      />
 
       {/* ============ A4 landscape performance / reward calendar ============ */}
       <div>

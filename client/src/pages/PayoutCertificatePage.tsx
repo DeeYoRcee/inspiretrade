@@ -15,6 +15,7 @@ import { propApi, tradingApi } from "@/lib/trading-api";
 import { useLanguage } from "@/lib/language-context";
 import { Loader2, Printer, ChevronLeft, FileDown, ImageIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
 
 /** P99.4 — PNG/PDF download for the payout certificate (the achievement
  *  certificate's proven html-to-image + jsPDF pipeline, same capture options).
@@ -136,7 +137,6 @@ export default function PayoutCertificatePage() {
   const when = new Date(cert.createdAt);
   const paid = cert.status === "Paid";
   const statusTone = paid ? "#34d399" : "#f5c451";
-  const gold = { backgroundImage: "linear-gradient(100deg,#d4af37 0%,#f9ec9f 45%,#f5e08a 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" } as const;
 
   return (
     <div className="mx-auto w-full max-w-4xl p-3 sm:p-6" style={{ background: "#0b0d10" }}>
@@ -158,66 +158,41 @@ export default function PayoutCertificatePage() {
           </button>
         </div>
       </div>
-      <div
-        id="payout-cert-sheet"
-        className="relative mx-auto w-full overflow-hidden rounded-lg p-[3px] sm:aspect-[1.414/1]"
-        style={{ background: "linear-gradient(120deg,#b8912c,#f3dd82 30%,#c9a53a 55%,#f9ec9f 80%,#b8912c)" }}
-      >
-        {/* PHASE 104 — the sheet grows with its content on phones instead of
-            clipping the footer (the ratio locks from sm up) */}
-        <div className="flex min-h-[220px] w-full flex-col items-center justify-between rounded-[5px] px-[5%] py-[4%] text-center sm:h-full sm:min-h-0" style={{ background: "radial-gradient(120% 90% at 50% 0%,#141a22 0%,#0b0d10 70%)" }}>
-          <div>
-            <p className="text-[9px] uppercase tracking-[0.35em] text-amber-200/70 sm:text-[11px]">InspireTrade</p>
-            <h1 className="mt-[2%] font-serif text-xl font-bold sm:text-3xl" style={gold}>Payout Certificate</h1>
-            <p className="mt-[1%] text-[8px] italic text-foreground/60 sm:text-[11px]">This certificate is proudly presented to</p>
-            <p className="mt-[1%] font-serif text-xl italic sm:text-3xl" style={{ ...gold, letterSpacing: "0.06em" }}>{cert.traderName || name || "Trader"}</p>
-          </div>
-          {/* P98.7 — the PAYOUT AMOUNT is the hero: one big gold figure instead
-              of trader-stat boxes (win rate / trades / best day are not shown
-              on payout certificates) */}
-          <div className="w-full">
-            <p className="text-[8px] uppercase tracking-[0.3em] text-foreground/50 sm:text-[10px]">{paid ? "Payout amount" : "Approved payout"}</p>
-            <p className="mt-[1%] font-mono text-3xl font-bold leading-none sm:text-5xl" style={gold}>
-              ${Number(cert.amountUsd).toFixed(2)}
-              <span className="ml-1 align-middle font-serif text-sm tracking-widest sm:text-lg">USD</span>
-            </p>
-            <div className="mx-auto mt-[2%] h-px w-[70%]" style={{ background: "linear-gradient(90deg,transparent,#d4af3777,transparent)" }} />
-            <div className="mx-auto mt-[2%] grid max-w-md grid-cols-2 gap-x-[6%] gap-y-[1%] text-[8px] sm:text-[10px]">
-              {([
-                ["Prop account", cert.kindLabel],
-                ["Account size", `$${Number(cert.accountSizeUsd).toLocaleString("en-US")}`],
-                ["Payout ID", cert.pid],
-                ["Date", when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })],
-              ] as Array<[string, any]>).map(([k, v]) => (
-                <div key={k} className="flex items-center justify-between gap-2 border-b border-border/40 py-[2%]">
-                  <span className="text-foreground/50">{k}</span>
-                  <span className="text-right text-foreground/90">{v}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="flex w-full items-end justify-between text-[8px] sm:text-[10px]">
-            <div className="text-left">
-              <p className="font-bold" style={{ color: statusTone }}>Status: {paid ? "Paid" : "Approved"}</p>
-              {paid
-                ? <p className="text-foreground/50">The payout has been approved and credited to the trader's InspireTrade balance.</p>
-                : <p className="text-foreground/50">The payout has been approved — the credit is being processed.</p>}
-              {cert.reference && <p className="text-foreground/50">Reference: {cert.reference}</p>}
-            </div>
-            <div className="text-right text-foreground/40">
-              {/* P96 — CEO signature artwork (same asset as the other certificates) */}
-              <img
-                src="/signature.png"
-                alt="DeeYoRcee signature"
-                className="ml-auto mb-1 h-8 w-auto max-w-[140px] object-contain"
-                style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 5px rgba(245,224,138,0.3))" }}
-              />
-              <p className="font-serif italic text-amber-200/80">InspireTrade</p>
-              <p>{t("certificateSubtitle")}</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* PHASE 105 (owner) — the payout certificate renders the EXACT
+          achievement-certificate design through the shared CertificateTemplate;
+          only the texts differ: PAYOUT CERTIFICATE / Payout Verification /
+          PAYOUT AMOUNT / Payout ID / payout date + the payout meta rows and
+          footnote inside the info box. The capture pipeline (?dl=png|pdf +
+          buttons + Print) is untouched and still targets #payout-cert-sheet. */}
+      <CertificateTemplate
+        sheetId="payout-cert-sheet"
+        headerIdLabel="Payout ID"
+        headerId={cert.pid}
+        kicker="InspireTrade Trading Journal"
+        title="Payout Certificate"
+        subtitle="Payout Verification"
+        presentedLabel={t("certificatePresentedTo")}
+        name={cert.traderName || name || "Trader"}
+        statLabel={paid ? "Payout Amount" : "Approved payout"}
+        statValue={
+          <>
+            ${Number(cert.amountUsd).toFixed(2)}
+            <span className="ml-1 align-middle font-serif text-sm tracking-widest sm:text-lg">USD</span>
+          </>
+        }
+        footerDateLabel={t("certificateIssued")}
+        footerDate={when.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
+        metaRows={[
+          ["Prop account", cert.kindLabel || "Instant"],
+          ["Account size", `$${Number(cert.accountSizeUsd).toLocaleString("en-US")}`],
+          ["Status", <span style={{ color: statusTone }}>{paid ? "Paid" : "Approved"}</span>],
+          ...(cert.reference ? [["Reference", cert.reference] as [string, React.ReactNode]] : []),
+        ]}
+        footnote={paid
+          ? "This payout has been approved and credited to the trader's InspireTrade balance."
+          : "The payout has been approved — the credit is being processed."}
+      />
+
       <p className="pt-3 text-center text-[11px] text-muted-foreground">
         A payout certificate is issued only after the payout request has been approved and processed.
       </p>
