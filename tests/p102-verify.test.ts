@@ -154,9 +154,16 @@ test("P102 chart: drawing rail hidden on phones (FAB + floating overlay), deskto
   assert.ok(rail.includes("const showAll = !compact || railOpen || floatingMode;"), "floating mode shows the FULL tool rail");
 });
 
-test("P102 levels UI: schedule shows 1-39 + the level-30 $10K badge", () => {
+test("P102.1 levels UI: schedule shows 1-39 + prop badges on levels 20 and 30", () => {
   const page = readFileSync(new URL("../client/src/pages/LevelsPage.tsx", import.meta.url), "utf8");
-  assert.ok(page.includes("L === 30"), "level-30 prop badge in the schedule");
-  assert.ok(page.includes("$10K 2-Step"), "$10K reward description visible before claiming");
+  assert.ok(page.includes("L === 20") && page.includes("L === 30"), "prop badges ride BOTH level rows");
+  assert.ok(page.includes("rewardPropBadge20") && page.includes("rewardPropBadge30"), "badge text is i18n-driven");
   assert.ok(page.includes('REWARD_SCHEDULE_MAX_LEVEL'), "schedule length rides the shared constant");
+  const lang = readFileSync(new URL("../client/src/lib/language-context.tsx", import.meta.url), "utf8");
+  assert.ok(lang.includes("$5,000 prop reward unlocks at level 20"), "en: level-20 badge text");
+  assert.ok(lang.includes("$10,000 prop reward unlocks at level 30"), "en: level-30 badge text");
+  assert.ok((lang.match(/rewardPropBadge20:/g) || []).length === 4, "badge key present in all 4 languages");
+  assert.ok((lang.match(/rewardPropBadge30:/g) || []).length === 4, "badge key present in all 4 languages");
+  assert.ok(!lang.includes("(1–29)"), "schedule title no longer says 1–29");
+  assert.ok((lang.match(/\(1–39\)/g) || []).length === 4, "schedule title says 1–39 everywhere");
 });

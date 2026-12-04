@@ -195,12 +195,19 @@ export default function LevelsPage() {
                     {reached ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                     {t("levelReached").replace("{n}", String(L))}
                   </span>
-                  <span className={cn("truncate text-right text-[11px]", reached ? "text-foreground" : "text-muted-foreground")}>
-                    {parts}
-                    {/* PHASE 102 — the level-30 free $10K 2-Step prop (auto-granted) */}
+                  <span className={cn("flex min-w-0 flex-col items-end gap-1 text-right text-[11px]", reached ? "text-foreground" : "text-muted-foreground")}>
+                    <span className="truncate">{parts}</span>
+                    {/* PHASE 102.1 — the free prop rewards ride their level rows:
+                        $5,000 2-Step unlocks at level 20, $10,000 2-Step at
+                        level 30 (both auto-granted, never re-granted) */}
+                    {L === 20 && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-300">
+                        <Trophy className="h-3 w-3" />{t("rewardPropBadge20")}
+                      </span>
+                    )}
                     {L === 30 && (
-                      <span className="ml-1 inline-flex items-center gap-1 rounded-full border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-300">
-                        <Trophy className="h-3 w-3" />$10K 2-Step
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/50 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-300">
+                        <Trophy className="h-3 w-3" />{t("rewardPropBadge30")}
                       </span>
                     )}
                   </span>
