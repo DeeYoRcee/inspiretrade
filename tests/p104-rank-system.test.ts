@@ -146,7 +146,9 @@ test("P104 §7 — milestone celebrations + reduced-motion + badges", () => {
 
 test("P104 §8 — progression display: level, rank, XP, next level, next rank, prestige, MAX", () => {
   const card = read("../client/src/components/dashboard/TraderLevelCard.tsx");
-  assert.ok(card.includes("prestigeProgressFor") && card.includes("nextMilestoneFor"), "prestige progress + next milestone on the dashboard card");
+  // PHASE 108 (owner) — the dashboard card is minimal: the "@ rank level"
+  // road-ahead rows (prestige progress + next milestone) moved OFF the card
+  assert.ok(!card.includes("prestigeProgressFor") && !card.includes("nextMilestoneFor"), "dashboard card shows no prestige/milestone road-ahead (owner request)");
   assert.ok(card.includes("dashLevelMax"), "MAX LEVEL state displayed");
   assert.ok(card.includes("t(\"dashLevelMax\")"), "the next-level line stops at MAX");
   const levels = read("../client/src/pages/LevelsPage.tsx");

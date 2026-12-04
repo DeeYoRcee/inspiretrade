@@ -7,20 +7,21 @@
  *   · current level + current rank (the shared tier config — Rookie Trader →
  *     Trading Legend → the nine prestige tiers → Infinite Legend);
  *   · current XP, XP to the next level, per-level progress bar;
- *   · the NEXT RANK name;
- *   · levels 100-999 add the within-tier progress toward the next
- *     100-level prestige tier + the next major milestone;
  *   · level 1000 shows MAX LEVEL and stops level progression (xpForNextLevel
  *     is 0 there — the bar reads full, nothing points to a nonexistent level).
+ * PHASE 108 (owner) — the "@ rank level" road-ahead rows (prestige-tier
+ *   progress and the next-milestone line) are REMOVED from the dashboard card:
+ *   the tile stays minimal (level + XP + total). The full progression display
+ *   lives on the Levels page, which still renders the same shared config.
  * economy/{uid} is server-only-write, so this card is strictly read-only; the
  * progression math comes from shared/xp (same functions the Levels page and
  * the server use).
  */
-import { Medal, Sparkles, Zap } from "lucide-react";
+import { Medal, Zap } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useEconomy } from "@/hooks/use-economy";
 import {
-  MAX_LEVEL, levelForXp, levelStyleFor, nextMilestoneFor, prestigeProgressFor,
+  MAX_LEVEL, levelForXp, levelStyleFor,
   totalXpForLevel, xpForNextLevel,
 } from "@shared/xp";
 import { useLanguage } from "@/lib/language-context";
@@ -35,8 +36,6 @@ export function TraderLevelCard() {
   const need = xpForNextLevel(level);
   const pct = need > 0 ? Math.min(100, (into / need) * 100) : 100;
   const isMax = level >= MAX_LEVEL;
-  const prestige = prestigeProgressFor(level);
-  const milestone = nextMilestoneFor(level);
   const badgeStyle = style.gradient
     ? { background: style.gradient, color: style.text, border: `1px solid ${style.color}66` }
     : { backgroundColor: `${style.color}22`, color: style.color, border: `1px solid ${style.color}55` };
@@ -70,34 +69,10 @@ export function TraderLevelCard() {
         </div>
       </div>
 
-      {/* PHASE 104 — the road ahead: next rank, prestige-tier progress,
-          next major milestone (levels 100-999); MAX LEVEL at 1000 */}
+      {/* PHASE 108 (owner) — the prestige-tier row ("Professional Trader @ 30"
+          + its bar) and the 100-999 milestone line are gone from the card;
+          only the XP total stays under the level progress. */}
       <div className="space-y-1">
-        {prestige && (
-          <div>
-            <div className="flex items-center justify-between gap-2 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <span className="truncate">
-                <Sparkles className="mr-0.5 inline h-2.5 w-2.5" style={{ color: prestige.next.color }} />
-                {prestige.next.name} @ {prestige.next.minLevel}
-              </span>
-              {/* P106 (owner) — the raw percent ("10%") read as a stray label
-                  next to "@ 30" and is gone; the bar below shows the progress */}
-              <span />
-            </div>
-            <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-secondary">
-              <div
-                className="h-full rounded-full transition-[width] duration-700"
-                style={{ width: `${prestige.pct}%`, background: prestige.next.gradient ?? prestige.next.color }}
-              />
-            </div>
-          </div>
-        )}
-        {milestone && !prestige && (
-          <p className="flex items-center gap-1 truncate text-[10px] text-muted-foreground">
-            <Sparkles className="h-2.5 w-2.5 shrink-0" style={{ color: milestone.rank.color }} />
-            {t("dashNextMilestone").replace("{r}", milestone.rank.name).replace("{n}", String(milestone.level))}
-          </p>
-        )}
         <p className="flex items-center gap-1 font-number text-[10px] text-muted-foreground">
           {isMax
             ? <><Zap className="h-2.5 w-2.5 text-amber-400" />{t("dashLevelMaxBadge")}</>
