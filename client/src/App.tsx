@@ -18,6 +18,8 @@ import VerifyEmailScreen from "@/pages/VerifyEmailPage";
 const TitlesPage = React.lazy(() => import("@/pages/TitlesPage"));
 const Dashboard = React.lazy(() => import("@/pages/Dashboard"));
 import AuthPage from "@/pages/AuthPage";
+const YandexAutoplacement = React.lazy(() => import("@/components/YandexAutoplacement"));
+const AdsSuspense = () => null;
 const PremiumPage = React.lazy(() => import("@/pages/PremiumPage"));
 const NewsPage = React.lazy(() => import("@/pages/NewsPage"));
 const PublicProfilePage = React.lazy(() => import("@/pages/PublicProfilePage"));
@@ -514,6 +516,13 @@ function PublicProfileRoute({ params }: { params: { handle: string } }) {
 function Router() {
   return (
     <>
+      {/* PHASE 107 — Yandex Autoplacement (page-id 20592188): mounted ONCE
+          outside the route Switch; it self-gates on public content routes,
+          injects the owner-supplied scripts exactly once, and suppresses any
+          rendered ad DOM on app/private surfaces via html.ads-off. */}
+      <React.Suspense fallback={<AdsSuspense />}>
+        <YandexAutoplacement />
+      </React.Suspense>
       <Switch>
         {/* P98.3 — every authed section renders the SAME AuthedShell so the
             app shell (Navbar, GlobalChat, tab bar, backdrop) stays mounted

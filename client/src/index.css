@@ -1120,3 +1120,20 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
 @media (prefers-reduced-motion: reduce) {
   .it-rank-badge-shimmer { animation: none; }
 }
+
+/* PHASE 107 — Yandex Autoplacement suppression. The third-party scripts cannot
+   be unloaded inside an SPA, so while the user is on a NON-approved (app/
+   private) surface the YandexAutoplacement component sets `ads-off` on <html>
+   and these rules hide any ad DOM the autoplacement may have rendered —
+   blocks, their iframes and their stub containers. Approved public pages
+   simply never get the class. */
+html.ads-off [id^="R-A-"],
+html.ads-off [id^="yandex_rtb"],
+html.ads-off [id^="ap-container"],
+html.ads-off [data-page-id="20592188"],
+html.ads-off div[id*="yap-"],
+html.ads-off iframe[src*="an.yandex.ru"],
+html.ads-off iframe[src*="yandex.ru/ads"],
+html.ads-off iframe[src*="adfox.ru"] {
+  display: none !important;
+}
