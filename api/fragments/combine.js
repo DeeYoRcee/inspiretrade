@@ -273,7 +273,11 @@ var init_terminal = __esm({
       // explicitly as futures. The live tail is gold-api's keyless spot feed.
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
-      { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
+      // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
+      // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
+      // entries still resolve and price — restore by deleting the hidden flag.
+      { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
       // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
       // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
@@ -918,6 +922,60 @@ var init_truefx = __esm({
   }
 });
 
+// api/_src/trading/price-crypto.ts
+function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
+  let circuitOpenUntil = 0;
+  let failStreak = 0;
+  return {
+    get circuitOpenUntil() {
+      return circuitOpenUntil;
+    },
+    async fetchMids(futSyms, spotSyms) {
+      if (now() < circuitOpenUntil) throw new Error("binance circuit-open");
+      const out = {};
+      let lastErr = null;
+      if (futSyms.length) {
+        try {
+          const arr = await fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price`);
+          for (const row of arr) {
+            if (futSyms.includes(row.symbol) && Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (spotSyms.length) {
+        const q = encodeURIComponent(JSON.stringify(spotSyms));
+        for (const host of SPOT_HOSTS) {
+          try {
+            const arr = await fetchJson2(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+            for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+            lastErr = null;
+            break;
+          } catch (e) {
+            lastErr = lastErr ?? e;
+          }
+        }
+      }
+      if (!Object.keys(out).length) {
+        failStreak += 1;
+        circuitOpenUntil = now() + Math.min(6e4 * 2 ** (failStreak - 1), 6e5);
+        throw lastErr ?? new Error("binance unreachable");
+      }
+      failStreak = 0;
+      circuitOpenUntil = 0;
+      return out;
+    }
+  };
+}
+var SPOT_HOSTS;
+var init_price_crypto = __esm({
+  "api/_src/trading/price-crypto.ts"() {
+    "use strict";
+    SPOT_HOSTS = ["api.binance.com", "data-api.binance.vision"];
+  }
+});
+
 // api/_src/trading/prices.ts
 async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
   const controller = new AbortController();
@@ -929,39 +987,6 @@ async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
   } finally {
     clearTimeout(timer);
   }
-}
-async function fetchCryptoMids(binanceSyms) {
-  const out = {};
-  const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
-  const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
-  if (futSyms.length) {
-    try {
-      const arr = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price`);
-      for (const row of arr) {
-        if (!futSyms.includes(row.symbol)) continue;
-        if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-      }
-    } catch {
-    }
-  }
-  if (spotSyms.length) {
-    let lastErr;
-    for (let i = 0; i < BINANCE_HOSTS.length; i++) {
-      try {
-        const host = BINANCE_HOSTS[i];
-        const q = encodeURIComponent(JSON.stringify(spotSyms));
-        const arr = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-        for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-        lastErr = null;
-        break;
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    if (lastErr && !Object.keys(out).length) throw lastErr;
-  }
-  if (!Object.keys(out).length) throw new Error("binance unreachable");
-  return out;
 }
 async function fetchSpot(code) {
   const res = await fetchJson(`https://api.gold-api.com/price/${code}`);
@@ -997,12 +1022,22 @@ async function getMids(symbols) {
       (async () => {
         if (!crypto2.length) return;
         const binanceSyms = crypto2.map((s) => getInstrument(s).binance);
-        const byBinance = await fetchCryptoMids(binanceSyms);
-        for (const s of crypto2) {
-          const p = byBinance[getInstrument(s).binance];
-          if (Number.isFinite(p)) {
-            out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
-            cache3.set(s, out[s]);
+        const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+        const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+        try {
+          const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
+          for (const s of crypto2) {
+            const p = byBinance[getInstrument(s).binance];
+            if (Number.isFinite(p)) {
+              out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
+              cache3.set(s, out[s]);
+            }
+          }
+        } catch {
+          for (const s of crypto2) {
+            if (out[s]) continue;
+            const last = cache3.get(s);
+            if (last) out[s] = { ...last, live: false, stale: true };
           }
         }
       })(),
@@ -1089,7 +1124,7 @@ async function getQuotes(symbols) {
   }
   return out;
 }
-var UA2, BINANCE_HOSTS, CRYPTO_TTL, SPOT_TTL, YAHOO_TTL, cache3, GOLD_CODES, ALL_SYMBOLS;
+var UA2, CRYPTO_TTL, SPOT_TTL, YAHOO_TTL, cache3, cryptoPrices, GOLD_CODES, ALL_SYMBOLS;
 var init_prices = __esm({
   "api/_src/trading/prices.ts"() {
     "use strict";
@@ -1097,12 +1132,13 @@ var init_prices = __esm({
     init_trading_engine();
     init_platform();
     init_truefx();
+    init_price_crypto();
     UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-    BINANCE_HOSTS = ["api.binance.com", "data-api.binance.vision"];
     CRYPTO_TTL = 3e3;
     SPOT_TTL = 5e3;
     YAHOO_TTL = 45e3;
     cache3 = /* @__PURE__ */ new Map();
+    cryptoPrices = createCryptoPriceService(fetchJson);
     GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
     ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
   }
@@ -1472,7 +1508,7 @@ async function quotesForState(state, extra = []) {
     ...state.orders.map((o) => o.symbol),
     ...extra
   ]);
-  const quotes = await getQuotes(symbols);
+  const quotes = await getQuotes(symbols).catch(() => ({}));
   const prices = {};
   for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
   return { quotes, prices };

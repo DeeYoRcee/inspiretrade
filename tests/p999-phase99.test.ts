@@ -61,9 +61,15 @@ test("P99.9 server proxy: pinned symbol, whitelisted intervals, clamped limit, a
 
 test("P99.9 server quotes: execution mids come from the SAME last-price fapi endpoint", () => {
   const p = read("../api/_src/trading/prices.ts");
-  assert.ok(p.includes("fapi.binance.com/fapi/v1/ticker/price"), "futures ticker last price");
+  // P111 — the fetch itself lives in the pure, unit-tested price-crypto.ts
+  // service (ban-aware circuit breaker); prices.ts must still USE it and keep
+  // the futures/spot split, and execution must never touch mark/index prices.
+  const c = read("../api/_src/trading/price-crypto.ts");
+  assert.ok(c.includes("fapi.binance.com/fapi/v1/ticker/price"), "futures ticker last price");
+  assert.ok(c.includes('["api.binance.com", "data-api.binance.vision"]'), "spot mirror failover");
+  assert.ok(p.includes("createCryptoPriceService"), "prices.ts uses the crypto service");
   assert.ok(p.includes("underlier === \"futures\""), "spot batch untouched");
-  assert.ok(!/fapi[^]*premiumIndex/.test(p), "mark/index prices are never used for execution");
+  assert.ok(!/fapi[^]*premiumIndex/.test(p + c), "mark/index prices are never used for execution");
 });
 
 // ----------------------------------------------------------- journal sync

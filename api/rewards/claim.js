@@ -334,7 +334,11 @@ var INSTRUMENTS = [
   // explicitly as futures. The live tail is gold-api's keyless spot feed.
   // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
   // deliberately NOT used — they are different financial instruments.
-  { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+  // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
+  // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
+  // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
+  // entries still resolve and price — restore by deleting the hidden flag.
+  { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
   // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
   // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
   // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
@@ -490,7 +494,67 @@ var DEFAULT_PROP_RULES = {
   maxTradingDays: 30
 };
 
+// api/_src/trading/price-crypto.ts
+var SPOT_HOSTS = ["api.binance.com", "data-api.binance.vision"];
+function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
+  let circuitOpenUntil = 0;
+  let failStreak = 0;
+  return {
+    get circuitOpenUntil() {
+      return circuitOpenUntil;
+    },
+    async fetchMids(futSyms, spotSyms) {
+      if (now() < circuitOpenUntil) throw new Error("binance circuit-open");
+      const out = {};
+      let lastErr = null;
+      if (futSyms.length) {
+        try {
+          const arr = await fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price`);
+          for (const row of arr) {
+            if (futSyms.includes(row.symbol) && Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (spotSyms.length) {
+        const q = encodeURIComponent(JSON.stringify(spotSyms));
+        for (const host of SPOT_HOSTS) {
+          try {
+            const arr = await fetchJson2(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+            for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+            lastErr = null;
+            break;
+          } catch (e) {
+            lastErr = lastErr ?? e;
+          }
+        }
+      }
+      if (!Object.keys(out).length) {
+        failStreak += 1;
+        circuitOpenUntil = now() + Math.min(6e4 * 2 ** (failStreak - 1), 6e5);
+        throw lastErr ?? new Error("binance unreachable");
+      }
+      failStreak = 0;
+      circuitOpenUntil = 0;
+      return out;
+    }
+  };
+}
+
 // api/_src/trading/prices.ts
+var cryptoPrices = createCryptoPriceService(fetchJson);
+async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers });
+    if (!res.ok) throw new Error(`upstream ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
 
 // api/_src/lib/mail.ts

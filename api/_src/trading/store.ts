@@ -122,7 +122,12 @@ async function quotesForState(state: { positions: { symbol: string }[]; orders: 
     ...state.orders.map((o) => o.symbol),
     ...extra,
   ]);
-  const quotes = await getQuotes(symbols);
+  // P111 — a total price-feed failure (Binance IP ban, gold-api outage,
+  // Yahoo down) must NEVER 5xx the reads: listAccounts and evaluate call this
+  // for EVERY account on EVERY request — an empty quote set degrades honestly
+  // (floating P/L 0, margin anchored to entry, evaluation skips unquoted
+  // positions) while the ORDER path still fails loudly via requireQuote.
+  const quotes = await getQuotes(symbols).catch(() => ({}) as Record<string, Quote>);
   const prices: Record<string, number> = {};
   for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
   return { quotes, prices };

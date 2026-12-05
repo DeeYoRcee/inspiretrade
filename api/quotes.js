@@ -257,7 +257,11 @@ var init_terminal = __esm({
       // explicitly as futures. The live tail is gold-api's keyless spot feed.
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
-      { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
+      // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
+      // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
+      // entries still resolve and price — restore by deleting the hidden flag.
+      { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
       // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
       // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
