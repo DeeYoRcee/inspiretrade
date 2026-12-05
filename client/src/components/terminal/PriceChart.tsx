@@ -647,35 +647,31 @@ function OrderLinesOverlay({
         return (
           <div
             key={l.field}
-            className="absolute left-0 right-0 z-[26] flex -translate-y-1/2 items-center"
-            style={{ top: y, pointerEvents: "none" }}
+            onPointerDown={onPointerDown(l.field)}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp(l.field)}
+            className="absolute left-0 right-0 z-[26] flex h-7 -translate-y-1/2 cursor-ns-resize items-center"
+            style={{ top: y, pointerEvents: "auto", touchAction: "none" }}
+            title={`Drag to set ${ORDER_LINE_LABELS[l.field]}`}
           >
-            <div
-              onPointerDown={onPointerDown(l.field)}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp(l.field)}
-              className="flex h-6 cursor-ns-resize items-center"
-              style={{ pointerEvents: "auto", touchAction: "none" }}
-              title={`Drag to set ${ORDER_LINE_LABELS[l.field]}`}
+            <span
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white shadow"
+              style={{ background: color }}
             >
-              <span
-                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white shadow"
-                style={{ background: color }}
-              >
-                {ORDER_LINE_LABELS[l.field]} {l.price.toFixed(digits)}
-                {session.scope === "ticket" ? (
-                  <button
-                    onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-                    onClick={(e) => { e.stopPropagation(); chartOrderLines.setTicketLine(symbol, l.field, false, null); }}
-                    className="ml-0.5 rounded px-0.5 text-[9px] hover:bg-black/30"
-                    aria-label={`Remove ${ORDER_LINE_LABELS[l.field]} line`}
-                  >
-                    ✕
-                  </button>
-                ) : null}
-              </span>
-            </div>
-            <div className="h-px flex-1" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
+              {ORDER_LINE_LABELS[l.field]} {l.price.toFixed(digits)}
+              {session.scope === "ticket" ? (
+                <button
+                  onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                  onClick={(e) => { e.stopPropagation(); chartOrderLines.setTicketLine(symbol, l.field, false, null); }}
+                  className="ml-0.5 rounded px-0.5 text-[9px] hover:bg-black/30"
+                  aria-label={`Remove ${ORDER_LINE_LABELS[l.field]} line`}
+                >
+                  ✕
+                </button>
+              ) : null}
+            </span>
+            {/* the line body itself carries the drag — grab it anywhere */}
+            <div className="h-[3px] flex-1 rounded-full" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
           </div>
         );
       })}

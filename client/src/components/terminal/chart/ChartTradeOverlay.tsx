@@ -53,12 +53,14 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lotsDraft, setLotsDraft] = useState(String(prefs.lots));
   const [armedSide, setArmedSide] = useState<"buy" | "sell" | null>(null);
-  // P112 — MT5-style SL/TP chart lines: the chips toggle draggable lines on
-  // the chart; the dropped prices ride the session into the market order.
-  const [lineState, setLineState] = useState(() => chartOrderLines.get());
-  useEffect(() => chartOrderLines.subscribe(() => setLineState(chartOrderLines.get())), []);
-  const lineFor = (f: OrderLineField) => (lineState?.scope === "ticket" && lineState.symbol === symbol ? lineState.lines.find((l) => l.field === f) : undefined);
-  const linePrice = (f: OrderLineField) => lineFor(f)?.price ?? null;
+  // P113 — the SL/TP CHIPS moved out of this overlay (owner: the top-right
+  // ticket stays clean; the order panel owns the toggles). The draggable
+  // chart lines still exist — a session started from the panel rides into
+  // this overlay's market order too, read at execute time.
+  const linePrice = (f: OrderLineField) => {
+    const s = chartOrderLines.get();
+    return s?.scope === "ticket" && s.symbol === symbol ? s.lines.find((l) => l.field === f)?.price ?? null : null;
+  };
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -205,37 +207,6 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
         </span>
       </button>
 
-      {/* P112 — MT5-style SL/TP line chips: click → a draggable line appears
-          on the chart; drag it to set the level; the market order carries the
-          dropped prices. Seed = last close ∓1% handled chart-side. */}
-      <div className="mt-1 grid grid-cols-2 gap-1">
-        {(["sl", "tp"] as OrderLineField[]).map((f) => {
-          const active = lineFor(f) != null;
-          const px = linePrice(f);
-          const isSl = f === "sl";
-          return (
-            <button
-              key={f}
-              onClick={() => {
-                chartOrderLines.setTicketLine(symbol, f, !active, null);
-                if (!active && !prefs.confirm) setArmedSide(null);
-              }}
-              className={cn(
-                "rounded-lg border px-1 py-1 text-center transition-colors",
-                active
-                  ? isSl ? "border-red-400 bg-red-500/25" : "border-emerald-400 bg-emerald-500/25"
-                  : "border-slate-700 bg-slate-900/60 hover:bg-slate-800",
-              )}
-              title={`${ORDER_LINE_LABELS[f]} line on chart — drag to set`}
-            >
-              <span className={cn("block text-[9px] font-bold uppercase", isSl ? "text-red-400" : "text-emerald-400")}>
-                {ORDER_LINE_LABELS[f]} line
-              </span>
-              <span className="font-number block truncate text-[9px] text-slate-200">{active && px != null ? px.toFixed(dg) : "—"}</span>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }

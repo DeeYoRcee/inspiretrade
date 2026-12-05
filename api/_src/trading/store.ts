@@ -20,6 +20,7 @@ import {
   roundToTick,
   type Quote, type PositionLike, type OrderLike, type OrderKind, type Side,
   type PropRules, type AccountStatus, type RuleEvaluation, type TradeStats,
+  metricsWriteSkippable,
 } from "../../../shared/trading-engine";
 import { getQuotes, withConversionSymbols } from "./prices";
 import { transitionToPhase2, targetInfoFor, type TargetAccount, type TargetInfo } from "../../../shared/prop-target";
@@ -98,6 +99,8 @@ interface AccountDoc {
   stats: TradeStats;
   createdAt: number;
   dayStart: Record<string, number>;
+  /** P113 — persisted last-computed metrics (the write-skip baseline) */
+  metrics?: { balance: number; floatingPnl: number; equity: number; usedMargin: number; freeMargin: number; marginLevel: number | null; openCount: number; updatedAt?: number };
 }
 
 type StorePosition = PositionLike & { comment?: string | null; swapAccrued?: number; swapNights?: number; slModifiedAt?: number };
@@ -556,9 +559,14 @@ function bumpTradingDay(account: AccountDoc, closedAt: number) {
 }
 
 /** Persist account balance/dayStart + cached metrics after evaluation. */
-function persistAccountTx(tx: any, uid: string, aid: string, state: AccountState, quotes: Record<string, Quote>, prices: Record<string, number>) {
+function persistAccountTx(tx: any, uid: string, aid: string, state: AccountState, quotes: Record<string, Quote>, prices: Record<string, number>, force = false) {
   const leverage = state.account.leverage || DEFAULT_LEVERAGE;
   const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
+  // P113 — skip the doc write when nothing changed and the stamp is young:
+  // the 10s client heartbeat + the cron sweep used to write an IDENTICAL doc
+  // for every idle account (flat equity, no closes). Governance changes and
+  // closes pass force=true and always write.
+  if (!force && metricsWriteSkippable(state.account.metrics, metrics, Date.now())) return metrics;
   tx.update(accountsCol(uid).doc(aid), {
     // PHASE 64 §12 — per-account freshness: the monitoring surface can list
     // accounts the scheduler has not reached for too long.
@@ -1137,8 +1145,13 @@ export async function evaluate(uid: string, aid: string) {
     const state = await txGetState(tx, uid, aid);
     const { quotes, prices } = await quotesForState(state);
     const before = state.account.balance;
+    // P113 — a governance change (breach status / failed reason) or any closed
+    // position FORCES the metrics write even when the numbers are identical
+    const statusBefore = state.account.status;
+    const failedBefore = state.account.failedReason ?? null;
     const { closed, diag } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
-    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices);
+    const force = closed.length > 0 || state.account.status !== statusBefore || (state.account.failedReason ?? null) !== failedBefore;
+    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices, force);
     return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag };
   });
 }

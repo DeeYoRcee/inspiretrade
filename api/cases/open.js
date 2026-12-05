@@ -548,6 +548,19 @@ function floatingPnlUsd(pos, q, prices) {
   if (!spec) return 0;
   return positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exitPriceFor(pos.side, q), prices);
 }
+function metricsWriteSkippable(prev, next, now, minWriteIntervalMs = 6e4) {
+  const same = (x, y) => Number.isNaN(x) && Number.isNaN(y) || x === y;
+  if (!prev || typeof prev.updatedAt !== "number") return false;
+  if (!same(prev.balance, next.balance)) return false;
+  if (!same(prev.floatingPnl, next.floatingPnl)) return false;
+  if (!same(prev.equity, next.equity)) return false;
+  if (!same(prev.usedMargin, next.usedMargin)) return false;
+  if (!same(prev.freeMargin, next.freeMargin)) return false;
+  if (!same(prev.openCount, next.openCount)) return false;
+  const pml = prev.marginLevel ?? null, nml = next.marginLevel ?? null;
+  if (!(Number.isNaN(pml) && Number.isNaN(nml)) && pml !== nml) return false;
+  return now - prev.updatedAt < minWriteIntervalMs;
+}
 function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_LEVERAGE) {
   let floating = 0;
   let used = 0;
@@ -1884,9 +1897,10 @@ function bumpTradingDay(account, closedAt) {
   days[key] = (days[key] || 0) + 1;
   account.tradingDays = days;
 }
-function persistAccountTx(tx, uid, aid, state, quotes, prices) {
+function persistAccountTx(tx, uid, aid, state, quotes, prices, force = false) {
   const leverage = state.account.leverage || DEFAULT_LEVERAGE;
   const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
+  if (!force && metricsWriteSkippable(state.account.metrics, metrics, Date.now())) return metrics;
   tx.update(accountsCol(uid).doc(aid), {
     // PHASE 64 §12 — per-account freshness: the monitoring surface can list
     // accounts the scheduler has not reached for too long.
@@ -2348,8 +2362,11 @@ async function evaluate(uid, aid) {
     const state = await txGetState(tx, uid, aid);
     const { quotes, prices } = await quotesForState(state);
     const before = state.account.balance;
+    const statusBefore = state.account.status;
+    const failedBefore = state.account.failedReason ?? null;
     const { closed, diag } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
-    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices);
+    const force = closed.length > 0 || state.account.status !== statusBefore || (state.account.failedReason ?? null) !== failedBefore;
+    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices, force);
     return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag };
   });
 }

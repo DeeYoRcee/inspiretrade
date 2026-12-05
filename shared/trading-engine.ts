@@ -196,6 +196,37 @@ export function floatingPnlUsd(pos: PositionLike, q: Quote, prices: Record<strin
 }
 
 /** Server-computed account metrics. Money values are rounded to cents. */
+/**
+ * P113 — true when the freshly computed metrics equal the persisted ones and
+ * the persisted stamp is young enough for the monitoring surface. Exact float
+ * equality is correct: computeMetrics is deterministic, so equal inputs yield
+ * identical floats. Used by the server to SKIP the per-heartbeat Firestore
+ * write for idle (flat equity) accounts — the write used to run on every
+ * evaluate (one per 10s heartbeat + every cron pass) even when nothing
+ * changed. `updatedAt` on the persisted metrics bounds the skip so
+ * lastEvaluatedAt-style freshness never goes staler than the interval.
+ */
+export function metricsWriteSkippable(
+  prev: (AccountMetrics & { updatedAt?: number }) | null | undefined,
+  next: AccountMetrics,
+  now: number,
+  minWriteIntervalMs = 60_000,
+): boolean {
+  // NaN-safe equality: two NaNs mean the SAME (broken/degenerate) state, so
+  // they must not keep forcing a write
+  const same = (x: number, y: number) => (Number.isNaN(x) && Number.isNaN(y)) || x === y;
+  if (!prev || typeof prev.updatedAt !== "number") return false;
+  if (!same(prev.balance, next.balance)) return false;
+  if (!same(prev.floatingPnl, next.floatingPnl)) return false;
+  if (!same(prev.equity, next.equity)) return false;
+  if (!same(prev.usedMargin, next.usedMargin)) return false;
+  if (!same(prev.freeMargin, next.freeMargin)) return false;
+  if (!same(prev.openCount, next.openCount)) return false;
+  const pml = prev.marginLevel ?? null, nml = next.marginLevel ?? null;
+  if (!(Number.isNaN(pml) && Number.isNaN(nml)) && pml !== nml) return false;
+  return now - prev.updatedAt < minWriteIntervalMs;
+}
+
 export function computeMetrics(
   balance: number,
   positions: PositionLike[],
