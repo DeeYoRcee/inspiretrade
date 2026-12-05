@@ -659,16 +659,19 @@ function OrderLinesOverlay({
               style={{ background: color }}
             >
               {ORDER_LINE_LABELS[l.field]} {l.price.toFixed(digits)}
-              {session.scope === "ticket" ? (
-                <button
-                  onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-                  onClick={(e) => { e.stopPropagation(); chartOrderLines.setTicketLine(symbol, l.field, false, null); }}
-                  className="ml-0.5 rounded px-0.5 text-[9px] hover:bg-black/30"
-                  aria-label={`Remove ${ORDER_LINE_LABELS[l.field]} line`}
-                >
-                  ✕
-                </button>
-              ) : null}
+              <button
+                onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (session.scope === "ticket") chartOrderLines.setTicketLine(symbol, l.field, false, null);
+                  else { chartOrderLines.stop(); toast({ title: "Editing cancelled", description: `The ${ORDER_LINE_LABELS[l.field]} level stays as it was — remove it via the line\'s confirm bubble or the details panel.` }); }
+                }}
+                className="ml-0.5 rounded px-1 py-0.5 text-[10px] hover:bg-black/40"
+                aria-label={session.scope === "ticket" ? `Remove ${ORDER_LINE_LABELS[l.field]} line` : `Cancel editing the ${ORDER_LINE_LABELS[l.field]} line`}
+                title={session.scope === "ticket" ? "Remove this line" : "Cancel editing — the saved level stays"}
+              >
+                ✕
+              </button>
             </span>
             {/* the line body itself carries the drag — grab it anywhere */}
             <div className="h-[3px] flex-1 rounded-full" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
@@ -3679,6 +3682,22 @@ export function PriceChart({
                     onClick={commitSltpEdit}
                     className={cn("rounded-lg px-2.5 py-1 text-[11px] font-bold text-black", isSl ? "bg-red-500 hover:bg-red-400" : "bg-emerald-500 hover:bg-emerald-400")}
                   >Confirm</button>
+                  {/* P113 — Remove lives IN the bubble now (owner: "ularni otmena
+                      qilib bolmayaptiku"): a confirmed level can be cleared right
+                      where the user lands after a drag, same two-step arm as the
+                      details panel, server null = removal of that ONE level */}
+                  {!sltpEdit.fresh && sltpEdit.prev != null && (() => {
+                    const key = `${sltpEdit.positionId}:${sltpEdit.kind}:bubble`;
+                    const armed = removeArm === key;
+                    return (
+                      <button
+                        onClick={() => { if (!armed) { armRemove(key); } else { setRemoveArm(null); setSltpEdit(null); removeSltpLevel(sltpEdit.positionId, sltpEdit.kind, sltpEdit.isOrder); } }}
+                        className={cn("rounded-lg border px-2 py-1 text-[10px] font-semibold disabled:opacity-40",
+                          armed ? "border-red-500 bg-red-500/20 text-red-300" : "border-border/60 text-slate-400 hover:bg-slate-800")}
+                        title={`Remove ONLY this ${isSl ? "Stop Loss" : "Take Profit"} — the sibling level is untouched`}
+                      >{armed ? "Confirm remove" : "Remove"}</button>
+                    );
+                  })()}
                   <button
                     onClick={() => setSltpEdit(null)}
                     className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
