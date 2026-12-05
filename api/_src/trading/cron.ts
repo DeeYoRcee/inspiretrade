@@ -200,7 +200,16 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
         delayedExec += r?.diag?.delayed ?? 0;
       } catch (e) {
         failed++;
-        if (errors.length < 5) errors.push(`${t.aid}: ${e instanceof Error ? e.message : String(e)}`);
+        const msg = e instanceof Error ? e.message : String(e);
+        if (errors.length < 5) errors.push(`${t.aid}: ${msg}`);
+        // P111.2 — quota exhausted: every further read/write fails too. Abort
+        // the whole pass immediately instead of grinding the budget in a
+        // guaranteed-failing loop (the retry storm is what turned cron runs
+        // into 300s timeouts and consumed the daily free quota). The outer
+        // catch releases the lease and records the fatal.
+        if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+          throw new Error(`firestore quota exhausted — trading sweep aborted (${t.aid})`);
+        }
       }
     }
     // advance cursors ONLY when this pass fully consumed its target set —

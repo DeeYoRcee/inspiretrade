@@ -9032,7 +9032,11 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
         delayedExec += r?.diag?.delayed ?? 0;
       } catch (e) {
         failed++;
-        if (errors.length < 5) errors.push(`${t.aid}: ${e instanceof Error ? e.message : String(e)}`);
+        const msg = e instanceof Error ? e.message : String(e);
+        if (errors.length < 5) errors.push(`${t.aid}: ${msg}`);
+        if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+          throw new Error(`firestore quota exhausted \u2014 trading sweep aborted (${t.aid})`);
+        }
       }
     }
     const complete = processed + failed >= ordered.length;
@@ -9464,10 +9468,11 @@ var alerts_cron_default = handle(async (req, res) => {
   }
   if ((req.method || "").toUpperCase() === "POST") return pushRegistration(req, res);
   const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    if (got !== secret) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
-  }
+  const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const authed = !!secret && got === secret;
+  const isScheduler = req.headers["x-vercel-cron"] === "1";
+  if (!isScheduler && !authed) return res.status(200).json({ ok: true, skipped: "cron-only" });
+  if (secret && !authed) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
   let tradingCron = null;
   try {
     tradingCron = await runTradingCron(6e4);

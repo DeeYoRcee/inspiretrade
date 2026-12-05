@@ -3297,7 +3297,11 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
         delayedExec += r?.diag?.delayed ?? 0;
       } catch (e) {
         failed++;
-        if (errors.length < 5) errors.push(`${t.aid}: ${e instanceof Error ? e.message : String(e)}`);
+        const msg = e instanceof Error ? e.message : String(e);
+        if (errors.length < 5) errors.push(`${t.aid}: ${msg}`);
+        if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+          throw new Error(`firestore quota exhausted \u2014 trading sweep aborted (${t.aid})`);
+        }
       }
     }
     const complete = processed + failed >= ordered.length;
