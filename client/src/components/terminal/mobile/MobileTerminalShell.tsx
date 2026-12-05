@@ -369,32 +369,9 @@ export function MobileTerminalShell({
           >
             <RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} /> Refresh
           </button>
-          <button
-            onClick={() => setResetOpen(true)}
-            disabled={busy || !account}
-            className="flex h-11 items-center justify-center gap-1 rounded-lg border border-red-500/40 bg-red-500/10 text-xs font-semibold text-red-300 transition-colors hover:border-red-500/70 disabled:opacity-40"
-          >
-            <RotateCcw className="h-4 w-4" /> Reset
-          </button>
         </div>
-
-        {/* same reset confirmation as the desktop toolbar's AlertDialog */}
-        <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Reset account?</AlertDialogTitle>
-              <AlertDialogDescription>
-                All open positions, orders and history of “{account ? accountDisplayName(account) : ""}” are wiped and the balance
-                goes back to its starting amount. A failed challenge returns to Active status.
-                This cannot be undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={onReset}>Reset</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {/* P112 (owner) — the Reset account action was removed here as well
+            (same reason as the desktop menu: accidental wipes are unrecoverable) */}
       </BottomSheet>
       {/* P99.4 — account rename (mobile accounts list) */}
       <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />

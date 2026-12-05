@@ -676,7 +676,19 @@ export async function payoutSummaryRead(uid: string, aid: string) {
   // rejections never mint one, and legacy P93 "Pending" certificates are no
   // longer served.
   const certificates: Record<string, PayoutCertificate> = {};
-  const trader = String((acc as any).displayName || acc.challengeName || "Trader");
+  // P112 — the certificate must carry the trader's SITE NICKNAME: prefer the
+  // account's display name, then the challenge name, then the RTDB profile
+  // username (users/{uid}/profile.username — the primary handle the whole
+  // site shows), and only fall back to "Trader" when nothing is set.
+  let trader = String((acc as any).displayName || acc.challengeName || "");
+  if (!trader) {
+    try {
+      const prof = await rtdb().ref(`users/${uid}/profile`).get();
+      const uname = prof?.val?.()?.username ?? prof?.val?.()?.usernameKey;
+      if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+    } catch { /* profile unavailable — keep the fallback chain */ }
+  }
+  if (!trader) trader = "Trader";
   for (const p of ledger) {
     if (p.status !== "approved" && p.status !== "paid") continue;
     const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";

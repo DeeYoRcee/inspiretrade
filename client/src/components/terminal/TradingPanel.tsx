@@ -9,6 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { chartOrderLines, ORDER_LINE_LABELS, type OrderLineField } from "@/lib/chart-order-lines";
 import { marketHoursInfo } from "@/lib/market-status";
 import { useLanguage } from "@/lib/language-context";
 import { displaySymbol, getInstrument } from "@shared/terminal";
@@ -117,6 +118,21 @@ export function TradingPanel({
     : (limitPrice ? Number(limitPrice) : null);
   // P99.2 — comma decimals parse ("4180,5"); a malformed SL/TP never reaches
   // the server as NaN-in-JSON (which silently became null = no SL/TP)
+  // P112 — MT5-style chart lines: the "SL line"/"TP line" buttons put a
+  // draggable line on the chart; the dropped price mirrors into this ticket.
+  const [lineState, setLineState] = useState(() => chartOrderLines.get());
+  useEffect(() => chartOrderLines.subscribe(() => setLineState(chartOrderLines.get())), []);
+  const lineActive = (f: OrderLineField) => lineState?.scope === "ticket" && lineState.symbol === symbol && lineState.lines.some((l) => l.field === f);
+  useEffect(() => {
+    if (lineState?.scope !== "ticket" || lineState.symbol !== symbol) return;
+    for (const l of lineState.lines) {
+      if (l.price == null) continue;
+      if (l.field === "sl") setSlPrice(String(l.price));
+      else if (l.field === "tp") setTpPrice(String(l.price));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineState, symbol]);
+
   const slParsed = parsePriceDraft(slPrice);
   const slPx = slParsed.kind === "ok" ? slParsed.value : null;
   const tpParsed = parsePriceDraft(tpPrice);
@@ -324,10 +340,26 @@ export function TradingPanel({
               <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} />
             </Field>
             <Field label="Stop Loss">
-              <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder="—" />
+              <div className="flex items-center gap-1">
+                <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
+                <button
+                  type="button"
+                  onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx)}
+                  className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-border/60 text-red-400/80 hover:border-red-400/60")}
+                  title="SL line on the chart — drag it to set the level (MT5-style)"
+                >{ORDER_LINE_LABELS.sl}</button>
+              </div>
             </Field>
             <Field label="Take Profit">
-              <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder="—" />
+              <div className="flex items-center gap-1">
+                <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
+                <button
+                  type="button"
+                  onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx)}
+                  className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-border/60 text-emerald-400/80 hover:border-emerald-400/60")}
+                  title="TP line on the chart — drag it to set the level (MT5-style)"
+                >{ORDER_LINE_LABELS.tp}</button>
+              </div>
             </Field>
           </div>
           {riskDerived && !locked && (

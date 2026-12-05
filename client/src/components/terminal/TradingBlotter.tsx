@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { chartOrderLines } from "@/lib/chart-order-lines";
 import { useLanguage } from "@/lib/language-context";
 import { displaySymbol, getInstrument } from "@shared/terminal";
 // P99.5 — shared journal-sync core (manual saves mark the same dedupe keys
@@ -301,20 +302,34 @@ function PositionsTable({
                 {/* Phase 59: sync-on-prop-change when not focused — the
                     trailing-stop ratchet and chart-drag SL changes come from
                     the server and the old uncontrolled input never showed them */}
-                <SyncNumberInput
-                  className="num-input h-6 w-20 text-right"
-                  value={p.sl ?? ""}
-                  placeholder="SL line"
-                  onCommit={(v) => { if (v !== p.sl) onModify(p, { sl: v }); }}
-                />
+                <div className="flex items-center justify-end gap-1">
+                  <SyncNumberInput
+                    className="num-input h-6 w-16 text-right"
+                    value={p.sl ?? ""}
+                    placeholder="SL line"
+                    onCommit={(v) => { if (v !== p.sl) onModify(p, { sl: v }); }}
+                  />
+                  <button
+                    onClick={() => chartOrderLines.startModify(p.symbol, { kind: "position", targetId: p.id, accountId: "", field: "sl", price: p.sl ?? null })}
+                    className="rounded border border-red-500/40 px-1 py-0.5 text-[9px] font-bold text-red-400/90 hover:bg-red-500/15"
+                    title="Put an SL line on the chart — drag it to move the stop (MT5-style)"
+                  >↕</button>
+                </div>
               </td>
               <td className="text-right">
-                <SyncNumberInput
-                  className="num-input h-6 w-20 text-right"
-                  value={p.tp ?? ""}
-                  placeholder="TP line"
-                  onCommit={(v) => { if (v !== p.tp) onModify(p, { tp: v }); }}
-                />
+                <div className="flex items-center justify-end gap-1">
+                  <SyncNumberInput
+                    className="num-input h-6 w-16 text-right"
+                    value={p.tp ?? ""}
+                    placeholder="TP line"
+                    onCommit={(v) => { if (v !== p.tp) onModify(p, { tp: v }); }}
+                  />
+                  <button
+                    onClick={() => chartOrderLines.startModify(p.symbol, { kind: "position", targetId: p.id, accountId: "", field: "tp", price: p.tp ?? null })}
+                    className="rounded border border-emerald-500/40 px-1 py-0.5 text-[9px] font-bold text-emerald-400/90 hover:bg-emerald-500/15"
+                    title="Put a TP line on the chart — drag it to move the target (MT5-style)"
+                  >↕</button>
+                </div>
               </td>
               <td className={cn("text-right font-number", swap < 0 && "text-red-400", swap > 0 && "text-emerald-400")}>{swap ? `${swap > 0 ? "+" : ""}$${swap.toFixed(2)}` : "—"}</td>
               <td className={cn("text-right font-number font-semibold", (pl ?? 0) >= 0 ? "text-emerald-400" : "text-red-400")}>
@@ -388,8 +403,20 @@ function OrdersTable({
               <td className="font-semibold capitalize text-amber-400">{o.side === "buy" ? (o.kind === "limit" ? "Buy Limit" : "Buy Stop") : (o.kind === "limit" ? "Sell Limit" : "Sell Stop")}</td>
               <td className="text-right font-number">{o.lots.toFixed(2)}</td>
               <td className="text-right font-number">{o.price.toFixed(dg)}</td>
-              <td className="text-right font-number">{o.sl?.toFixed(dg) ?? "SL line"}</td>
-              <td className="text-right font-number">{o.tp?.toFixed(dg) ?? "TP line"}</td>
+              <td className="text-right">
+                <button
+                  onClick={() => chartOrderLines.startModify(o.symbol, { kind: "order", targetId: o.id, accountId: "", field: "sl", price: o.sl ?? null })}
+                  className="font-number rounded px-1 py-0.5 text-red-400/80 hover:bg-red-500/10 hover:text-red-300"
+                  title="Put an SL line on the chart — drag it to set the stop (MT5-style)"
+                >{o.sl?.toFixed(dg) ?? "SL line"}</button>
+              </td>
+              <td className="text-right">
+                <button
+                  onClick={() => chartOrderLines.startModify(o.symbol, { kind: "order", targetId: o.id, accountId: "", field: "tp", price: o.tp ?? null })}
+                  className="font-number rounded px-1 py-0.5 text-emerald-400/80 hover:bg-emerald-500/10 hover:text-emerald-300"
+                  title="Put a TP line on the chart — drag it to set the target (MT5-style)"
+                >{o.tp?.toFixed(dg) ?? "TP line"}</button>
+              </td>
               <td>
                 <div className="flex items-center justify-end gap-1">
                   <button disabled={busy} onClick={() => onEdit(o)} className="rounded border border-border/60 px-2 py-0.5 font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40">Modify</button>

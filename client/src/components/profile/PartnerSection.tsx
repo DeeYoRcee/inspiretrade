@@ -11,7 +11,7 @@
  * All money facts come from the server (partner-info) — the client only
  * displays them. Consistent with the site's glass-panel cards; responsive.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck, Check, Copy, Handshake, Loader2, Minus, Plus, ShieldAlert,
@@ -131,6 +131,11 @@ export function PartnerSection() {
 function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void; onSubmitted: () => void }) {
   const { t } = useLanguage();
   const { toast } = useToast();
+  // P112 (owner) — the sheet used to open with the Name/Country fields above
+  // the fold (P109's screenshot again): force the scroll to the top on mount
+  // and keep the header sticky so the fields are always the first thing seen.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, []);
   const [name, setName] = useState("");
   const [country, setCountry] = useState("");
   const [description, setDescription] = useState("");
@@ -171,10 +176,11 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div
+        ref={scrollRef}
         className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border/60 bg-card p-5 shadow-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="sticky -mx-5 -mt-5 mb-4 flex items-center justify-between border-b border-border/40 bg-card px-5 py-3">
           <h3 className="text-lg font-semibold">{t("partnerApplyTitle")}</h3>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="h-8 w-8 rounded-full"><X className="h-4 w-4" /></Button>
         </div>

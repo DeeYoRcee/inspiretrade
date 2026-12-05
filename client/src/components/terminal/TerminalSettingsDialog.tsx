@@ -9,7 +9,7 @@
  * overrides (instrument-settings) and the alerts store (notifications.ts).
  * Data & Connectivity and Shortcuts are honest read-only surfaces.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Component, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { SlidersHorizontal, Paintbrush, ChartCandlestick, PencilRuler, Coins, ArrowLeftRight, Bell, Database, Keyboard, Eye, EyeOff } from "lucide-react";
 import { GROUPS, toolDisplayName } from "@/components/terminal/chart/LeftRail";
 import { getToolVisibilitySnapshot, subscribeToolVisibility, isVisibleTool, setToolVisible, setAllToolsVisible } from "@/lib/drawing-visibility";
@@ -204,6 +204,42 @@ function SectionHeader({ title, onReset }: { title: string; onReset?: () => void
 }
 
 // ---------------------------------------------------------------------------
+// P112 — dialog-own error boundary: a render error in ONE section used to
+// crash through to the app boundary ("Something broke on this page") killing
+// the whole terminal. The error now stays INSIDE the dialog with its real
+// message visible + a one-click recovery, and the page keeps working.
+// ---------------------------------------------------------------------------
+class SettingsSectionBoundary extends Component<
+  { children: React.ReactNode; section: string },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidUpdate(prev: { section: string }) {
+    if (prev.section !== this.props.section && this.state.error) this.setState({ error: null });
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="mx-auto mt-6 max-w-md rounded-xl border border-red-500/40 bg-red-500/5 p-4 text-center">
+          <p className="text-sm font-semibold text-red-300">This settings section failed to render</p>
+          <p className="mt-1 break-all text-[11px] leading-snug text-red-400/80">{String(this.state.error?.message || this.state.error)}</p>
+          <button
+            onClick={() => this.setState({ error: null })}
+            className="mt-3 rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // main dialog
 // ---------------------------------------------------------------------------
 
@@ -331,6 +367,7 @@ export function TerminalSettingsDialog({ open, onClose, symbol }: {
             <h3 className="text-sm font-bold text-slate-100">General settings <span className="font-normal text-slate-500">· {SECTIONS.find((s) => s.id === section)?.label}</span></h3>
             <button onClick={onClose} className="px-2 text-slate-500 hover:text-slate-200">✕</button>
           </div>
+          <SettingsSectionBoundary section={section}>
           <div className="flex-1 overflow-y-auto px-4 py-2">
             {section === "general" && (
               <div className="divide-y divide-slate-800/60">
@@ -523,6 +560,7 @@ export function TerminalSettingsDialog({ open, onClose, symbol }: {
               </>
             )}
           </div>
+          </SettingsSectionBoundary>
         </div>
 
         {confirmResetAll && (

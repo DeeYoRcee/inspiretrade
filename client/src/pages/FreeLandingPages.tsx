@@ -66,6 +66,19 @@ export function LandingShell({
           }),
         }}
       />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "InspireTrade", item: SITE },
+              { "@type": "ListItem", position: 2, name: document.title.split("|")[0].trim() || appName, item: `${SITE}${path}` },
+            ],
+          }),
+        }}
+      />
 
       {/* header — logo + signup CTA */}
       <header className="sticky top-0 z-40 border-b border-border/50 bg-background/95 backdrop-blur-md">
@@ -253,6 +266,187 @@ export function FreeJournalLanding() {
         <div className="rounded-2xl border border-border/50 bg-card/40 p-4"><BookOpen className="h-5 w-5 text-primary" /><p className="mt-2 text-sm font-medium">Log once, stats forever</p></div>
         <div className="rounded-2xl border border-border/50 bg-card/40 p-4"><Activity className="h-5 w-5 text-primary" /><p className="mt-2 text-sm font-medium">Win rate & P&L calendar</p></div>
         <div className="rounded-2xl border border-border/50 bg-card/40 p-4"><ShieldCheck className="h-5 w-5 text-primary" /><p className="mt-2 text-sm font-medium">Private by default</p></div>
+      </section>
+    </LandingShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// P104 — keyword coverage landings (each unique, honest, cross-linked)
+// ---------------------------------------------------------------------------
+
+// /online-trading-terminal
+const ONLINE_TERMINAL_FAQ: FaqItem[] = [
+  { q: "Do I need to install anything?", a: "No. The terminal runs in the browser on Windows, macOS, Linux, Android and iOS, and it can be installed as an app (PWA) if you want it to behave like a desktop program." },
+  { q: "Is the data real?", a: "Yes — forex majors, crypto from Binance, Spot Gold and Spot Silver and indices come from named public providers. Every chart shows a status badge with the provider and its delay." },
+  { q: "Can I place trades?", a: "You can trade the demo and challenge accounts inside InspireTrade with server-side execution, SL/TP, trailing stops and pending orders. It is not a bridge to an external broker." },
+  { q: "How much does it cost?", a: "The terminal, journal, alerts and calendar are free. Premium is optional and only adds community perks such as leaderboard visibility." },
+];
+export function OnlineTerminalLanding() {
+  return (
+    <LandingShell
+      path="/online-trading-terminal"
+      title="Online Trading Terminal in Your Browser — No Install | InspireTrade"
+      description="An online trading terminal that opens in your browser: multi-chart workspaces, drawing tools, alerts, replay and live forex, crypto and metals prices — free to start."
+      appName="InspireTrade Online Trading Terminal"
+      crossLink={{ href: "/free-trading-terminal", label: "Free trading terminal — the full feature list" }}
+      faq={ONLINE_TERMINAL_FAQ}
+    >
+      <p className="text-sm font-semibold uppercase tracking-wider text-primary">Free trading tools</p>
+      <h1 className="mt-2 font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">An online trading terminal — nothing to install</h1>
+      <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+        InspireTrade is a browser-based trading terminal: open a tab, sign in and you are looking at live charts. The same workspace follows you between a laptop and a phone because layouts, drawings and settings are saved to your account.
+      </p>
+      <section className="mt-10">
+        <H2>What "online" means here</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          The chart engine, the trade journal and the prop-challenge dashboards all run server-backed in the browser — there is no desktop binary and no data file on your disk to lose. Prices come from public providers over the network and are labeled honestly: when a feed is delayed, the chart shows the delay instead of hiding it.
+        </p>
+      </section>
+      <section className="mt-10">
+        <H2>Built for slow connections too</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          The terminal installs as a PWA, caches its shell and keeps your last workspace, so a flaky mobile connection costs you a reload — not your setup. Charts reconnect on their own and the journal keeps every saved entry even when the tab was closed mid-session.
+        </p>
+      </section>
+    </LandingShell>
+  );
+}
+
+// /economic-calendar-for-traders
+const CALENDAR_FAQ: FaqItem[] = [
+  { q: "What is in the calendar?", a: "Scheduled macro events — central-bank rate decisions, inflation and employment releases, PMIs and similar — with the affected currency and a pre-event reminder you can enable per event." },
+  { q: "Is it free?", a: "Yes. The economic calendar, its reminders and the market news feed are part of the free plan." },
+  { q: "Does it connect to the charts?", a: "The calendar sits beside the terminal, so you can watch the event window and the affected instrument's chart at the same time — no second website needed." },
+  { q: "Do you invent forecasts?", a: "No. Events come from a public calendar provider and the page shows what the provider publishes. InspireTrade does not add its own forecasts or trading advice." },
+];
+export function EconomicCalendarLanding() {
+  return (
+    <LandingShell
+      path="/economic-calendar-for-traders"
+      title="Economic Calendar for Traders — Events, Currency Impact & Reminders | InspireTrade"
+      description="A free economic calendar for traders: macro events with currency impact, pre-event reminders and a market news feed — next to the charts you trade on."
+      appName="InspireTrade Economic Calendar"
+      crossLink={{ href: "/trading-market-news", label: "Trading market news — the companion feed" }}
+      faq={CALENDAR_FAQ}
+    >
+      <p className="text-sm font-semibold uppercase tracking-wider text-primary">Free trading tools</p>
+      <h1 className="mt-2 font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">An economic calendar built next to your charts</h1>
+      <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+        News moves the instruments you trade. InspireTrade's calendar lives inside the terminal: scan the upcoming macro schedule, filter by currency, set a reminder before the release, and keep the affected chart on the other half of the screen.
+      </p>
+      <section className="mt-10">
+        <H2>Reminders that actually reach you</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Per-event reminders fire as browser notifications — the terminal evaluates them while it is open, and push delivery covers you when it is closed (on devices where you enabled push). No third-party newsletter, no email list.
+        </p>
+      </section>
+      <section className="mt-10">
+        <H2>Honest about the source</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          The calendar and the news feed read public data providers and show what those providers publish — release times, affected currencies and the published values. InspireTrade adds none of its own forecasts, and nothing on the page is investment advice.
+        </p>
+      </section>
+    </LandingShell>
+  );
+}
+
+// /trading-market-news
+const NEWS_FAQ: FaqItem[] = [
+  { q: "What kind of news?", a: "Market headlines for forex, crypto, metals and indices — pulled from public news providers and shown with the source so you can weigh it yourself." },
+  { q: "Is it free?", a: "Yes. The news feed is part of the free plan, next to the economic calendar and the trading terminal." },
+  { q: "Can I trade from a headline?", a: "You can open the related instrument's chart from the terminal, but InspireTrade does not generate signals, ratings or buy/sell suggestions — the reading is yours." },
+];
+export function MarketNewsLanding() {
+  return (
+    <LandingShell
+      path="/trading-market-news"
+      title="Trading Market News — Free Feed for Forex, Crypto & Metals | InspireTrade"
+      description="A free trading market news feed for forex, crypto and metals traders — sourced from public providers, shown next to the charts and the economic calendar."
+      appName="InspireTrade Market News"
+      crossLink={{ href: "/economic-calendar-for-traders", label: "Economic calendar for traders — events and reminders" }}
+      faq={NEWS_FAQ}
+    >
+      <p className="text-sm font-semibold uppercase tracking-wider text-primary">Free trading tools</p>
+      <h1 className="mt-2 font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Market news next to the charts</h1>
+      <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+        The terminal's news tab pulls market headlines from public providers and shows the source of every item. Read it beside the chart you trade — the point is context, not signals: InspireTrade does not publish ratings, targets or advice.
+      </p>
+      <section className="mt-10">
+        <H2>Where the headlines come from</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Feed items are aggregated from public news endpoints and cached server-side so the tab stays quick. Each item keeps its provider attribution — if a source is delayed or unavailable, the feed says so instead of filling the gap with recycled content.
+        </p>
+      </section>
+    </LandingShell>
+  );
+}
+
+// /trading-performance-tracker
+const TRACKER_FAQ: FaqItem[] = [
+  { q: "What does it track?", a: "Every trade you log or auto-sync from the terminal: net P&L, win rate, streaks, per-instrument breakdowns and a month-by-month calendar of your results." },
+  { q: "Do trades sync automatically?", a: "Yes for terminal trades — closed positions flow into the journal on their own, including prop-challenge accounts. Manual entries from other platforms can be added by hand." },
+  { q: "Can I share my stats?", a: "You can publish a public trading profile (inspiretrade.site/@yourname) and choose exactly which stats and history appear on it." },
+  { q: "Is my data private?", a: "Your journal is private by default. Nothing becomes public unless you publish it yourself." },
+];
+export function PerformanceTrackerLanding() {
+  return (
+    <LandingShell
+      path="/trading-performance-tracker"
+      title="Trading Performance Tracker — Journal Stats, Streaks & Calendar | InspireTrade"
+      description="A free trading performance tracker: automatic journal sync from the terminal, win rate and P&L statistics, streaks, per-instrument breakdowns and a public profile you control."
+      appName="InspireTrade Performance Tracker"
+      crossLink={{ href: "/free-trading-journal", label: "Free trading journal — how the log works" }}
+      faq={TRACKER_FAQ}
+    >
+      <p className="text-sm font-semibold uppercase tracking-wider text-primary">Free trading tools</p>
+      <h1 className="mt-2 font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Track trading performance without spreadsheets</h1>
+      <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+        The journal records every terminal trade automatically — entries, exits, P&L, instrument — and the statistics page turns that log into the numbers that matter: win rate, net P&L, streaks, per-instrument breakdowns and a monthly calendar view.
+      </p>
+      <section className="mt-10">
+        <H2>Prop-challenge awareness</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Challenge accounts sync into the same journal with their account labels, so you can see how your funded-account trades differ from your demo practice — the same tracker covers both.
+        </p>
+      </section>
+    </LandingShell>
+  );
+}
+
+// /partner-program — the public intro (the application itself lives at /partner)
+const PARTNER_FAQ: FaqItem[] = [
+  { q: "What does a partner do?", a: "Partners share their InspireTrade referral link with their audience — on YouTube, Instagram, Telegram, TikTok, Discord or a website — and earn a commission on qualified purchases." },
+  { q: "How much is the commission?", a: "7% of the qualifying purchases made through your referral link. The exact terms are shown inside the partner dashboard after approval." },
+  { q: "How do payouts work?", a: "Commissions accumulate in the partner balance; once the available balance reaches the minimum, you can request a withdrawal which the operator reviews and pays manually." },
+  { q: "How do I apply?", a: "Sign in, open Account → Partner and submit the application form with your channels. The operator reviews every application by hand." },
+];
+export function PartnerProgramLanding() {
+  return (
+    <LandingShell
+      path="/partner-program"
+      title="Partner Program — Earn 7% With Your Referral Link | InspireTrade"
+      description="InspireTrade's partner program: share your referral link, earn a 7% commission on qualified purchases, track clicks and registrations in the partner dashboard."
+      appName="InspireTrade Partner Program"
+      crossLink={{ href: "/trading-rewards", label: "Trading rewards — levels, cases and XP" }}
+      faq={PARTNER_FAQ}
+    >
+      <p className="text-sm font-semibold uppercase tracking-wider text-primary">Community</p>
+      <h1 className="mt-2 font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">The InspireTrade partner program</h1>
+      <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+        Creators who teach or review trading tools can earn with InspireTrade: apply with your channels, get your referral link from the partner dashboard and earn a 7% commission on the qualifying purchases your audience makes.
+      </p>
+      <section className="mt-10">
+        <H2>What the dashboard shows</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Clicks, registrations and purchases attributed to your link, your commission balance (pending, available, paid) and the commission history per purchase. Everything is measured server-side from the referral link — nothing to track yourself.
+        </p>
+      </section>
+      <section className="mt-10">
+        <H2>Reviewed by hand, paid by hand</H2>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+          Applications are reviewed by the operator before a link is issued, and withdrawals are reviewed before payment — this is a small, honest program, not an automated affiliate network. Apply from Account → Partner after signing in.
+        </p>
       </section>
     </LandingShell>
   );

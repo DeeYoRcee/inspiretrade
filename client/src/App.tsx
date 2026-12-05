@@ -23,6 +23,11 @@ const NewsPage = React.lazy(() => import("@/pages/NewsPage"));
 const PublicProfilePage = React.lazy(() => import("@/pages/PublicProfilePage"));
 const FreeTerminalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.FreeTerminalLanding })));
 const FreeJournalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.FreeJournalLanding })));
+const OnlineTerminalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.OnlineTerminalLanding })));
+const EconomicCalendarLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.EconomicCalendarLanding })));
+const MarketNewsLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.MarketNewsLanding })));
+const PerformanceTrackerLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.PerformanceTrackerLanding })));
+const PartnerProgramLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.PartnerProgramLanding })));
 import {
   FreePropAccountLanding, HowToFreePropLanding, TradingRewardsLanding, FreeFundedAccountLanding,
   FundedTradingAccountLanding, FreeForexTerminalLanding, XauusdChartLanding, ForexJournalLanding,
@@ -540,6 +545,12 @@ function Router() {
         <Route path="/prop-firm-challenges" component={PropChallengesLanding} />
         <Route path="/two-step-prop-challenge" component={TwoStepChallengeLanding} />
         <Route path="/instant-funding" component={InstantFundingLanding} />
+        {/* P104 — keyword-coverage landings (public, indexable) */}
+        <Route path="/online-trading-terminal" component={OnlineTerminalLanding} />
+        <Route path="/economic-calendar-for-traders" component={EconomicCalendarLanding} />
+        <Route path="/trading-market-news" component={MarketNewsLanding} />
+        <Route path="/trading-performance-tracker" component={PerformanceTrackerLanding} />
+        <Route path="/partner-program" component={PartnerProgramLanding} />
         <Route path="/prop-firm/:challengeId" component={AuthedShell} />
         <Route path="/prop-firm" component={AuthedShell} />
         <Route path="/leaderboard" component={AuthedShell} />

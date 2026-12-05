@@ -2155,7 +2155,16 @@ async function payoutSummaryRead(uid, aid) {
   const acc = accSnap.data() || {};
   const ledger = await payoutLedger(uid, aid);
   const certificates = {};
-  const trader = String(acc.displayName || acc.challengeName || "Trader");
+  let trader = String(acc.displayName || acc.challengeName || "");
+  if (!trader) {
+    try {
+      const prof = await rtdb().ref(`users/${uid}/profile`).get();
+      const uname = prof?.val?.()?.username ?? prof?.val?.()?.usernameKey;
+      if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+    } catch {
+    }
+  }
+  if (!trader) trader = "Trader";
   for (const p of ledger) {
     if (p.status !== "approved" && p.status !== "paid") continue;
     const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";

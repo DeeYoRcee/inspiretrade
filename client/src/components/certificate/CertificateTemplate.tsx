@@ -94,16 +94,17 @@ export function CertificateTemplate({
               </div>
             </div>
 
-            {/* title block */}
+            {/* title block — kicker/subtitle render only when provided (P112:
+                the payout sheet ships without both) */}
             <div className="text-center">
-              <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">{kicker}</p>
+              {kicker ? <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">{kicker}</p> : null}
               <h1
-                className="mt-1 text-3xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl"
+                className={`text-3xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl ${kicker ? "mt-1" : "mt-0"}`}
                 style={{ background: GOLD_TEXT, WebkitBackgroundClip: "text", backgroundClip: "text" }}
               >
                 {title}
               </h1>
-              <p className="mt-2 text-xs uppercase tracking-[0.25em] text-white/60">{subtitle}</p>
+              {subtitle ? <p className="mt-2 text-xs uppercase tracking-[0.25em] text-white/60">{subtitle}</p> : null}
             </div>
 
             {/* presented to */}

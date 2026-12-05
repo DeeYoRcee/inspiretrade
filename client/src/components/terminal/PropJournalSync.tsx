@@ -17,6 +17,7 @@ import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { auth } from "@/lib/firebase";
 import { tradingApi, type ServerAccount, type ServerTrade } from "@/lib/trading-api";
+import { queryClient } from "@/lib/queryClient";
 import { journalKeyFor, loadJournalMarkers, saveJournalMarkers, writeJournalEntry } from "@/lib/journal-sync";
 
 export function PropJournalSync({ account }: { account: ServerAccount | null }) {
@@ -55,7 +56,12 @@ export function PropJournalSync({ account }: { account: ServerAccount | null }) 
         dirty = true;
         try { await writeJournalEntry(uid, tr, account); } catch { /* best effort — retried next cycle */ }
       }
-      if (dirty && uidRef.current) await saveJournalMarkers(uid, saved);
+      if (dirty && uidRef.current) {
+        await saveJournalMarkers(uid, saved);
+        // P112 — the journal surfaces read the one-shot ["trades"] cache;
+        // fresh auto-synced entries stayed invisible until a manual reload.
+        void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      }
     })();
     return () => { cancelled = true; };
   }, [q.data, account?.id, account?.type]);

@@ -14,7 +14,7 @@
  * heartbeat and every live tick cause ZERO React re-renders here.
  * Real feeds only: on failure an error state with retry is shown, never fake data.
  */
-import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   createChart, ColorType, CrosshairMode, LineStyle, PriceScaleMode, TrackingModeExitMode,
   CandlestickSeries, BarSeries, LineSeries, AreaSeries, BaselineSeries, HistogramSeries,
@@ -36,6 +36,7 @@ import { authedFetch } from "@/lib/api";
 import { priceBusUpdate, usePrices } from "@/lib/price-store";
 import { useTrading } from "@/hooks/use-trading";
 import { useToast } from "@/hooks/use-toast";
+import { tradingActions } from "@/hooks/use-trading";
 import { quoteFromMid, exitPriceFor, positionPnlUsd, roundToTick } from "@shared/trading-engine";
 import { parsePriceDraft } from "@/lib/price-input";
 import { tradingApi, type ServerPosition, ServerOrder, type ServerTrade } from "@/lib/trading-api";
@@ -91,6 +92,7 @@ import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { ChartTradeOverlay } from "@/components/terminal/chart/ChartTradeOverlay";
+import { chartOrderLines, ORDER_LINE_COLORS, ORDER_LINE_LABELS, type OrderLineField } from "@/lib/chart-order-lines";
 
 /** PHASE 63 §3 — small numeric field for the position panel: follows the
  *  server value while unfocused, commits on blur/Enter (null clears). */
@@ -202,11 +204,15 @@ const CHART_BG_VIDEO: Record<string, string> = {
   "video:rain": "/videos/rain.mp4",
   "video:storm": "/videos/rain.mp4",
   "video:snow": "/videos/snow.mp4",
+  // P112 owner request — the storm-rider cinematic loop as "Knight" (the old
+  // castle loop file is replaced; Veo watermark cropped off)
+  "video:knight": "/videos/knight.mp4",
 };
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
   if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
+  if (id === "video:knight") return id;
   return "video:rain";
 }
 
@@ -548,6 +554,133 @@ function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
     return () => { cancelAnimationFrame(raf); ro.disconnect(); };
   }, [kind]);
   return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-[1] h-full w-full select-none" />;
+}
+
+// ---------------------------------------------------------------------------
+// P112 — MT5-style draggable SL/TP order lines. The order surfaces (chart
+// ticket, order panel, blotter) start a session in chart-order-lines.ts; the
+// chart renders the lines as draggable horizontals — DRAG sets the level, and
+// a modify-session commits to the server on drop (ticket sessions feed the
+// order's sl/tp at submit).
+// ---------------------------------------------------------------------------
+function OrderLinesOverlay({
+  symbol, accountId, yOf, priceAt, hostEl, lastClose,
+}: {
+  symbol: string;
+  accountId: string;
+  yOf: (price: number) => number | null;
+  priceAt: (y: number) => number | null;
+  hostEl: () => HTMLElement | null;
+  lastClose: () => number | null;
+}) {
+  const { toast } = useToast();
+  const session = useSyncExternalStore(chartOrderLines.subscribe, chartOrderLines.get);
+  const [, tick] = useState(0);
+  const dragging = useRef<OrderLineField | null>(null);
+  const digits = getInstrument(symbol)?.digits ?? 2;
+
+  // keep the pixel position glued to the price while the user pans/zooms
+  useEffect(() => {
+    if (!session || session.symbol !== symbol) return;
+    let raf = 0;
+    const loop = () => { tick((n) => n + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [session, symbol]);
+
+  // seed an unplaced line at a sensible MT5-like offset from the last close
+  useEffect(() => {
+    if (!session || session.symbol !== symbol) return;
+    for (const l of session.lines) {
+      if (l.price != null) continue;
+      const close = lastClose();
+      if (!close || close <= 0) continue;
+      const seed = l.field === "sl" ? close * 0.99 : close * 1.01;
+      chartOrderLines.setPrice(l.field, Math.round(seed * 10 ** digits) / 10 ** digits);
+    }
+  }, [session, symbol, digits, lastClose]);
+
+  if (!session || session.symbol !== symbol || !accountId) return null;
+
+  const commitModify = async (field: OrderLineField) => {
+    const s = chartOrderLines.get();
+    const price = s?.lines.find((l) => l.field === field)?.price ?? null;
+    chartOrderLines.stop();
+    if (!s || s.scope !== "modify" || !s.targetId || price == null) return;
+    try {
+      if (s.kind === "position") await tradingActions.modifyPosition(s.targetId, { [field]: price });
+      else await tradingActions.modifyOrder(s.targetId, { [field]: price });
+      toast({ title: `${ORDER_LINE_LABELS[field]} updated`, description: `${displaySymbol(s.symbol)} → ${price.toFixed(getInstrument(s.symbol)?.digits ?? 2)}` });
+    } catch (err) {
+      toast({ title: `${ORDER_LINE_LABELS[field]} rejected`, description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
+
+  const onPointerDown = (field: OrderLineField) => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+    dragging.current = field;
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const field = dragging.current;
+    if (!field) return;
+    const host = hostEl();
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    const price = priceAt(e.clientY - rect.top);
+    if (price != null && Number.isFinite(price) && price > 0) chartOrderLines.setPrice(field, Math.round(price * 10 ** digits) / 10 ** digits);
+  };
+  const onPointerUp = (field: OrderLineField) => () => {
+    if (dragging.current !== field) return;
+    dragging.current = null;
+    void commitModify(field);
+  };
+
+  return (
+    <>
+      {session.lines.map((l) => {
+        if (l.price == null) return null;
+        const y = yOf(l.price);
+        if (y == null || !Number.isFinite(y)) return null;
+        const color = ORDER_LINE_COLORS[l.field];
+        return (
+          <div
+            key={l.field}
+            className="absolute left-0 right-0 z-[26] flex -translate-y-1/2 items-center"
+            style={{ top: y, pointerEvents: "none" }}
+          >
+            <div
+              onPointerDown={onPointerDown(l.field)}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp(l.field)}
+              className="flex h-6 cursor-ns-resize items-center"
+              style={{ pointerEvents: "auto", touchAction: "none" }}
+              title={`Drag to set ${ORDER_LINE_LABELS[l.field]}`}
+            >
+              <span
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white shadow"
+                style={{ background: color }}
+              >
+                {ORDER_LINE_LABELS[l.field]} {l.price.toFixed(digits)}
+                {session.scope === "ticket" ? (
+                  <button
+                    onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                    onClick={(e) => { e.stopPropagation(); chartOrderLines.setTicketLine(symbol, l.field, false, null); }}
+                    className="ml-0.5 rounded px-0.5 text-[9px] hover:bg-black/30"
+                    aria-label={`Remove ${ORDER_LINE_LABELS[l.field]} line`}
+                  >
+                    ✕
+                  </button>
+                ) : null}
+              </span>
+            </div>
+            <div className="h-px flex-1" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 export function PriceChart({
@@ -3732,6 +3865,15 @@ export function PriceChart({
         {/* PHASE 100 — phones get the MT5-style ExecutionBar in the shell
             instead: the floating card duplicated SELL/BUY right where the
             top toolbar already sits. Desktop/multi-chart keeps it. */}
+        {/* P112 — MT5-style draggable SL/TP order lines (ticket + modify) */}
+        <OrderLinesOverlay
+          symbol={symbol}
+          accountId={accountId ?? ""}
+          yOf={(price) => candleRef.current?.priceToCoordinate(price) ?? null}
+          priceAt={(y) => (candleRef.current?.coordinateToPrice(y) as number | null) ?? null}
+          hostEl={() => chartAreaRef.current}
+          lastClose={() => barsRef.current[barsRef.current.length - 1]?.close ?? null}
+        />
         {accountId && !coarseUI && !phoneViewport && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
 
         {/* Phase 35 §6 — drawings restore feedback is now INVISIBLE per user

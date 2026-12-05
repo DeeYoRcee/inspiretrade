@@ -699,31 +699,10 @@ function Toolbar({
                 <DropdownMenuItem onClick={onRefresh} disabled={busy}>
                   <RefreshCw className={cn("mr-2 h-4 w-4", busy && "animate-spin")} /> Refresh account
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={busy || !account}
-                  onSelect={(e) => { e.preventDefault(); setResetOpen(true); }}
-                >
-                  <RotateCcw className="mr-2 h-4 w-4" /> Reset account…
-                </DropdownMenuItem>
+                {/* P112 (owner) — the Reset account action was removed from the
+                    account menu entirely (accidental wipes are unrecoverable). */}
               </DropdownMenuContent>
             </DropdownMenu>
-            <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Reset account?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    All open positions, orders and history of “{account ? accountDisplayName(account) : ""}” are wiped and the balance
-                    goes back to its starting amount. A failed challenge returns to Active status.
-                    This cannot be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={onReset}>Reset</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
           </>
         )}
       </div>

@@ -10,6 +10,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { tradingApi, type ServerAccount, type ServerTrade, type TradingMetrics, type CreateAccountArgs } from "@/lib/trading-api";
+import { queryClient } from "@/lib/queryClient";
 import type { Side, OrderKind } from "@shared/trading-engine";
 import { useAuth } from "./use-auth";
 
@@ -230,12 +231,22 @@ export const tradingActions = {
   closePosition(positionId: string, lots?: number) {
     const acc = activeAccount();
     if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.closePosition(acc.id, positionId, lots));
+    // P112 — a closed trade must hit the trade journal IMMEDIATELY: the
+    // journal surfaces (AnalyticsWorkspace, dashboard, TradeTable) read the
+    // one-shot ["trades"] cache, and the auto-sync's push() bypassed
+    // react-query, so the row only appeared after a manual reload.
+    return run(() => tradingApi.closePosition(acc.id, positionId, lots)).then((out) => {
+      void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      return out;
+    });
   },
   closeAll() {
     const acc = activeAccount();
     if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.closeAll(acc.id));
+    return run(() => tradingApi.closeAll(acc.id)).then((out) => {
+      void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      return out;
+    });
   },
   modifyPosition(positionId: string, patchValues: { sl?: number | null; tp?: number | null; tsPct?: number }) {
     const acc = activeAccount();

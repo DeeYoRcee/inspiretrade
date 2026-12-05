@@ -168,9 +168,10 @@ export default function PayoutCertificatePage() {
         sheetId="payout-cert-sheet"
         headerIdLabel="Payout ID"
         headerId={cert.pid}
-        kicker="InspireTrade Trading Journal"
+        // P112 (owner) — kicker and subtitle removed from the payout sheet
+        kicker=""
         title="Payout Certificate"
-        subtitle="Payout Verification"
+        subtitle=""
         presentedLabel={t("certificatePresentedTo")}
         name={cert.traderName || name || "Trader"}
         statLabel={paid ? "Payout Amount" : "Approved payout"}
