@@ -21,16 +21,43 @@ test("P107.1 merge: refuses empty-record sources (deployed file never emptied)",
   assert.ok(script.includes("REFUSED"), "explicit refusal message");
 });
 
-test("P107.1 deployed ads.txt: exists in Vite public root, comment-only, ZERO invented records", () => {
+// PHASE 107.2 FINAL — the 8 official records, byte-exact as supplied by the
+// owner from the authenticated Yandex Partner dashboard (chat, 2026-12-05).
+export const OFFICIAL_8: readonly string[] = [
+  "yandex.com, 336914019, DIRECT",
+  "google.com, pub-5533854580432370, RESELLER, f08c47fec0942fa0",
+  "improvedigital.com, 2031, RESELLER",
+  "uis.mobfox.com, 165, RESELLER",
+  "hyperad.tech, 215, RESELLER",
+  "betweendigital.com, 43554, RESELLER",
+  "Contextweb.com, 562899, RESELLER, 89ff185a4c4e857c",
+  "hyperad.tech, 150, RESELLER",
+];
+
+test("P107.2 deployed ads.txt: EXACTLY the 8 official records, byte-for-byte", () => {
   const f = readFileSync(new URL("../client/public/ads.txt", import.meta.url), "utf8");
-  // every non-comment, non-empty line is a record — there must be none yet
   const records = f.split("\n").filter((l) => {
     const s = l.trim();
     return s && !s.startsWith("#");
   });
-  assert.deepEqual(records, [], "no seller records until the official download is merged");
-  // and specifically: no invented Yandex record
-  assert.ok(!/^\s*yandex\.ru\s*,/m.test(f), "no fabricated yandex.ru seller record");
+  assert.equal(records.length, 8, "record count");
+  assert.deepEqual(records, OFFICIAL_8, "every record byte-exact, in order, and NOTHING else");
+});
+
+test("P107.2 pins: capitalization/cert-IDs preserved; distinct-ID variants both kept", () => {
+  const f = readFileSync(new URL("../client/public/ads.txt", import.meta.url), "utf8");
+  assert.ok(f.includes("Contextweb.com, 562899, RESELLER, 89ff185a4c4e857c"), "Contextweb.com capital C + cert ID intact");
+  assert.ok(f.includes("hyperad.tech, 215, RESELLER"), "hyperad.tech 215 kept");
+  assert.ok(f.includes("hyperad.tech, 150, RESELLER"), "hyperad.tech 150 kept (different ID = NOT a duplicate)");
+  assert.ok(f.includes("yandex.com, 336914019, DIRECT"), "Yandex DIRECT record intact");
+  assert.ok(f.includes("google.com, pub-5533854580432370, RESELLER, f08c47fec0942fa0"), "google.com reseller + cert ID intact");
+});
+
+test("P107.2 deployed ads.txt: no fabricated records beyond the official 8", () => {
+  const f = readFileSync(new URL("../client/public/ads.txt", import.meta.url), "utf8");
+  const records = f.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
+  const extra = records.filter((r) => !OFFICIAL_8.includes(r));
+  assert.deepEqual(extra, [], "no invented/modified seller records");
 });
 
 test("P107.1 merge script is wired for the official download path", () => {

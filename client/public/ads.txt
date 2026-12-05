@@ -1,7 +1,16 @@
 # inspiretrade.site — ads.txt (IAB Tech Lab authorized digital sellers)
-# Status: file infrastructure live at the domain root — NO seller records yet.
-# The official Yandex Advertising Network records are publisher-specific and
-# come ONLY from the file downloaded in the Yandex partner interface
-# (partner.yandex.com → Settings → ads.txt download). Per policy, no records
-# are invented here. When the owner supplies the downloaded file, merge it:
-#   python scripts/merge-ads-txt.py <downloaded-ads.txt>
+# Status: PHASE 107.2 — the 8 official records from the owner's authenticated
+# Yandex Partner dashboard are merged below, verbatim (IDs, DIRECT/RESELLER
+# values and certification IDs exactly as supplied; only exact duplicate lines
+# are removed). Source: owner-downloaded ads.txt from partner.yandex.com.
+
+# PHASE 107.2 — appended verbatim from the official
+# Yandex partner-dashboard ads.txt (owner-downloaded)
+yandex.com, 336914019, DIRECT
+google.com, pub-5533854580432370, RESELLER, f08c47fec0942fa0
+improvedigital.com, 2031, RESELLER
+uis.mobfox.com, 165, RESELLER
+hyperad.tech, 215, RESELLER
+betweendigital.com, 43554, RESELLER
+Contextweb.com, 562899, RESELLER, 89ff185a4c4e857c
+hyperad.tech, 150, RESELLER

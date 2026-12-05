@@ -37,13 +37,16 @@ def merge(source_text: str, target_text: str) -> tuple[str, int]:
     existing_records = {ln.strip() for ln in existing if is_record(ln)}
     out = list(existing)
     appended = 0
+    block_started = False
     for rec in src_records:
         if rec.strip() in existing_records:
             continue  # byte-identical record already present — never duplicate
-        if out and out[-1].strip():
-            out.append("")  # blank separator before the appended block
-            out.append("# PHASE 107.1 — appended verbatim from the officially")
-            out.append("# downloaded Yandex partner-interface ads.txt")
+        if not block_started:
+            if out and out[-1].strip():
+                out.append("")  # single blank separator before the appended block
+            out.append("# PHASE 107.2 — appended verbatim from the official")
+            out.append("# Yandex partner-dashboard ads.txt (owner-downloaded)")
+            block_started = True
         out.append(rec)
         existing_records.add(rec.strip())
         appended += 1
