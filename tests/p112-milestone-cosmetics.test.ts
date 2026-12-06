@@ -116,10 +116,16 @@ test("P112 §7 — identity surfaces render the SAME badge component", () => {
   for (const site of [
     "../client/src/components/leaderboard/TraderIdentity.tsx",
     "../client/src/components/public-profile/ProfilePresentation.tsx",
-    "../client/src/components/dashboard/TraderLevelCard.tsx",
   ]) {
     const src = repo(site);
     assert.ok(src.includes("MilestoneBadge"), `${site} renders the shared badge`);
+  }
+  // P112.3 (owner) — the dashboard TraderLevelCard shows NO word chips at
+  // all (rank name and milestone name removed from the level card)
+  {
+    const card = repo("../client/src/components/dashboard/TraderLevelCard.tsx");
+    assert.ok(!card.includes("MilestoneBadge"), "TraderLevelCard has no milestone chip");
+    assert.ok(!card.includes("style.name"), "TraderLevelCard has no rank-name chip");
   }
   // the publish pipeline already carries frame + traderLevel onto the
   // public snapshot (unchanged by P112) — verify both passthroughs exist
