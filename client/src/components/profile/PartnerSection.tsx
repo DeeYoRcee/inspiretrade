@@ -203,13 +203,22 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
   if (!channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())))) missing.push({ key: "channels", label: t("partnerChannelMissing") });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    // P115.1 (owner) — the app's global CSS forces every sticky header to
+    // z-index:1000 (index.css header.sticky). This overlay used z-50, so in
+    // the real app shell the sticky NAVBAR painted ABOVE the sheet: on short
+    // viewports (phones, in-app browsers, collapsed URL bars) the sheet's
+    // top edge — its header AND the Name/Country writing areas — landed
+    // behind the navbar and looked "not visible" while the bottom checklist
+    // stayed visible (the exact 2026-12-06 report). z-[1100] puts the modal
+    // above every shell layer; dvh max-height keeps the sheet inside the
+    // DYNAMIC mobile viewport (92vh overshoots when the URL bar collapses).
+    <div className="fixed inset-0 z-[1100] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div
         ref={scrollRef}
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border/60 bg-card p-5 shadow-2xl sm:rounded-3xl"
+        className="max-h-[92vh] max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border/60 bg-card p-5 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky -mx-5 -mt-5 mb-4 flex items-center justify-between border-b border-border/40 bg-card px-5 py-3">
+        <div className="sticky top-0 -mx-5 -mt-5 mb-4 flex items-center justify-between border-b border-border/40 bg-card px-5 py-3">
           <h3 className="text-lg font-semibold">{t("partnerApplyTitle")}</h3>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="h-8 w-8 rounded-full"><X className="h-4 w-4" /></Button>
         </div>
@@ -219,15 +228,19 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
               (Windows 150%) the sheet overflowed its viewport and the top of
               the form scrolled out of sight ("the top is still not visible").
               The two-column pair + chip-style missing bar keep the whole form
-              inside one screen so nothing is ever above the fold. */}
+              inside one screen so nothing is ever above the fold.
+              P115.1 — min-w-0 so neither column can collapse, and a 2px
+              primary-tinted border so the WRITING AREA is unmistakable on
+              dark screens (the owner's report: "the place to write name and
+              country is not visible"). */}
           <div className="grid grid-cols-2 gap-2">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
-              <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl" placeholder={t("partnerFieldNamePh")} />
+              <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl border-2 border-primary/30 bg-background focus-visible:border-primary/60" placeholder={t("partnerFieldNamePh")} />
             </label>
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
-              <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl" placeholder={t("partnerFieldCountryPh")} />
+              <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl border-2 border-primary/30 bg-background focus-visible:border-primary/60" placeholder={t("partnerFieldCountryPh")} />
             </label>
           </div>
 
