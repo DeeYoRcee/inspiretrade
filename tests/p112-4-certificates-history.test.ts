@@ -31,6 +31,7 @@ test("P112.4 §1 — payout certificate history: server + route + client + UI + 
   const route = read("../api/_src/trading/index.ts");
   assert.ok(route.includes("async certificates(req, res, user)"), "GET ?action=certificates route exists");
   assert.ok(route.includes("store.payoutCertificatesRead(user.uid)"), "route serves the own-subtree read");
+  assert.ok(route.includes('"certificates", // P112.4'), "certificates is GET-allowlisted (the trading fn 405s non-listed GETs)");
 
   const api = read("../client/src/lib/trading-api.ts");
   assert.ok(api.includes('payoutCertificates: () =>'), "client API method exists");

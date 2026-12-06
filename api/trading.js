@@ -4233,7 +4233,9 @@ var TRADING_GET_ACTIONS = /* @__PURE__ */ new Set([
   "leaderboard",
   "accounts",
   "quote",
-  "payout-summary"
+  "payout-summary",
+  "certificates"
+  // P112.4 — user's payout-certificate history (read-only)
 ]);
 var index_default = handle(async (req, res) => {
   const action = getAction(req);

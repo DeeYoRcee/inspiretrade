@@ -385,6 +385,7 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
  *  contract test (a missing entry here silently 405s the client query). */
 export const TRADING_GET_ACTIONS = new Set([
   "history", "challenge-types", "leaderboard", "accounts", "quote", "payout-summary",
+  "certificates", // P112.4 — user's payout-certificate history (read-only)
 ]);
 
 export default handle(async (req, res) => {
