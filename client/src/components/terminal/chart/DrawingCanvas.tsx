@@ -242,7 +242,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   // ---- P38 §5 — Shift angle-snap (TradingView behavior) -------------------
   // Shift locks the line's final leg to 45° steps measured in SCREEN pixels,
   // so horizontal / vertical / diagonal lines are one gesture at any zoom.
-  const ANGLE_SNAP_TOOLS = new Set<DrawingType>(["trend", "ray", "extended", "info-line", "trend-angle"]);
+  // P114 (owner): the straight-line family grew — hray / arrow / channel /
+  // hchannel / dchannel / rect snap like trend too ("trendlina yoki shunga
+  // oxshagan linyalani tekkis chizish").
+  const ANGLE_SNAP_TOOLS = new Set<DrawingType>(["trend", "ray", "extended", "info-line", "trend-angle", "hray", "arrow", "channel", "hchannel", "dchannel", "rect"]);
+  // P114 (owner) — SHIFT RELEASE RACE: the commit handlers used to re-read
+  // e.shiftKey from the pointerup event alone, but users routinely release
+  // Shift a split-second BEFORE the mouse button — the preview showed a
+  // perfectly straight line (shiftRef, fed by pointermove) and then the
+  // COMMITTED line came out crooked ("hozir ishlamayapti"). Both commit
+  // sites now honor shiftRef || e.shiftKey, so the line commits exactly as
+  // the preview looked.
+  const shiftHeldNow = (e: PointerEvent) => !!(e.shiftKey || shiftRef.current);
   const shiftRef = useRef(false);
 
   const snapLegScreen = (anchor: XY, cur: XY, shift: boolean, tool: DrawingType): XY => {
@@ -812,7 +823,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       const wanted = TOOL_POINT_COUNT[tool];
       const snapped = snapPoint(time, price);
       const legPt = wanted >= 2 && drawing.points.length === wanted - 1
-        ? snapLegMarket(drawing.points[drawing.points.length - 1], snapped, e.shiftKey, tool)
+        ? snapLegMarket(drawing.points[drawing.points.length - 1], snapped, shiftHeldNow(e), tool)
         : snapped;
       drawing.points = [...drawing.points, legPt];
       // click-collected tools (path/polyline) wait for double-click / Enter
@@ -1213,7 +1224,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
               // click-committed anchor (the old path skipped magnet entirely,
               // so press-drag-release — the primary gesture — never snapped)
               const sFinal = snapPoint(time, price);
-              const finalPt = snapLegMarket(d.points[d.points.length - 1], sFinal, e.shiftKey, tool);
+              const finalPt = snapLegMarket(d.points[d.points.length - 1], sFinal, shiftHeldNow(e), tool);
               const drawing = { ...d, points: [...d.points, finalPt] };
               if (tool === "measure") {
                 drawing.text = measureLabel(drawing.points[0], drawing.points[1]);

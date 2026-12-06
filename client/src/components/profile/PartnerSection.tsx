@@ -154,7 +154,15 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
       : key === "promo" ? promoRef.current
       : channelsRef.current;
     if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    // P114 — scroll THIS container precisely (getBoundingClientRect delta +
+    // sticky-header clearance) instead of scrollIntoView, which also scrolls
+    // outer ancestors and can leave the sheet in a confusing position.
+    const c = scrollRef.current;
+    if (c) {
+      const cr = c.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      c.scrollTo({ top: c.scrollTop + (er.top - cr.top) - 64, behavior: "smooth" });
+    }
     (el as HTMLInputElement).focus?.({ preventScroll: true });
   };
   const [name, setName] = useState("");
@@ -207,19 +215,26 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
         </div>
 
         <div className="space-y-3">
-          <label className="block">
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
-            <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl" placeholder={t("partnerFieldNamePh")} />
-          </label>
-          <label className="block">
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
-            <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl" placeholder={t("partnerFieldCountryPh")} />
-          </label>
+          {/* P114 (owner) — Name/Country side by side: on scaled displays
+              (Windows 150%) the sheet overflowed its viewport and the top of
+              the form scrolled out of sight ("the top is still not visible").
+              The two-column pair + chip-style missing bar keep the whole form
+              inside one screen so nothing is ever above the fold. */}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
+              <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl" placeholder={t("partnerFieldNamePh")} />
+            </label>
+            <label className="block">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
+              <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl" placeholder={t("partnerFieldCountryPh")} />
+            </label>
+          </div>
 
           <div className="space-y-2" ref={channelsRef}>
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldChannels")}</span>
             {channels.map((ch, i) => (
-              <div key={i} className="space-y-2 rounded-xl border border-border/50 bg-background/40 p-3">
+              <div key={i} className="space-y-1.5 rounded-xl border border-border/50 bg-background/40 p-2.5">
                 <div className="flex items-center gap-2">
                   <select
                     value={ch.platform}
@@ -282,18 +297,17 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
           </Button>
           {!valid && !busy && missing.length > 0 && (
             <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
-              <p className="font-semibold">{t("partnerMissingHint")}</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <span className="font-semibold">{t("partnerMissingHint")}</span>
+              {/* P114 — compact clickable chips: one/two lines instead of a
+                  tall list, each chip scrolls to and focuses its field */}
+              <span className="flex flex-wrap gap-1.5 pt-1">
                 {missing.map((m) => (
-                  <li key={m.key}>
-                    {/* P113 — clicking a missing item scrolls to and focuses
-                        the field, so it can never stay out of view */}
-                    <button type="button" className="underline decoration-dotted underline-offset-2 hover:opacity-80" onClick={() => focusField(m.key)}>
-                      {m.label}
-                    </button>
-                  </li>
+                  <button key={m.key} type="button" onClick={() => focusField(m.key)}
+                    className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 font-semibold underline decoration-dotted underline-offset-2 hover:opacity-80">
+                    {m.label}
+                  </button>
                 ))}
-              </ul>
+              </span>
             </div>
           )}
         </div>
