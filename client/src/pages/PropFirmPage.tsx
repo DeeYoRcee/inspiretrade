@@ -7,7 +7,7 @@ import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
 import { accountDisplayName } from "@shared/account-name";
 import { Pencil } from "lucide-react";
 import {
-  ArrowLeft, ArrowRight, BarChart3, ChevronDown, LockKeyhole, Wallet, RefreshCw,
+  ArrowLeft, ArrowRight, Award, BarChart3, ChevronDown, LockKeyhole, Wallet, RefreshCw,
   CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale, Settings2, Trophy,
   Loader2,
 } from "lucide-react";
@@ -362,6 +362,12 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
     queryFn: () => propApi.payoutSummary(account.id),
     staleTime: 15_000,
   });
+  // P112.4 — the user's payout certificate HISTORY across ALL accounts
+  const certs = useQuery({
+    queryKey: ["pf-certs"],
+    queryFn: () => propApi.payoutCertificates(),
+    staleTime: 30_000,
+  });
   const sm = q.data?.summary;
   const history = q.data?.history || [];
 
@@ -429,6 +435,40 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
                 🏅 Certificate · ${Number(c.amountUsd).toFixed(2)} · {c.status}
               </a>
             ))}
+          </div>
+        )}
+        {/* P112.4 — CERTIFICATES HISTORY: every payout certificate across the
+            user's accounts, newest first (the per-account chips above only
+            cover the account currently open) */}
+        {(certs.data?.certificates?.length ?? 0) > 0 && (
+          <div className="rounded-lg border border-border/60 bg-card/40 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <Award className="h-3.5 w-3.5 text-amber-400" />{t("pfCertHistory")}
+            </p>
+            <div className="mt-2 space-y-1">
+              {certs.data!.certificates.map((c) => (
+                <a
+                  key={c.pid}
+                  href={`/certificate/payout/${c.pid}?aid=${encodeURIComponent(c.aid)}`}
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-accent/40"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium text-foreground">{c.accountName}</span>
+                    <span className="shrink-0 text-[10px] text-muted-foreground">{c.kindLabel}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="hidden text-[10px] text-muted-foreground sm:inline">{new Date(c.createdAt).toLocaleDateString()}</span>
+                    <span className="font-number font-bold text-emerald-300">${Number(c.amountUsd).toFixed(2)}</span>
+                    <span className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                      c.status === "Paid" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                      : c.status === "Approved" ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                      : "border-red-500/40 bg-red-500/10 text-red-300",
+                    )}>{c.status}</span>
+                  </span>
+                </a>
+              ))}
+            </div>
           </div>
         )}
 

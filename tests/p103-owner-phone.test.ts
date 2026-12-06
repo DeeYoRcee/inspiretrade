@@ -22,11 +22,18 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 test("P103 partners: reject/approve accept any non-active state; list shape is guarded", () => {
   const api = read("../api/_src/admin/partners.ts");
-  assert.ok(api.includes('if (cur.status === "approved" || cur.status === "suspended") return cur; // no-op (loser of a race keeps existing)'),
-    "approve blocks only already-active partners");
+  // P112.4 (owner) — approve blocks ONLY already-approved; suspended →
+  // approved is allowed now, and reject accepts EVERY state (the owner must
+  // never hit a 409 wall while cleaning up partner records).
+  const approveBlock = api.slice(api.indexOf('if (action === "approve")'), api.indexOf('if (action === "reject")'));
+  assert.ok(approveBlock.includes('if (cur.status === "approved") return cur;'),
+    "approve blocks only already-approved partners");
+  assert.ok(!approveBlock.includes('cur.status === "suspended"'),
+    "approve no longer blocks on suspended (P112.4)");
   assert.ok(api.includes("PARTNER_NOT_FOUND"), "reject on a missing record is a clear 404, not a generic 409");
-  const rejectBlock = api.slice(api.indexOf('if (action === "reject")'), api.indexOf("logLedger({ type: \"partner_rejected\""));
-  assert.ok(rejectBlock.includes('if (cur.status === "suspended") return cur;'), "reject blocks only suspended records — pending/approved/odd statuses all rejectable");
+  const rejectBlock = api.slice(api.indexOf('if (action === "reject")'), api.indexOf('if (action === "allow-reapply")'));
+  assert.ok(!rejectBlock.includes('cur.status === "suspended"'),
+    "reject accepts EVERY state — pending/approved/suspended/odd statuses all rejectable (P112.4)");
   assert.ok(api.includes("Array.isArray(p.channels) ? p.channels : p.channels && typeof p.channels === \"object\" ? Object.values(p.channels) : []"),
     "channels normalize to an array (script-written object shapes can't crash the panel)");
 });

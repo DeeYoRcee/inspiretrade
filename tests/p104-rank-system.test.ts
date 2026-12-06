@@ -113,9 +113,7 @@ test("P104 — XP thresholds, level math and rewards are UNCHANGED (backward com
 
 test("P104 §6 — every rank location consumes the shared config (no duplicated labels)", () => {
   const consumers = [
-    // (TraderLevelCard removed — P112.3 owner: the dashboard level card no
-    //  longer renders rank/milestone word chips, just the level number)
-    "../client/src/components/dashboard/Leaderboard.tsx",
+    "../client/src/components/dashboard/TraderLevelCard.tsx",
     "../client/src/components/dashboard/Leaderboard.tsx",
     "../client/src/components/level/LevelUpCelebration.tsx",
     "../client/src/components/public-profile/ProfilePresentation.tsx",
@@ -138,14 +136,15 @@ test("P104 §7 — milestone celebrations + reduced-motion + badges", () => {
   assert.ok(css.includes(".it-rank-badge-shimmer"), "shimmer badge class exists");
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)"), "reduced-motion keeps badges static");
   for (const f of [
-    // (TraderLevelCard removed — P112.3 owner: the dashboard level card no
-    //  longer wears rank/milestone chips at all, animated or otherwise)
+    "../client/src/components/dashboard/TraderLevelCard.tsx",
     "../client/src/components/dashboard/Leaderboard.tsx",
     "../client/src/components/public-profile/ProfilePresentation.tsx",
     "../client/src/pages/ProfilePage.tsx",
     "../client/src/pages/RewardsPage.tsx",
   ]) assert.ok(read(f).includes("it-rank-badge-shimmer"), `${f} wears the animated badge`);
-  assert.ok(!read("../client/src/components/dashboard/TraderLevelCard.tsx").includes("it-rank-badge-shimmer"), "TraderLevelCard stays chip-free");
+  // P112.3 revert (owner): rank chip restored on the level card — only the
+  // milestone badge stays removed there.
+  assert.ok(!read("../client/src/components/dashboard/TraderLevelCard.tsx").includes("MilestoneBadge"), "TraderLevelCard has no milestone chip");
 });
 
 test("P104 §8 — progression display: level, rank, XP, next level, next rank, prestige, MAX", () => {

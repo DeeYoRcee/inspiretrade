@@ -363,6 +363,10 @@ export const propApi = {
   payoutCancel: (accountId: string, payoutId: string) =>
     authedFetch<{ ok: boolean }>("/api/trading?action=payout-cancel", { accountId, payoutId }),
 
+  /** P112.4 — payout certificate HISTORY across all of the user's accounts */
+  payoutCertificates: () =>
+    authedFetch<{ certificates: Array<PayoutCertificate & { accountName: string }> }>("/api/trading?action=certificates"),
+
   /** P90.5 — the ADMIN settles (or the burn flag fires inside) */
   adminPayoutSettled: (args: { uid: string; aid: string; note?: string }) =>
     authedFetch<{ ok: boolean; burn: boolean; status: string }>("/api/trading?action=admin-payout-settled", args),

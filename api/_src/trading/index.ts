@@ -180,6 +180,11 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     await requireAccountAccess(user, user.uid, aid);
     json(res, 200, await store.payoutSummaryRead(user.uid, aid));
   },
+  async certificates(req, res, user) {
+    // P112.4 — GET ?action=certificates — the user's payout certificate
+    // history across ALL their accounts (read-only, own-subtree only)
+    json(res, 200, await store.payoutCertificatesRead(user.uid));
+  },
   async "payout-cancel"(_req, res, user, body) {
     // PHASE 91 — the user cancels their own pending payout (releases the hold)
     rlGuard(user, "create");

@@ -87,19 +87,40 @@ export default handle(async (req: any, res: any) => {
     const uid = String(body?.uid || "").trim();
     if (!uid) throw new HttpError(400, "UID_REQUIRED", "Partner uid required");
 
+    // P112.4 — every transition lands its attempt in the ledger BEFORE any
+    // RTDB work, so the Diag surface always shows what the owner clicked
+    // even if the function dies mid-way (best-effort).
+    await logLedger({ type: "partner_action_attempt", uid, action }).catch(() => {});
+
+    /** run an RTDB read; failures carry the REAL message to the owner toast
+     *  (a bare throw used to surface as a meaningless "Unexpected server
+     *  error" — the exact "nothing I can act on" failure mode) */
+    async function txRead(path: string) {
+      try { return await db.ref(path).get(); }
+      catch (e: any) { throw new HttpError(500, "PARTNER_READ_FAILED", `Partners read failed: ${String(e?.message || e).slice(0, 140)}`); }
+    }
+    /** run an RTDB transaction; failures carry the REAL message to the owner */
+    async function txRun(path: string, fn: (cur: any) => any) {
+      try { return await db.ref(path).transaction(fn); }
+      catch (e: any) { throw new HttpError(500, "PARTNER_TX_FAILED", `Partners transaction failed: ${String(e?.message || e).slice(0, 140)}`); }
+    }
+
     if (action === "approve") {
       const code = await ensurePartnerCode(db, uid);
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
       // PHASE 103 — approve works from ANY stored state except an already
       // active partner (approved/suspended keep their own transitions); a
       // malformed/legacy record with a missing status is still approvable.
-      const tx = await db.ref(`partners/${uid}`).transaction((cur: any) => {
+      // P112.4 — approve works from EVERY stored state except an already
+      // active partner (suspended → approved is allowed too — the owner must
+      // never hit a 409 wall while cleaning up); missing statuses approvable.
+      const tx = await txRun(`partners/${uid}`, (cur: any) => {
         if (!cur) return; // nothing to approve — abort
-        if (cur.status === "approved" || cur.status === "suspended") return cur; // no-op (loser of a race keeps existing)
+        if (cur.status === "approved") return cur; // no-op (loser of a race keeps existing)
         return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
-      if (!tx.committed || after?.approveToken !== token) {
+      if (!tx?.committed || after?.approveToken !== token) {
         throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
       }
       await logLedger({ type: "partner_approved", uid, code, by: "owner" });
@@ -114,16 +135,18 @@ export default handle(async (req: any, res: any) => {
       // also lands here — commissions stop because every payout gate reads
       // partner.status). Missing/unknown statuses are rejectable too; only a
       // record that does not exist at all is a hard error.
-      const existing = (await db.ref(`partners/${uid}`).get()).val() as any;
-      if (!existing) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
+      const existing = await txRead(`partners/${uid}`);
+      if (!existing.val()) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const tx = await db.ref(`partners/${uid}`).transaction((cur: any) => {
+      // P112.4 — reject works from EVERY state (pending, rejected, approved,
+      // suspended, or a missing status): commissions stop because every
+      // payout gate reads partner.status. Only a missing record is an error.
+      const tx = await txRun(`partners/${uid}`, (cur: any) => {
         if (!cur) return;
-        if (cur.status === "suspended") return cur; // suspend → reactivate instead
         return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
-      if (!tx.committed || after?.rejectToken !== token) {
+      if (!tx?.committed || after?.rejectToken !== token) {
         throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
       }
       await logLedger({ type: "partner_rejected", uid, reason: reason || null });

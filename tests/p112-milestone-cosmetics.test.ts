@@ -120,12 +120,13 @@ test("P112 §7 — identity surfaces render the SAME badge component", () => {
     const src = repo(site);
     assert.ok(src.includes("MilestoneBadge"), `${site} renders the shared badge`);
   }
-  // P112.3 (owner) — the dashboard TraderLevelCard shows NO word chips at
-  // all (rank name and milestone name removed from the level card)
+  // P112.3 (owner): the milestone badge (CONTENDER, …) stays OFF the dashboard
+  // level card — but the RANK name chip (Elite Trader, …) was explicitly kept
+  // by the owner (P112.3 revert): rank names are never removed.
   {
     const card = repo("../client/src/components/dashboard/TraderLevelCard.tsx");
     assert.ok(!card.includes("MilestoneBadge"), "TraderLevelCard has no milestone chip");
-    assert.ok(!card.includes("style.name"), "TraderLevelCard has no rank-name chip");
+    assert.ok(card.includes("style.name"), "TraderLevelCard still wears the rank-name chip");
   }
   // the publish pipeline already carries frame + traderLevel onto the
   // public snapshot (unchanged by P112) — verify both passthroughs exist
