@@ -98,6 +98,12 @@ export interface PlatformSettings {
   };
   /** multiplies the base per-instrument spread (0.5–5) */
   spreadMultiplier: number;
+  /** PHASE 113 — payment provider switches (admin-controlled, server-side).
+   *  402pay has no switch here (env-config fail-closed, unchanged). Rampex is
+   *  OFF by default: no user can create a Rampex checkout while disabled. */
+  payments: {
+    rampexEnabled: boolean;
+  };
   updatedAt: number | null;
   updatedBy: string | null;
 }
@@ -122,6 +128,7 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
   maxLotPerOrder: null,
   commissionPerLotUsd: 0,
   spreadMultiplier: 1,
+  payments: { rampexEnabled: false },
   updatedAt: null,
   updatedBy: null,
 };
@@ -183,6 +190,11 @@ export function sanitizePlatformSettings(raw: any, current?: PlatformSettings): 
     },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
+    payments: {
+      // boolean, OFF unless an admin explicitly turns it on — a malformed
+      // patch can never enable a payment rail by accident
+      rampexEnabled: raw?.payments?.rampexEnabled === undefined ? base.payments.rampexEnabled : raw.payments.rampexEnabled === true,
+    },
     updatedAt: Date.now(),
     updatedBy: null,
   };

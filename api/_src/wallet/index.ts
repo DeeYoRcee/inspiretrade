@@ -23,8 +23,14 @@
  */
 import withdraw from "./withdraw";
 import deposit from "./deposit";
-import { createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments } from "./orders";
+import {
+  createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments,
+  createDepositRampexCheckout, createPropRampexCheckout, createVipRampexCheckout, settleRampexEvent,
+  rampexCheckoutEnabled, paymentProvidersInfo,
+} from "./orders";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
+import { readRampexConfig, verifyRampexSignature, normalizeRampexEvent as normalizeRampex, parseProviderStatus } from "./rampex-core";
+import { fetchRampexProviderStatus } from "./rampex";
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
 function safeParse(raw: string): any {
@@ -95,6 +101,57 @@ async function handlePayWebhook(req: any, res: any) {
   return res.status(200).json({ ok: true, action: result.action });
 }
 
+/**
+ * P113 — Rampex webhook: POST /api/wallet?action=rampex-webhook (provider →
+ * server, no user token). HMAC-SHA256 over the RAW body (lowercase hex,
+ * documented X-Rampex-Signature — the same value also arrives as
+ * X-Webhook-Signature), constant-time compare, verified BEFORE any JSON
+ * parsing. Unverifiable deliveries are ALWAYS rejected (401) — never
+ * processed. Settlement is idempotent (event dedupe + exclusive claim) and
+ * answers 2xx fast (Rampex retries with exponential backoff).
+ */
+async function handleRampexWebhook(req: any, res: any) {
+  const cfg = readRampexConfig();
+  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "Rampex is not configured" });
+  const raw = await readRawBody(req);
+  const candidates: string[] = [];
+  if (raw) candidates.push(raw);
+  if (req.body && typeof req.body === "object") {
+    const s = JSON.stringify(req.body);
+    if (s && !candidates.includes(s)) candidates.push(s);
+  }
+  const sig = String(req.headers?.["x-rampex-signature"] || req.headers?.["x-webhook-signature"] || "");
+  if (!sig) return res.status(401).json({ error: "BAD_SIGNATURE", message: "Missing Rampex signature header" });
+  const verified = candidates.some((c) => verifyRampexSignature(c, sig, cfg.webhookSecret));
+  if (!verified) {
+    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
+  }
+  // signature OK — NOW parse
+  const event = normalizeRampex(safeParse(raw || JSON.stringify(req.body || {})));
+  // event dedupe: retried deliveries carry the same deterministic id
+  if (event.eventId) {
+    const evRef = rtdb().ref(`rampexEvents/${event.eventId.replace(/[.$#[\]/]/g, "_").slice(0, 180)}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {});
+  }
+  const result = await settleRampexEvent(event);
+  return res.status(200).json({ ok: true, action: result.action });
+}
+
+/** P113 §9 — PUBLIC provider availability (informational only; availability
+ *  never implies country/card/product support). Authed + 5-min cached. */
+let rampexStatusCache: { at: number; data: ReturnType<typeof parseProviderStatus> | null } | null = null;
+async function rampexProviderStatusAction(_uid: string, _body: any) {
+  if (!rampexCheckoutEnabled()) return { ok: true, enabled: false, providers: [] };
+  if (rampexStatusCache && Date.now() - rampexStatusCache.at < 5 * 60_000) {
+    return { ok: true, enabled: true, providers: rampexStatusCache.data?.providers ?? [] };
+  }
+  const data = await fetchRampexProviderStatus();
+  rampexStatusCache = { at: Date.now(), data };
+  return { ok: true, enabled: true, providers: data?.providers ?? [] };
+}
+
 /** authed action wrapper: requireUser + JSON body → handler(uid, body) */
 async function guardUser(req: any, res: any, run: (uid: string, body: any) => Promise<any>) {
   assertPost(req);
@@ -148,6 +205,16 @@ export default async function handler(req: any, res: any) {
     }
   }
 
+  // P113 — the Rampex webhook: same shape, Rampex's own signature scheme
+  if (action === "rampex-webhook") {
+    try {
+      return await handleRampexWebhook(req, res);
+    } catch (e: any) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
+
   try {
     switch (action) {
       case "withdraw":
@@ -164,6 +231,15 @@ export default async function handler(req: any, res: any) {
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":
         return await paySettingsProbe(req, res);
+      // P113 — Rampex rail (OFF by default; every action re-checks the gate)
+      case "rampex-checkout":
+        return await guardUser(req, res, createDepositRampexCheckout);
+      case "rampex-order":
+        return await guardUser(req, res, createPropRampexCheckout);
+      case "rampex-vip":
+        return await guardUser(req, res, createVipRampexCheckout);
+      case "rampex-provider-status":
+        return await guardUser(req, res, rampexProviderStatusAction);
       default:
         return res
           .status(400)

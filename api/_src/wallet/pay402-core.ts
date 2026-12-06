@@ -224,7 +224,7 @@ export function parseCheckoutResponse(data: any): { checkoutUrl: string | null; 
 }
 
 /** Unique settlement reference (≤64 chars, server-generated, auditable). */
-export function makePaymentReference(prefix: "DEP" | "PROP"): string {
+export function makePaymentReference(prefix: "DEP" | "PROP" | "VIP"): string {
   return `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
 

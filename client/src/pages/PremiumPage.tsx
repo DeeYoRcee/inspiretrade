@@ -8,6 +8,7 @@
  * success on its own. Premium users get their subscription status, renewal
  * date and the official Whop management link (§7).
  */
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Zap, Trophy as TrophyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import { useLanguage } from "@/lib/language-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
 import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, type WhopPlanKey } from "@/lib/whop";
+import { authedFetch } from "@/lib/api";
 
 // P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
 // (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
@@ -71,6 +73,31 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
     : status === "canceling" ? "whopStatusCanceling"
     : "whopStatusActive";
 
+  // P113 — Rampex one-time VIP (admin-gated rail; appears only when enabled)
+  const [rampexOn, setRampexOn] = useState(false);
+  const [rampexBusy, setRampexBusy] = useState<PlanKey | null>(null);
+  useEffect(() => {
+    let alive = true;
+    authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
+      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex === true); })
+      .catch(() => { if (alive) setRampexOn(false); });
+    return () => { alive = false; };
+  }, []);
+  const onRampexVip = async (key: PlanKey) => {
+    setRampexBusy(key);
+    try {
+      const res = await authedFetch<{ ok?: boolean; checkoutUrl?: string }>("/api/wallet?action=rampex-vip", { plan: key });
+      if (res?.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
+        return;
+      }
+      toast({ title: t("serverError"), description: t("paymentUnavailable"), variant: "destructive" });
+    } catch (e: any) {
+      toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" });
+    } finally {
+      setRampexBusy(null);
+    }
+  };
   const onSubscribe = (key: PlanKey) => {
     if (!user) {
       toast({ title: t("signInFirst"), variant: "destructive" });
@@ -247,6 +274,23 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                     {t("whopSubscribe")}
                   </a>
                 </Button>
+                {/* P113 — one-time Rampex option at the SAME price (never a
+                    replacement for the Whop subscription; server grants 30/365
+                    days only after the verified webhook) */}
+                {rampexOn && (
+                  <>
+                    <Button
+                      className="w-full gap-2"
+                      variant="outline"
+                      disabled={rampexBusy != null}
+                      onClick={() => onRampexVip(planCard.key)}
+                    >
+                      {rampexBusy === planCard.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+                      {t("vipRampexCta")}
+                    </Button>
+                    <p className="text-[10px] leading-relaxed text-muted-foreground">{t("vipRampexNote")}</p>
+                  </>
+                )}
               </CardContent>
             </Card>
           </motion.div>

@@ -8,7 +8,7 @@
  *     records kept) · NO = keep the account alive (+25% surcharge, computed
  *     server-side — the price shown here mirrors shared/wallet.ts exactly).
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Flame, CreditCard, Wallet as WalletIcon, AlertTriangle } from "lucide-react";
 import {
@@ -49,7 +49,18 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   // Phase 78 — the choice is locked to what the buyer picked in Optional
   // Rules; the server independently re-prices the order either way.
   const burnAfterPayout = spec?.burnAfterPayout ?? true;
-  const [payWith, setPayWith] = useState<"wallet" | "card">("wallet");
+  const [payWith, setPayWith] = useState<"wallet" | "card" | "rampex">("wallet");
+  // P113 — Rampex is an admin-gated rail; the offer appears only when the
+  // server says it is enabled (pay-status providers booleans)
+  const [rampexOn, setRampexOn] = useState(false);
+  useEffect(() => {
+    if (!spec) return;
+    let alive = true;
+    authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
+      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex === true); })
+      .catch(() => { if (alive) setRampexOn(false); });
+    return () => { alive = false; };
+  }, [spec]);
 
   // same math the server runs — the client price is DISPLAY ONLY
   // P79 — custom rules ride the spec and move the price (see shared/wallet)
@@ -80,12 +91,15 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
       if (payWith === "wallet") {
         return authedFetch("/api/wallet?action=order-prop", body) as Promise<{ ok?: boolean; account?: { id: string } }>;
       }
+      if (payWith === "rampex") {
+        return authedFetch("/api/wallet?action=rampex-order", body) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
+      }
       return authedFetch("/api/wallet?action=order-checkout", body) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
     },
     onSuccess: async (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["economy"] });
-      if (payWith === "card" && data?.checkoutUrl) {
+      if ((payWith === "card" || payWith === "rampex") && data?.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
@@ -147,8 +161,8 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               </p>
             </div>
 
-            {/* PART 6 — payment method */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* PART 6 — payment method (P113: Rampex appears only when enabled) */}
+            <div className={cn("grid gap-2", rampexOn ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2")}>
               <button
                 onClick={() => setPayWith("wallet")}
                 className={cn(
@@ -169,7 +183,22 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-sky-400" />{t("payWithCard")}</span>
                 <span className="text-[11px] text-muted-foreground">402pay</span>
               </button>
+              {rampexOn && (
+                <button
+                  onClick={() => setPayWith("rampex")}
+                  className={cn(
+                    "flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all",
+                    payWith === "rampex" ? "border-primary/60 bg-primary/10" : "border-border/60 bg-card/40 hover:border-primary/40",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-violet-400" />{t("payWithRampex")}</span>
+                  <span className="text-[11px] text-muted-foreground">Rampex</span>
+                </button>
+              )}
             </div>
+            {payWith === "rampex" && (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
+            )}
 
             {insufficient && (
               <p className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-300">

@@ -101,6 +101,8 @@ export interface PlatformSettingsShape {
   maxLotPerOrder: number | null;
   commissionPerLotUsd: number;
   spreadMultiplier: number;
+  /** P113 — payment provider switches (Rampex ships OFF) */
+  payments: { rampexEnabled: boolean };
 }
 
 export interface PlatformRoles {

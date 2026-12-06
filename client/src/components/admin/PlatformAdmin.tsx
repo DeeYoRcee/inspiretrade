@@ -428,7 +428,14 @@ function PlatformSection() {
                   <input type="checkbox" checked={s.registrationOpen} onChange={(e) => setForm({ ...s, registrationOpen: e.target.checked })} className="h-4 w-4" />
                   {t("adminRegistrationOpen")}
                 </label>
+                {/* P113 — payment provider control: Rampex ships OFF; 402pay has
+                    no switch here (env fail-closed) and is unaffected */}
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={s.payments?.rampexEnabled === true} onChange={(e) => setForm({ ...s, payments: { rampexEnabled: e.target.checked } })} className="h-4 w-4" />
+                  <span className={s.payments?.rampexEnabled ? "font-semibold text-emerald-400" : "text-muted-foreground"}>{t("adminRampexToggle")}</span>
+                </label>
               </div>
+              <p className="text-[10px] leading-relaxed text-muted-foreground">{t("adminRampexHint")}</p>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-muted-foreground">{t("adminSymbolsMode")}</label>

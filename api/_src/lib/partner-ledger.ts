@@ -26,7 +26,7 @@ import {
 
 /** Settlement hook — called from the verified purchase paths ONLY. */
 export async function creditPartnerCommission(args: {
-  source: "402pay" | "wallet";
+  source: "402pay" | "wallet" | "rampex";
   artifactId: string; // 402pay: our paymentId; wallet: order id (unique per purchase)
   customerUid: string;
   priceUsd: number;

@@ -119,8 +119,9 @@ export default function WalletPage() {
         tries += 1;
         await new Promise((r) => setTimeout(r, 4000));
         try {
-          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[]; cardRouteOk?: CardRouteOk }>("/api/wallet?action=pay-status", {});
+          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[]; cardRouteOk?: CardRouteOk; providers?: { pay402?: boolean; rampex?: boolean } }>("/api/wallet?action=pay-status", {});
           if (typeof res?.cardRouteOk === "boolean") setCardRouteOk(res.cardRouteOk);
+          if (res?.providers) setRampexOn(res.providers.rampex === true);
           const row = res?.payments?.find((p) => p.reference === refId);
           if (row && row.status !== "pending") {
             if (!cancelled) {
@@ -197,6 +198,9 @@ export default function WalletPage() {
   // server probes it (cached 10 min) and the wallet shows an honest notice
   // instead of letting customers reach the broken page. Crypto stays usable.
   const [cardRouteOk, setCardRouteOk] = useState<CardRouteOk>(null);
+  // P113 — the Rampex rail is admin-gated; pay-status tells whether it may be offered
+  const [rampexOn, setRampexOn] = useState(false);
+  const [payProvider, setPayProvider] = useState<"pay402" | "rampex">("pay402");
 
   const openPurchaseHistory = async () => {
     if (!auth.currentUser) {
@@ -222,11 +226,15 @@ export default function WalletPage() {
     }
   };
 
-  // P75 — instant deposit via the 402pay hosted checkout (server-created,
-  // unique reference; settlement happens exclusively through the webhook)
+  // P75 — instant deposit via the hosted checkout (server-created, unique
+  // reference; settlement happens exclusively through the verified webhook).
+  // P113 — the provider (402pay card / Rampex) is a user choice; the server
+  // re-checks every gate and never trusts a client price.
   const checkoutMutation = useMutation({
     mutationFn: async () =>
-      authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
+      payProvider === "rampex"
+        ? authedFetch("/api/wallet?action=rampex-checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>
+        : authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
     onSuccess: (data) => {
       setCardRouteOk(typeof data?.cardRouteOk === "boolean" ? data.cardRouteOk : null);
       if (data?.checkoutUrl) {
@@ -357,6 +365,31 @@ export default function WalletPage() {
                   webhook — the success redirect itself never credits. */}
               <fieldset disabled={WALLET_SOON} className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
                 <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-300"><CreditCard className="h-4 w-4" />{t("depositInstantTitle")}</p>
+                {/* P113 — clearly separate payment methods; only ENABLED ones show */}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPayProvider("pay402")}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors",
+                      payProvider === "pay402" ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-200" : "border-border/60 bg-card/50 text-muted-foreground hover:border-emerald-400/40",
+                    )}
+                  >
+                    {t("payWithCard")}
+                  </button>
+                  {rampexOn && (
+                    <button
+                      type="button"
+                      onClick={() => setPayProvider("rampex")}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors",
+                        payProvider === "rampex" ? "border-sky-400/60 bg-sky-500/15 text-sky-200" : "border-border/60 bg-card/50 text-muted-foreground hover:border-sky-400/40",
+                      )}
+                    >
+                      {t("payWithRampex")}
+                    </button>
+                  )}
+                </div>
                 <div className="flex gap-2">
                   <Input
                     type="number"
@@ -371,9 +404,12 @@ export default function WalletPage() {
                     disabled={checkoutMutation.isPending || !Number(depAmount) || Number(depAmount) < MIN_DEPOSIT}
                     onClick={() => checkoutMutation.mutate()}
                   >
-                    {checkoutMutation.isPending ? t("depositing") : t("depositPayCard")}
+                    {checkoutMutation.isPending ? t("depositing") : payProvider === "rampex" ? t("payWithRampex") : t("depositPayCard")}
                   </Button>
                 </div>
+                {payProvider === "rampex" && (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
+                )}
                 <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
                 {/* P80 — soft, non-alarming fee disclosure: the card fee is the
                     PROVIDER's, not ours; crypto avoids it entirely */}
