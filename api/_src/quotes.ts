@@ -139,6 +139,57 @@ function pruneCache(cache: Map<string, CacheEntry>, staleMs: number) {
   for (const [k, v] of cache) if (v.at < cutoff) cache.delete(k);
 }
 
+// ---- P115-CPU §3c — spot-history tf>60 fold cache --------------------------
+// The deep-timeframe spot-history branch reads the FULL spotTicks store and
+// runs map/filter/sort/validate/aggregate/repair over up to ~90k rows per
+// request. The client's metals deep layer (deepenSpotHistory →
+// loadServerAggCached) re-requests it on every load AND every 30s resync, so
+// a warm fold cache removes nearly all of that repeated computation. Safety:
+// within the TTL the newest minutes may be missing from the cached fold —
+// the client merge applies RECORDED data last (P88 later-wins), so the live
+// tail and any trading decision never read from this cache; backfill writes
+// bump a generation counter so repaired history is served exactly.
+const spotFoldCache = new Map<string, { at: number; generation: number; bars: any[] }>();
+const SPOT_FOLD_TTL_MS = 300_000;
+let spotFoldGeneration = 0;
+
+// ---- P115-CPU §3a — tail closed-session filter memo ------------------------
+// The live-tail repaint runs filterClosedCandles over the WHOLE bars array on
+// every 2s request. The array comes from barsCache — the SAME reference for
+// all requests inside one 12s cache generation (the paint path is
+// copy-on-write and never mutates it). Memoizing by array identity is then
+// exactly equivalent: the filter is a pure function of the array contents.
+const closedFilterMemo = new WeakMap<object, { bars: any[] }>();
+
+// ---- P115-CPU §3b — identical-bid recorder dedupe --------------------------
+// recordFxLiveBids fires on every 2s chart poll; N concurrent users watching
+// the same pair produced N identical RTDB transactions per cache window. The
+// TrueFX lib caches quotes for 2s (truefx.ts CACHE_TTL_MS), so every caller
+// inside one window folds the SAME bid into the SAME minute bucket — the
+// transaction recomputed identical o/h/l/c and only inflated the sample
+// counter. Collapsing exact duplicates loses nothing on price; `s` (used as
+// display volume) may undercount duplicate ticks of a quiet market.
+const lastBidWrite = new Map<string, { bid: number; at: number }>();
+
+// ---- P115-CPU §7 — atomic backfill cooldown gate ---------------------------
+// The cooldown gates were read-then-set: two concurrent requests both read
+// the old stamp and BOTH proceeded, multiplying the heaviest backfill work
+// (LZMA day-file walks, provider pagination, 2000-key chunked writes). An
+// RTDB transaction claims the gate atomically — exactly one concurrent
+// caller wins; the rest get the honest cooldown answer. Response shapes are
+// unchanged ({ ok:false, reason:"cooldown", retryInSec }).
+async function claimBackfillGate(ref: any, cooldownMs: number): Promise<{ ok: boolean; lastAt: number; nowMs: number }> {
+  const nowMs = Date.now();
+  const res = await ref.transaction((cur: any) => {
+    const last = Number(cur) || 0;
+    if (nowMs - last < cooldownMs) return undefined; // abort — keep the current stamp
+    return nowMs;
+  });
+  const committed = res?.committed === true;
+  const lastAt = Number(res?.snapshot?.val()) || 0;
+  return { ok: committed, lastAt, nowMs };
+}
+
 /** Coalesced upstream fetch: one request per key regardless of caller count. */
 async function doFetch(cache: Map<string, CacheEntry>, key: string, fetcher: () => Promise<unknown>): Promise<unknown> {
   let p = inflight.get(key);
@@ -233,7 +284,7 @@ import { marketHours, filterClosedCandles, closedIntervals } from "../../shared/
 import { DUKA_MAP, DUKA_METALS, fetchDukaDay, decodeDukaDay } from "./lib/duka";
 import {
   MAX_STAMP_SKEW_SEC, computeBidSpotOffset, MIN_OVERLAP_SAMPLES, healthFromDelay, filterWickOutliers, type SpotCandle } from "../../shared/spot-recorder-core";
-import { runBackfillStep, foldBackfillStep, readRange, coverageReport, writeShards, fetchStooqBars, HIST_STOOQ, HIST_MONTHS_CAP } from "./lib/hist";
+import { runBackfillStep, foldBackfillStep, readRange, coverageReport, writeShards, fetchStooqBars, HIST_STOOQ, HIST_MONTHS_CAP, bumpHistGeneration } from "./lib/hist";
 import type { BackfillResult, RangeResult, CoverageRow } from "./lib/hist";
 
 /**
@@ -314,6 +365,20 @@ async function recordFxLiveBids(bids: Record<string, number | undefined>, provid
       // this loop (DUKA_MAP is forex-only) and the NY-wall-clock session
       // engine handles DST on the Fri-close / Sun-open boundaries.
       if (!marketHours(code).open) continue;
+      // P115-CPU §3b — identical-bid dedupe: every caller within one TrueFX
+      // cache window (2s TTL) folds the SAME bid into the SAME bucket, so
+      // N concurrent chart polls collapsed into N identical transactions.
+      // Skipping an exact duplicate is a no-op for o/h/l/c; only the sample
+      // counter stops inflating. A different bid (next cache window) or a
+      // new minute bucket always writes.
+      const dupKey = `${code}:${t}`;
+      const prevWrite = lastBidWrite.get(dupKey);
+      if (prevWrite && prevWrite.bid === bid && Date.now() - prevWrite.at < 2100) continue;
+      lastBidWrite.set(dupKey, { bid, at: Date.now() });
+      if (lastBidWrite.size > 128) {
+        const cutoff2 = Date.now() - 120_000;
+        for (const [k, v] of lastBidWrite) if (v.at < cutoff2) lastBidWrite.delete(k);
+      }
       // Phase 23 BUG-3: merge against the REMOTE minute via a transaction —
       // concurrent instances all fold their extremes in, nobody's write can
       // erase another's high/low.
@@ -406,7 +471,11 @@ const tdKey = async (): Promise<string> => {
   return /^[a-f0-9]{32}$/i.test(stored) ? stored : "";
 };
 
-export default handle(async (req, res) => {
+// P115-CPU §6 — the handler body is a named const so the consolidated
+// snapshot-daily action can re-enter the SAME per-symbol code path
+// in-process (identical caches, provider precedence and payloads) instead
+// of the client firing one Vercel invocation per instrument.
+const quotesHandler = async (req: any, res: any) => {
   await requireUser(req);
 
   const url = new URL(req.url || "/", "http://localhost");
@@ -542,8 +611,25 @@ export default handle(async (req, res) => {
       .map((c) => ({ ...c, time: c.t }));
     const checked = validateBars(rawCandles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.s })));
     if (tfSec > 60) {
+      // P115-CPU §3c — warm fold: full-store folds are recomputed at most
+      // once per TTL per (code, tf); everything in between is served from
+      // the cached array. Only the FULL-store path caches (tail reads with
+      // from= never enter this branch from the client deep layer).
+      if (fromParam == null) {
+        const hit = spotFoldCache.get(`${code}:${tfSec}`);
+        if (hit && hit.generation === spotFoldGeneration && Date.now() - hit.at < SPOT_FOLD_TTL_MS) {
+          return res.json({ ok: true, code, tf: tfSec, bars: hit.bars, count: hit.bars.length, tail: false });
+        }
+      }
       const agg = aggregateBars(checked.bars as any[], tfSec / 60) as any[];
       const bars = repairOutlierExtremes(agg.slice(-4000) as RawBar[]).bars;
+      if (fromParam == null) {
+        spotFoldCache.set(`${code}:${tfSec}`, { at: Date.now(), generation: spotFoldGeneration, bars });
+        if (spotFoldCache.size > 16) {
+          const oldest = [...spotFoldCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest) spotFoldCache.delete(oldest[0]);
+        }
+      }
       return res.json({ ok: true, code, tf: tfSec, bars, count: bars.length, tail: fromParam != null });
     }
     const candles = checked.bars
@@ -774,11 +860,13 @@ export default handle(async (req, res) => {
       } catch { /* non-admin: key is used for this call only */ }
     }
     // cooldown: one backfill per code per 2 min (protects the 8 req/min budget)
+    // P115-CPU — atomic claim: concurrent callers can no longer both pass.
     const gateRef = rtdb().ref(`config/backfillAt/${code}`);
-    const lastAt = Number((await gateRef.once("value")).val() || 0);
-    const nowMs = Date.now();
-    if (nowMs - lastAt < 120000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((120000 - (nowMs - lastAt)) / 1000) });
-    await gateRef.set(nowMs);
+    const gate = await claimBackfillGate(gateRef, 120000);
+    if (!gate.ok) {
+      const waitMs = Math.max(1, 120000 - (Date.now() - gate.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1000) });
+    }
 
     const symbol = code === "XAG" ? "XAG/USD" : "XAU/USD";
     const used = Number((await tdDayRef().once("value")).val() || 0);
@@ -885,6 +973,9 @@ export default handle(async (req, res) => {
           await ref.update(Object.fromEntries(entries.slice(i, i + 2000)));
         }
         written += entries.length;
+        // P115-CPU — bulk provider rows invalidate the deep-fold cache so
+        // repaired history is served exactly on the next request.
+        spotFoldGeneration++;
       }
       if (values.length < 5000) break; // provider history exhausted
       endDate = String(values[values.length - 1].datetime); // walk further back
@@ -909,11 +1000,13 @@ export default handle(async (req, res) => {
     // from the wall-clock deadline below + the 90s cooldown + the 600-file
     // daily cap — a deep run simply stops mid-way and repeats after cooldown.
     const days = Math.min(Math.max(Number(raw?.days) || 30, 1), 400);
+    // P115-CPU — atomic claim (concurrent fire used to both pass the gate).
     const gate = rtdb().ref(`config/dukaBackfillAt/${code}`);
-    const lastAt = Number((await gate.once("value")).val() || 0);
-    const nowMs = Date.now();
-    if (nowMs - lastAt < 30000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((30000 - (nowMs - lastAt)) / 1000) });
-    await gate.set(nowMs);
+    const gateClaim = await claimBackfillGate(gate, 30000);
+    if (!gateClaim.ok) {
+      const waitMs = Math.max(1, 30000 - (Date.now() - gateClaim.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1000) });
+    }
     const usageRef = rtdb().ref(`config/dukaUsage/${new Date().toISOString().slice(0, 10)}`);
     let filesUsed = Number((await usageRef.once("value")).val() || 0);
     if (filesUsed >= 600) return res.json({ ok: false, reason: "daily-cap" });
@@ -963,7 +1056,7 @@ export default handle(async (req, res) => {
       await rtdb().ref(`fxMeta/${code}`).set({
         oldest: meta.oldest && oldest ? Math.min(meta.oldest, oldest) : (oldest ?? meta.oldest ?? 0),
         newest: meta.newest && newest ? Math.max(meta.newest, newest) : (newest ?? meta.newest ?? 0),
-        updatedAt: nowMs,
+        updatedAt: Date.now(),
       });
     }
     return res.json({ ok: true, code, written, oldest, newest, files: filesFetched, note: hitDeadline ? "wall-clock budget reached — repeat after the 90s cooldown to continue" : undefined });
@@ -984,12 +1077,14 @@ export default handle(async (req, res) => {
     if (symbol !== "XAUUSD" && symbol !== "XAGUSD") return res.json({ ok: false, reason: "not-a-metal" });
     const tf = String(raw?.tf || "1m");
     const gateRef = rtdb().ref(`config/metalsBackfillAt/${symbol}/${tf}`);
-    const lastAt = Number((await gateRef.once("value")).val() || 0);
-    const nowMs = Date.now();
     // P78b — 30s → 3s: the admin UI now drives SMALL resumable batches in a
     // loop, so the gate only needs to stop concurrent double-fire.
-    if (nowMs - lastAt < 3000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3000 - (nowMs - lastAt)) / 1000) });
-    await gateRef.set(nowMs);
+    // P115-CPU — atomic claim: two concurrent fires can no longer both pass.
+    const gateClaim = await claimBackfillGate(gateRef, 3000);
+    if (!gateClaim.ok) {
+      const waitMs = Math.max(1, 3000 - (Date.now() - gateClaim.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1000) });
+    }
     const step = await runBackfillStep({
       symbol,
       tf,
@@ -1070,11 +1165,13 @@ export default handle(async (req, res) => {
     const tf = String(raw?.tf || "1m");
     if (!["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1W"].includes(tf)) return res.json({ ok: false, reason: "bad-tf" });
     const gateRef = rtdb().ref(`config/deepBackfillAt/${symbol}/${tf}`);
-    const lastAt = Number((await gateRef.once("value")).val() || 0);
-    const nowMs = Date.now();
     // P78b — 30s → 3s: small resumable batches are looped by the caller.
-    if (nowMs - lastAt < 3000) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3000 - (nowMs - lastAt)) / 1000) });
-    await gateRef.set(nowMs);
+    // P115-CPU — atomic claim (concurrent double-fire previously passed).
+    const gateClaim = await claimBackfillGate(gateRef, 3000);
+    if (!gateClaim.ok) {
+      const waitMs = Math.max(1, 3000 - (Date.now() - gateClaim.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1000) });
+    }
     const step = tf === "1m"
       // P78b — SMALL BATCH (see backfill-metals): bounded inside every
       // client/serverless timeout; the cursor resumes where it stopped.
@@ -1108,6 +1205,40 @@ export default handle(async (req, res) => {
       force: !!raw?.force,
     });
     return res.json(step as BackfillResult);
+  }
+  if (action === "snapshot-daily") {
+    // P115-CPU §6 — see the export block below for the design rationale.
+    // (The outer handler has already required a signed-in user.)
+    const syms = (url.searchParams.get("syms") || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 30);
+    if (!syms.length) return res.json({ ok: false, error: "syms required" });
+    const results: Record<string, { ok: boolean; bars?: any[]; error?: string }> = {};
+    await Promise.all(syms.map(async (sym) => {
+      if (!/^[A-Z0-9^.=\-]{1,20}$/i.test(sym)) { results[sym] = { ok: false, error: "BAD_SYMBOL" }; return; }
+      try {
+        let captured: any = null;
+        const subRes: any = {
+          setHeader: () => { /* headers are per-sub-call, not aggregated */ },
+          status(_code: number) { return this; },
+          json(payload: any) { captured = payload; return this; },
+        };
+        // Phase 26 §M5 parity — metals day-change must stay SPOT-based: the
+        // old client path fetched hist 1d shards (stooq SPOT) for metals and
+        // only fell back to the Yahoo futures identifier when empty. The
+        // re-entry therefore uses the SAME route the client used per class.
+        const isMetal = sym === "XAUUSD" || sym === "XAGUSD";
+        const nowSec = Math.floor(Date.now() / 1000);
+        const subUrl = isMetal
+          ? `/api/quotes?action=hist-range&symbol=${encodeURIComponent(sym)}&tf=1d&from=${nowSec - 30 * 86400}&to=${nowSec}`
+          : `/api/quotes?symbol=${encodeURIComponent(sym)}&range=1mo&interval=1d`;
+        await quotesHandler({ ...req, url: subUrl }, subRes);
+        if (captured && Array.isArray(captured.bars) && captured.bars.length) results[sym] = { ok: true, bars: captured.bars };
+        else results[sym] = { ok: false, error: String(captured?.error || "NO_BARS") };
+      } catch (e: any) {
+        results[sym] = { ok: false, error: String(e?.message || e).slice(0, 160) };
+      }
+    }));
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ ok: true, results });
   }
   if (action === "hist-range") {
     const sym = (symbols || bareCode).toUpperCase().replace(/=X$/i, "");
@@ -1302,6 +1433,9 @@ export default handle(async (req, res) => {
               await rtdb().ref(`hist/${symbol}/${tf}/${day}`).remove();
               await rtdb().ref(`histMeta/${symbol}/${tf}/${day}`).remove();
               removedDays++;
+              // P115-CPU — a deleted day changes shard content: the readRange
+              // cache for this symbol:tf must not serve the removed rows.
+              bumpHistGeneration(symbol, tf);
               continue;
             }
             if (!ivs.length) { keptRows++; continue; }
@@ -1318,6 +1452,8 @@ export default handle(async (req, res) => {
               } else {
                 await rtdb().ref(`hist/${symbol}/${tf}/${day}`).set(kept.map((a) => JSON.stringify(a)).join("|"));
               }
+              // P115-CPU — the day content changed; drop cached windows.
+              bumpHistGeneration(symbol, tf);
             } else keptRows++;
           }
           report[`${symbol}/${tf} (hist)`] = { removed: removedDays, kept: keptRows };
@@ -2017,7 +2153,14 @@ export default handle(async (req, res) => {
       // fxIntraday is intraday by definition (≤60m); daily/weekly buckets
       // never enter this branch, so their Monday/midnight anchors are safe.
       try {
-        const fb = filterClosedCandles(bareCode, final.bars);
+        // P115-CPU §3a — memoize by array identity: final.bars IS the cached
+        // barsCache array (never mutated — copy-on-write), so one filter pass
+        // per 12s cache generation replaces one pass per 2s request.
+        let fb = closedFilterMemo.get(final.bars)?.bars;
+        if (!fb) {
+          fb = filterClosedCandles(bareCode, final.bars);
+          closedFilterMemo.set(final.bars, { bars: fb });
+        }
         if (fb.length !== final.bars.length) final = { ...final, bars: fb, closedDropped: final.bars.length - fb.length };
       } catch { /* filtering is best-effort — the payload still passes validation */ }
       const marketLive = marketHours(bareCode).open; // Phase 28 §3: no tail paint on a closed market
@@ -2049,4 +2192,14 @@ export default handle(async (req, res) => {
   } catch (err: any) {
     return res.status(200).json({ ok: false, error: "FEED_UNAVAILABLE", detail: String(err?.message || err) });
   }
-});
+};
+
+// P115-CPU §6 — consolidated watchlist daily bars: ONE request replaces the
+// per-instrument fan-out (10-12 parallel Vercel invocations every 45s per
+// terminal tab). Every symbol is served by the SAME quotesHandler code path
+// via an in-process re-entry (synthetic URL) — cache keys, provider
+// precedence, session filters and payload shapes are byte-identical to the
+// old per-request behavior. A failing instrument answers ok:false for
+// itself only; the other instruments are unaffected (per-symbol isolation
+// is preserved by Promise.all + per-symbol try/catch).
+export default handle(quotesHandler);

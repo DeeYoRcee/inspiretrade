@@ -45,6 +45,11 @@ import { getQuotes } from "./prices";
 import * as propAdmin from "./admin";
 import * as leaderboard from "./leaderboard";
 
+// P115-CPU §5 — levels display cache (see the levels route below). Module-
+// level so every invocation on a warm instance shares one computation.
+const LEVELS_TTL_MS = 45_000;
+const levelsCache = new Map<string, { at: number; rows: Array<{ name: string | null; level: number; xp: number }> }>();
+
 function safeParse(raw: string): any {
   try { return JSON.parse(raw); } catch { return {}; }
 }
@@ -237,7 +242,19 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
   },
   async evaluate(req, res, user, body) {
     await requireAccountAccess(user, user.uid, requireAccountId(body));
-    json(res, 200, await store.evaluate(user.uid, String(body.accountId)));
+    const out: any = await store.evaluate(user.uid, String(body.accountId));
+    // P115-CPU §2 — the client heartbeat used to follow every evaluate with
+    // a separate GET accounts (2 invocations per 10s tick). With
+    // withAccounts:true the SAME response also carries the full accounts
+    // payload computed by the UNCHANGED listAccounts() code, so the client
+    // makes one request per tick. Additive field only — every other consumer
+    // of evaluate is unaffected; the risk-evaluation cadence is untouched.
+    if (body?.withAccounts === true || body?.withAccounts === 1) {
+      try {
+        out.accounts = await store.listAccounts(user.uid);
+      } catch { /* the merged payload is best-effort — evaluate itself already succeeded */ }
+    }
+    json(res, 200, out);
     // PHASE 64 §3 — the browser is a SEED, never the authority: when the
     // 24/7 monitoring chain has gone quiet (no successful pass for 90s), an
     // online user's evaluate request re-seeds it. Financial execution is
@@ -424,6 +441,17 @@ export default handle(async (req, res) => {
   // (the dashboard card moved from win-rate ranking to levels per the owner).
   // No new Vercel function — rides the trading dispatcher (Hobby 12/12 limit).
   if (action === "levels") {
+    // P115-CPU §5 — bounded display cache (45s): the handler reads the FULL
+    // economy + usernames RTDB nodes and sorts in memory on every request,
+    // and the client polls it every 60s (multiple tabs/users multiply the
+    // whole-node reads). The board is display-only data; the cached rows are
+    // the exact result of the same computation, so ordering, tie-breaking
+    // and privacy are unchanged — only the refresh cadence is bounded.
+    const cachedLevels = levelsCache.get("rows");
+    if (cachedLevels && Date.now() - cachedLevels.at < LEVELS_TTL_MS) {
+      res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+      return json(res, 200, { rows: cachedLevels.rows });
+    }
     const db = rtdb();
     // Whole-node read + in-memory sort: orderByChild("xp") requires a
     // ".indexOn": "xp" rule deployed in the DB — the 83R hotfix can't reach
@@ -448,6 +476,7 @@ export default handle(async (req, res) => {
       for (const [name, uid] of Object.entries(map)) if (typeof uid === "string") byUid[uid] = name;
       for (const r of top) r.name = byUid[r.uid] || null;
     } catch { /* anonymous rows */ }
+    levelsCache.set("rows", { at: Date.now(), rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
     res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
     return json(res, 200, { rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
   }

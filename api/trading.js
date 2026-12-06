@@ -3834,7 +3834,13 @@ async function traderNames2() {
     return {};
   }
 }
+var LEADERBOARD_TTL_MS = 45e3;
+var leaderboardCache = /* @__PURE__ */ new Map();
+var LEADERBOARD_PRUNE_INTERVAL_MS = 10 * 6e4;
+var lastLeaderboardPruneAt = 0;
 async function getLeaderboard(period) {
+  const cached = leaderboardCache.get(period);
+  if (cached && Date.now() - cached.at < LEADERBOARD_TTL_MS) return cached.result;
   const enabled = await getLeaderboardEnabled();
   if (!enabled) return { enabled: false, period, rows: [] };
   const start = periodStart(period);
@@ -3881,11 +3887,15 @@ async function getLeaderboard(period) {
       wins: agg.wins
     });
   }
-  const old = await firestore().collection("leaderboardLog").where("at", "<", Date.now() - 90 * 864e5).limit(500).get();
-  if (!old.empty) {
-    const batch = firestore().batch();
-    for (const d of old.docs) batch.delete(d.ref);
-    await batch.commit();
+  const nowMs = Date.now();
+  if (nowMs - lastLeaderboardPruneAt > LEADERBOARD_PRUNE_INTERVAL_MS) {
+    lastLeaderboardPruneAt = nowMs;
+    const old = await firestore().collection("leaderboardLog").where("at", "<", nowMs - 90 * 864e5).limit(500).get();
+    if (!old.empty) {
+      const batch = firestore().batch();
+      for (const d of old.docs) batch.delete(d.ref);
+      await batch.commit();
+    }
   }
   const names = await traderNames2();
   const ranked = accounts.filter((a) => a.startingBalance > 0).map((a) => ({
@@ -3899,10 +3909,14 @@ async function getLeaderboard(period) {
     challengeName: a.challengeName
   })).sort((x, y) => y.profitPct - x.profitPct || y.profitUsd - x.profitUsd).slice(0, 50);
   const rows = ranked.map((r, i) => ({ rank: i + 1, ...r }));
-  return { enabled: true, period, rows };
+  const result = { enabled: true, period, rows };
+  leaderboardCache.set(period, { at: Date.now(), result });
+  return result;
 }
 
 // api/_src/trading/index.ts
+var LEVELS_TTL_MS = 45e3;
+var levelsCache = /* @__PURE__ */ new Map();
 function safeParse(raw) {
   try {
     return JSON.parse(raw);
@@ -4067,7 +4081,14 @@ var routes = {
   },
   async evaluate(req, res, user, body) {
     await requireAccountAccess(user, user.uid, requireAccountId(body));
-    json(res, 200, await evaluate(user.uid, String(body.accountId)));
+    const out = await evaluate(user.uid, String(body.accountId));
+    if (body?.withAccounts === true || body?.withAccounts === 1) {
+      try {
+        out.accounts = await listAccounts(user.uid);
+      } catch {
+      }
+    }
+    json(res, 200, out);
     try {
       const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
       const host = String(req.headers.host || "localhost");
@@ -4235,6 +4256,11 @@ var index_default = handle(async (req, res) => {
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });
   }
   if (action === "levels") {
+    const cachedLevels = levelsCache.get("rows");
+    if (cachedLevels && Date.now() - cachedLevels.at < LEVELS_TTL_MS) {
+      res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+      return json(res, 200, { rows: cachedLevels.rows });
+    }
     const db2 = rtdb();
     const snap = await db2.ref("economy").get();
     const val = snap.val() || {};
@@ -4256,6 +4282,7 @@ var index_default = handle(async (req, res) => {
       for (const r of top) r.name = byUid[r.uid] || null;
     } catch {
     }
+    levelsCache.set("rows", { at: Date.now(), rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
     res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
     return json(res, 200, { rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
   }

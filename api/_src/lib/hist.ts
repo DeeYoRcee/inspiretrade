@@ -168,6 +168,10 @@ export async function writeShards(
       break;
     }
   }
+  // P115-CPU — any successful write may have changed day content: bump the
+  // symbol:tf generation so cached readRange windows for it are dropped and
+  // backfilled days are served fresh on the next request.
+  if (out.written > 0) bumpHistGeneration(symbol, tf);
   return out;
 }
 
@@ -901,17 +905,69 @@ export interface RangeResult { ok: boolean; symbol: string; tf: string; bars: Ra
 
 // READ_AGG_CHAIN / MAX_1M_FOLD_WINDOW_SEC live in hist-sessions.ts (pure, testable)
 
+// ---- P115-CPU §hist — bounded result LRU over readRange --------------------
+// Day-shard content is immutable once written (writeShards writes whole-day
+// blobs; backfills rewrite whole days). readRange is queried with day-keyed
+// semantics (readShards loads WHOLE days — exact seconds only pick the day
+// range), so a cached day-rounded result reproduces the uncached response
+// byte-for-byte. This removes the per-request RTDB read + per-row parse +
+// repairOutlierExtremes pass for repeated identical windows: the metals deep
+// layer re-requests the same 200-day window on every chart load, and the
+// snapshot metals rows re-request the same 30-day daily window every 45 s.
+// Invalidation: a per symbol:tf generation counter is bumped by writeShards
+// after ANY successful write, so a stale entry can never outlive a backfill.
+// Open-day windows carry a short TTL (today's shard still grows). Memory is
+// bounded by entry count AND total cached bars (oldest evicted first).
+const histRangeCache = new Map<string, { at: number; bars: RawBar[]; providers: Record<string, number>; note?: string }>();
+const HIST_CACHE_TTL_OPEN_MS = 20_000;      // window touches the current day
+const HIST_CACHE_TTL_CLOSED_MS = 10 * 60_000; // fully closed days only
+const HIST_CACHE_MAX_ENTRIES = 24;
+const HIST_CACHE_MAX_BARS = 400_000;
+const histGeneration = new Map<string, number>();
+
+/** Invalidate every cached readRange window for one symbol:tf — called by
+ *  writeShards after any successful shard write (backfill / repair). */
+export function bumpHistGeneration(symbol: string, tf: string): void {
+  const k = `${symbol}:${tf}`;
+  histGeneration.set(k, (histGeneration.get(k) || 0) + 1);
+  const prefix = `${k}|`;
+  for (const key of [...histRangeCache.keys()]) if (key.startsWith(prefix)) histRangeCache.delete(key);
+}
+
+function histCacheStore(key: string, bars: RawBar[], providers: Record<string, number>, note?: string): void {
+  histRangeCache.delete(key); // refresh insertion order (LRU)
+  histRangeCache.set(key, { at: Date.now(), bars, providers, note });
+  let total = 0;
+  for (const e of histRangeCache.values()) total += e.bars.length;
+  while (histRangeCache.size > 1 && (histRangeCache.size > HIST_CACHE_MAX_ENTRIES || total > HIST_CACHE_MAX_BARS)) {
+    const oldest = histRangeCache.keys().next().value as string;
+    total -= histRangeCache.get(oldest)?.bars.length || 0;
+    histRangeCache.delete(oldest);
+  }
+}
+
 /**
  * Serve a historical window: native shards first; then aggregate up from
  * their native base when no shard exists for the requested tf (§7 —
  * higher timeframes aggregate correctly from compatible lower data).
  */
 export async function readRange(symbol: string, tf: string, fromSec: number, toSec: number): Promise<RangeResult> {
+  // P115-CPU — cache probe. Key is day-rounded (readShards is day-keyed, so
+  // any from/to inside the same days yields the identical response).
+  const gen = histGeneration.get(`${symbol}:${tf}`) || 0;
+  const cacheKey = `${symbol}:${tf}|${dayKey(fromSec)}|${dayKey(toSec)}|${gen}`;
+  const nowDay = dayKey(Math.floor(Date.now() / 1000));
+  const hit = histRangeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < (dayKey(toSec) === nowDay ? HIST_CACHE_TTL_OPEN_MS : HIST_CACHE_TTL_CLOSED_MS)) {
+    histCacheStore(cacheKey, hit.bars, hit.providers, hit.note); // LRU refresh
+    return { ok: true, symbol, tf, bars: hit.bars, providers: hit.providers, note: hit.note };
+  }
   const native = await readShards(symbol, tf, fromSec, toSec);
   if (native.bars.length) {
     // Phase 28: a poisoned shard row (foreign-price wick) must not ride into
     // the chart — the fold chain would carry it into every higher timeframe.
     const repaired = repairOutlierExtremes(native.bars);
+    histCacheStore(cacheKey, repaired.bars, native.providers);
     return { ok: true, symbol, tf, bars: repaired.bars, providers: native.providers };
   }
   const chain = READ_AGG_CHAIN[tf];
@@ -939,10 +995,13 @@ export async function readRange(symbol: string, tf: string, fromSec: number, toS
       const out = repairOutlierExtremes(folded).bars;
       const providers: Record<string, number> = {};
       for (const [p, n] of Object.entries(src.providers)) providers[`${p}→${tf}-fold`] = n;
+      histCacheStore(cacheKey, out, providers);
       return { ok: true, symbol, tf, bars: out, providers };
     }
   }
-  return { ok: true, symbol, tf, bars: [], providers: {}, note: "no stored history in this window" };
+  const empty: RangeResult = { ok: true, symbol, tf, bars: [], providers: {}, note: "no stored history in this window" };
+  histCacheStore(cacheKey, empty.bars, empty.providers, empty.note);
+  return empty;
 }
 
 // ---- coverage report -------------------------------------------------------

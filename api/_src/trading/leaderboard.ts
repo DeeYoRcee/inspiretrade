@@ -59,6 +59,22 @@ async function traderNames(): Promise<Record<string, string>> {
   }
 }
 
+// ---- P115-CPU §5 — bounded display cache ------------------------------------
+// getLeaderboard runs a 2,000-row Firestore query + per-trader account-doc
+// reads + a FULL usernames read per call, and the client refetches every 60s.
+// The board is DISPLAY data (never trading/balance/reward state), so a 45s
+// per-period cache collapses concurrent tab/user polls into one computation
+// per instance per window. Ranking math, tie-breaking and privacy filtering
+// are untouched — the cached object is the exact result of the same code.
+const LEADERBOARD_TTL_MS = 45_000;
+const leaderboardCache = new Map<string, { at: number; result: { enabled: boolean; period: LeaderboardPeriod; rows: LeaderboardRow[] } }>();
+
+// The 90-day prune previously ran on EVERY user request (a second Firestore
+// query + batch delete per view). It now runs at most once per 10 minutes
+// per instance — deletions stay identical, only the cadence is bounded.
+const LEADERBOARD_PRUNE_INTERVAL_MS = 10 * 60_000;
+let lastLeaderboardPruneAt = 0;
+
 interface Acc {
   uid: string;
   startingBalance: number;
@@ -70,6 +86,11 @@ interface Acc {
 }
 
 export async function getLeaderboard(period: LeaderboardPeriod): Promise<{ enabled: boolean; period: LeaderboardPeriod; rows: LeaderboardRow[] }> {
+  // P115-CPU §5 — bounded display cache (45s): collapses the client's 60s
+  // polls across tabs/users into one computation per instance per window.
+  const cached = leaderboardCache.get(period);
+  if (cached && Date.now() - cached.at < LEADERBOARD_TTL_MS) return cached.result;
+
   const enabled = await adminStore.getLeaderboardEnabled();
   if (!enabled) return { enabled: false, period, rows: [] };
 
@@ -132,12 +153,19 @@ export async function getLeaderboard(period: LeaderboardPeriod): Promise<{ enabl
     });
   }
 
-  // opportunistic prune — the feed keeps 90 days of history
-  const old = await firestore().collection("leaderboardLog").where("at", "<", Date.now() - 90 * 86_400_000).limit(500).get();
-  if (!old.empty) {
-    const batch = firestore().batch();
-    for (const d of old.docs) batch.delete(d.ref);
-    await batch.commit();
+  // opportunistic prune — the feed keeps 90 days of history.
+  // P115-CPU §5 — throttled to once per 10 minutes per instance (it ran on
+  // every user request before). Same query, same batch-delete semantics; a
+  // leaderboard request no longer pays for maintenance it did not ask for.
+  const nowMs = Date.now();
+  if (nowMs - lastLeaderboardPruneAt > LEADERBOARD_PRUNE_INTERVAL_MS) {
+    lastLeaderboardPruneAt = nowMs;
+    const old = await firestore().collection("leaderboardLog").where("at", "<", nowMs - 90 * 86_400_000).limit(500).get();
+    if (!old.empty) {
+      const batch = firestore().batch();
+      for (const d of old.docs) batch.delete(d.ref);
+      await batch.commit();
+    }
   }
 
   const names = await traderNames();
@@ -159,5 +187,7 @@ export async function getLeaderboard(period: LeaderboardPeriod): Promise<{ enabl
   // public rows only — no uids, no balances, no positions leave the server
   const rows: LeaderboardRow[] = ranked.map((r, i) => ({ rank: i + 1, ...r }));
 
-  return { enabled: true, period, rows };
+  const result = { enabled: true, period, rows };
+  leaderboardCache.set(period, { at: Date.now(), result });
+  return result;
 }

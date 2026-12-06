@@ -459,10 +459,45 @@ class BinanceProvider {
 const histEmptyAt = new Map<string, number>();
 const lastHistNote = new Map<string, string>();
 
+// P115-CPU §4 — bounded result cache for NON-EMPTY hist windows. The metals
+// deep layer re-requests the same day-rounded window on every chart load AND
+// every 30s resync (deepenSpotHistory → fetchHistRange), so each open metals
+// chart re-downloaded and re-validated up to ~200 days of 1m bars every 30s.
+// Deep history is immutable between backfills: cached rows are replayed
+// as-is (honest gaps preserved) and the recorded/live layers always win the
+// merge (P88 later-wins), so the newest minutes never come from this cache.
+// Keys are DAY-rounded — the window endpoints (now−200d, now) drift by
+// seconds per call but land in the same day buckets. invalidateHistRangeCache
+// is exported for backfill/repair completion hooks; the 10-min TTL bounds
+// any hook that misses, and the server generation bump protects exactness.
+const histRangeCache = new Map<string, { at: number; bars: Bar[]; note: string }>();
+const HIST_RANGE_TTL_MS = 10 * 60_000;
+const HIST_RANGE_MAX_ENTRIES = 24;
+function histRangeKey(symbol: string, tf: Timeframe, fromSec: number, toSec: number): string {
+  return `${symbol}:${tf}:${Math.floor(fromSec / 86400)}:${Math.floor(toSec / 86400)}`;
+}
+export function invalidateHistRangeCache(symbol?: string, tf?: Timeframe): void {
+  if (!symbol && !tf) { histRangeCache.clear(); return; }
+  const suffix = tf ? `:${tf}` : "";
+  for (const key of [...histRangeCache.keys()]) {
+    if (symbol && !key.startsWith(`${symbol}:`)) continue;
+    if (tf && !key.endsWith(suffix)) continue;
+    histRangeCache.delete(key);
+  }
+}
+
 async function fetchHistRange(symbol: string, tf: Timeframe, fromSec: number, toSec: number): Promise<{ bars: Bar[]; note: string }> {
   const cacheKey = `${symbol}:${tf}`;
   if (TF_SECONDS[tf] < 60) return { bars: [], note: "" }; // sub-minute: no stored history exists (live-built only)
   if (Date.now() - (histEmptyAt.get(cacheKey) || 0) < 600000) return { bars: [], note: "" };
+  // P115-CPU §4 — non-empty window cache (day-rounded key, 10-min TTL, LRU)
+  const resultKey = histRangeKey(symbol, tf, fromSec, toSec);
+  const cached = histRangeCache.get(resultKey);
+  if (cached && Date.now() - cached.at < HIST_RANGE_TTL_MS) {
+    histRangeCache.delete(resultKey);
+    histRangeCache.set(resultKey, cached); // LRU refresh
+    return { bars: cached.bars, note: cached.note };
+  }
   // PHASE 67 §8 — bounded retry with partial-result support: a transient
   // network failure (cold start, tab waking, authedFetch abort) used to be
   // treated the same as "window genuinely empty", so the emptiness CACHE hid
@@ -476,6 +511,11 @@ async function fetchHistRange(symbol: string, tf: Timeframe, fromSec: number, to
         const checked = validateBars(res.bars as RawBar[]);
         const note = Object.keys(res.providers || {})[0] || "provider";
         lastHistNote.set(cacheKey, note);
+        histRangeCache.set(resultKey, { at: Date.now(), bars: checked.bars as Bar[], note });
+        if (histRangeCache.size > HIST_RANGE_MAX_ENTRIES) {
+          const oldest = histRangeCache.keys().next().value as string;
+          if (oldest && oldest !== resultKey) histRangeCache.delete(oldest);
+        }
         return { bars: checked.bars as Bar[], note };
       }
       break; // engine answered, window is (still) empty — honest emptiness
@@ -525,14 +565,21 @@ export function maybeFireDeepHeal(symbol: string, tf: Timeframe): void {
   if (Date.now() - (deepHealAt.get(ck) || 0) < 120000) return; // Phase 28: every 2 min
   deepHealAt.set(ck, Date.now());
   if (symbol === "XAUUSD" || symbol === "XAGUSD") {
-    authedFetch("/api/quotes?action=backfill-metals", { symbol, tf }).catch(() => { /* best-effort — resume cursor continues later */ });
+    authedFetch("/api/quotes?action=backfill-metals", { symbol, tf })
+      // P115-CPU §4 — a successful backfill step changed day-shard content:
+      // drop the client's cached hist windows for this symbol so the deep
+      // layer refetches (the server generation bump protects exactness too).
+      .then((res: any) => { if (res && (Number(res?.written) > 0 || Array.isArray(res?.days))) invalidateHistRangeCache(symbol); })
+      .catch(() => { /* best-effort — resume cursor continues later */ });
     maybePurgeWeekendCandles();
   }
   // Phase 31: EURUSD/GBPUSD ride the same shared-store self-heal through the
   // backfill-deep action (tf=1m → Dukascopy walk; higher tf → shard fold),
   // so scrolling an empty intraday past starts filling it for every device.
   if (symbol === "EURUSD" || symbol === "GBPUSD") {
-    authedFetch("/api/quotes?action=backfill-deep", { symbol, tf }).catch(() => { /* best-effort — resume cursor continues later */ });
+    authedFetch("/api/quotes?action=backfill-deep", { symbol, tf })
+      .then((res: any) => { if (res && (Number(res?.written) > 0 || Array.isArray(res?.days))) invalidateHistRangeCache(symbol); })
+      .catch(() => { /* best-effort — resume cursor continues later */ });
   }
 }
 
@@ -2075,6 +2122,29 @@ async function cryptoSpark(symbol: string): Promise<number[] | undefined> {
   return points.length >= 2 ? points : hit?.points;
 }
 
+/** P115-CPU §6 — shared QuoteRow builder for the consolidated snapshot and
+ *  its legacy per-instrument fallback (identical math, single source).
+ *  Exported for the pin/unit tests. */
+export function rowFromDailyBars(symbol: string, bars: Bar[], source: "yahoo" | "stooq-spot", now: number): QuoteRow | null {
+  if (bars.length < 1) return null;
+  const last = bars[bars.length - 1];
+  const prev = bars.length > 1 ? bars[bars.length - 2] : null;
+  if (!(last.close > 0)) return null;
+  return {
+    symbol,
+    price: last.close,
+    changeAbs: prev && prev.close > 0 ? last.close - prev.close : null,
+    changePct: prev && prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : null,
+    open: Number(last.open) || null,
+    high: Number(last.high) || null,
+    low: Number(last.low) || null,
+    prevClose: prev && prev.close > 0 ? prev.close : null,
+    at: now,
+    source,
+    spark: extractSpark(bars),
+  };
+}
+
 export async function fetchQuotesSnapshot(): Promise<Record<string, QuoteRow>> {
   const out: Record<string, QuoteRow> = {};
   const crypto = INSTRUMENTS.filter((i) => i.feed === "binance" && i.binance);
@@ -2109,51 +2179,72 @@ export async function fetchQuotesSnapshot(): Promise<Record<string, QuoteRow>> {
     })().catch(() => { /* transient — next refresh retries */ }),
   ];
 
-  for (const i of quoted) {
-    const isMetal = !!i.spotCode;
-    tasks.push(
-      (async () => {
-        let bars: Bar[] = [];
+  // P115-CPU §6 — ONE consolidated request for all non-crypto instruments
+  // (was: one Vercel invocation per instrument every 45s per tab — 10-12
+  // requests). The server serves each symbol through the SAME per-symbol
+  // code path (in-process re-entry), so payloads are identical; a failing
+  // instrument keeps its previous row (same as the old per-symbol catch).
+  // If the consolidated call itself fails, the legacy fan-out below runs
+  // unchanged as the fallback.
+  let snapshotDailyOk = false;
+  try {
+    const res: any = await authedFetch(`/api/quotes?action=snapshot-daily&syms=${quoted.map((i) => encodeURIComponent(i.symbol)).join(",")}`);
+    if (res?.ok && res.results && typeof res.results === "object") {
+      snapshotDailyOk = true;
+      for (const i of quoted) {
+        const entry = res.results[i.symbol];
+        let bars: Bar[] = Array.isArray(entry?.bars) ? entry.bars : [];
         let source: "yahoo" | "stooq-spot" = "yahoo";
-        if (isMetal) {
-          // Phase 26 §M5: metals day change must be SPOT-based — the Yahoo
-          // daily base was GC=F/SI=F COMEX futures (a different instrument)
-          // while the displayed price was gold-api spot. The hist 1d shards
-          // are genuine stooq SPOT daily OHLC; Yahoo futures stay only as a
-          // fallback until the store fills (one cheap stooq step).
-          const deep = await fetchHistRange(i.symbol, "1d" as Timeframe, now - 30 * 86400, now);
-          if (deep.bars.length >= 2) {
-            bars = deep.bars;
+        if (!!i.spotCode) {
+          if (bars.length >= 2) {
+            // same client-side defense-in-depth as fetchHistRange (§8)
+            bars = validateBars(bars as RawBar[]).bars as Bar[];
             source = "stooq-spot";
           } else {
+            // Phase 26 §M5 fallback preserved per-symbol: heal the store and
+            // use the Yahoo daily bars only as the labelled fallback
             maybeFireDeepHeal(i.symbol, "1d");
+            const res2: any = await authedFetch(`/api/quotes?symbol=${encodeURIComponent(i.yahoo!)}&range=1mo&interval=1d`);
+            bars = res2?.bars || [];
           }
         }
-        if (bars.length < 2) {
-          // 1mo daily bars: same single request as before, but it also feeds
-          // the watchlist sparkline (Phase 35 — no extra requests per row)
-          const res: any = await authedFetch(`/api/quotes?symbol=${encodeURIComponent(i.yahoo!)}&range=1mo&interval=1d`);
-          bars = res?.bars || [];
-        }
-        if (bars.length < 1) return;
-        const last = bars[bars.length - 1];
-        const prev = bars.length > 1 ? bars[bars.length - 2] : null;
-        if (!(last.close > 0)) return;
-        out[i.symbol] = {
-          symbol: i.symbol,
-          price: last.close,
-          changeAbs: prev && prev.close > 0 ? last.close - prev.close : null,
-          changePct: prev && prev.close > 0 ? ((last.close - prev.close) / prev.close) * 100 : null,
-          open: Number(last.open) || null,
-          high: Number(last.high) || null,
-          low: Number(last.low) || null,
-          prevClose: prev && prev.close > 0 ? prev.close : null,
-          at: now,
-          source,
-          spark: extractSpark(bars),
-        };
-      })().catch(() => { /* transient — next refresh retries */ }),
-    );
+        const row = rowFromDailyBars(i.symbol, bars, source, now);
+        if (row) out[i.symbol] = row;
+      }
+    }
+  } catch { /* consolidated call failed — legacy fan-out below */ }
+  if (!snapshotDailyOk) {
+    for (const i of quoted) {
+      const isMetal = !!i.spotCode;
+      tasks.push(
+        (async () => {
+          let bars: Bar[] = [];
+          let source: "yahoo" | "stooq-spot" = "yahoo";
+          if (isMetal) {
+            // Phase 26 §M5: metals day change must be SPOT-based — the Yahoo
+            // daily base was GC=F/SI=F COMEX futures (a different instrument)
+            // while the displayed price was gold-api spot. The hist 1d shards
+            // are genuine stooq SPOT daily OHLC; Yahoo futures stay only as a
+            // fallback until the store fills (one cheap stooq step).
+            const deep = await fetchHistRange(i.symbol, "1d" as Timeframe, now - 30 * 86400, now);
+            if (deep.bars.length >= 2) {
+              bars = deep.bars;
+              source = "stooq-spot";
+            } else {
+              maybeFireDeepHeal(i.symbol, "1d");
+            }
+          }
+          if (bars.length < 2) {
+            // 1mo daily bars: same single request as before, but it also feeds
+            // the watchlist sparkline (Phase 35 — no extra requests per row)
+            const res: any = await authedFetch(`/api/quotes?symbol=${encodeURIComponent(i.yahoo!)}&range=1mo&interval=1d`);
+            bars = res?.bars || [];
+          }
+          const row = rowFromDailyBars(i.symbol, bars, source, now);
+          if (row) out[i.symbol] = row;
+        })().catch(() => { /* transient — next refresh retries */ }),
+      );
+    }
   }
   await Promise.all(tasks);
   // live tick wins over the daily close (fresh > stale, never fabricated)

@@ -1405,6 +1405,7 @@ async function writeShards(symbol, tf, raw, provider, opts) {
       break;
     }
   }
+  if (out.written > 0) bumpHistGeneration(symbol, tf);
   return out;
 }
 async function readShards(symbol, tf, fromSec, toSec) {
@@ -2004,10 +2005,42 @@ async function foldBackfillStep(req) {
     return { ...base, ok: false, error: msg };
   }
 }
+var histRangeCache = /* @__PURE__ */ new Map();
+var HIST_CACHE_TTL_OPEN_MS = 2e4;
+var HIST_CACHE_TTL_CLOSED_MS = 10 * 6e4;
+var HIST_CACHE_MAX_ENTRIES = 24;
+var HIST_CACHE_MAX_BARS = 4e5;
+var histGeneration = /* @__PURE__ */ new Map();
+function bumpHistGeneration(symbol, tf) {
+  const k = `${symbol}:${tf}`;
+  histGeneration.set(k, (histGeneration.get(k) || 0) + 1);
+  const prefix = `${k}|`;
+  for (const key of [...histRangeCache.keys()]) if (key.startsWith(prefix)) histRangeCache.delete(key);
+}
+function histCacheStore(key, bars, providers, note) {
+  histRangeCache.delete(key);
+  histRangeCache.set(key, { at: Date.now(), bars, providers, note });
+  let total = 0;
+  for (const e of histRangeCache.values()) total += e.bars.length;
+  while (histRangeCache.size > 1 && (histRangeCache.size > HIST_CACHE_MAX_ENTRIES || total > HIST_CACHE_MAX_BARS)) {
+    const oldest = histRangeCache.keys().next().value;
+    total -= histRangeCache.get(oldest)?.bars.length || 0;
+    histRangeCache.delete(oldest);
+  }
+}
 async function readRange(symbol, tf, fromSec, toSec) {
+  const gen = histGeneration.get(`${symbol}:${tf}`) || 0;
+  const cacheKey = `${symbol}:${tf}|${dayKey(fromSec)}|${dayKey(toSec)}|${gen}`;
+  const nowDay = dayKey(Math.floor(Date.now() / 1e3));
+  const hit = histRangeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < (dayKey(toSec) === nowDay ? HIST_CACHE_TTL_OPEN_MS : HIST_CACHE_TTL_CLOSED_MS)) {
+    histCacheStore(cacheKey, hit.bars, hit.providers, hit.note);
+    return { ok: true, symbol, tf, bars: hit.bars, providers: hit.providers, note: hit.note };
+  }
   const native = await readShards(symbol, tf, fromSec, toSec);
   if (native.bars.length) {
     const repaired = repairOutlierExtremes(native.bars);
+    histCacheStore(cacheKey, repaired.bars, native.providers);
     return { ok: true, symbol, tf, bars: repaired.bars, providers: native.providers };
   }
   const chain = READ_AGG_CHAIN[tf];
@@ -2032,10 +2065,13 @@ async function readRange(symbol, tf, fromSec, toSec) {
       const out = repairOutlierExtremes(folded).bars;
       const providers = {};
       for (const [p, n] of Object.entries(src.providers)) providers[`${p}\u2192${tf}-fold`] = n;
+      histCacheStore(cacheKey, out, providers);
       return { ok: true, symbol, tf, bars: out, providers };
     }
   }
-  return { ok: true, symbol, tf, bars: [], providers: {}, note: "no stored history in this window" };
+  const empty = { ok: true, symbol, tf, bars: [], providers: {}, note: "no stored history in this window" };
+  histCacheStore(cacheKey, empty.bars, empty.providers, empty.note);
+  return empty;
 }
 async function coverageReport(symbol, tfs) {
   const ac = assetClassOf(symbol);
@@ -2228,6 +2264,22 @@ function pruneCache(cache2, staleMs) {
   const cutoff = Date.now() - staleMs * 2;
   for (const [k, v] of cache2) if (v.at < cutoff) cache2.delete(k);
 }
+var spotFoldCache = /* @__PURE__ */ new Map();
+var SPOT_FOLD_TTL_MS = 3e5;
+var spotFoldGeneration = 0;
+var closedFilterMemo = /* @__PURE__ */ new WeakMap();
+var lastBidWrite = /* @__PURE__ */ new Map();
+async function claimBackfillGate(ref, cooldownMs) {
+  const nowMs = Date.now();
+  const res = await ref.transaction((cur) => {
+    const last = Number(cur) || 0;
+    if (nowMs - last < cooldownMs) return void 0;
+    return nowMs;
+  });
+  const committed = res?.committed === true;
+  const lastAt = Number(res?.snapshot?.val()) || 0;
+  return { ok: committed, lastAt, nowMs };
+}
 async function doFetch(cache2, key, fetcher) {
   let p = inflight2.get(key);
   if (!p) {
@@ -2325,6 +2377,14 @@ async function recordFxLiveBids(bids, providerTsMs) {
       }
       if (t < nowBucket - 60) continue;
       if (!marketHours(code).open) continue;
+      const dupKey = `${code}:${t}`;
+      const prevWrite = lastBidWrite.get(dupKey);
+      if (prevWrite && prevWrite.bid === bid && Date.now() - prevWrite.at < 2100) continue;
+      lastBidWrite.set(dupKey, { bid, at: Date.now() });
+      if (lastBidWrite.size > 128) {
+        const cutoff2 = Date.now() - 12e4;
+        for (const [k, v] of lastBidWrite) if (v.at < cutoff2) lastBidWrite.delete(k);
+      }
       await rtdb().ref(`fxLive/${code}/${t}`).transaction((cur) => {
         const o = Number(cur?.o), h = Number(cur?.h), l = Number(cur?.l), s = Number(cur?.s || 1);
         if (cur && [o, h, l, Number(cur.c)].every(Number.isFinite) && o > 0) {
@@ -2398,7 +2458,7 @@ var tdKey = async () => {
   const stored = String((await rtdb().ref("config/providerKeys/twelvedata").once("value")).val() || "");
   return /^[a-f0-9]{32}$/i.test(stored) ? stored : "";
 };
-var quotes_default = handle(async (req, res) => {
+var quotesHandler = async (req, res) => {
   await requireUser(req);
   const url = new URL(req.url || "/", "http://localhost");
   const batch = (url.searchParams.get("symbols") || "").trim();
@@ -2483,8 +2543,21 @@ var quotes_default = handle(async (req, res) => {
     rawCandles = filterWickOutliers(rawCandles.map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, s: c.s }))).map((c) => ({ ...c, time: c.t }));
     const checked = validateBars(rawCandles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.s })));
     if (tfSec > 60) {
+      if (fromParam == null) {
+        const hit = spotFoldCache.get(`${code}:${tfSec}`);
+        if (hit && hit.generation === spotFoldGeneration && Date.now() - hit.at < SPOT_FOLD_TTL_MS) {
+          return res.json({ ok: true, code, tf: tfSec, bars: hit.bars, count: hit.bars.length, tail: false });
+        }
+      }
       const agg = aggregateBars(checked.bars, tfSec / 60);
       const bars = repairOutlierExtremes(agg.slice(-4e3)).bars;
+      if (fromParam == null) {
+        spotFoldCache.set(`${code}:${tfSec}`, { at: Date.now(), generation: spotFoldGeneration, bars });
+        if (spotFoldCache.size > 16) {
+          const oldest = [...spotFoldCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest) spotFoldCache.delete(oldest[0]);
+        }
+      }
       return res.json({ ok: true, code, tf: tfSec, bars, count: bars.length, tail: fromParam != null });
     }
     const candles = checked.bars.map((b) => ({ t: b.time, o: b.open, h: b.high, l: b.low, c: b.close, s: Number(b.volume || 0) }));
@@ -2661,10 +2734,11 @@ var quotes_default = handle(async (req, res) => {
       }
     }
     const gateRef = rtdb().ref(`config/backfillAt/${code}`);
-    const lastAt = Number((await gateRef.once("value")).val() || 0);
-    const nowMs = Date.now();
-    if (nowMs - lastAt < 12e4) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((12e4 - (nowMs - lastAt)) / 1e3) });
-    await gateRef.set(nowMs);
+    const gate = await claimBackfillGate(gateRef, 12e4);
+    if (!gate.ok) {
+      const waitMs = Math.max(1, 12e4 - (Date.now() - gate.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1e3) });
+    }
     const symbol = code === "XAG" ? "XAG/USD" : "XAU/USD";
     const used = Number((await tdDayRef().once("value")).val() || 0);
     if (used >= TD_DAILY_BUDGET) return res.json({ ok: false, reason: "td-budget-exhausted" });
@@ -2744,6 +2818,7 @@ var quotes_default = handle(async (req, res) => {
           await ref.update(Object.fromEntries(entries.slice(i, i + 2e3)));
         }
         written += entries.length;
+        spotFoldGeneration++;
       }
       if (values.length < 5e3) break;
       endDate = String(values[values.length - 1].datetime);
@@ -2758,10 +2833,11 @@ var quotes_default = handle(async (req, res) => {
     if (!dukaSym) return res.json({ ok: false, reason: "not-on-duka" });
     const days = Math.min(Math.max(Number(raw?.days) || 30, 1), 400);
     const gate = rtdb().ref(`config/dukaBackfillAt/${code}`);
-    const lastAt = Number((await gate.once("value")).val() || 0);
-    const nowMs = Date.now();
-    if (nowMs - lastAt < 3e4) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e4 - (nowMs - lastAt)) / 1e3) });
-    await gate.set(nowMs);
+    const gateClaim = await claimBackfillGate(gate, 3e4);
+    if (!gateClaim.ok) {
+      const waitMs = Math.max(1, 3e4 - (Date.now() - gateClaim.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1e3) });
+    }
     const usageRef = rtdb().ref(`config/dukaUsage/${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}`);
     let filesUsed = Number((await usageRef.once("value")).val() || 0);
     if (filesUsed >= 600) return res.json({ ok: false, reason: "daily-cap" });
@@ -2809,7 +2885,7 @@ var quotes_default = handle(async (req, res) => {
       await rtdb().ref(`fxMeta/${code}`).set({
         oldest: meta.oldest && oldest ? Math.min(meta.oldest, oldest) : oldest ?? meta.oldest ?? 0,
         newest: meta.newest && newest ? Math.max(meta.newest, newest) : newest ?? meta.newest ?? 0,
-        updatedAt: nowMs
+        updatedAt: Date.now()
       });
     }
     return res.json({ ok: true, code, written, oldest, newest, files: filesFetched, note: hitDeadline ? "wall-clock budget reached \u2014 repeat after the 90s cooldown to continue" : void 0 });
@@ -2820,10 +2896,11 @@ var quotes_default = handle(async (req, res) => {
     if (symbol !== "XAUUSD" && symbol !== "XAGUSD") return res.json({ ok: false, reason: "not-a-metal" });
     const tf = String(raw?.tf || "1m");
     const gateRef = rtdb().ref(`config/metalsBackfillAt/${symbol}/${tf}`);
-    const lastAt = Number((await gateRef.once("value")).val() || 0);
-    const nowMs = Date.now();
-    if (nowMs - lastAt < 3e3) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e3 - (nowMs - lastAt)) / 1e3) });
-    await gateRef.set(nowMs);
+    const gateClaim = await claimBackfillGate(gateRef, 3e3);
+    if (!gateClaim.ok) {
+      const waitMs = Math.max(1, 3e3 - (Date.now() - gateClaim.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1e3) });
+    }
     const step = await runBackfillStep({
       symbol,
       tf,
@@ -2889,10 +2966,11 @@ var quotes_default = handle(async (req, res) => {
     const tf = String(raw?.tf || "1m");
     if (!["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d", "1W"].includes(tf)) return res.json({ ok: false, reason: "bad-tf" });
     const gateRef = rtdb().ref(`config/deepBackfillAt/${symbol}/${tf}`);
-    const lastAt = Number((await gateRef.once("value")).val() || 0);
-    const nowMs = Date.now();
-    if (nowMs - lastAt < 3e3) return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil((3e3 - (nowMs - lastAt)) / 1e3) });
-    await gateRef.set(nowMs);
+    const gateClaim = await claimBackfillGate(gateRef, 3e3);
+    if (!gateClaim.ok) {
+      const waitMs = Math.max(1, 3e3 - (Date.now() - gateClaim.lastAt));
+      return res.json({ ok: false, reason: "cooldown", retryInSec: Math.ceil(waitMs / 1e3) });
+    }
     const step = tf === "1m" ? await runBackfillStep({ symbol, tf, months: raw?.months != null ? Number(raw.months) : 240, maxDays: Math.min(Number(raw?.maxDays) || 240, 8), deadlineMs: Math.min(Number(raw?.deadlineMs) || 7e3, 7e3) }) : await foldBackfillStep({ symbol, tf, force: !!raw?.force });
     return res.json(step);
   }
@@ -2911,6 +2989,41 @@ var quotes_default = handle(async (req, res) => {
       force: !!raw?.force
     });
     return res.json(step);
+  }
+  if (action === "snapshot-daily") {
+    const syms = (url.searchParams.get("syms") || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 30);
+    if (!syms.length) return res.json({ ok: false, error: "syms required" });
+    const results = {};
+    await Promise.all(syms.map(async (sym) => {
+      if (!/^[A-Z0-9^.=\-]{1,20}$/i.test(sym)) {
+        results[sym] = { ok: false, error: "BAD_SYMBOL" };
+        return;
+      }
+      try {
+        let captured = null;
+        const subRes = {
+          setHeader: () => {
+          },
+          status(_code) {
+            return this;
+          },
+          json(payload) {
+            captured = payload;
+            return this;
+          }
+        };
+        const isMetal = sym === "XAUUSD" || sym === "XAGUSD";
+        const nowSec = Math.floor(Date.now() / 1e3);
+        const subUrl = isMetal ? `/api/quotes?action=hist-range&symbol=${encodeURIComponent(sym)}&tf=1d&from=${nowSec - 30 * 86400}&to=${nowSec}` : `/api/quotes?symbol=${encodeURIComponent(sym)}&range=1mo&interval=1d`;
+        await quotesHandler({ ...req, url: subUrl }, subRes);
+        if (captured && Array.isArray(captured.bars) && captured.bars.length) results[sym] = { ok: true, bars: captured.bars };
+        else results[sym] = { ok: false, error: String(captured?.error || "NO_BARS") };
+      } catch (e) {
+        results[sym] = { ok: false, error: String(e?.message || e).slice(0, 160) };
+      }
+    }));
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ ok: true, results });
   }
   if (action === "hist-range") {
     const sym = (symbols || bareCode).toUpperCase().replace(/=X$/i, "");
@@ -3088,6 +3201,7 @@ var quotes_default = handle(async (req, res) => {
               await rtdb().ref(`hist/${symbol}/${tf}/${day}`).remove();
               await rtdb().ref(`histMeta/${symbol}/${tf}/${day}`).remove();
               removedDays++;
+              bumpHistGeneration(symbol, tf);
               continue;
             }
             if (!ivs.length) {
@@ -3107,6 +3221,7 @@ var quotes_default = handle(async (req, res) => {
               } else {
                 await rtdb().ref(`hist/${symbol}/${tf}/${day}`).set(kept.map((a) => JSON.stringify(a)).join("|"));
               }
+              bumpHistGeneration(symbol, tf);
             } else keptRows++;
           }
           report[`${symbol}/${tf} (hist)`] = { removed: removedDays, kept: keptRows };
@@ -3655,7 +3770,11 @@ var quotes_default = handle(async (req, res) => {
     let final = payload;
     if (fxIntraday && !periodMode && Array.isArray(final?.bars) && final.bars.length) {
       try {
-        const fb = filterClosedCandles(bareCode, final.bars);
+        let fb = closedFilterMemo.get(final.bars)?.bars;
+        if (!fb) {
+          fb = filterClosedCandles(bareCode, final.bars);
+          closedFilterMemo.set(final.bars, { bars: fb });
+        }
         if (fb.length !== final.bars.length) final = { ...final, bars: fb, closedDropped: final.bars.length - fb.length };
       } catch {
       }
@@ -3680,7 +3799,8 @@ var quotes_default = handle(async (req, res) => {
   } catch (err) {
     return res.status(200).json({ ok: false, error: "FEED_UNAVAILABLE", detail: String(err?.message || err) });
   }
-});
+};
+var quotes_default = handle(quotesHandler);
 export {
   quotes_default as default,
   mergeSpotBars

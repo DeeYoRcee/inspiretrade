@@ -60,6 +60,18 @@ function storageKey(uid: string) {
   return `it_terminal_account_${uid}`;
 }
 
+/** P115-CPU §2 — the accounts-application logic shared by refresh() and the
+ *  merged heartbeat tick (activeId resolution + patch, verbatim from the
+ *  old refresh body). */
+function applyAccounts(accounts: ServerAccount[]) {
+  const stored = currentUid ? localStorage.getItem(storageKey(currentUid)) : null;
+  const activeId = accounts.some((a) => a.id === state.activeId)
+    ? state.activeId
+    : accounts.some((a) => a.id === stored) ? stored
+    : accounts[0]?.id ?? null;
+  patch({ accounts, activeId, loading: false, error: null, lastSync: Date.now() });
+}
+
 async function refresh(silent = true) {
   if (inFlight) return;
   inFlight = true;
@@ -70,12 +82,7 @@ async function refresh(silent = true) {
       const acc = await tradingApi.createAccount({ label: "DEMO", startingBalance: 100000 });
       accounts = [acc];
     }
-    const stored = currentUid ? localStorage.getItem(storageKey(currentUid)) : null;
-    const activeId = accounts.some((a) => a.id === state.activeId)
-      ? state.activeId
-      : accounts.some((a) => a.id === stored) ? stored
-      : accounts[0]?.id ?? null;
-    patch({ accounts, activeId, loading: false, error: null, lastSync: Date.now() });
+    applyAccounts(accounts);
   } catch (e: any) {
     // polling failures surface as syncError — "Order failed" stays reserved
     // for real order actions so a terminal-mount hiccup never fakes one
@@ -93,8 +100,18 @@ function startHeartbeat() {
     const acc = activeAccount();
     if (!acc || document.hidden) return;
     try {
-      await tradingApi.evaluate(acc.id); // SL/TP / pending / stop-out run server-side
-      await refresh();
+      // P115-CPU §2 — ONE round trip per tick: the 10s risk evaluation (the
+      // cadence is UNCHANGED) now also returns the accounts payload, so the
+      // separate GET accounts request runs only as a fallback (older server
+      // / missing merged payload / transient partial failure). The evaluate
+      // contract itself — SL/TP, pending fills, stop-out, drawdown checks —
+      // is byte-identical.
+      const out = await tradingApi.evaluate(acc.id, true);
+      if (out?.accounts?.length) {
+        applyAccounts(out.accounts);
+      } else {
+        await refresh();
+      }
     } catch { /* transient — next tick retries */ }
   }, 10_000);
 }

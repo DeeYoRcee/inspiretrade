@@ -222,9 +222,12 @@ export const tradingApi = {
   cancelOrder: (accountId: string, orderId: string) =>
     authedFetch<{ ok: boolean }>("/api/trading?action=cancel", { accountId, orderId }),
 
-  evaluate: (accountId: string) =>
-    authedFetch<{ metrics: TradingMetrics; realized: number; closed: ServerTrade[] }>(
-      "/api/trading?action=evaluate", { accountId },
+  /** P115-CPU §2 — withAccounts:true piggybacks the full accounts payload
+   *  (same listAccounts() computation) onto the evaluate response, so the
+   *  heartbeat needs ONE round trip per 10s tick instead of two. */
+  evaluate: (accountId: string, withAccounts = false) =>
+    authedFetch<{ metrics: TradingMetrics; realized: number; closed: ServerTrade[]; accounts?: ServerAccount[] }>(
+      "/api/trading?action=evaluate", { accountId, ...(withAccounts ? { withAccounts: true } : {}) },
     ),
 
   resetAccount: (accountId: string) =>

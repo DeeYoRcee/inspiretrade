@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
+import { invalidateHistRangeCache } from "@/lib/market-data";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
 import { formatUsdAmount } from "@shared/wallet";
@@ -630,6 +631,9 @@ export default function AdminPage() {
                             written += Number(step?.written) || 0;
                             if (step?.oldest != null) oldest = step.oldest;
                             if (step?.ok === false || step?.error) errors++;
+                            // P115-CPU §4 — written shards invalidate the
+                            // client hist cache so repaired days show up
+                            if (Number(step?.written) > 0) invalidateHistRangeCache(sym);
                             log(`batch ${batches}: ${step?.ok === false ? "FAILED" : "ok"} · provider ${step?.provider || "?"} · written ${step?.written ?? 0} · oldest ${step?.oldest ? new Date(step.oldest * 1000).toISOString().slice(0, 10) : "—"}${step?.error ? ` · ${step.error}` : ""}${step?.note ? ` · ${step.note}` : ""}`);
                             if (step?.done || step?.ok === false) done = true;
                           } catch (e) {
