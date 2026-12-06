@@ -450,14 +450,16 @@ export async function listUserPayments(uid: string) {
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, 50);
   const health = await readCardHealth().catch(() => ({ health: null, rails: null, removedByUs: false }));
-  const providers = await paymentProvidersInfo().catch(() => ({ pay402: pay402Configured(), rampex: false, rampexEnabled: false }));
+  // P113.3 — providers lookup failure is NOT a shutdown signal: Rampex keeps
+  // its default-ON posture (env-config present) instead of hiding the rail.
+  const providers = await paymentProvidersInfo().catch(() => ({ pay402: pay402Configured(), rampex: readRampexConfig() != null, rampexEmergencyOff: false }));
   return {
     ok: true,
     payments: rows,
     cardRouteOk: health.health ? health.health.ok : null,
     cardRouteDetail: health.health && !health.health.ok ? health.health.detail : null,
-    // P113 — which rails the client may offer (booleans only; Rampex ships
-    // OFF and turns on only via the admin toggle)
+    // P113 — which rails the client may offer (booleans only; P113.3 — Rampex
+    // is ON by default and hides only while the admin emergency switch is set)
     providers,
   };
 }
@@ -634,15 +636,18 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
 // function above is untouched and keeps working independently). Same
 // architecture: server-priced pending order + provider checkout; ONLY the
 // signature-verified webhook settles (amount + currency guarded, exclusive
-// claim, replay-safe). Rampex is OFF by default (platform settings
-// payments.rampexEnabled) and fails closed without its env secrets.
+// claim, replay-safe). Rampex is ON by default (P113.3 — only the admin
+// EMERGENCY switch payments.rampexEmergencyOff stops it) and fails closed
+// without its env secrets.
 // ===========================================================================
 
-/** Rampex checkout gate: env-configured AND admin-enabled (default OFF). */
+/** Rampex checkout gate: env-configured AND not emergency-disabled (default ON). */
 export async function rampexCheckoutEnabled(): Promise<boolean> {
   if (readRampexConfig() == null) return false;
   const settings = await getPlatformSettings();
-  return settings.payments?.rampexEnabled === true;
+  // P113.3 — ON by default: only the admin EMERGENCY OFF switch can stop a
+  // configured rail. A stale `rampexEnabled=false` row is no longer read.
+  return settings.payments?.rampexEmergencyOff !== true;
 }
 
 /** the customer email for the hosted checkout: the SERVER-side profile email
@@ -1010,12 +1015,14 @@ export async function settleRampexEvent(event: NormalizedRampexEvent): Promise<{
 }
 
 /** P113 — the provider rows `pay-status` reports to the client: which rails
- *  exist and whether Rampex is admin-enabled. Booleans only — no secrets. */
-export async function paymentProvidersInfo(): Promise<{ pay402: boolean; rampex: boolean; rampexEnabled: boolean }> {
+ *  exist and whether Rampex is currently offered (P113.3: ON by default —
+ *  only the admin emergency switch flips it). Booleans only — no secrets. */
+export async function paymentProvidersInfo(): Promise<{ pay402: boolean; rampex: boolean; rampexEmergencyOff: boolean }> {
   const settings = await getPlatformSettings();
+  const emergencyOff = settings.payments?.rampexEmergencyOff === true;
   return {
     pay402: pay402Configured(),
-    rampex: readRampexConfig() != null && settings.payments?.rampexEnabled === true,
-    rampexEnabled: settings.payments?.rampexEnabled === true,
+    rampex: readRampexConfig() != null && !emergencyOff,
+    rampexEmergencyOff: emergencyOff,
   };
 }

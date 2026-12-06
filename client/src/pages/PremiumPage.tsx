@@ -73,14 +73,16 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
     : status === "canceling" ? "whopStatusCanceling"
     : "whopStatusActive";
 
-  // P113 — Rampex one-time VIP (admin-gated rail; appears only when enabled)
-  const [rampexOn, setRampexOn] = useState(false);
+  // P113.3 — Rampex one-time VIP ships ON; it hides only while the admin
+  // EMERGENCY OFF switch is set (pay-status providers.rampex=false). A failed
+  // status lookup keeps the default-ON posture instead of hiding the rail.
+  const [rampexOn, setRampexOn] = useState(true);
   const [rampexBusy, setRampexBusy] = useState<PlanKey | null>(null);
   useEffect(() => {
     let alive = true;
     authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
-      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex === true); })
-      .catch(() => { if (alive) setRampexOn(false); });
+      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex !== false); })
+      .catch(() => { /* keep the default-ON posture */ });
     return () => { alive = false; };
   }, []);
   const onRampexVip = async (key: PlanKey) => {

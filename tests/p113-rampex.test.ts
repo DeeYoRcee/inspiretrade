@@ -212,23 +212,29 @@ test("P113 §21 — unknown links park for investigation, never grant", () => {
   assert.ok(orders.includes("rampexUnmatched"), "unmatched events are parked in RTDB for admin review");
 });
 
-// ------------------------------------------------- §22 provider disabled
-test("P113 §22 — Rampex OFF by default; OFF means no checkout, method hidden", () => {
+// ------------------------------------------------- §22 provider default ON
+test("P113 §22/P113.3 — Rampex ON by default; only the admin EMERGENCY switch stops it", () => {
   const def = sanitizePlatformSettings({});
-  assert.equal(def.payments.rampexEnabled, false, "factory default OFF");
-  assert.equal(PLATFORM_SETTINGS_DEFAULTS.payments.rampexEnabled, false);
-  assert.equal(sanitizePlatformSettings({ payments: { rampexEnabled: true } }).payments.rampexEnabled, true, "admin can turn it on");
-  assert.equal(sanitizePlatformSettings({ payments: { rampexEnabled: "yes" } }).payments.rampexEnabled, false, "truthy junk stays OFF");
-  assert.equal(sanitizePlatformSettings({ payments: { rampexEnabled: 1 } }).payments.rampexEnabled, false);
+  assert.equal(def.payments.rampexEmergencyOff, false, "factory default ON");
+  assert.equal(PLATFORM_SETTINGS_DEFAULTS.payments.rampexEmergencyOff, false);
+  assert.equal(sanitizePlatformSettings({ payments: { rampexEmergencyOff: true } }).payments.rampexEmergencyOff, true, "admin can emergency-stop");
+  assert.equal(sanitizePlatformSettings({ payments: { rampexEmergencyOff: "yes" } }).payments.rampexEmergencyOff, false, "truthy junk can NOT disable by accident");
+  assert.equal(sanitizePlatformSettings({ payments: { rampexEmergencyOff: 1 } }).payments.rampexEmergencyOff, false);
+  // the retired P113 `rampexEnabled` field must have NO effect either way —
+  // a stale rampexEnabled=false row in production can never keep the rail hidden
+  assert.equal(sanitizePlatformSettings({ payments: { rampexEnabled: false } }).payments.rampexEmergencyOff, false, "stale old OFF is ignored");
+  assert.equal(sanitizePlatformSettings({ payments: { rampexEnabled: true } }).payments.rampexEmergencyOff, false, "stale old ON is ignored too");
   const orders = read("../api/_src/wallet/orders.ts");
-  assert.ok(orders.includes("settings.payments?.rampexEnabled === true"), "every rampex checkout re-checks the settings gate");
+  assert.ok(orders.includes("settings.payments?.rampexEmergencyOff !== true"), "every rampex checkout re-checks the emergency gate (default ON)");
+  assert.ok(orders.includes("rampex: readRampexConfig() != null && !emergencyOff"), "pay-status reports the rail ON unless the emergency switch is set");
   const walletIndex = read("../api/_src/wallet/index.ts");
   assert.ok(walletIndex.includes("action === \"rampex-webhook\""), "webhook action exists (settlement works even while checkouts are off)");
   const premium = read("../client/src/pages/PremiumPage.tsx");
   const wallet = read("../client/src/pages/WalletPage.tsx");
   const dialog = read("../client/src/components/prop/PropPurchaseDialog.tsx");
   for (const [name, src] of [["PremiumPage", premium], ["WalletPage", wallet], ["PropPurchaseDialog", dialog]] as const) {
-    assert.ok(src.includes("rampex === true"), `${name} offers Rampex ONLY when the server reports it enabled`);
+    assert.ok(src.includes("rampex !== false"), `${name} offers Rampex by default and hides it ONLY on an explicit server OFF`);
+    assert.ok(src.includes("useState(true)"), `${name} starts with the default-ON posture (no hiding before the first status answer)`);
   }
 });
 
@@ -283,3 +289,61 @@ test("P113 §13b — secrets never in client code/logs; webhook answers fast", (
 });
 
 import { sanitizePlatformSettings, PLATFORM_SETTINGS_DEFAULTS } from "../shared/roles.ts";
+
+// ===========================================================================
+// PHASE 113.3 — dual deposit providers: default-ON Rampex + Wallet UI fix
+// ===========================================================================
+
+// ---------------------------------- §26.1 two visible options, 402pay default
+test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the initial selection", () => {
+  const wallet = read("../client/src/pages/WalletPage.tsx");
+  // the 402pay chip is unconditional, the Rampex chip is the ONLY conditional one
+  assert.ok(wallet.includes('onClick={() => setPayProvider("pay402")}'), "402pay chip always rendered");
+  assert.ok(wallet.includes("{rampexOn && ("), "Rampex chip is the only conditional element");
+  assert.ok(wallet.includes('useState<"pay402" | "rampex">("pay402")'), "402pay remains the INITIAL selected provider");
+  // separate methods, never merged: two distinct actions behind the choice
+  assert.ok(wallet.includes('"/api/wallet?action=rampex-checkout"'), "Rampex selection → rampex-checkout action");
+  assert.ok(wallet.includes('"/api/wallet?action=checkout"'), "402pay selection → the untouched checkout action");
+  // the two provider labels are distinct strings in the UI copy
+  const lang = read("../client/src/lib/language-context.tsx");
+  assert.ok(lang.includes("402pay — Card Payment"), "402pay option labelled as its own method");
+  assert.ok(lang.includes("Rampex — Card / Available Payment Providers"), "Rampex option labelled as its own method");
+});
+
+// --------------------------- §26.2 initial-load status fetch (P113.2 fix)
+test("P113.3 §26.2 — Wallet fetches pay-status on mount (unless returning from checkout) and a failure never hides Rampex", () => {
+  const wallet = read("../client/src/pages/WalletPage.tsx");
+  assert.ok(wallet.includes("returningFromCheckout"), "mount fetch exists and is skipped on a return-from-checkout load (no duplicate request)");
+  assert.ok(wallet.includes('"/api/wallet?action=pay-status"'), "mount fetch reuses the existing authed pay-status endpoint");
+  assert.ok(wallet.includes("keep the default-ON posture"), "a failed status lookup does NOT hide the default-enabled provider");
+  const occurrences = wallet.split("action=pay-status").length - 1;
+  assert.ok(occurrences === 2, `exactly the mount fetch + the settlement poll query pay-status (found ${occurrences})`);
+});
+
+// --------------------------------------- §26.3 emergency switch wiring (admin)
+test("P113.3 §26.3 — the admin checkbox IS the emergency switch; OFF blocks server-side, ON restores", () => {
+  const admin = read("../client/src/components/admin/PlatformAdmin.tsx");
+  assert.ok(admin.includes("s.payments?.rampexEmergencyOff === true"), "checkbox binds to the emergency field");
+  assert.ok(admin.includes("payments: { rampexEmergencyOff: e.target.checked } }"), "unticking restores Rampex (persisted through admin-settings-save)");
+  const lang = read("../client/src/lib/language-context.tsx");
+  assert.ok(lang.includes("adminRampexEmergencyOff: \"Rampex EMERGENCY OFF (default: ON)\""), "the switch is documented as EMERGENCY OFF, default ON");
+  assert.ok(!lang.includes("adminRampexToggle"), "the old enable-toggle label is fully retired");
+  const roles = read("../shared/roles.ts");
+  assert.ok(roles.includes("rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === undefined ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true"), "persisted setting is boolean-sanitized");
+});
+
+// ----------------------------- §26.4 providers contract (no contradictory UI)
+test("P113.3 §26.4 — pay-status providers contract: boolean rail state, no stale rampexEnabled", () => {
+  const orders = read("../api/_src/wallet/orders.ts");
+  assert.ok(orders.includes("rampexEmergencyOff: emergencyOff,"), "providers rows expose the emergency state");
+  assert.ok(!orders.includes("settings.payments?.rampexEnabled === true"), "the retired field no longer drives the server gate");
+  const client = read("../client/src/lib/platform-api.ts");
+  assert.ok(client.includes("payments: { rampexEmergencyOff: boolean }"), "client settings type matches the server");
+  // UI and server stay consistent: the checkout gate and the providers row are
+  // derived from the SAME expression (config present AND not emergency-off)
+  assert.ok(
+    orders.includes("settings.payments?.rampexEmergencyOff !== true") && orders.includes("readRampexConfig() != null && !emergencyOff"),
+    "no contradictory condition: UI shows Rampex exactly when the server accepts its checkouts",
+  );
+});
+

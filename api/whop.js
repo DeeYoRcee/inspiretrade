@@ -852,9 +852,10 @@ function sanitizePlatformSettings(raw, current) {
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
     payments: {
-      // boolean, OFF unless an admin explicitly turns it on — a malformed
-      // patch can never enable a payment rail by accident
-      rampexEnabled: raw?.payments?.rampexEnabled === void 0 ? base.payments.rampexEnabled : raw.payments.rampexEnabled === true
+      // boolean, OFF by default — only an explicit admin patch can flip the
+      // emergency switch; a malformed patch can never disable a rail by
+      // accident. (The retired `rampexEnabled` field is simply ignored.)
+      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -885,7 +886,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEnabled: false },
+      payments: { rampexEmergencyOff: false },
       updatedAt: null,
       updatedBy: null
     };

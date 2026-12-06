@@ -49,8 +49,9 @@
  *    from automated tests.
  *
  * Fail-closed everywhere: without RAMPEX_API_KEY + RAMPEX_WEBHOOK_SECRET the
- * rail does not exist; without the admin toggle (platform settings
- * payments.rampexEnabled, default OFF) every user-facing action refuses.
+ * rail does not exist. P113.3 — the rail is ON by default; only the admin
+ * EMERGENCY switch (platform settings payments.rampexEmergencyOff) makes
+ * every user-facing action refuse.
  */
 import crypto from "crypto";
 import { amountsMatchUsd } from "../../../shared/wallet.ts";

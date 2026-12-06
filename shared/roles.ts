@@ -98,11 +98,13 @@ export interface PlatformSettings {
   };
   /** multiplies the base per-instrument spread (0.5–5) */
   spreadMultiplier: number;
-  /** PHASE 113 — payment provider switches (admin-controlled, server-side).
+  /** PHASE 113.3 — payment provider switches (admin-controlled, server-side).
    *  402pay has no switch here (env-config fail-closed, unchanged). Rampex is
-   *  OFF by default: no user can create a Rampex checkout while disabled. */
+   *  ON by default: this field is the EMERGENCY OFF switch only. The retired
+   *  P113 `rampexEnabled` field (default OFF) is intentionally no longer read,
+   *  so a stale `rampexEnabled=false` row can never keep the rail hidden. */
   payments: {
-    rampexEnabled: boolean;
+    rampexEmergencyOff: boolean;
   };
   updatedAt: number | null;
   updatedBy: string | null;
@@ -128,7 +130,7 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
   maxLotPerOrder: null,
   commissionPerLotUsd: 0,
   spreadMultiplier: 1,
-  payments: { rampexEnabled: false },
+  payments: { rampexEmergencyOff: false },
   updatedAt: null,
   updatedBy: null,
 };
@@ -191,9 +193,10 @@ export function sanitizePlatformSettings(raw: any, current?: PlatformSettings): 
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
     payments: {
-      // boolean, OFF unless an admin explicitly turns it on — a malformed
-      // patch can never enable a payment rail by accident
-      rampexEnabled: raw?.payments?.rampexEnabled === undefined ? base.payments.rampexEnabled : raw.payments.rampexEnabled === true,
+      // boolean, OFF by default — only an explicit admin patch can flip the
+      // emergency switch; a malformed patch can never disable a rail by
+      // accident. (The retired `rampexEnabled` field is simply ignored.)
+      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === undefined ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true,
     },
     updatedAt: Date.now(),
     updatedBy: null,

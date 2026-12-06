@@ -121,7 +121,7 @@ export default function WalletPage() {
         try {
           const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[]; cardRouteOk?: CardRouteOk; providers?: { pay402?: boolean; rampex?: boolean } }>("/api/wallet?action=pay-status", {});
           if (typeof res?.cardRouteOk === "boolean") setCardRouteOk(res.cardRouteOk);
-          if (res?.providers) setRampexOn(res.providers.rampex === true);
+          if (res?.providers) setRampexOn(res.providers.rampex !== false);
           const row = res?.payments?.find((p) => p.reference === refId);
           if (row && row.status !== "pending") {
             if (!cancelled) {
@@ -198,8 +198,10 @@ export default function WalletPage() {
   // server probes it (cached 10 min) and the wallet shows an honest notice
   // instead of letting customers reach the broken page. Crypto stays usable.
   const [cardRouteOk, setCardRouteOk] = useState<CardRouteOk>(null);
-  // P113 — the Rampex rail is admin-gated; pay-status tells whether it may be offered
-  const [rampexOn, setRampexOn] = useState(false);
+  // P113.3 — Rampex ships ON: the rail is hidden only while the admin
+  // EMERGENCY OFF switch is set (pay-status reports providers.rampex=false);
+  // a failed status lookup must never hide the default-enabled provider
+  const [rampexOn, setRampexOn] = useState(true);
   const [payProvider, setPayProvider] = useState<"pay402" | "rampex">("pay402");
 
   const openPurchaseHistory = async () => {
@@ -263,10 +265,22 @@ export default function WalletPage() {
     }
   };
 
-  // load the deposit request history once on mount
+  // load the deposit request history once on mount. P113.3 — the deposit
+  // surface also learns the emergency-switch Rampex state on first load
+  // (skipped when the return-from-checkout poll is about to run, so the
+  // endpoint is not queried twice); a failed lookup keeps the default-ON
+  // posture instead of permanently hiding the rail.
   useEffect(() => {
     openDepositHistory();
     openPurchaseHistory();
+    const returningFromCheckout = new URLSearchParams(window.location.search).get("payment") === "success";
+    if (!returningFromCheckout) {
+      authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
+        .then((res) => {
+          if (res?.providers) setRampexOn(res.providers.rampex !== false);
+        })
+        .catch(() => { /* keep the default-ON posture */ });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

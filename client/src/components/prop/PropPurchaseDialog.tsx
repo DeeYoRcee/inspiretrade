@@ -50,15 +50,16 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   // Rules; the server independently re-prices the order either way.
   const burnAfterPayout = spec?.burnAfterPayout ?? true;
   const [payWith, setPayWith] = useState<"wallet" | "card" | "rampex">("wallet");
-  // P113 — Rampex is an admin-gated rail; the offer appears only when the
-  // server says it is enabled (pay-status providers booleans)
-  const [rampexOn, setRampexOn] = useState(false);
+  // P113.3 — Rampex ships ON; the offer hides only while the admin EMERGENCY
+  // OFF switch is set (pay-status providers.rampex=false). A failed status
+  // lookup keeps the default-ON posture instead of hiding the rail.
+  const [rampexOn, setRampexOn] = useState(true);
   useEffect(() => {
     if (!spec) return;
     let alive = true;
     authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
-      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex === true); })
-      .catch(() => { if (alive) setRampexOn(false); });
+      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex !== false); })
+      .catch(() => { /* keep the default-ON posture */ });
     return () => { alive = false; };
   }, [spec]);
 

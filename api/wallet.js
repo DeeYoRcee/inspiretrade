@@ -41,9 +41,10 @@ function sanitizePlatformSettings(raw, current) {
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
     payments: {
-      // boolean, OFF unless an admin explicitly turns it on — a malformed
-      // patch can never enable a payment rail by accident
-      rampexEnabled: raw?.payments?.rampexEnabled === void 0 ? base.payments.rampexEnabled : raw.payments.rampexEnabled === true
+      // boolean, OFF by default — only an explicit admin patch can flip the
+      // emergency switch; a malformed patch can never disable a rail by
+      // accident. (The retired `rampexEnabled` field is simply ignored.)
+      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -74,7 +75,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEnabled: false },
+      payments: { rampexEmergencyOff: false },
       updatedAt: null,
       updatedBy: null
     };
@@ -4391,14 +4392,14 @@ async function listUserPayments(uid) {
     createdAt: Number(p?.createdAt) || 0
   })).filter((r) => r.kind === "deposit" || r.kind === "prop").sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
   const health = await readCardHealth().catch(() => ({ health: null, rails: null, removedByUs: false }));
-  const providers = await paymentProvidersInfo().catch(() => ({ pay402: pay402Configured(), rampex: false, rampexEnabled: false }));
+  const providers = await paymentProvidersInfo().catch(() => ({ pay402: pay402Configured(), rampex: readRampexConfig() != null, rampexEmergencyOff: false }));
   return {
     ok: true,
     payments: rows,
     cardRouteOk: health.health ? health.health.ok : null,
     cardRouteDetail: health.health && !health.health.ok ? health.health.detail : null,
-    // P113 — which rails the client may offer (booleans only; Rampex ships
-    // OFF and turns on only via the admin toggle)
+    // P113 — which rails the client may offer (booleans only; P113.3 — Rampex
+    // is ON by default and hides only while the admin emergency switch is set)
     providers
   };
 }
@@ -4542,7 +4543,7 @@ async function settle402Event(event) {
 async function rampexCheckoutEnabled() {
   if (readRampexConfig() == null) return false;
   const settings = await getPlatformSettings();
-  return settings.payments?.rampexEnabled === true;
+  return settings.payments?.rampexEmergencyOff !== true;
 }
 async function resolveRampexEmail(uid, body) {
   let email = "";
@@ -4921,10 +4922,11 @@ async function settleRampexEvent(event) {
 }
 async function paymentProvidersInfo() {
   const settings = await getPlatformSettings();
+  const emergencyOff = settings.payments?.rampexEmergencyOff === true;
   return {
     pay402: pay402Configured(),
-    rampex: readRampexConfig() != null && settings.payments?.rampexEnabled === true,
-    rampexEnabled: settings.payments?.rampexEnabled === true
+    rampex: readRampexConfig() != null && !emergencyOff,
+    rampexEmergencyOff: emergencyOff
   };
 }
 
