@@ -370,16 +370,19 @@ export interface LevelTitleDef {
   /** display name shown in the Titles section and on profiles */
   name: string;
   /** frame id equipped together with the title (ProfileFrame variant);
-   *  P89 — optional: a title may exist without a frame (Pro at level 50) */
+   *  PHASE 112 — every milestone title now carries a level-band frame */
   frame?: string;
 }
 
-/** Title milestones — one progression family, capped by the Pro title (P89). */
+/** Title milestones — one progression family. PHASE 112: every 10-level
+ *  milestone (10/20/30/40/50) now carries BOTH a title and a frame, and the
+ *  frame visuals speak the milestone's LEVEL-BAND color (levelStyleFor). */
 export const LEVEL_TITLES: LevelTitleDef[] = [
   { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
   { id: "contender", level: 20, name: "Contender", frame: "contender" },
   { id: "apex", level: 30, name: "Apex", frame: "apex" },
-  { id: "pro", level: 50, name: "Pro" },
+  { id: "expert", level: 40, name: "Expert", frame: "expert" },
+  { id: "pro", level: 50, name: "Pro", frame: "pro" },
 ];
 
 export function levelTitleById(id: string): LevelTitleDef | undefined {
@@ -391,4 +394,17 @@ export function unlockedTitleForLevel(level: number): LevelTitleDef | null {
   let found: LevelTitleDef | null = null;
   for (const t of LEVEL_TITLES) if (level >= t.level) found = t;
   return found;
+}
+
+/** PHASE 112 — the cosmetic milestone levels (title + frame + badge unlock
+ *  together at each). Derive everything from LEVEL_TITLES: unlocks are a
+ *  PURE function of the server-authoritative level, so existing users who
+ *  already passed a milestone have it unlocked with no migration, unlocks
+ *  can never be lost (xp never decreases) and can never be forged (the
+ *  equip endpoints re-derive the level from economy.xp server-side). */
+export const COSMETIC_MILESTONES: number[] = LEVEL_TITLES.map((t) => t.level);
+
+/** Every milestone level ≤ the given level (empty below 10). */
+export function milestonesUnlockedFor(level: number): number[] {
+  return COSMETIC_MILESTONES.filter((m) => level >= m);
 }

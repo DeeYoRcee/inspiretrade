@@ -12,6 +12,7 @@
  * displays them. Consistent with the site's glass-panel cards; responsive.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck, Check, Copy, Handshake, Loader2, Minus, Plus, ShieldAlert,
@@ -148,6 +149,16 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
     scrollRef.current?.scrollTo({ top: 0 });
     nameRef.current?.focus({ preventScroll: false });
   }, []);
+  // P112.2 (owner) — background page scroll must never fight the modal: the
+  // app shell can scroll the window on desktop, and scroll chaining from the
+  // form body to the page made the modal feel like it "jumped". Lock the
+  // document scroll surface while the form is open (restored on close).
+  useEffect(() => {
+    const root = document.documentElement;
+    const prev = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => { root.style.overflow = prev; };
+  }, []);
   const focusField = (key: string) => {
     const el = key === "name" ? nameRef.current
       : key === "country" ? countryRef.current
@@ -202,114 +213,142 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
   if (description.trim().length < 20) missing.push({ key: "promo", label: t("partnerFieldPromo") });
   if (!channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())))) missing.push({ key: "channels", label: t("partnerChannelMissing") });
 
-  return (
+  return createPortal(
     // P115.1 (owner) — the app's global CSS forces every sticky header to
     // z-index:1000 (index.css header.sticky). This overlay used z-50, so in
     // the real app shell the sticky NAVBAR painted ABOVE the sheet: on short
     // viewports (phones, in-app browsers, collapsed URL bars) the sheet's
     // top edge — its header AND the Name/Country writing areas — landed
     // behind the navbar and looked "not visible" while the bottom checklist
-    // stayed visible (the exact 2026-12-06 report). z-[1100] puts the modal
-    // above every shell layer; dvh max-height keeps the sheet inside the
-    // DYNAMIC mobile viewport (92vh overshoots when the URL bar collapses).
+    // stayed visible (the exact 2026-12-06 report).
+    // P112.2 (owner) — PERMANENT STRUCTURE, not another CSS patch:
+    //   1. createPortal(document.body) — the modal is no longer a descendant
+    //      of the glass-panel Card, so NO ancestor stacking context,
+    //      backdrop-filter containing block or overflow can ever clip or
+    //      trap it again (it cannot inherit the shell's paint order);
+    //   2. z-[1100] paints above every shell layer (navbar 1000, toasts 100,
+    //      tab bar 60) — verified against the live header.sticky rule;
+    //   3. the panel is a flex COLUMN: header (shrink-0) · body
+    //      (flex-1 min-h-0 overflow-y-auto — THE one scroll surface) ·
+    //      footer (shrink-0, Submit + missing chips ALWAYS on screen), so
+    //      header and footer can never cover an input;
+    //   4. max-h 92vh → 92dvh keeps the sheet inside the DYNAMIC mobile
+    //      viewport (92vh overshoots when the URL bar collapses);
+    //   5. overscroll-contain + the document scroll lock stop background
+    //      scrolling from interfering with the modal.
     <div className="fixed inset-0 z-[1100] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div
-        ref={scrollRef}
-        className="max-h-[92vh] max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-border/60 bg-card p-5 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-3xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("partnerApplyTitle")}
+        className="flex max-h-[92vh] max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border/60 bg-card shadow-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 -mx-5 -mt-5 mb-4 flex items-center justify-between border-b border-border/40 bg-card px-5 py-3">
+        {/* header — shrink-0: always visible, never covers an input */}
+        <div className="flex shrink-0 items-center justify-between border-b border-border/40 bg-card px-5 py-3">
           <h3 className="text-lg font-semibold">{t("partnerApplyTitle")}</h3>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="h-8 w-8 rounded-full"><X className="h-4 w-4" /></Button>
         </div>
 
-        <div className="space-y-3">
-          {/* P114 (owner) — Name/Country side by side: on scaled displays
-              (Windows 150%) the sheet overflowed its viewport and the top of
-              the form scrolled out of sight ("the top is still not visible").
-              The two-column pair + chip-style missing bar keep the whole form
-              inside one screen so nothing is ever above the fold.
-              P115.1 — min-w-0 so neither column can collapse, and a 2px
-              primary-tinted border so the WRITING AREA is unmistakable on
-              dark screens (the owner's report: "the place to write name and
-              country is not visible"). */}
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block min-w-0">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
-              <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl border-2 border-primary/30 bg-background focus-visible:border-primary/60" placeholder={t("partnerFieldNamePh")} />
-            </label>
-            <label className="block min-w-0">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
-              <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl border-2 border-primary/30 bg-background focus-visible:border-primary/60" placeholder={t("partnerFieldCountryPh")} />
-            </label>
-          </div>
+        {/* body — THE single scroll surface: fields can never hide behind a
+            header/footer, and the top (Name/Country) is always the first
+            content after the header */}
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+          <div className="space-y-3">
+            {/* P114 (owner) — Name/Country side by side: on scaled displays
+                (Windows 150%) the sheet overflowed its viewport and the top of
+                the form scrolled out of sight ("the top is still not visible").
+                The two-column pair + chip-style missing bar keep the whole form
+                inside one screen so nothing is ever above the fold.
+                P115.1 — min-w-0 so neither column can collapse, and a 2px
+                primary-tinted border so the WRITING AREA is unmistakable on
+                dark screens (the owner's report: "the place to write name and
+                country is not visible"). */}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block min-w-0">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
+                <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl border-2 border-primary/30 bg-background focus-visible:border-primary/60" placeholder={t("partnerFieldNamePh")} />
+              </label>
+              <label className="block min-w-0">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
+                <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl border-2 border-primary/30 bg-background focus-visible:border-primary/60" placeholder={t("partnerFieldCountryPh")} />
+              </label>
+            </div>
 
-          <div className="space-y-2" ref={channelsRef}>
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldChannels")}</span>
-            {channels.map((ch, i) => (
-              <div key={i} className="space-y-1.5 rounded-xl border border-border/50 bg-background/40 p-2.5">
-                <div className="flex items-center gap-2">
-                  <select
-                    value={ch.platform}
-                    onChange={(e) => setChannel(i, { platform: e.target.value })}
-                    aria-label={t("partnerFieldPlatform")}
-                    className="h-9 rounded-xl border border-input bg-background px-2 text-sm"
-                  >
-                    {PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                  </select>
-                  {channels.length > 1 && (
-                    <Button variant="ghost" size="icon" aria-label={t("partnerRemoveChannel")} className="ml-auto h-8 w-8 rounded-full text-destructive" onClick={() => setChannels((cur) => cur.filter((_, idx) => idx !== i))}>
-                      <Minus className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-                <Input value={ch.username} onChange={(e) => setChannel(i, { username: e.target.value })} maxLength={64} className="rounded-xl" placeholder={t("partnerFieldUsername")} />
-                <Input
-                  value={ch.url}
-                  onChange={(e) => setChannel(i, { url: e.target.value })}
-                  maxLength={300}
-                  inputMode="url"
-                  className="rounded-xl"
-                  placeholder="https://…"
-                />
-                <label className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted-foreground">{t("partnerFieldAudience")}</span>
+            <div className="space-y-2" ref={channelsRef}>
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldChannels")}</span>
+              {channels.map((ch, i) => (
+                <div key={i} className="space-y-1.5 rounded-xl border border-border/50 bg-background/40 p-2.5">
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={ch.platform}
+                      onChange={(e) => setChannel(i, { platform: e.target.value })}
+                      aria-label={t("partnerFieldPlatform")}
+                      className="h-9 rounded-xl border border-input bg-background px-2 text-sm"
+                    >
+                      {PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </select>
+                    {channels.length > 1 && (
+                      <Button variant="ghost" size="icon" aria-label={t("partnerRemoveChannel")} className="ml-auto h-8 w-8 rounded-full text-destructive" onClick={() => setChannels((cur) => cur.filter((_, idx) => idx !== i))}>
+                        <Minus className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <Input value={ch.username} onChange={(e) => setChannel(i, { username: e.target.value })} maxLength={64} className="rounded-xl" placeholder={t("partnerFieldUsername")} />
                   <Input
-                    type="number" inputMode="numeric" min={0} max={100_000_000}
-                    value={ch.audience || ""}
-                    onChange={(e) => setChannel(i, { audience: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-                    className="h-9 flex-1 rounded-xl text-sm"
-                    placeholder="10000"
+                    value={ch.url}
+                    onChange={(e) => setChannel(i, { url: e.target.value })}
+                    maxLength={300}
+                    inputMode="url"
+                    className="rounded-xl"
+                    placeholder="https://…"
                   />
-                </label>
-              </div>
-            ))}
-            {channels.length < 6 && (
-              <Button variant="outline" size="sm" className="rounded-xl" onClick={() => setChannels((cur) => [...cur, { platform: "instagram", username: "", url: "", audience: 0 }])}>
-                <Plus className="mr-1 h-4 w-4" /> {t("partnerAddChannel")}
-              </Button>
-            )}
+                  <label className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground">{t("partnerFieldAudience")}</span>
+                    <Input
+                      type="number" inputMode="numeric" min={0} max={100_000_000}
+                      value={ch.audience || ""}
+                      onChange={(e) => setChannel(i, { audience: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                      className="h-9 flex-1 rounded-xl text-sm"
+                      placeholder="10000"
+                    />
+                  </label>
+                </div>
+              ))}
+              {channels.length < 6 && (
+                <Button variant="outline" size="sm" className="rounded-xl" onClick={() => setChannels((cur) => [...cur, { platform: "instagram", username: "", url: "", audience: 0 }])}>
+                  <Plus className="mr-1 h-4 w-4" /> {t("partnerAddChannel")}
+                </Button>
+              )}
+            </div>
+
+            <label className="block">
+              <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldPromo")}</span>
+              <textarea
+                ref={promoRef}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                className="mt-1 w-full resize-none rounded-xl border border-input bg-background/60 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder={t("partnerFieldPromoPh")}
+              />
+            </label>
           </div>
+        </div>
 
-          <label className="block">
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldPromo")}</span>
-            <textarea
-              ref={promoRef}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-              maxLength={1000}
-              className="mt-1 w-full resize-none rounded-xl border border-input bg-background/60 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              placeholder={t("partnerFieldPromoPh")}
-            />
-          </label>
-
+        {/* footer — shrink-0: Submit and the missing-field chips NEVER leave
+            the screen and NEVER overlap a field; mobile safe-area aware */}
+        <div
+          className="shrink-0 border-t border-border/40 bg-card px-5 py-3"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+        >
           <Button className="w-full rounded-xl" disabled={!valid || busy} onClick={submit}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t("partnerSubmit")}
           </Button>
           {!valid && !busy && missing.length > 0 && (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
+            <div className="mt-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
               <span className="font-semibold">{t("partnerMissingHint")}</span>
               {/* P114 — compact clickable chips: one/two lines instead of a
                   tall list, each chip scrolls to and focuses its field */}
@@ -325,7 +364,8 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

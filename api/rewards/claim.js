@@ -769,11 +769,13 @@ var LEVEL_TITLES = [
   { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
   { id: "contender", level: 20, name: "Contender", frame: "contender" },
   { id: "apex", level: 30, name: "Apex", frame: "apex" },
-  { id: "pro", level: 50, name: "Pro" }
+  { id: "expert", level: 40, name: "Expert", frame: "expert" },
+  { id: "pro", level: 50, name: "Pro", frame: "pro" }
 ];
 function levelTitleById(id) {
   return LEVEL_TITLES.find((t) => t.id === id);
 }
+var COSMETIC_MILESTONES = LEVEL_TITLES.map((t) => t.level);
 
 // api/_src/rewards/claim.ts
 var AUTO_PROP_REWARDS = [

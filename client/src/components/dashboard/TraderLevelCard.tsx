@@ -20,6 +20,7 @@
 import { Medal, Zap } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useEconomy } from "@/hooks/use-economy";
+import { MilestoneBadge } from "@/components/profile/MilestoneBadge";
 import {
   MAX_LEVEL, levelForXp, levelStyleFor,
   totalXpForLevel, xpForNextLevel,
@@ -50,17 +51,21 @@ export function TraderLevelCard() {
       aria-label="Open Trader Levels"
       className="flex h-full w-full cursor-pointer flex-col justify-between gap-2.5 rounded-xl border border-primary/20 bg-gradient-to-r from-card via-card to-primary/5 px-3 py-2.5 text-left transition-colors hover:border-primary/50 sm:px-4"
     >
-      {/* header: title · rank chip (animated tiers get the shimmer) */}
+      {/* header: title · rank chip (animated tiers get the shimmer) · the
+          earned milestone badge (P112 — Rookie 10 … Pro 50, band colors) */}
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-primary">
           <Medal className="h-3.5 w-3.5" />
           <span className="text-[11px] font-semibold uppercase tracking-wider">{t("dashLevelTitle")}</span>
         </span>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${style.animated ? "it-rank-badge-shimmer" : ""}`}
-          style={badgeStyle}
-        >
-          {style.name}
+        <span className="flex shrink-0 items-center gap-1">
+          <MilestoneBadge level={level} size="sm" />
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${style.animated ? "it-rank-badge-shimmer" : ""}`}
+            style={badgeStyle}
+          >
+            {style.name}
+          </span>
         </span>
       </div>
 

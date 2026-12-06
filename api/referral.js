@@ -2994,6 +2994,14 @@ function rewardsForLevel(level) {
   return null;
 }
 var REWARD_SCHEDULE_MAX_LEVEL = 39;
+var LEVEL_TITLES = [
+  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
+  { id: "contender", level: 20, name: "Contender", frame: "contender" },
+  { id: "apex", level: 30, name: "Apex", frame: "apex" },
+  { id: "expert", level: 40, name: "Expert", frame: "expert" },
+  { id: "pro", level: 50, name: "Pro", frame: "pro" }
+];
+var COSMETIC_MILESTONES = LEVEL_TITLES.map((t) => t.level);
 
 // shared/level-rewards.ts
 var BACKFILL_FROM = 30;

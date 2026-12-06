@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff } from "lucide-react";
+import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { ref, update } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { useQueryClient } from "@tanstack/react-query";
@@ -34,13 +34,17 @@ export interface TitleDef {
 }
 
 /** P99.6 — REAL level titles (shared/xp.ts LEVEL_TITLES is the single source
- *  of truth): Rookie 10 · Contender 20 · Apex 30 · Pro 50. They are earned,
- *  wearable profile titles — not decorative badges. */
+ *  of truth): Rookie 10 · Contender 20 · Apex 30 · Expert 40 · Pro 50. They
+ *  are earned, wearable profile titles — not decorative badges.
+ *  P112 — every title now speaks its milestone's LEVEL-BAND color
+ *  (shared/xp.ts LEVEL_STYLES: 10-19 red, 20-29 blue, 30-39 yellow,
+ *  40-49 purple, 50-59 orange) — same palette as the frames and badge. */
 const LEVEL_TITLE_STYLE: Record<string, { color: string; border: string; bg: string; glow: string; icon: typeof Crown; blurb: string }> = {
-  rookie: { color: "text-zinc-200", border: "border-zinc-400/50", bg: "bg-gradient-to-br from-zinc-500/20 via-zinc-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(161,161,170,0.8)]", icon: Target, blurb: "Earned by reaching trader level 10." },
-  contender: { color: "text-sky-300", border: "border-sky-400/60", bg: "bg-gradient-to-br from-sky-500/20 via-sky-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(56,189,248,0.8)]", icon: TrendingUp, blurb: "Earned by reaching trader level 20." },
-  apex: { color: "text-fuchsia-300", border: "border-fuchsia-400/60", bg: "bg-gradient-to-br from-fuchsia-500/20 via-fuchsia-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(232,121,249,0.8)]", icon: Medal, blurb: "Earned by reaching trader level 30." },
-  pro: { color: "text-amber-300", border: "border-amber-400/70", bg: "bg-gradient-to-br from-amber-500/25 via-amber-500/10 to-transparent", glow: "shadow-[0_0_22px_-4px_rgba(245,158,11,0.85)]", icon: Trophy, blurb: "Earned by reaching trader level 50 — the cap of the progression family." },
+  rookie: { color: "text-red-300", border: "border-red-400/60", bg: "bg-gradient-to-br from-red-500/20 via-red-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(239,68,68,0.8)]", icon: Target, blurb: "Earned by reaching trader level 10." },
+  contender: { color: "text-blue-300", border: "border-blue-400/60", bg: "bg-gradient-to-br from-blue-500/20 via-blue-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(59,130,246,0.8)]", icon: TrendingUp, blurb: "Earned by reaching trader level 20." },
+  apex: { color: "text-yellow-300", border: "border-yellow-400/70", bg: "bg-gradient-to-br from-yellow-500/20 via-yellow-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(250,204,21,0.8)]", icon: Medal, blurb: "Earned by reaching trader level 30." },
+  expert: { color: "text-purple-300", border: "border-purple-400/60", bg: "bg-gradient-to-br from-purple-500/20 via-purple-500/8 to-transparent", glow: "shadow-[0_0_18px_-6px_rgba(168,85,247,0.8)]", icon: ShieldCheck, blurb: "Earned by reaching trader level 40." },
+  pro: { color: "text-orange-300", border: "border-orange-400/70", bg: "bg-gradient-to-br from-orange-500/25 via-orange-500/10 to-transparent", glow: "shadow-[0_0_22px_-4px_rgba(234,88,12,0.85)]", icon: Trophy, blurb: "Earned by reaching trader level 50 — the cap of the progression family." },
 };
 
 export const LEVEL_TITLE_DEFS: TitleDef[] = LEVEL_TITLES.map((lt) => {

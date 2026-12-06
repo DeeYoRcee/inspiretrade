@@ -145,13 +145,15 @@ test("PHASE 76 prop reward gates + no auto payout + badges removed", () => {
   }
 });
 
-test("PHASE 76 titles unlock at levels 10, 20 and 30 with server frames", () => {
-  // P89 — the progression caps with the frameless Pro title at level 50
+test("PHASE 112 titles unlock at levels 10/20/30/40/50, every title with a server frame", () => {
+  // P112 — the milestone family is complete: five titles, five frames, the
+  // frame ids match the title ids and the band colors live in frames.ts
   assert.deepEqual(LEVEL_TITLES.map((t) => [t.level, t.name, t.frame ?? null]), [
     [10, "Rookie", "rookie"],
     [20, "Contender", "contender"],
     [30, "Apex", "apex"],
-    [50, "Pro", null],
+    [40, "Expert", "expert"],
+    [50, "Pro", "pro"],
   ]);
   assert.equal(unlockedTitleForLevel(9), null);
   assert.equal(unlockedTitleForLevel(10)?.id, "rookie");
@@ -159,10 +161,13 @@ test("PHASE 76 titles unlock at levels 10, 20 and 30 with server frames", () => 
   assert.equal(unlockedTitleForLevel(20)?.id, "contender");
   assert.equal(unlockedTitleForLevel(29)?.id, "contender");
   assert.equal(unlockedTitleForLevel(30)?.id, "apex");
-  assert.equal(unlockedTitleForLevel(49)?.id, "apex");
+  assert.equal(unlockedTitleForLevel(39)?.id, "apex");
+  assert.equal(unlockedTitleForLevel(40)?.id, "expert");
+  assert.equal(unlockedTitleForLevel(49)?.id, "expert");
   assert.equal(unlockedTitleForLevel(50)?.id, "pro");
   assert.equal(unlockedTitleForLevel(1000)?.id, "pro");
-  assert.equal(levelTitleById("pro")?.frame, undefined);
+  assert.equal(levelTitleById("pro")?.frame, "pro");
+  assert.equal(levelTitleById("expert")?.level, 40);
   assert.equal(levelTitleById("rookie")?.level, 10);
   assert.equal(levelTitleById("nope"), undefined);
 });

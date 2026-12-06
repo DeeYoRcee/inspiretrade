@@ -7,9 +7,9 @@ import { FRAMES, FRAME_IDS, getFrame } from "../shared/frames.ts";
 import { ALL_FRAGMENTS, expandCasePool } from "../shared/fragments.ts";
 
 test("frames: catalog is complete and unique", () => {
-  // P89 (owner) — trimmed to the level progression + the VIP membership
-  // frame + the exclusive CEO bezel; the seven retired directions are gone
-  assert.equal(FRAMES.length, 5);
+  // P89 (owner) — the level progression + the VIP membership frame + the
+  // exclusive CEO bezel; P112 completes the milestone family (10/20/30/40/50)
+  assert.equal(FRAMES.length, 7);
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
     assert.ok(f.id.length >= 3 && f.id.length <= 40);
@@ -17,7 +17,7 @@ test("frames: catalog is complete and unique", () => {
     assert.ok(f.ring.includes("gradient") || f.ring.includes("conic"), `${f.id} must carry a CSS gradient`);
     assert.ok(f.desc.length >= 10);
   }
-  for (const id of ["rookie", "contender", "apex", "vip", "ceo"]) {
+  for (const id of ["rookie", "contender", "apex", "expert", "pro", "vip", "ceo"]) {
     assert.ok(FRAME_IDS.includes(id), `missing frame ${id}`);
   }
   // the VIP frame is the ONE membership-gated frame

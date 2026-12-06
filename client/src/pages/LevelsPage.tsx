@@ -301,8 +301,9 @@ export default function LevelsPage() {
         </CardContent>
       </Card>
 
-      {/* P76 — level TITLES (the badge system is removed). Titles unlock at
-          levels 10 / 20 / 30; equipping is server-validated. */}
+      {/* P76 — level TITLES (the badge system is removed). PHASE 112: the
+          milestone family is 10 / 20 / 30 / 40 / 50 — every title now carries
+          its level-band frame; equipping is server-validated. */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><BadgeCheck className="h-5 w-5 text-primary" />{t("titlesTitle")}</CardTitle></CardHeader>
         <CardContent className="grid gap-2 sm:grid-cols-3">

@@ -3174,6 +3174,14 @@ function rewardsForLevel(level) {
   return null;
 }
 var REWARD_SCHEDULE_MAX_LEVEL = 39;
+var LEVEL_TITLES = [
+  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
+  { id: "contender", level: 20, name: "Contender", frame: "contender" },
+  { id: "apex", level: 30, name: "Apex", frame: "apex" },
+  { id: "expert", level: 40, name: "Expert", frame: "expert" },
+  { id: "pro", level: 50, name: "Pro", frame: "pro" }
+];
+var COSMETIC_MILESTONES = LEVEL_TITLES.map((t) => t.level);
 
 // shared/level-rewards.ts
 var BACKFILL_FROM = 30;
@@ -4323,40 +4331,74 @@ init_firebase();
 init_platform();
 
 // shared/frames.ts
+function frameLockedForLevel(def, level) {
+  return !!def?.minLevel && level < def.minLevel;
+}
 var FRAMES_LIST = [
-  // --- P76 level-title progression (Rookie → Contender → Apex) ---
+  // --- P76 level-title progression, P112 RECOLOR: every milestone frame now
+  //     speaks its LEVEL-BAND color (shared/xp.ts LEVEL_STYLES: 10-19 red
+  //     #ef4444, 20-29 blue #3b82f6, 30-39 yellow #facc15, 40-49 purple
+  //     #a855f7, 50-59 orange #ea580c) so title + frame + badge always match.
   {
     id: "rookie",
     name: "Rookie",
-    desc: "Level 10 title frame \u2014 a soft, friendly slate-blue ring for new traders.",
-    ring: "linear-gradient(135deg, #93c5fd 0%, #64748b 55%, #cbd5e1 100%)",
-    edge: "#1e293b",
-    glow: "",
-    labelText: "#a5c8e8",
-    labelBorder: "rgba(148, 163, 184, 0.55)",
-    corners: ""
+    desc: "Level 10 milestone frame \u2014 the Skilled band's red, a clean steel-and-red ring for new traders.",
+    ring: "linear-gradient(135deg, #f87171 0%, #ef4444 45%, #7f1d1d 100%)",
+    edge: "#1c0a0a",
+    glow: "rgba(239, 68, 68, 0.22)",
+    labelText: "#fca5a5",
+    labelBorder: "rgba(239, 68, 68, 0.55)",
+    corners: "",
+    minLevel: 10
   },
   {
     id: "contender",
     name: "Contender",
-    desc: "Level 20 title frame \u2014 warm bronze-and-amber metalwork, clearly a step up.",
-    ring: "conic-gradient(from 30deg, #fbbf24 0%, #92400e 25%, #fcd34d 50%, #92400e 75%, #fbbf24 100%)",
-    edge: "#2b1a05",
-    glow: "rgba(251, 191, 36, 0.22)",
-    labelText: "#fcd34d",
-    labelBorder: "rgba(251, 191, 36, 0.55)",
-    corners: ""
+    desc: "Level 20 milestone frame \u2014 the Elite band's blue metalwork, clearly a step up.",
+    ring: "conic-gradient(from 30deg, #60a5fa 0%, #3b82f6 25%, #93c5fd 50%, #1e3a8a 75%, #60a5fa 100%)",
+    edge: "#0a1228",
+    glow: "rgba(59, 130, 246, 0.24)",
+    labelText: "#93c5fd",
+    labelBorder: "rgba(59, 130, 246, 0.55)",
+    corners: "",
+    minLevel: 20
   },
   {
     id: "apex",
     name: "Apex",
-    desc: "Level 30 title frame \u2014 violet plasma sweep over deep indigo, the top of the family.",
-    ring: "conic-gradient(from 200deg, #c084fc 0%, #4c1d95 14%, #f0abfc 30%, #6d28d9 46%, #4c1d95 58%, #f0abfc 74%, #4c1d95 86%, #c084fc 100%)",
-    edge: "#1e1035",
-    glow: "rgba(192, 132, 252, 0.28)",
+    desc: "Level 30 milestone frame \u2014 the Professional band's yellow-gold sweep, the top of the first family.",
+    ring: "conic-gradient(from 200deg, #facc15 0%, #a16207 14%, #fef08a 30%, #ca8a04 46%, #a16207 58%, #fef08a 74%, #a16207 86%, #facc15 100%)",
+    edge: "#231a02",
+    glow: "rgba(250, 204, 21, 0.28)",
+    labelText: "#fde047",
+    labelBorder: "rgba(250, 204, 21, 0.55)",
+    corners: "#fef9c3",
+    minLevel: 30
+  },
+  // --- P112 — the completed 10/20/30/40/50 milestone family ---
+  {
+    id: "expert",
+    name: "Expert",
+    desc: "Level 40 milestone frame \u2014 the Expert band's violet plasma, earned deep in the progression.",
+    ring: "conic-gradient(from 120deg, #c084fc 0%, #a855f7 22%, #d8b4fe 40%, #7e22ce 58%, #581c87 74%, #d8b4fe 88%, #c084fc 100%)",
+    edge: "#1a0d2e",
+    glow: "rgba(168, 85, 247, 0.28)",
     labelText: "#d8b4fe",
-    labelBorder: "rgba(192, 132, 252, 0.55)",
-    corners: "#e9d5ff"
+    labelBorder: "rgba(168, 85, 247, 0.55)",
+    corners: "#e9d5ff",
+    minLevel: 40
+  },
+  {
+    id: "pro",
+    name: "Pro",
+    desc: "Level 50 milestone frame \u2014 the Master band's molten orange, the cap of the milestone family.",
+    ring: "conic-gradient(from 60deg, #fb923c 0%, #7c2d12 20%, #fdba74 38%, #ea580c 56%, #7c2d12 72%, #fdba74 88%, #fb923c 100%)",
+    edge: "#2a0f04",
+    glow: "rgba(234, 88, 12, 0.30)",
+    labelText: "#fdba74",
+    labelBorder: "rgba(234, 88, 12, 0.55)",
+    corners: "#ffedd5",
+    minLevel: 50
   },
   // --- P89 — membership frame: lives only while Premium is active ---
   {
@@ -4429,6 +4471,18 @@ var frame_default = handle(async (req, res) => {
     const id = String(body?.frame || "");
     const def = FRAMES.find((f) => f.id === id);
     if (!def) throw new HttpError(400, "BAD_FRAME", "Unknown frame");
+    if (frameLockedForLevel(def, levelForXp(Number((await rtdb().ref(`economy/${user.uid}`).get()).val()?.xp) || 0))) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Below-level attempt to equip the level-${def.minLevel} "${def.id}" frame`
+        },
+        `frame-${def.id}-${user.uid}`
+      );
+      throw new HttpError(403, "FRAME_LOCKED", `This frame unlocks at trader level ${def.minLevel}`);
+    }
     if (def.vipOnly && !await vipEntitlement(user.uid)) {
       await writeAdminAlert(
         {

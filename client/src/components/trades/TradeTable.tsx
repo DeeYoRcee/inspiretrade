@@ -44,10 +44,14 @@ export function TradeTable({ category = "ALL", sourceFilter = "all" }: { categor
 
   return (
     <Card className="glass-panel overflow-hidden">
-      <div className="overflow-x-auto">
+      {/* P112 (owner) — the journal used to render EVERY entry, so the card
+          grew with the account and pushed the whole dashboard down. Show
+          ~5 rows and scroll the rest inside the card; the header row stays
+          pinned (sticky) so columns stay readable while scrolling. */}
+      <div className="max-h-[360px] overflow-auto overscroll-contain">
         <Table>
-          <TableHeader className="bg-secondary/50">
-            <TableRow className="border-border/50 hover:bg-transparent">
+          <TableHeader className="sticky top-0 z-10 bg-secondary/95 backdrop-blur-sm">
+            <TableRow className="border-border/50 hover:bg-transparent shadow-[0_1px_0_0_hsl(var(--border)/0.5)]">
               <TableHead className="font-semibold uppercase tracking-wider text-xs">{t("date")}</TableHead>
               <TableHead className="font-semibold uppercase tracking-wider text-xs">{t("asset")}</TableHead>
               <TableHead className="font-semibold uppercase tracking-wider text-xs">Source</TableHead>

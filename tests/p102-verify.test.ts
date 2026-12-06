@@ -176,7 +176,7 @@ test("P102 chart: drawing rail hidden on phones (FAB + floating overlay), deskto
   assert.ok(rail.includes("const showAll = !compact || railOpen || floatingMode;"), "floating mode shows the FULL tool rail");
 });
 
-test("P102.1+P113 levels UI: schedule shows 1-50, prop badges 20/30 + title/frame chips 10/20/30/50", () => {
+test("P102.1+P113+P112 levels UI: schedule shows 1-50, prop badges 20/30 + title/frame chips 10/20/30/40/50", () => {
   const page = readFileSync(new URL("../client/src/pages/LevelsPage.tsx", import.meta.url), "utf8");
   assert.ok(page.includes("L === 20") && page.includes("L === 30"), "prop badges ride BOTH level rows");
   assert.ok(page.includes("rewardPropBadge20") && page.includes("rewardPropBadge30"), "badge text is i18n-driven");

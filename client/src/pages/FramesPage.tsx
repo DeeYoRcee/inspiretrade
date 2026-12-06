@@ -22,10 +22,11 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { FRAMES, getFrame, type FrameDef } from "@shared/frames";
+import { FRAMES, getFrame, frameLockedForLevel, type FrameDef } from "@shared/frames";
 import { LEVEL_TITLES, levelForXp } from "@shared/xp";
 
-/** level a frame unlocks at (0 = no level requirement) — from LEVEL_TITLES */
+/** level a frame unlocks at (0 = no level requirement) — the frame catalog's
+ *  own minLevel (P112), falling back to the LEVEL_TITLES mapping for parity */
 function frameLevelRequirement(id: string): number {
   return LEVEL_TITLES.find((tt) => tt.frame === id)?.level ?? 0;
 }
@@ -44,8 +45,10 @@ export default function FramesPage() {
   const equippedFrame = equipped.frame;
   const selected = previewFrame ?? equippedFrame;
 
+  // P112 — the gate lives on the FrameDef itself (minLevel, server-enforced
+  // in /api/admin frame-equip); the client mirrors it for the gallery UI
   const unlocked = (f: FrameDef): boolean =>
-    f.exclusive ? isSuperAdmin === true : level >= frameLevelRequirement(f.id);
+    f.exclusive ? isSuperAdmin === true : !frameLockedForLevel(f, level);
 
   const applyFrame = async (id: string | null) => {
     if (frameBusy) return;
