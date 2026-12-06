@@ -136,7 +136,6 @@ export default function PayoutCertificatePage() {
   }
   const when = new Date(cert.createdAt);
   const paid = cert.status === "Paid";
-  const statusTone = paid ? "#34d399" : "#f5c451";
 
   return (
     <div className="mx-auto w-full max-w-4xl p-3 sm:p-6" style={{ background: "#0b0d10" }}>
@@ -183,12 +182,11 @@ export default function PayoutCertificatePage() {
         }
         footerDateLabel={t("certificateIssued")}
         footerDate={when.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
-        metaRows={[
-          ["Prop account", cert.kindLabel || "Instant"],
-          ["Account size", `$${Number(cert.accountSizeUsd).toLocaleString("en-US")}`],
-          ["Status", <span style={{ color: statusTone }}>{paid ? "Paid" : "Approved"}</span>],
-          ...(cert.reference ? [["Reference", cert.reference] as [string, React.ReactNode]] : []),
-        ]}
+        // P113 (owner) — the Prop account / Account size / Status / Reference
+        // rows are removed from the payout sheet (they carried internal ledger
+        // details like the site-balance reference); the info box now shows only
+        // the presented name, the payout amount and the footnote.
+        metaRows={[]}
         footnote={paid
           ? "This payout has been approved and credited to the trader's InspireTrade balance."
           : "The payout has been approved — the credit is being processed."}

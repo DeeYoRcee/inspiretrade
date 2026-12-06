@@ -15,6 +15,27 @@ import {
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
 
+// P113 (owner) — the snapshot's traderLevel/traderXp are publish-time copies
+// and lag behind real XP (owner report 2026-12-06: the public link showed
+// level 18 + old titles while the dashboard showed 22, because server XP
+// grants never touch publicProfiles/{handle}). When the VIEWER is the profile
+// owner, overlay the live level from economy/{uid} (owner-readable per RTDB
+// rules) so the owner always sees their CURRENT level and level-derived
+// titles. Signed-out visitors keep the snapshot until the owner republishes.
+async function withLiveOwnerLevel(profile: PublicProfileSnapshot): Promise<PublicProfileSnapshot> {
+  try {
+    if (!auth.currentUser || auth.currentUser.uid !== profile.uid) return profile;
+    const xpSnap = await get(ref(db, `economy/${profile.uid}/xp`));
+    const xp = Number(xpSnap.val());
+    if (!Number.isFinite(xp) || xp <= 0) return profile;
+    const level = levelForXp(xp);
+    if (!Number.isFinite(level) || level < 1) return profile;
+    return { ...profile, traderLevel: level, traderXp: xp };
+  } catch {
+    return profile;
+  }
+}
+
 export function usePublicProfileSettings() {
   const { user } = useAuth();
 
@@ -49,7 +70,7 @@ export function usePublicProfile(username: string) {
       }
       if (snapshot.exists()) {
         const profile = snapshot.val() as PublicProfileSnapshot;
-        if (profile.usernameKey === key && typeof profile.uid === "string") return profile;
+        if (profile.usernameKey === key && typeof profile.uid === "string") return withLiveOwnerLevel(profile);
       }
       // P82 — registry fallback: a multi-handle account (owner-style) can hold
       // a handle WITHOUT the snapshot living under that exact key (the
@@ -73,7 +94,7 @@ export function usePublicProfile(username: string) {
             const s = await get(ref(db, `publicProfiles/${handle}`));
             if (s.exists()) {
               const v = s.val() as PublicProfileSnapshot;
-              if (v && typeof v.uid === "string" && v.uid === uid && v.usernameKey === handle) return v;
+              if (v && typeof v.uid === "string" && v.uid === uid && v.usernameKey === handle) return withLiveOwnerLevel(v);
             }
           }
         }

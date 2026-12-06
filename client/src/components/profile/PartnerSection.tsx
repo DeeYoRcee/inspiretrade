@@ -135,7 +135,28 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
   // the fold (P109's screenshot again): force the scroll to the top on mount
   // and keep the header sticky so the fields are always the first thing seen.
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, []);
+  // P113 (owner) — the P112 scroll-to-top alone wasn't enough: on short
+  // viewports the sheet still opens past the Name/Country fields (P109's
+  // screenshot again). Autofocus the name on mount and make every entry in
+  // the "to submit, complete" list a button that scrolls to and focuses its
+  // field, so a missing field can never stay invisible.
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const countryRef = useRef<HTMLInputElement | null>(null);
+  const promoRef = useRef<HTMLTextAreaElement | null>(null);
+  const channelsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+    nameRef.current?.focus({ preventScroll: false });
+  }, []);
+  const focusField = (key: string) => {
+    const el = key === "name" ? nameRef.current
+      : key === "country" ? countryRef.current
+      : key === "promo" ? promoRef.current
+      : channelsRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    (el as HTMLInputElement).focus?.({ preventScroll: true });
+  };
   const [name, setName] = useState("");
   const [country, setCountry] = useState("");
   const [description, setDescription] = useState("");
@@ -167,11 +188,11 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
   // name field sits above the fold and is easy to skip). Mirror the same
   // conditions into an explicit list shown under the button, so the
   // application can actually be submitted.
-  const missing: string[] = [];
-  if (name.trim().length < 2) missing.push(t("partnerFieldName"));
-  if (country.trim().length < 2) missing.push(t("partnerFieldCountry"));
-  if (description.trim().length < 20) missing.push(t("partnerFieldPromo"));
-  if (!channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())))) missing.push(t("partnerChannelMissing"));
+  const missing: Array<{ key: string; label: string }> = [];
+  if (name.trim().length < 2) missing.push({ key: "name", label: t("partnerFieldName") });
+  if (country.trim().length < 2) missing.push({ key: "country", label: t("partnerFieldCountry") });
+  if (description.trim().length < 20) missing.push({ key: "promo", label: t("partnerFieldPromo") });
+  if (!channels.some((c) => (c.username.trim() || c.url.trim()) && (!c.url.trim() || /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(c.url.trim())))) missing.push({ key: "channels", label: t("partnerChannelMissing") });
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" onClick={onClose}>
@@ -188,14 +209,14 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
         <div className="space-y-3">
           <label className="block">
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldName")}</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl" placeholder={t("partnerFieldNamePh")} />
+            <Input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="mt-1 rounded-xl" placeholder={t("partnerFieldNamePh")} />
           </label>
           <label className="block">
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldCountry")}</span>
-            <Input value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl" placeholder={t("partnerFieldCountryPh")} />
+            <Input ref={countryRef} value={country} onChange={(e) => setCountry(e.target.value)} maxLength={56} className="mt-1 rounded-xl" placeholder={t("partnerFieldCountryPh")} />
           </label>
 
-          <div className="space-y-2">
+          <div className="space-y-2" ref={channelsRef}>
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldChannels")}</span>
             {channels.map((ch, i) => (
               <div key={i} className="space-y-2 rounded-xl border border-border/50 bg-background/40 p-3">
@@ -245,6 +266,7 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
           <label className="block">
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t("partnerFieldPromo")}</span>
             <textarea
+              ref={promoRef}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
@@ -262,7 +284,15 @@ function PartnerApplicationForm({ onClose, onSubmitted }: { onClose: () => void;
             <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
               <p className="font-semibold">{t("partnerMissingHint")}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                {missing.map((m, i) => <li key={i}>{m}</li>)}
+                {missing.map((m) => (
+                  <li key={m.key}>
+                    {/* P113 — clicking a missing item scrolls to and focuses
+                        the field, so it can never stay out of view */}
+                    <button type="button" className="underline decoration-dotted underline-offset-2 hover:opacity-80" onClick={() => focusField(m.key)}>
+                      {m.label}
+                    </button>
+                  </li>
+                ))}
               </ul>
             </div>
           )}

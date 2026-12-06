@@ -14,7 +14,7 @@ import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
   Zap, BadgeCheck, Lock, Clock, Check, XCircle, PackageCheck,
-  BookOpen, Repeat, Gift, CalendarDays, FlaskConical, Trophy,
+  BookOpen, Repeat, Gift, CalendarDays, FlaskConical, Trophy, Award,
   Crown, Users, Layers,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,7 +28,7 @@ import { authedFetch } from "@/lib/api";
 import {
   isRankMilestone, levelForXp, levelStyleFor, nextMilestoneFor,
   nextRankFor, prestigeProgressFor, RANK_MAJOR_MILESTONES, totalXpForLevel, xpForNextLevel,
-  LEVEL_REWARDS, MAX_LEVEL, XP_RULES, rewardsForLevel, REWARD_SCHEDULE_MAX_LEVEL,
+  LEVEL_REWARDS, MAX_LEVEL, XP_RULES, rewardsForLevel,
   LEVEL_TITLES,
   type RewardStatus,
 } from "@shared/xp";
@@ -66,6 +66,11 @@ export default function LevelsPage() {
   const isMajorMilestone = (RANK_MAJOR_MILESTONES as readonly number[]).includes(level);
 
   const claims = (ecoAny?.rewardClaims || {}) as Record<string, { status?: string; requestedAt?: number }>;
+  // P113 (owner) — display the title+frame milestones (Rookie@10 … Pro@50) in
+  // the schedule. The page shows to level 50 (the schedule constant stays at
+  // 39 because the SERVER crediting loop is pinned to it — this is UI-only).
+  const SCHEDULE_SHOW_TO = 50;
+  const titleByLevel = new Map(LEVEL_TITLES.map((tl) => [tl.level, tl]));
   // P76 — level titles replace badges: an owner-set equipped title id
   const equippedTitle = (ecoAny?.equippedTitle || "") as string;
 
@@ -216,7 +221,7 @@ export default function LevelsPage() {
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-lg"><Layers className="h-5 w-5 text-primary" />{t("rewardsScheduleTitle")}</CardTitle></CardHeader>
         <CardContent>
           <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
-            {Array.from({ length: REWARD_SCHEDULE_MAX_LEVEL }, (_, i) => i + 1).map((L) => {
+            {Array.from({ length: SCHEDULE_SHOW_TO }, (_, i) => i + 1).map((L) => {
               const bundle = rewardsForLevel(L);
               const reached = level >= L;
               const parts = bundle
@@ -247,14 +252,21 @@ export default function LevelsPage() {
                         <Trophy className="h-3 w-3" />{t("rewardPropBadge30")}
                       </span>
                     )}
+                    {/* P113 (owner) — the level titles + frames (Rookie@10,
+                        Contender@20, Apex@30, Pro@50) are real granted rewards
+                        but were invisible in this schedule; show them on their
+                        level rows so the user sees WHY the frame/badge arrived. */}
+                    {titleByLevel.get(L) && (
+                      <span className={cn("inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 font-semibold",
+                        reached ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300" : "border-border/60 bg-card/40 text-muted-foreground")}>
+                        <Award className="h-3 w-3" />
+                        {t("rewardTitleAt").replace("{title}", titleByLevel.get(L)!.name).replace("{frame}", titleByLevel.get(L)!.frame ?? "—")}
+                      </span>
+                    )}
                   </span>
                 </div>
               );
             })}
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/50 bg-card/20 px-3 py-2 text-xs opacity-70">
-              <span className="shrink-0 font-semibold">{t("levelReached").replace("{n}", "40+")}</span>
-              <span className="text-[11px] text-muted-foreground">{t("rewardTba")}</span>
-            </div>
           </div>
           <p className="pt-2 text-[11px] text-muted-foreground">{t("rewardsScheduleNote")}</p>
         </CardContent>

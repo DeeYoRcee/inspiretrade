@@ -260,13 +260,16 @@ class BinanceProvider {
     this.history.set(key, merged);
   }
 
-  /** REST with mirror failover: api.binance.com blocked → data-api.binance.vision. */
+  /** REST with mirror failover: api.binance.com blocked → data-api.binance.vision.
+   * P113 (owner): each attempt now carries a 12s abort timeout — a blocked or
+   * hanging host used to stall the terminal's first candle load indefinitely
+   * before failover could kick in (same budget as the 12s fapiGet timeout). */
   private async restGet(path: string): Promise<any> {
     let lastErr: unknown;
     for (let attempt = 0; attempt < REST_HOSTS.length; attempt++) {
       const idx = (this.restHostIdx + attempt) % REST_HOSTS.length;
       try {
-        const res = await fetch(`${REST_HOSTS[idx]}${path}`);
+        const res = await fetch(`${REST_HOSTS[idx]}${path}`, { signal: AbortSignal.timeout(12000) });
         if (!res.ok) throw new Error(`binance ${res.status}`);
         const json = await res.json();
         this.restHostIdx = idx; // remember the working host
@@ -1848,7 +1851,9 @@ export { assertPriceIdentity };
 // symbol:tf and paint it immediately; the real feed refreshes in the
 // background and the chart's subscription heals the tail as usual.
 const SNAP_PREFIX = "it_md_snap:";
-const SNAP_TTL_MS = 180_000; // 3 min — older snapshots are ignored entirely
+const SNAP_TTL_MS = 900_000; // P113 (owner): 15 min — most revisits now paint
+// instantly from the snapshot and heal live; the paint-stale-then-refresh
+// path below keeps the tail correct, 3 min made almost every visit a cold fetch
 const SNAP_BARS = 400;       // the chart opens on ~130 bars; 400 is plenty
 const snapRefreshing = new Set<string>();
 

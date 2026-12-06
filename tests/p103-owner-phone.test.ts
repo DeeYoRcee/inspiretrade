@@ -89,5 +89,10 @@ test("P103 phone terminal: shorter SELL/BUY bar + parallel chart boot", () => {
   assert.ok(!bar.includes("h-12"), "old tall buttons gone");
   assert.ok((bar.match(/h-10 min-w-0 flex-1/g) || []).length === 2, "both SELL and BUY are h-10");
   const page = read("../client/src/pages/TerminalPage.tsx");
-  assert.ok(page.includes('loading && !account && mode === "live" && !isMobile'), "phones skip the loading gate — chart fetch starts immediately");
+  // P113 (owner) — the gate is GONE on every viewport: desktop used to sit on
+  // a full-page spinner for the whole accounts round-trip before the chart
+  // could even mount. Assert the spinner gate no longer exists.
+  assert.ok(!page.includes('loading && !account && mode === "live"'), "no viewport blocks the chart on the accounts round-trip");
+  assert.ok(!page.includes("loading…"), "the full-page loading… gate is removed");
+  assert.ok(page.includes("P113 (owner): desktop now skips it too") || page.includes("desktop now skips it too"), "the gate removal is documented");
 });
