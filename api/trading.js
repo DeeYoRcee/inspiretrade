@@ -2395,6 +2395,25 @@ async function payoutSummaryRead(uid, aid) {
   const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
   return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
+async function payoutCertificatesRead(uid) {
+  const accs = await accountsCol(uid).get();
+  const out = [];
+  for (const d of accs.docs) {
+    const acc = d.data() || {};
+    const ledger = await payoutLedger(uid, d.id);
+    const name = String(acc.displayName || acc.challengeName || "Trader");
+    for (const p of ledger) {
+      if (p.status !== "approved" && p.status !== "paid") continue;
+      const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+      out.push({
+        ...payoutCertRecord(p, name, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0),
+        accountName: name
+      });
+    }
+  }
+  out.sort((a, b) => b.createdAt - a.createdAt);
+  return { certificates: out };
+}
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();
   const ps = payoutSettingsOf(settings);
@@ -4032,6 +4051,9 @@ var routes = {
     if (!aid) throw Object.assign(new Error("accountId is required"), { status: 400 });
     await requireAccountAccess(user, user.uid, aid);
     json(res, 200, await payoutSummaryRead(user.uid, aid));
+  },
+  async certificates(req, res, user) {
+    json(res, 200, await payoutCertificatesRead(user.uid));
   },
   async "payout-cancel"(_req, res, user, body) {
     rlGuard(user, "create");

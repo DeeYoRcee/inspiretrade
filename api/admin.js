@@ -1704,6 +1704,7 @@ __export(store_exports, {
   modifyOrder: () => modifyOrder,
   modifyPosition: () => modifyPosition,
   payoutCancel: () => payoutCancel,
+  payoutCertificatesRead: () => payoutCertificatesRead,
   payoutRequest: () => payoutRequest,
   payoutSummaryRead: () => payoutSummaryRead,
   placeOrder: () => placeOrder,
@@ -2186,6 +2187,25 @@ async function payoutSummaryRead(uid, aid) {
   }
   const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
   return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
+}
+async function payoutCertificatesRead(uid) {
+  const accs = await accountsCol(uid).get();
+  const out = [];
+  for (const d of accs.docs) {
+    const acc = d.data() || {};
+    const ledger = await payoutLedger(uid, d.id);
+    const name = String(acc.displayName || acc.challengeName || "Trader");
+    for (const p of ledger) {
+      if (p.status !== "approved" && p.status !== "paid") continue;
+      const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+      out.push({
+        ...payoutCertRecord(p, name, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0),
+        accountName: name
+      });
+    }
+  }
+  out.sort((a, b) => b.createdAt - a.createdAt);
+  return { certificates: out };
 }
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();
@@ -5619,16 +5639,32 @@ var partners_default = handle(async (req, res) => {
   if (method === "POST") {
     const uid = String(body?.uid || "").trim();
     if (!uid) throw new HttpError(400, "UID_REQUIRED", "Partner uid required");
+    await logLedger({ type: "partner_action_attempt", uid, action }).catch(() => {
+    });
+    async function txRead(path) {
+      try {
+        return await db3.ref(path).get();
+      } catch (e) {
+        throw new HttpError(500, "PARTNER_READ_FAILED", `Partners read failed: ${String(e?.message || e).slice(0, 140)}`);
+      }
+    }
+    async function txRun(path, fn) {
+      try {
+        return await db3.ref(path).transaction(fn);
+      } catch (e) {
+        throw new HttpError(500, "PARTNER_TX_FAILED", `Partners transaction failed: ${String(e?.message || e).slice(0, 140)}`);
+      }
+    }
     if (action === "approve") {
       const code = await ensurePartnerCode(db3, uid);
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
+      const tx = await txRun(`partners/${uid}`, (cur) => {
         if (!cur) return;
-        if (cur.status === "approved" || cur.status === "suspended") return cur;
+        if (cur.status === "approved") return cur;
         return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
-      if (!tx.committed || after?.approveToken !== token) {
+      if (!tx?.committed || after?.approveToken !== token) {
         throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
       }
       await logLedger({ type: "partner_approved", uid, code, by: "owner" });
@@ -5636,16 +5672,15 @@ var partners_default = handle(async (req, res) => {
     }
     if (action === "reject") {
       const reason = String(body?.reason || "").trim().slice(0, 500);
-      const existing = (await db3.ref(`partners/${uid}`).get()).val();
-      if (!existing) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
+      const existing = await txRead(`partners/${uid}`);
+      if (!existing.val()) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const tx = await db3.ref(`partners/${uid}`).transaction((cur) => {
+      const tx = await txRun(`partners/${uid}`, (cur) => {
         if (!cur) return;
-        if (cur.status === "suspended") return cur;
         return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
       });
       const after = tx?.snapshot?.val?.() || null;
-      if (!tx.committed || after?.rejectToken !== token) {
+      if (!tx?.committed || after?.rejectToken !== token) {
         throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
       }
       await logLedger({ type: "partner_rejected", uid, reason: reason || null });
