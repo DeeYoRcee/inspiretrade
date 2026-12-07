@@ -19,12 +19,12 @@
  *                       into the ledger. Same rails as the wallet payouts.
  *   partner-click    GET/POST (PUBLIC) — aggregate click counter per code.
  */
-import { rtdb, HttpError, logLedger, assertPost } from "../lib/firebase";
-import { MIN_WITHDRAW } from "../wallet/withdraw";
+import { rtdb, HttpError, logLedger, assertPost } from "../lib/firebase.ts";
+import { MIN_WITHDRAW } from "../wallet/withdraw.ts";
 import {
   PARTNER_MIN_WITHDRAW_USD, validateApplication, ATTRIBUTION_WINDOW_MS,
-} from "../lib/partner-core";
-import { promotePartnerPending } from "../lib/partner-ledger";
+} from "../lib/partner-core.ts";
+import { promotePartnerPending } from "../lib/partner-ledger.ts";
 
 type User = { uid: string };
 
@@ -170,10 +170,12 @@ export async function partnerApply(req: any, res: any, user: User) {
   return res.status(200).json({ ok: true, status: "pending" });
 }
 
-/** POST partner-withdraw — atomically reserve Available balance. */
-export async function partnerWithdraw(req: any, res: any, user: User) {
+/** POST partner-withdraw — atomically reserve Available balance.
+ *  P120 — accepts an injected db handle so the behavioral tests can drive the
+ *  REAL withdrawal path (production passes nothing and uses rtdb()). */
+export async function partnerWithdraw(req: any, res: any, user: User, dbOverride?: any) {
   await assertPost(req);
-  const db = rtdb();
+  const db = dbOverride ?? rtdb();
   const partner = (await db.ref(`partners/${user.uid}`).get()).val() as any;
   if (partner?.status !== "approved") {
     throw new HttpError(403, "NOT_A_PARTNER", "Partner program membership required");

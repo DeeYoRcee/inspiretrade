@@ -3377,8 +3377,8 @@ function commissionRowId(source, artifactId) {
 }
 
 // api/_src/lib/partner-ledger.ts
-async function creditPartnerCommission(args) {
-  const db2 = rtdb();
+async function creditPartnerCommission(args, dbOverride) {
+  const db2 = dbOverride ?? rtdb();
   const refNode = (await db2.ref(`referrals/${args.customerUid}`).get()).val();
   const referrerUid = refNode?.referredBy ? String(refNode.referredBy) : null;
   const partner = referrerUid ? (await db2.ref(`partners/${referrerUid}`).get()).val() : null;
@@ -3425,7 +3425,7 @@ async function creditPartnerCommission(args) {
   const balTx = await db2.ref(`partners/${referrerUid}/balances`).transaction((cur) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
     const next = Math.round((b.pending + amountUsd) * 100) / 100;
-    if (!(next >= amountUsd - 1e-9)) return;
+    if (!(next >= amountUsd - 1e-9)) return cur ?? b;
     return { ...b, pending: next };
   });
   await db2.ref(`partners/${referrerUid}/counters/purchases`).transaction((cur) => (Number(cur) || 0) + 1);

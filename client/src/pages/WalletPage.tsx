@@ -493,7 +493,12 @@ export default function WalletPage() {
                     )}
                   </>
                 )}
-                <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
+                {/* P120 (owner) — the "Card payment via 402pay" note belongs to
+                    the 402pay rail ONLY: with Rampex selected it must not
+                    appear (Rampex already shows its own rampexNote above) */}
+                {payProvider === "pay402" && (
+                  <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
+                )}
                 {/* P80 — soft, non-alarming fee disclosure: the card fee is the
                     PROVIDER's, not ours; crypto avoids it entirely */}
                 <p className="rounded-lg bg-card/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">

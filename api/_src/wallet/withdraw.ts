@@ -17,7 +17,7 @@
  * only comes IN. The outbound leg stays an operator action, not an invented
  * endpoint.
  */
-import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementAmount } from "../lib/firebase";
+import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementAmount } from "../lib/firebase.ts";
 
 const MIN_WITHDRAW = 10; // USD (P81 §3 — raised from $5)
 

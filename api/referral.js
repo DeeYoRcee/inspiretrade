@@ -3339,8 +3339,7 @@ async function promotePartnerPending(uid) {
     const balTx = await db2.ref(`partners/${uid}/balances`).transaction((cur) => {
       const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
       const moved = applyCommissionTransition(b, "pending", "available", Number(row.amountUsd));
-      if (!moved) return;
-      return moved;
+      return moved ?? cur ?? b;
     });
     if (balTx.committed) {
       await logLedger({ type: "partner_commission_available", partnerUid: uid, rowId, amountUsd: row.amountUsd });
@@ -3485,9 +3484,9 @@ async function partnerApply(req, res, user) {
   await logLedger({ type: "partner_application", uid: user.uid, channels: parsed.value.channels.length });
   return res.status(200).json({ ok: true, status: "pending" });
 }
-async function partnerWithdraw(req, res, user) {
+async function partnerWithdraw(req, res, user, dbOverride) {
   await assertPost(req);
-  const db2 = rtdb();
+  const db2 = dbOverride ?? rtdb();
   const partner = (await db2.ref(`partners/${user.uid}`).get()).val();
   if (partner?.status !== "approved") {
     throw new HttpError(403, "NOT_A_PARTNER", "Partner program membership required");
@@ -3574,6 +3573,44 @@ async function ensureCode(uid) {
   }
   throw new HttpError(500, "CODE_GEN_FAILED", "Could not create a referral code, try again");
 }
+async function referralApplyCore(db2, args) {
+  const { uid, code } = args;
+  const referrerUid = (await db2.ref(`refCodes/${code}`).get()).val();
+  if (!referrerUid || typeof referrerUid !== "string") {
+    throw new HttpError(404, "CODE_NOT_FOUND", "Referral code not found");
+  }
+  if (referrerUid === uid) {
+    throw new HttpError(400, "SELF_REFERRAL", "You cannot use your own referral code");
+  }
+  if (args.clickedAt) {
+    const verdict = referralClaimVerdict({ clickedAt: args.clickedAt, accountCreatedAt: args.accountCreatedAt });
+    if (!verdict.ok) {
+      if (verdict.reason === "expired") {
+        throw new HttpError(410, "REFERRAL_EXPIRED", "This referral link expired (30-day window)");
+      }
+      throw new HttpError(409, "REFERRAL_RETROACTIVE", "This account existed before the referral click");
+    }
+  }
+  const now = Date.now();
+  const claimToken = `${now}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await db2.ref(`referrals/${uid}`).transaction((cur) => {
+    if (cur?.referredBy) return cur;
+    return { ...cur || {}, referredBy: referrerUid, referredByCode: code, referredAt: now, claimToken };
+  });
+  const after = tx?.snapshot?.val?.() || {};
+  if (!tx.committed || after.claimToken !== claimToken) {
+    throw new HttpError(409, "ALREADY_REFERRED", "This account already has a referrer");
+  }
+  await db2.ref(`referrals/${referrerUid}`).transaction((cur) => ({
+    ...cur || {},
+    count: (cur?.count || 0) + 1,
+    lastInviteAt: now
+  }));
+  if (NEW_USER_CASES > 0) {
+    await db2.ref(`economy/${uid}/cases`).transaction((cur) => (Number(cur) || 0) + NEW_USER_CASES);
+  }
+  return { ok: true, referrerUid };
+}
 var index_default = handle(async (req, res) => {
   const url = new URL(req.url || "/", "http://localhost");
   const action = url.searchParams.get("action") || "info";
@@ -3643,47 +3680,17 @@ var index_default = handle(async (req, res) => {
     if (!/^[A-Z0-9]{4,10}$/.test(code)) {
       throw new HttpError(400, "BAD_CODE", "Invalid referral code format");
     }
-    const referrerUid = (await rtdb().ref(`refCodes/${code}`).get()).val();
-    if (!referrerUid || typeof referrerUid !== "string") {
-      throw new HttpError(404, "CODE_NOT_FOUND", "Referral code not found");
-    }
-    if (referrerUid === user.uid) {
-      throw new HttpError(400, "SELF_REFERRAL", "You cannot use your own referral code");
-    }
     const clickedAt = bodyClickedAt(req);
+    let accountCreatedAt = Date.now();
     if (clickedAt) {
-      let accountCreatedAt = Date.now();
       try {
         const rec = await adminAuth().getUser(user.uid);
         accountCreatedAt = new Date(rec.metadata.creationTime).getTime();
       } catch {
       }
-      const verdict = referralClaimVerdict({ clickedAt, accountCreatedAt });
-      if (!verdict.ok) {
-        if (verdict.reason === "expired") {
-          throw new HttpError(410, "REFERRAL_EXPIRED", "This referral link expired (30-day window)");
-        }
-        throw new HttpError(409, "REFERRAL_RETROACTIVE", "This account existed before the referral click");
-      }
     }
-    const now = Date.now();
-    const claimToken = `${now}-${Math.floor(Math.random() * 1e9)}`;
-    const tx = await rtdb().ref(`referrals/${user.uid}`).transaction((cur) => {
-      if (cur?.referredBy) return cur;
-      return { ...cur || {}, referredBy: referrerUid, referredByCode: code, referredAt: now, claimToken };
-    });
-    const after = tx?.snapshot?.val?.() || {};
-    if (!tx.committed || after.claimToken !== claimToken) {
-      throw new HttpError(409, "ALREADY_REFERRED", "This account already has a referrer");
-    }
-    await rtdb().ref(`referrals/${referrerUid}`).transaction((cur) => ({
-      ...cur || {},
-      count: (cur?.count || 0) + 1,
-      lastInviteAt: now
-    }));
-    if (NEW_USER_CASES > 0) {
-      await rtdb().ref(`economy/${user.uid}/cases`).transaction((cur) => (Number(cur) || 0) + NEW_USER_CASES);
-    }
+    const core = await referralApplyCore(rtdb(), { uid: user.uid, code, clickedAt, accountCreatedAt });
+    const referrerUid = core.referrerUid;
     await logLedger({
       type: "referral_apply",
       newUid: user.uid,
@@ -3703,5 +3710,6 @@ var index_default = handle(async (req, res) => {
   throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|partner-info|partner-apply|partner-withdraw)");
 });
 export {
-  index_default as default
+  index_default as default,
+  referralApplyCore
 };

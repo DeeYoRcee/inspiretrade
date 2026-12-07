@@ -24,7 +24,9 @@ import {
   commissionShouldPromote, shouldCreateCommission,
 } from "./partner-core.ts";
 
-/** Settlement hook — called from the verified purchase paths ONLY. */
+/** Settlement hook — called from the verified purchase paths ONLY.
+ *  P120 — accepts an injected db handle so the behavioral tests can drive the
+ *  REAL credit logic (the production call passes nothing and uses rtdb()). */
 export async function creditPartnerCommission(args: {
   source: "402pay" | "wallet" | "rampex";
   artifactId: string; // 402pay: our paymentId; wallet: order id (unique per purchase)
@@ -35,8 +37,8 @@ export async function creditPartnerCommission(args: {
   reference?: string | null;
   providerPaymentId?: string | null;
   orderRowId?: string | null;
-}): Promise<{ created: boolean; reason?: string }> {
-  const db = rtdb();
+}, dbOverride?: any): Promise<{ created: boolean; reason?: string }> {
+  const db = dbOverride ?? rtdb();
   const refNode = (await db.ref(`referrals/${args.customerUid}`).get()).val() as any;
   const referrerUid = refNode?.referredBy ? String(refNode.referredBy) : null;
   const partner = referrerUid ? (await db.ref(`partners/${referrerUid}`).get()).val() as any : null;
@@ -88,10 +90,15 @@ export async function creditPartnerCommission(args: {
   // Credit the partner's pending balance (single-path transaction; a failure
   // here leaves the auditable row above with status pending — the owner can
   // release it manually; nothing is ever lost silently).
+  // P120 — never return undefined (the firebase-admin gotcha documented in
+  // firebase.ts): a fresh instance's locally-null speculative pass must yield
+  // a VALUE so the server round happens. The impossible-negative branch now
+  // returns the unchanged value → honest server-round abort, ledgered as
+  // balance-missing.
   const balTx = await db.ref(`partners/${referrerUid}/balances`).transaction((cur: any) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
     const next = Math.round((b.pending + amountUsd) * 100) / 100;
-    if (!(next >= amountUsd - 1e-9)) return; // abort — balances can never go negative
+    if (!(next >= amountUsd - 1e-9)) return cur ?? b; // unchanged-value → honest abort (balances can never go negative)
     return { ...b, pending: next };
   });
   await db.ref(`partners/${referrerUid}/counters/purchases`).transaction((cur: any) => (Number(cur) || 0) + 1);
@@ -120,8 +127,10 @@ export async function promotePartnerPending(uid: string): Promise<void> {
     const balTx = await db.ref(`partners/${uid}/balances`).transaction((cur: any) => {
       const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
       const moved = applyCommissionTransition(b, "pending", "available", Number(row.amountUsd));
-      if (!moved) return;
-      return moved;
+      // P120 — never undefined: the unchanged-value return still forces the
+      // server round (a locally-null speculative pass with the P119 gotcha
+      // would otherwise abort instantly and the promotion would silently stall)
+      return moved ?? cur ?? b;
     });
     if (balTx.committed) {
       await logLedger({ type: "partner_commission_available", partnerUid: uid, rowId, amountUsd: row.amountUsd });
@@ -133,9 +142,8 @@ export async function promotePartnerPending(uid: string): Promise<void> {
  * Owner reversal (refund/cancel/abuse): flips an unpaid commission to
  * reversed and moves the money back from pending/available exactly once.
  * A PAID commission refuses reversal (money already sent — record-only).
- */
-export async function reversePartnerCommission(rowId: string, reason: string): Promise<{ ok: boolean; error?: string }> {
-  const db = rtdb();
+ */export async function reversePartnerCommission(rowId: string, reason: string, dbOverride?: any): Promise<{ ok: boolean; error?: string }> {
+  const db = dbOverride ?? rtdb();
   const rowRef = db.ref(`partnerCommissions/${rowId}`);
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
   const tx = await rowRef.transaction((cur: any) => {
@@ -152,8 +160,11 @@ export async function reversePartnerCommission(rowId: string, reason: string): P
   const balTx = await db.ref(`partners/${row.partnerUid}/balances`).transaction((cur: any) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
     const moved = applyCommissionTransition(b, from as any, "reversed", Number(row.amountUsd));
-    if (!moved) return;
-    return moved;
+    // P120 — never undefined (the P119 gotcha): a locally-null speculative
+    // pass used to abort instantly and the reversal flipped the ROW while the
+    // MONEY stayed in pending. The unchanged-value return forces the server
+    // round; an impossible move aborts honestly there and is ledgered below.
+    return moved ?? cur ?? b;
   });
   await logLedger({
     type: "partner_commission_reversed", partnerUid: row.partnerUid, rowId,
@@ -177,8 +188,7 @@ export async function releasePartnerCommission(rowId: string): Promise<{ ok: boo
   const balTx = await db.ref(`partners/${after.partnerUid}/balances`).transaction((cur: any) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
     const moved = applyCommissionTransition(b, "pending", "available", Number(after.amountUsd));
-    if (!moved) return;
-    return moved;
+    return moved ?? cur ?? b; // P120 — never undefined (see reverse/promote)
   });
   await logLedger({ type: "partner_commission_released", partnerUid: after.partnerUid, rowId, amountUsd: after.amountUsd, balanceCommitted: balTx.committed });
   return { ok: true };

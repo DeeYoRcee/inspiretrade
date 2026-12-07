@@ -5241,8 +5241,8 @@ function applyCommissionTransition(balances, from, to, amountUsd) {
 }
 
 // api/_src/lib/partner-ledger.ts
-async function reversePartnerCommission(rowId, reason) {
-  const db3 = rtdb();
+async function reversePartnerCommission(rowId, reason, dbOverride) {
+  const db3 = dbOverride ?? rtdb();
   const rowRef = db3.ref(`partnerCommissions/${rowId}`);
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
   const tx = await rowRef.transaction((cur) => {
@@ -5259,8 +5259,7 @@ async function reversePartnerCommission(rowId, reason) {
   const balTx = await db3.ref(`partners/${row.partnerUid}/balances`).transaction((cur) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
     const moved = applyCommissionTransition(b, from, "reversed", Number(row.amountUsd));
-    if (!moved) return;
-    return moved;
+    return moved ?? cur ?? b;
   });
   await logLedger({
     type: "partner_commission_reversed",
@@ -5286,8 +5285,7 @@ async function releasePartnerCommission(rowId) {
   const balTx = await db3.ref(`partners/${after.partnerUid}/balances`).transaction((cur) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
     const moved = applyCommissionTransition(b, "pending", "available", Number(after.amountUsd));
-    if (!moved) return;
-    return moved;
+    return moved ?? cur ?? b;
   });
   await logLedger({ type: "partner_commission_released", partnerUid: after.partnerUid, rowId, amountUsd: after.amountUsd, balanceCommitted: balTx.committed });
   return { ok: true };

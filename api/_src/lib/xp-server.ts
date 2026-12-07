@@ -14,9 +14,9 @@
  * Request-based rewards (prop eligibility) are NOT touched here — they follow
  * the owner-review flow.
  */
-import { levelForXp, XP_RULES, propXpForSize, type XpSource } from "../../../shared/xp";
-import { applyLevelBundles } from "../../../shared/level-rewards";
-import { logLedger } from "./firebase";
+import { levelForXp, XP_RULES, propXpForSize, type XpSource } from "../../../shared/xp.ts";
+import { applyLevelBundles } from "../../../shared/level-rewards.ts";
+import { logLedger } from "./firebase.ts";
 
 type Rtdb = { ref: (p: string) => any };
 

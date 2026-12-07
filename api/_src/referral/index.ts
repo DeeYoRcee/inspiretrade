@@ -14,16 +14,16 @@
  *                       referredBy?, referredByCode?, referredAt? }
  *   refCodes/{CODE} = uid            (code → owner lookup)
  */
-import { handle, requireUser, rtdb, HttpError, logLedger, adminAuth } from "../lib/firebase";
-import { referralClaimVerdict, ATTRIBUTION_WINDOW_MS } from "../../../shared/referral";
-import { REFERRAL_MILESTONES } from "../lib/fragments";
-import { grantXpOnce } from "../lib/xp-server";
-import { XP_RULES } from "../../../shared/xp";
+import { handle, requireUser, rtdb, HttpError, logLedger, adminAuth } from "../lib/firebase.ts";
+import { referralClaimVerdict, ATTRIBUTION_WINDOW_MS } from "../../../shared/referral.ts";
+import { REFERRAL_MILESTONES } from "../lib/fragments.ts";
+import { grantXpOnce } from "../lib/xp-server.ts";
+import { XP_RULES } from "../../../shared/xp.ts";
 // PHASE 101 — partner program rides the SAME dispatcher (Vercel Hobby = 12
 // functions max): user-facing partner actions + the PUBLIC click recorder.
 import {
   partnerInfo, partnerApply, partnerWithdraw, recordPartnerClick,
-} from "./partner";
+} from "./partner.ts";
 
 const BONUS_NEW = 0; // no INSP for the invited user (unchanged)
 const REFERRAL_CASES = 0; // no Inspire Cases for the REFERRER (milestones still pay)
@@ -90,6 +90,83 @@ async function ensureCode(uid: string): Promise<string> {
     return String(committedCode);
   }
   throw new HttpError(500, "CODE_GEN_FAILED", "Could not create a referral code, try again");
+}
+
+/**
+ * P120 — the FINANCIAL referral-claim core, extracted verbatim from the
+ * `apply` branch so the behavioral tests can drive the REAL attribution +
+ * reward logic with an injected db (production passes rtdb()). Semantics are
+ * unchanged: code → referrer lookup, self-referral block, the PHASE 101.1
+ * 30-day click→registration window, the atomic once-per-account referredBy
+ * claim (unique claim token — duplicates/replays lose), the referrer counter
+ * and the P90.4 one-Inspire-case grant to the INVITED user. The caller
+ * performs the non-financial side effects (ledger, XP) after a win.
+ */
+export async function referralApplyCore(db: any, args: {
+  uid: string;
+  code: string;
+  clickedAt: number | null;
+  accountCreatedAt: number;
+}): Promise<{ ok: true; referrerUid: string }> {
+  const { uid, code } = args;
+  const referrerUid = (await db.ref(`refCodes/${code}`).get()).val();
+  if (!referrerUid || typeof referrerUid !== "string") {
+    throw new HttpError(404, "CODE_NOT_FOUND", "Referral code not found");
+  }
+  if (referrerUid === uid) {
+    throw new HttpError(400, "SELF_REFERRAL", "You cannot use your own referral code");
+  }
+
+  // PHASE 101.1 — the agreed 30-day attribution window, SERVER-enforced:
+  //  • registration must have happened within 30 days of the stored click
+  //    (measured on the ACCOUNT CREATION TIME, not on this call — a retry
+  //    after a transient failure never loses the referral);
+  //  • an account that already existed before the click can never claim
+  //    (no retroactive attribution). Legacy clients that send no clickedAt
+  //    keep working — the atomic once-per-account claim still guards all.
+  if (args.clickedAt) {
+    const verdict = referralClaimVerdict({ clickedAt: args.clickedAt, accountCreatedAt: args.accountCreatedAt });
+    if (!verdict.ok) {
+      if (verdict.reason === "expired") {
+        throw new HttpError(410, "REFERRAL_EXPIRED", "This referral link expired (30-day window)");
+      }
+      throw new HttpError(409, "REFERRAL_RETROACTIVE", "This account existed before the referral click");
+    }
+  }
+
+  // Claim the referral atomically on the new user's node. The unique claim
+  // token makes the win detectable: only the writer's snapshot carries it.
+  const now = Date.now();
+  const claimToken = `${now}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await db
+    .ref(`referrals/${uid}`)
+    .transaction((cur: any) => {
+      if (cur?.referredBy) return cur; // already referred — no-op (token stays old)
+      return { ...(cur || {}), referredBy: referrerUid, referredByCode: code, referredAt: now, claimToken };
+    });
+  const after = tx?.snapshot?.val?.() || {};
+  if (!tx.committed || after.claimToken !== claimToken) {
+    throw new HttpError(409, "ALREADY_REFERRED", "This account already has a referrer");
+  }
+
+  // NO bonuses — rewards are disabled. Only the relationship is recorded
+  // (referredBy on the new user's node + count on the referrer's node).
+  await db
+    .ref(`referrals/${referrerUid}`)
+    .transaction((cur: any) => ({
+      ...(cur || {}),
+      count: (cur?.count || 0) + 1,
+      lastInviteAt: now,
+    }));
+  // P90.4 (owner) — the invited user receives 1 Inspire case immediately:
+  // the atomic referredBy claim above already guarantees this runs exactly
+  // once per new account (self-referrals, duplicates and replays are blocked)
+  if (NEW_USER_CASES > 0) {
+    await db
+      .ref(`economy/${uid}/cases`)
+      .transaction((cur: any) => (Number(cur) || 0) + NEW_USER_CASES);
+  }
+  return { ok: true, referrerUid };
 }
 
 export default handle(async (req, res) => {
@@ -176,13 +253,7 @@ export default handle(async (req, res) => {
     if (!/^[A-Z0-9]{4,10}$/.test(code)) {
       throw new HttpError(400, "BAD_CODE", "Invalid referral code format");
     }
-    const referrerUid = (await rtdb().ref(`refCodes/${code}`).get()).val();
-    if (!referrerUid || typeof referrerUid !== "string") {
-      throw new HttpError(404, "CODE_NOT_FOUND", "Referral code not found");
-    }
-    if (referrerUid === user.uid) {
-      throw new HttpError(400, "SELF_REFERRAL", "You cannot use your own referral code");
-    }
+    // P120 — the referrer lookup + self-referral block live in referralApplyCore.
 
     // PHASE 101.1 — the agreed 30-day attribution window, SERVER-enforced:
     //  • registration must have happened within 30 days of the stored click
@@ -192,19 +263,16 @@ export default handle(async (req, res) => {
     //    (no retroactive attribution). Legacy clients that send no clickedAt
     //    keep working — the atomic once-per-account claim still guards all.
     const clickedAt = bodyClickedAt(req);
+    // P120 — accountCreatedAt is resolved HERE (the admin-SDK account fact)
+    // and handed to referralApplyCore, which owns the 30-day window verdict
+    // with the exact same error codes as before (REFERRAL_EXPIRED 410 /
+    // REFERRAL_RETROACTIVE 409).
+    let accountCreatedAt = Date.now();
     if (clickedAt) {
-      let accountCreatedAt = Date.now();
       try {
         const rec = await adminAuth().getUser(user.uid);
         accountCreatedAt = new Date(rec.metadata.creationTime).getTime();
       } catch { /* creationTime unavailable — treat as fresh (window still checked) */ }
-      const verdict = referralClaimVerdict({ clickedAt, accountCreatedAt });
-      if (!verdict.ok) {
-        if (verdict.reason === "expired") {
-          throw new HttpError(410, "REFERRAL_EXPIRED", "This referral link expired (30-day window)");
-        }
-        throw new HttpError(409, "REFERRAL_RETROACTIVE", "This account existed before the referral click");
-      }
     }
 
     // Claim the referral atomically on the new user's node. P101.1 FIX: the
@@ -213,36 +281,12 @@ export default handle(async (req, res) => {
     // committed=true and the snapshot already holds this referrer) — a
     // repeated apply re-ran the counter + case grant. A unique claim token
     // makes the win detectable: only the writer's snapshot carries it.
-    const now = Date.now();
-    const claimToken = `${now}-${Math.floor(Math.random() * 1e9)}`;
-    const tx = await rtdb()
-      .ref(`referrals/${user.uid}`)
-      .transaction((cur: any) => {
-        if (cur?.referredBy) return cur; // already referred — no-op (token stays old)
-        return { ...(cur || {}), referredBy: referrerUid, referredByCode: code, referredAt: now, claimToken };
-      });
-    const after = tx?.snapshot?.val?.() || {};
-    if (!tx.committed || after.claimToken !== claimToken) {
-      throw new HttpError(409, "ALREADY_REFERRED", "This account already has a referrer");
-    }
-
-    // NO bonuses — rewards are disabled. Only the relationship is recorded
-    // (referredBy on the new user's node + count on the referrer's node).
-    await rtdb()
-      .ref(`referrals/${referrerUid}`)
-      .transaction((cur: any) => ({
-        ...(cur || {}),
-        count: (cur?.count || 0) + 1,
-        lastInviteAt: now,
-      }));
-    // P90.4 (owner) — the invited user receives 1 Inspire case immediately:
-    // the atomic referredBy claim above already guarantees this runs exactly
-    // once per new account (self-referrals, duplicates and replays are blocked)
-    if (NEW_USER_CASES > 0) {
-      await rtdb()
-        .ref(`economy/${user.uid}/cases`)
-        .transaction((cur: any) => (Number(cur) || 0) + NEW_USER_CASES);
-    }
+    // P120 — the FINANCIAL claim core (code→referrer, self-referral block,
+    // 30-day window, atomic referredBy claim + referrer counter + the
+    // invited user's 1 Inspire case) moved verbatim into referralApplyCore
+    // so the behavioral tests drive the REAL logic with an injected db.
+    const core = await referralApplyCore(rtdb(), { uid: user.uid, code, clickedAt, accountCreatedAt });
+    const referrerUid = core.referrerUid;
     await logLedger({
       type: "referral_apply",
       newUid: user.uid,

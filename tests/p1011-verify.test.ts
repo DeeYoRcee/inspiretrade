@@ -82,18 +82,22 @@ test("P101.1 capture keeps the FIRST code; a second ?ref= never overwrites it", 
 
 test("P101.1 the server refuses claims for accounts that already have a referrer", () => {
   const src = readFileSync(new URL("../api/_src/referral/index.ts", import.meta.url), "utf8");
+  // P120 — the claim semantics moved verbatim into referralApplyCore (the
+  // db-injected core the behavioral tests drive); the apply branch delegates.
   const apply = src.slice(src.indexOf('if (action === "apply")'), src.indexOf('if (action === "partner-info")'));
-  assert.ok(apply.includes("if (cur?.referredBy) return cur;"), "atomic once-per-account claim");
-  assert.ok(apply.includes("ALREADY_REFERRED"), "409 on double claim (other device, retry, replay)");
+  const core = src.slice(src.indexOf("export async function referralApplyCore"), src.indexOf("/**\n * Get (or lazily create)"));
+  assert.ok(apply.includes("referralApplyCore(rtdb(), { uid: user.uid, code, clickedAt, accountCreatedAt })"), "the apply branch delegates to the extracted core");
+  assert.ok(core.includes("if (cur?.referredBy) return cur;"), "atomic once-per-account claim");
+  assert.ok(core.includes("ALREADY_REFERRED"), "409 on double claim (other device, retry, replay)");
   // P101.1 FIX — the win must be detected by a unique claim token: the old
   // value-returning no-op made a re-apply of the SAME code look like a fresh
   // win (RTDB commits no-ops), re-running the counter + case grant.
-  assert.ok(apply.includes("claimToken"), "unique claim token on the win");
-  assert.ok(apply.includes("after.claimToken !== claimToken"), "no-op re-apply is refused, not celebrated");
-  assert.ok(apply.includes("REFERRAL_EXPIRED"), "server-enforced 30-day expiry");
-  assert.ok(apply.includes("REFERRAL_RETROACTIVE"), "server-enforced no-retroactive rule");
+  assert.ok(core.includes("claimToken"), "unique claim token on the win");
+  assert.ok(core.includes("after.claimToken !== claimToken"), "no-op re-apply is refused, not celebrated");
+  assert.ok(core.includes("REFERRAL_EXPIRED"), "server-enforced 30-day expiry");
+  assert.ok(core.includes("REFERRAL_RETROACTIVE"), "server-enforced no-retroactive rule");
   assert.ok(apply.includes("adminAuth().getUser"), "account creation time read from the ADMIN SDK (not the client)");
-  assert.ok(apply.includes("SELF_REFERRAL"), "self-referrals stay blocked");
+  assert.ok(core.includes("SELF_REFERRAL"), "self-referrals stay blocked");
 });
 
 // ---------------------------------------------------------------------------
