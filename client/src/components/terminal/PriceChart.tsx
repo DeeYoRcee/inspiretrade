@@ -209,10 +209,28 @@ const CHART_BG_VIDEO: Record<string, string> = {
   "video:knight": "/videos/knight.mp4",
 };
 
+// P118 owner request — static CAR backdrops (Lamborghini / BMW / Porsche /
+// Mercedes), served from /backgrounds/*.jpg and rendered by the same <img>
+// branch as custom uploads.
+const CHART_BG_STATIC: Record<string, string> = {
+  "bg:lamborghini": "/backgrounds/lamborghini.jpg",
+  "bg:bmw": "/backgrounds/bmw.jpg",
+  "bg:porsche": "/backgrounds/porsche.jpg",
+  "bg:mercedes": "/backgrounds/mercedes.jpg",
+};
+
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
   if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
   if (id === "video:knight") return id;
+  // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
+  // as `media:{hash}`, the car picks as `bg:{car}`, and legacy custom images
+  // as raw https/data URLs. The old whitelist remapped EVERY unknown id onto
+  // Rain — a freshly applied custom image instantly "became rain".
+  if (id.startsWith("media:") || id.startsWith("bg:")) return id;
+  if (/^(https?:|data:image\/)/i.test(id)) return id;
+  // remaining legacy ids (P78 images, P83 CSS art, P84.1 knight/aurora)
+  // remap onto Rain so nobody sees an empty layer
   return "video:rain";
 }
 
@@ -3543,7 +3561,7 @@ export function PriceChart({
               // P84 — VIP custom uploads persist as `media:{hash}` ids; resolve
               // them to the public streaming URL (direct https/data URLs pass
               // through unchanged).
-              src={resolveProfileMediaSrc(bg) || undefined}
+              src={CHART_BG_STATIC[bg] || resolveProfileMediaSrc(bg) || undefined}
               alt=""
               aria-hidden
               draggable={false}

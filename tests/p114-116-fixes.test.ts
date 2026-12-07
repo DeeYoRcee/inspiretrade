@@ -128,6 +128,52 @@ test("P114 §1e — rejecting a missing request → 404; the handler keeps requi
   assert.ok(p.includes('if (action === "approve") {') && p.includes('if (action === "reject") {'), "both actions remain routed in the admin handler");
 });
 
+// P118 (owner §6) — the remaining test matrix: the 409 "did not land" residual
+// path (concurrent-write contention) and a database read failure.
+test("P114 §1f — a transaction that never commits lands the honest 409 ALREADY_PROCESSED (real stored status)", async () => {
+  const { approvePartner, rejectPartner } = await import("../api/_src/admin/partners.ts");
+  const { db, tree } = makeRtdb();
+  tree["partners"] = { traderC: { name: "Trader", status: "pending" } };
+  // contention: the partners/{uid} tx keeps aborting (RTDB contention) while
+  // every other node behaves normally
+  const deepGetP = (t: any, path: string): any =>
+    path.split("/").reduce<any>((acc, k) => (acc == null ? undefined : acc[k]), t) ?? null;
+  const contention: any = {
+    ref(path: string) {
+      const base = db.ref(path);
+      if (path.startsWith("partners/traderC")) {
+        return { ...base, transaction: async () => ({ committed: false, snapshot: { val: () => deepGetP(tree, path) } }) };
+      }
+      return base;
+    },
+  };
+  await assert.rejects(
+    () => approvePartner(contention, "traderC"),
+    (e: any) => e?.status === 409 && e?.code === "ALREADY_PROCESSED" && /record status: pending/.test(e?.message || ""),
+    "double-abort → 409 carrying the REAL stored status, never a false success",
+  );
+  assert.equal(tree.partners.traderC.status, "pending", "no side effects leaked before the failure");
+  await assert.rejects(
+    () => rejectPartner(contention, "traderC", "reason"),
+    (e: any) => e?.status === 409 && e?.code === "ALREADY_PROCESSED",
+    "the reject path fails just as honestly",
+  );
+});
+
+test("P114 §1g — a database READ failure surfaces as 500 PARTNER_READ_FAILED (no silent failure)", async () => {
+  const { approvePartner } = await import("../api/_src/admin/partners.ts");
+  const boom: any = {
+    ref(_path: string) {
+      return { get: async () => { throw new Error("rtdb unavailable"); } };
+    },
+  };
+  await assert.rejects(
+    () => approvePartner(boom, "anyone"),
+    (e: any) => e?.status === 500 && e?.code === "PARTNER_READ_FAILED" && /rtdb unavailable/.test(e?.message || ""),
+    "the real backend error text rides along",
+  );
+});
+
 // ------------------------------------------------------- §2 provider errors --
 test("P115 §2a — the provider's own rejection reason is surfaced (sanitized) by both adapters", async () => {
   const { providerErrorText } = await import("../api/_src/wallet/provider-error.ts");

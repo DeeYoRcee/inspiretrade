@@ -1,4 +1,5 @@
 import React, { useCallback, startTransition } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -355,6 +356,11 @@ function AuthedShell() {
       import("@/pages/TitlesPage");
       import("@/pages/AdminPage");
       import("@/pages/CertificatePage");
+      // P118 (owner) — NewsPage used to be fetched ONLY on first /news open;
+      // with no nearby Suspense boundary the lazy suspension blanked the whole
+      // app and the section "opened like a page reload". Preload it here and
+      // give the keep-alive render its own boundary (both below).
+      import("@/pages/NewsPage");
     });
     return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); };
   }, [user]);
@@ -476,7 +482,7 @@ function CalendarKeepAlive() {
     // display:none keeps the widget iframe alive while other pages are open
     return (
       <div className="contents">
-        <div className="hidden"><NewsPage /></div>
+        <div className="hidden"><React.Suspense fallback={null}><NewsPage /></React.Suspense></div>
       </div>
     );
   }
@@ -484,7 +490,10 @@ function CalendarKeepAlive() {
     <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
       <Navbar />
       <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
-        <NewsPage />
+        {/* P118 (owner) — the lazy NewsPage suspension used to escape to the
+            ROOT boundary (blank app = "the site reloaded"); this local boundary
+            keeps the shell rendered while the chunk resolves */}
+        <React.Suspense fallback={<LoadingScreen />}><NewsPage /></React.Suspense>
         <div className="md:hidden mt-auto"><AppFooter /></div>
       </main>
       <div className="hidden md:block"><AppFooter /></div>
@@ -674,6 +683,11 @@ function useTransitionLocation(): [
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      {/* P118 — Vercel Web Analytics, ONE instance at the app root. The React
+          build auto-tracks page views on history navigations (wouter's client
+          side routing included) and is a no-op outside Vercel deployments —
+          no keys, no PII, existing Firebase Analytics untouched. */}
+      <Analytics />
       <LanguageProvider>
         <ThemeProvider>
           <AuthProvider>

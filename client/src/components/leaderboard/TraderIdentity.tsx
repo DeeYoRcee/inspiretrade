@@ -18,7 +18,6 @@ import { useLocation } from "wouter";
 import { usePublicProfile } from "@/hooks/use-public-profile";
 import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { getProfileBackground } from "@/lib/profile-backgrounds";
-import { MilestoneBadge } from "@/components/profile/MilestoneBadge";
 import { cn } from "@/lib/utils";
 
 /** Legacy CEO profile video: a raw URL, or an animated-background catalog id. */
@@ -97,12 +96,9 @@ export function TraderIdentity({
         )}
       </span>
       <span className="truncate text-sm font-semibold group-hover:underline">@{handle}</span>
-      {/* P112 — the trader's earned milestone badge (Rookie 10 … Pro 50), in
-          the milestone's level-band color, from the server-published profile
-          snapshot; renders nothing below the first milestone */}
-      {Number((pub as { traderLevel?: number } | undefined)?.traderLevel) >= 10 ? (
-        <MilestoneBadge level={(pub as { traderLevel?: number }).traderLevel} size="sm" />
-      ) : null}
+      {/* P118 owner request — the milestone "LVL n" pill is REMOVED (it
+          duplicated the trailing Lv chip with a DIFFERENT number: milestone
+          band vs level); `trailing` keeps the authoritative level chip */}
       {trailing}
     </button>
   );

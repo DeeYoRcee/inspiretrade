@@ -6,7 +6,6 @@ import { type PublicProfileSnapshot } from "@/lib/public-profile";
 import { getProfileBackground, BackgroundVideo } from "@/lib/profile-backgrounds";
 import { titlesForProfile, TitleStrip } from "@/pages/TitlesPage";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
-import { MilestoneBadge } from "@/components/profile/MilestoneBadge";
 import { MediaLightbox } from "@/components/media-lightbox";
 import {
   MAX_PROFILE_VIDEO_SECONDS, sortedMediaList, resolveProfileMediaSrc, bindTrimLoop, type ProfileMediaItem,
@@ -206,9 +205,9 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
               <Zap className="h-2.5 w-2.5" />Lv {profile.traderLevel}
             </span>
           )}
-          {/* P112 — the earned milestone badge (Rookie 10 … Pro 50), the same
-              shared component every leaderboard row renders */}
-          <MilestoneBadge level={profile.traderLevel} size="sm" />
+          {/* P118 owner request — the milestone "LVL n" pill is REMOVED: the
+              "Lv n" chip above already shows the level and the two numbers
+              (milestone band vs level) read as a contradiction */}
         </div>
         {/* P74 — mini XP progress under the public name */}
         {(profile.traderLevel ?? 0) > 0 && (

@@ -112,13 +112,16 @@ test("P112 §6 — frame, badge and title colors match the milestone's LEVEL-BAN
   assert.ok(!/#ef4444|#3b82f6|#facc15|#a855f7|#ea580c/.test(badge), "no duplicated band hexes in the badge");
 });
 
-test("P112 §7 — identity surfaces render the SAME badge component", () => {
+test("P112 §7 → P118 (owner) — identity surfaces DROP the milestone pill", () => {
+  // P118 (owner request): the milestone "LVL n" pill duplicated the level chip
+  // with a DIFFERENT number (milestone band 20 vs level 22) and read as an
+  // error. Both identity surfaces now show ONLY the authoritative level chip.
   for (const site of [
     "../client/src/components/leaderboard/TraderIdentity.tsx",
     "../client/src/components/public-profile/ProfilePresentation.tsx",
   ]) {
     const src = repo(site);
-    assert.ok(src.includes("MilestoneBadge"), `${site} renders the shared badge`);
+    assert.ok(!src.includes("MilestoneBadge"), `${site} no longer renders the milestone pill`);
   }
   // P112.3 (owner): the milestone badge (CONTENDER, …) stays OFF the dashboard
   // level card — but the RANK name chip (Elite Trader, …) was explicitly kept
