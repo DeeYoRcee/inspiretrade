@@ -4760,37 +4760,6 @@ async function createPropRampexCheckout(uid, body) {
   });
   return { ok: true, order: { id: orderRef.key }, checkoutUrl: checkout.checkoutUrl, reference, provider: "rampex" };
 }
-async function createVipRampexCheckout(uid, body) {
-  if (!await rampexCheckoutEnabled()) {
-    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Rampex is not enabled \u2014 use the standard checkout");
-  }
-  const plan = String(body.plan || "").toLowerCase() === "yearly" ? "yearly" : "monthly";
-  const publicPlan = PUBLIC_PLANS.find((p) => p.key === plan);
-  if (!publicPlan) throw new HttpError(400, "BAD_PLAN", "Unknown VIP plan");
-  const email = await resolveRampexEmail(uid, body);
-  const { paymentId, reference } = await createRampexPendingPayment({
-    uid,
-    kind: "vip",
-    amountUsd: publicPlan.price,
-    vipPlan: plan,
-    label: `VIP ${publicPlan.label}`,
-    email,
-    description: `InspireTrade Premium ${publicPlan.label}`
-  });
-  const checkout = await createRampexLink({
-    amountUsd: publicPlan.price,
-    reference,
-    description: `InspireTrade Premium ${publicPlan.label}`,
-    email
-  });
-  const payRef = rtdb().ref(`payments/${uid}/${paymentId}`);
-  await payRef.child("checkoutUrl").set(checkout.checkoutUrl);
-  await payRef.child("rampexLinkId").set(checkout.linkId);
-  await rtdb().ref(`rampexLinks/${sanitizeLinkKey(checkout.linkId)}`).set({ uid, paymentId, reference, at: Date.now() });
-  await rtdb().ref(`paymentIndex/${paymentId}/rampexLinkId`).set(checkout.linkId);
-  await supersedeOlderPending(uid, "vip", paymentId);
-  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, plan, provider: "rampex" };
-}
 function sanitizeLinkKey(linkId) {
   return String(linkId).replace(/[.$#[\]/]/g, "_").slice(0, 180);
 }
@@ -5168,7 +5137,10 @@ async function handler(req, res) {
       case "rampex-order":
         return await guardUser(req, res, createPropRampexCheckout);
       case "rampex-vip":
-        return await guardUser(req, res, createVipRampexCheckout);
+        return res.status(400).json({
+          error: "RAMPEX_VIP_DISABLED",
+          message: "VIP via Rampex is disabled \u2014 use the Whop checkout on the Premium page"
+        });
       case "rampex-provider-status":
         return await guardUser(req, res, rampexProviderStatusAction);
       default:

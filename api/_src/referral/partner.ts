@@ -190,10 +190,18 @@ export async function partnerWithdraw(req: any, res: any, user: User) {
 
   // ATOMIC reserve: the available balance is debited in the same transaction
   // that validates it — concurrent requests can never over-withdraw.
+  // P119 — never return undefined (the firebase-admin gotcha documented in
+  // lib/firebase.ts): a fresh function instance runs the first speculative
+  // pass with a LOCALLY-NULL cache, so the old `return;` (undefined) aborted
+  // instantly WITHOUT consulting the server — a withdrawal failed with
+  // INSUFFICIENT_AVAILABLE even when the server balance was sufficient.
+  // Returning the unchanged value forces the server round, which re-runs this
+  // fn against the REAL balances: sufficient → commits, insufficient → honest
+  // unchanged-abort detected by the withdrawToken check below.
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
   const tx = await db.ref(`partners/${user.uid}/balances`).transaction((cur: any) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
-    if (Math.round(b.available * 100) / 100 < amount) return; // abort — insufficient
+    if (Math.round(b.available * 100) / 100 < amount) return cur ?? b; // unchanged-value → honest abort on the server round
     return { ...b, available: Math.round((b.available - amount) * 100) / 100, withdrawToken: token };
   });
   const after = tx?.snapshot?.val?.() || null;

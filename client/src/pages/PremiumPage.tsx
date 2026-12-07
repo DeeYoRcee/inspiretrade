@@ -8,7 +8,7 @@
  * success on its own. Premium users get their subscription status, renewal
  * date and the official Whop management link (§7).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Zap, Trophy as TrophyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,9 +20,6 @@ import { useLanguage } from "@/lib/language-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
 import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, type WhopPlanKey } from "@/lib/whop";
-import { authedFetch } from "@/lib/api";
-import { isValidRampexEmail } from "@/lib/rampex-email";
-import { Input } from "@/components/ui/input";
 
 // P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
 // (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
@@ -75,40 +72,11 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
     : status === "canceling" ? "whopStatusCanceling"
     : "whopStatusActive";
 
-  // P113.3 — Rampex one-time VIP ships ON; it hides only while the admin
-  // EMERGENCY OFF switch is set (pay-status providers.rampex=false). A failed
-  // status lookup keeps the default-ON posture instead of hiding the rail.
-  const [rampexOn, setRampexOn] = useState(true);
-  const [rampexBusy, setRampexBusy] = useState<PlanKey | null>(null);
-  // P113.4 — Rampex checkouts require a receipt email: prefilled from the
-  // authenticated account's verified email, validated before the request,
-  // kept across retries
-  const [rampexEmail, setRampexEmail] = useState("");
-  useEffect(() => {
-    if (user?.email) setRampexEmail((e) => e || user.email!);
-  }, [user?.uid]);
-  useEffect(() => {
-    let alive = true;
-    authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
-      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex !== false); })
-      .catch(() => { /* keep the default-ON posture */ });
-    return () => { alive = false; };
-  }, []);
-  const onRampexVip = async (key: PlanKey) => {
-    setRampexBusy(key);
-    try {
-      const res = await authedFetch<{ ok?: boolean; checkoutUrl?: string }>("/api/wallet?action=rampex-vip", { plan: key, customerEmail: rampexEmail.trim() });
-      if (res?.checkoutUrl) {
-        window.location.href = res.checkoutUrl;
-        return;
-      }
-      toast({ title: t("serverError"), description: t("paymentUnavailable"), variant: "destructive" });
-    } catch (e: any) {
-      toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" });
-    } finally {
-      setRampexBusy(null);
-    }
-  };
+  // P119 (owner) — the Rampex one-time VIP rail is REMOVED: premium/VIP is
+  // purchased through the Whop checkout only (the pre-P113.3 flow). The
+  // backend VIP action now refuses as well, so the rail is closed end-to-end.
+  // Prop purchases and wallet deposits still offer Rampex — this removal
+  // covers the VIP rail only.
   const onSubscribe = (key: PlanKey) => {
     if (!user) {
       toast({ title: t("signInFirst"), variant: "destructive" });
@@ -285,38 +253,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                     {t("whopSubscribe")}
                   </a>
                 </Button>
-                {/* P113 — one-time Rampex option at the SAME price (never a
-                    replacement for the Whop subscription; server grants 30/365
-                    days only after the verified webhook) */}
-                {rampexOn && (
-                  <>
-                    {/* P113.4 — required receipt email, validated before the request */}
-                    <div className="space-y-1">
-                      <label htmlFor={`rampex-vip-email-${planCard.key}`} className="text-[11px] font-medium text-muted-foreground">{t("rampexEmailLabel")}</label>
-                      <Input
-                        id={`rampex-vip-email-${planCard.key}`}
-                        type="email"
-                        inputMode="email"
-                        autoComplete="email"
-                        value={rampexEmail}
-                        onChange={(e) => setRampexEmail(e.target.value)}
-                        placeholder="name@example.com"
-                        className={cn("h-9 rounded-xl", rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && "border-red-500/60 focus-visible:ring-red-500/40")}
-                      />
-                      {rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && <p className="text-[11px] text-red-400">{t("rampexEmailInvalid")}</p>}
-                    </div>
-                    <Button
-                      className="w-full gap-2"
-                      variant="outline"
-                      disabled={rampexBusy != null || !isValidRampexEmail(rampexEmail)}
-                      onClick={() => onRampexVip(planCard.key)}
-                    >
-                      {rampexBusy === planCard.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
-                      {t("vipRampexCta")}
-                    </Button>
-                    <p className="text-[10px] leading-relaxed text-muted-foreground">{t("vipRampexNote")}</p>
-                  </>
-                )}
+                {/* P119 (owner) — the Rampex VIP block is removed; Whop only */}
               </CardContent>
             </Card>
           </motion.div>

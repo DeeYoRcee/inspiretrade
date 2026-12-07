@@ -3504,7 +3504,7 @@ async function partnerWithdraw(req, res, user) {
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
   const tx = await db2.ref(`partners/${user.uid}/balances`).transaction((cur) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
-    if (Math.round(b.available * 100) / 100 < amount) return;
+    if (Math.round(b.available * 100) / 100 < amount) return cur ?? b;
     return { ...b, available: Math.round((b.available - amount) * 100) / 100, withdrawToken: token };
   });
   const after = tx?.snapshot?.val?.() || null;

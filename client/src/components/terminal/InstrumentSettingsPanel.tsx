@@ -351,18 +351,13 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                 <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Background</span>
                 {!isVip && <Lock className="h-3 w-3 text-amber-300" />}
               </div>
-              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {[
                   { id: "", label: "None", video: "" },
                   // P84.1 — seamless VIDEO loops (the P83 CSS sets are retired,
                   // legacy persisted ids remap onto these in PriceChart)
 { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
                   { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
-                  // P118 owner request — static car backdrops
-                  { id: "bg:lamborghini", label: "Lambo", img: "/backgrounds/lamborghini.jpg" },
-                  { id: "bg:bmw", label: "BMW", img: "/backgrounds/bmw.jpg" },
-                  { id: "bg:porsche", label: "Porsche", img: "/backgrounds/porsche.jpg" },
-                  { id: "bg:mercedes", label: "Mercedes", img: "/backgrounds/mercedes.jpg" },
                 ].map((o) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (
@@ -386,8 +381,6 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                     >
                       {o.video ? (
                         <video src={o.video} aria-hidden autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover" />
-                      ) : o.img ? (
-                        <img src={o.img} alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                       ) : (
                         <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">None</span>
                       )}

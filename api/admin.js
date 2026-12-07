@@ -5713,9 +5713,8 @@ async function approvePartner(db3, uid) {
   const code = await ensurePartnerCode(db3, uid);
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
   const approveTx = (cur) => {
-    if (!cur) return void 0;
-    if (cur.status === "approved") return cur;
-    return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
+    if (cur?.status === "approved") return cur;
+    return { ...cur || pre, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
   };
   let tx = await txRun(db3, `partners/${uid}`, approveTx);
   if (!tx?.committed) tx = await txRun(db3, `partners/${uid}`, approveTx);
@@ -5737,8 +5736,8 @@ async function rejectPartner(db3, uid, reason) {
   }
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
   const rejectTx = (cur) => {
-    if (!cur) return void 0;
-    return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
+    if (cur?.status === "rejected") return cur;
+    return { ...cur || existing.val(), status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
   };
   let tx = await txRun(db3, `partners/${uid}`, rejectTx);
   if (!tx?.committed) tx = await txRun(db3, `partners/${uid}`, rejectTx);
@@ -5824,7 +5823,7 @@ var partners_default = handle(async (req, res) => {
         if (act === "paid") {
           return { ...b, paid: Math.round((b.paid + amount) * 100) / 100 };
         }
-        if (b.available + 1e-9 < amount) return;
+        if (b.available + 1e-9 < amount) return cur ?? b;
         return { ...b, available: Math.round((b.available + amount) * 100) / 100 };
       });
       await logLedger({

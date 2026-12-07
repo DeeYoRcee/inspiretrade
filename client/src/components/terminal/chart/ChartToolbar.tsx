@@ -288,11 +288,6 @@ export function ChartToolbar({
                 { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
                 { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
                 { id: "video:knight", label: "Knight ✦", video: "/videos/knight.mp4" },
-                // P118 owner request — static car backdrops
-                { id: "bg:lamborghini", label: "Lamborghini", img: "/backgrounds/lamborghini.jpg" },
-                { id: "bg:bmw", label: "BMW", img: "/backgrounds/bmw.jpg" },
-                { id: "bg:porsche", label: "Porsche", img: "/backgrounds/porsche.jpg" },
-                { id: "bg:mercedes", label: "Mercedes", img: "/backgrounds/mercedes.jpg" },
               ].map((o) => {
                 const active = readBgImage() === o.id;
                 return (
@@ -316,12 +311,6 @@ export function ChartToolbar({
                       ? (
                         <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
                           <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
-                        </span>
-                      )
-                      : o.img
-                      ? (
-                        <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
-                          <img src={o.img} alt="" aria-hidden className="h-full w-full object-cover" />
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}

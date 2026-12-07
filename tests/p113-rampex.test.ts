@@ -232,7 +232,11 @@ test("P113 §22/P113.3 — Rampex ON by default; only the admin EMERGENCY switch
   const premium = read("../client/src/pages/PremiumPage.tsx");
   const wallet = read("../client/src/pages/WalletPage.tsx");
   const dialog = read("../client/src/components/prop/PropPurchaseDialog.tsx");
-  for (const [name, src] of [["PremiumPage", premium], ["WalletPage", wallet], ["PropPurchaseDialog", dialog]] as const) {
+  // P119 (owner) — Premium is Whop-only now: the Rampex VIP rail is removed
+  // there, while the wallet-deposit and prop-purchase rails stay default-ON.
+  assert.ok(!premium.includes("rampex !== false") && !premium.includes("rampex-vip"),
+    "PremiumPage no longer offers Rampex at all (Whop checkout only)");
+  for (const [name, src] of [["WalletPage", wallet], ["PropPurchaseDialog", dialog]] as const) {
     assert.ok(src.includes("rampex !== false"), `${name} offers Rampex by default and hides it ONLY on an explicit server OFF`);
     assert.ok(src.includes("useState(true)"), `${name} starts with the default-ON posture (no hiding before the first status answer)`);
   }

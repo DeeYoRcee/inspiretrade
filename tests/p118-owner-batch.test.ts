@@ -31,25 +31,30 @@ test("P118 §1b — the app is a Vite SPA; analytics rides the root component (n
 // ------------------------------------------------- §2 rain / custom image ---
 test("P118 §2a — normalizeChartBg lets custom + static ids SURVIVE (the rain bug)", () => {
   const s = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(s.includes('id.startsWith("media:") || id.startsWith("bg:")'), "media: (uploads) and bg: (cars) pass through");
+  assert.ok(s.includes('id.startsWith("media:")'), "media: (uploads) passes through");
   assert.ok(s.includes("data:image\\/)"), "legacy raw data URLs pass through");
-  assert.ok(s.includes("CHART_BG_STATIC[bg] || resolveProfileMediaSrc(bg)"), "the <img> branch prefers the static map then resolves media");
+  assert.ok(s.includes("src={resolveProfileMediaSrc(bg) || undefined}"), "the <img> branch resolves media");
 });
 
-test("P118 §2b — the four car picks are wired in BOTH pickers and PriceChart", () => {
+test("P118 §2b → P119 (owner) — the four car picks are REMOVED from both pickers and PriceChart", () => {
   const ids = ["bg:lamborghini", "bg:bmw", "bg:porsche", "bg:mercedes"];
   for (const id of ids) {
-    assert.ok(read("../client/src/components/terminal/PriceChart.tsx").includes(id), `PriceChart maps ${id}`);
-    assert.ok(read("../client/src/components/terminal/InstrumentSettingsPanel.tsx").includes(id), `settings panel offers ${id}`);
-    assert.ok(read("../client/src/components/terminal/chart/ChartToolbar.tsx").includes(id), `toolbar offers ${id}`);
+    assert.ok(!read("../client/src/components/terminal/PriceChart.tsx").includes(id), `PriceChart no longer maps ${id}`);
+    assert.ok(!read("../client/src/components/terminal/InstrumentSettingsPanel.tsx").includes(id), `settings panel no longer offers ${id}`);
+    assert.ok(!read("../client/src/components/terminal/chart/ChartToolbar.tsx").includes(id), `toolbar no longer offers ${id}`);
   }
+  assert.ok(!read("../client/src/components/terminal/PriceChart.tsx").includes("CHART_BG_STATIC"), "the static car map is gone");
 });
 
-test("P118 §2c — the four backdrop JPEGs exist on disk and are real landscape images", () => {
+test("P118 §2c → P119 (owner) — the four car JPEGs are deleted; profile backgrounds untouched", () => {
   for (const car of ["lamborghini", "bmw", "porsche", "mercedes"]) {
-    const p = `../client/public/backgrounds/${car}.jpg`;
-    const st = statSync(new URL(p, import.meta.url));
-    assert.ok(st.size > 50_000 && st.size < 500_000, `${car}.jpg is a optimized asset (${st.size} bytes)`);
+    let gone = false;
+    try { statSync(new URL(`../client/public/backgrounds/${car}.jpg`, import.meta.url)); } catch { gone = true; }
+    assert.ok(gone, `${car}.jpg is deleted`);
+  }
+  for (const keep of ["knight.jpg", "skywalker.jpg"]) {
+    const st = statSync(new URL(`../client/public/backgrounds/${keep}`, import.meta.url));
+    assert.ok(st.size > 10_000, `profile background ${keep} survives (it belongs to the profile feature, not the chart)`);
   }
 });
 

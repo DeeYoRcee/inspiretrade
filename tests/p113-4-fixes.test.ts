@@ -45,11 +45,14 @@ test("P113.4 §1b — Prop purchase: same email requirement on the rampex-order 
   assert.ok(dialog.includes('"/api/wallet?action=order-checkout", body'), "402pay branch body unchanged");
 });
 
-test("P113.4 §1c — VIP: same email requirement on the rampex-vip flow", () => {
+test("P113.4 §1c → P119 (owner) — the rampex-vip rail is REMOVED from Premium (Whop only)", () => {
   const premium = read("../client/src/pages/PremiumPage.tsx");
-  assert.ok(premium.includes('"/api/wallet?action=rampex-vip", { plan: key, customerEmail: rampexEmail.trim() }'), "rampex-vip body carries customerEmail");
-  assert.ok(premium.includes("rampexBusy != null || !isValidRampexEmail(rampexEmail)"), "the VIP CTA is disabled while the email is invalid");
-  assert.ok(premium.includes("if (user?.email) setRampexEmail((e) => e || user.email!);"), "prefilled from the authenticated account's verified email");
+  assert.ok(!premium.includes("rampex-vip"), "PremiumPage no longer calls the rampex-vip action");
+  assert.ok(!premium.includes("rampexEmail") && !premium.includes("onRampexVip"), "the Rampex VIP UI block is fully removed");
+  // the backend rail refuses too — the API cannot bypass the UI
+  const walletIndex = read("../api/_src/wallet/index.ts");
+  assert.ok(walletIndex.includes("RAMPEX_VIP_DISABLED"), "rampex-vip now refuses with RAMPEX_VIP_DISABLED");
+  assert.ok(!walletIndex.includes("createVipRampexCheckout"), "the dispatcher no longer wires the VIP rail");
 });
 
 test("P113.4 §1d — client mirror == server rule; server maps customerEmail → documented customer_email", async () => {

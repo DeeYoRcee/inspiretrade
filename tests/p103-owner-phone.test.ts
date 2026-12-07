@@ -28,10 +28,14 @@ test("P103 partners: reject/approve accept any non-active state; list shape is g
   // P114 — the transitions live in the db-injected core functions the
   // behavioral tests drive; the handler is a thin JSON wrapper.
   const approveBlock = api.slice(api.indexOf("export async function approvePartner"), api.indexOf("/** P114 — reject core"));
-  assert.ok(approveBlock.includes('if (cur.status === "approved") return cur;'),
+  // P119 — the tx fn reads `cur?.status` (optional chaining is part of the
+  // never-undefined fix): the locally-null speculative pass must still produce
+  // a VALUE, and only already-approved is a no-op.
+  assert.ok(approveBlock.includes('if (cur?.status === "approved") return cur;'),
     "approve blocks only already-approved partners");
   assert.ok(!approveBlock.includes('cur.status === "suspended"'),
     "approve no longer blocks on suspended (P112.4)");
+  assert.ok(!approveBlock.includes("return undefined;"), "P119: the approve tx fn NEVER returns undefined (the fresh-instance abort gotcha)");
   assert.ok(api.includes("PARTNER_NOT_FOUND"), "reject on a missing record is a clear 404, not a generic 409");
   const rejectBlock = api.slice(api.indexOf("export async function rejectPartner"), api.indexOf("export default handle"));
   assert.ok(!rejectBlock.includes('cur.status === "suspended"'),

@@ -110,10 +110,23 @@ export async function approvePartner(db: any, uid: string): Promise<{ status: "a
   }
   const code = await ensurePartnerCode(db, uid);
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  // P119 — THE PRODUCTION ROOT CAUSE. lib/firebase.ts documents (proven in
+  // production, Phase 26) that on a fresh function instance the RTDB
+  // transaction's first speculative run receives a LOCALLY-NULL cache, and an
+  // update fn that returns `undefined` aborts INSTANTLY without ever
+  // consulting the server — the retry then re-runs the same locally-null pass,
+  // so a record that EXISTS (the panel lists it!) was never seen and every
+  // approve landed as 409 "record status: missing". decrementCounter was
+  // converted to the never-undefined pattern in Phase 26; these partner
+  // transactions were not. The rule now: NEVER return undefined — return the
+  // built write (spreading the pre-read snapshot when cur is locally null) so
+  // the SDK performs the server round, which re-runs this fn with the REAL
+  // record before committing. If the record vanished between the pre-read and
+  // the round, the pre snapshot is written back — the owner explicitly
+  // approved a record that existed at click time.
   const approveTx = (cur: any) => {
-    if (!cur) return undefined; // abort → the retry below re-reads
-    if (cur.status === "approved") return cur; // loser of a race keeps existing
-    return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
+    if (cur?.status === "approved") return cur; // loser of a race keeps existing
+    return { ...(cur || pre), status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
   };
   let tx = await txRun(db, `partners/${uid}`, approveTx);
   if (!tx?.committed) tx = await txRun(db, `partners/${uid}`, approveTx); // one fresh retry
@@ -137,9 +150,13 @@ export async function rejectPartner(db: any, uid: string, reason: string): Promi
     return { status: "rejected", already: true };
   }
   const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  // P119 — same never-undefined rule as approve (see the comment there): the
+  // locally-null speculative pass returns the pre-read snapshot so the server
+  // round actually happens; the already-rejected early return above keeps the
+  // double-click idempotent.
   const rejectTx = (cur: any) => {
-    if (!cur) return undefined;
-    return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
+    if (cur?.status === "rejected") return cur;
+    return { ...(cur || existing.val()), status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
   };
   let tx = await txRun(db, `partners/${uid}`, rejectTx);
   if (!tx?.committed) tx = await txRun(db, `partners/${uid}`, rejectTx); // one fresh retry
@@ -240,7 +257,12 @@ export default handle(async (req: any, res: any) => {
         if (act === "paid") {
           return { ...b, paid: Math.round((b.paid + amount) * 100) / 100 };
         }
-        if (b.available + 1e-9 < amount) return; // abort — cannot refund what is not reserved
+        // P119 — never return undefined (the firebase.ts gotcha): a locally-null
+        // speculative pass must yield a VALUE so the server round happens; the
+        // insufficient case then re-runs against the REAL balances and returns
+        // them unchanged → honest abort. The old `return;` aborted instantly on
+        // fresh instances even when the server balance was sufficient.
+        if (b.available + 1e-9 < amount) return cur ?? b; // unchanged-value → abort on the server round
         return { ...b, available: Math.round((b.available + amount) * 100) / 100 };
       });
       await logLedger({

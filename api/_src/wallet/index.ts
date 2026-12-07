@@ -25,7 +25,7 @@ import withdraw from "./withdraw";
 import deposit from "./deposit";
 import {
   createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments,
-  createDepositRampexCheckout, createPropRampexCheckout, createVipRampexCheckout, settleRampexEvent,
+  createDepositRampexCheckout, createPropRampexCheckout, settleRampexEvent,
   rampexCheckoutEnabled, paymentProvidersInfo,
 } from "./orders";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
@@ -237,7 +237,14 @@ export default async function handler(req: any, res: any) {
       case "rampex-order":
         return await guardUser(req, res, createPropRampexCheckout);
       case "rampex-vip":
-        return await guardUser(req, res, createVipRampexCheckout);
+        // P119 (owner) — VIP via Rampex is REMOVED end-to-end: the Premium
+        // page offers the Whop checkout only, and this rail now refuses so
+        // the API cannot be used to bypass the UI. Prop purchases (rampex-
+        // order) and wallet deposits (rampex-checkout) are untouched.
+        return res.status(400).json({
+          error: "RAMPEX_VIP_DISABLED",
+          message: "VIP via Rampex is disabled — use the Whop checkout on the Premium page",
+        });
       case "rampex-provider-status":
         return await guardUser(req, res, rampexProviderStatusAction);
       default:
