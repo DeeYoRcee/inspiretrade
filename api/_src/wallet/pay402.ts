@@ -12,7 +12,7 @@ import {
   cardPartnerVerdict, RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
   type ProviderFeeFacts, type CardPartnerHealth,
 } from "./pay402-core";
-import { providerErrorText } from "./provider-error";
+import { providerErrorText, friendlyProviderError } from "./provider-error";
 
 export function pay402Configured(): boolean {
   return readPay402Config() != null;
@@ -60,7 +60,7 @@ export async function createCheckout(args: {
     try {
       await logLedger({ type: "payment_provider_rejected", provider: "402pay", status: res.status, detail, reference: String(args.reference) });
     } catch { /* audit is best-effort */ }
-    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", `402pay rejected the payment request: ${detail}`);
+    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", friendlyProviderError("402pay", res.status, detail));
   }
   const parsed = parseCheckoutResponse(data);
   if (!parsed.checkoutUrl) {

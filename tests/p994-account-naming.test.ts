@@ -121,8 +121,10 @@ test("P99.4 payout: announcement modal + downloads + server-side ack", () => {
   assert.ok(modal.includes("startsWith(\"Payout approved\")"), "fires on the owner's approve notification");
   const page = read("../client/src/pages/PayoutCertificatePage.tsx");
   assert.ok(page.includes("?dl=png") || page.includes('dl === "png"'), "?dl auto-download");
-  assert.ok(page.includes('import("jspdf")'), "PDF via jsPDF");
-  assert.ok(page.includes('import("html-to-image")'), "PNG via html-to-image");
+  // P117 — the capture pipeline moved into the shared fixed-size export module
+  const exporter = read("../client/src/components/certificate/CertificateExport.tsx");
+  assert.ok(page.includes("captureExportSheet") && exporter.includes('import("jspdf")'), "PDF via jsPDF (shared export pipeline)");
+  assert.ok(exporter.includes('import("html-to-image")'), "PNG via html-to-image (shared export pipeline)");
 });
 
 test("P99.4 payout: the approve notification rides through the sync layer", () => {

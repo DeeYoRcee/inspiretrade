@@ -16,6 +16,7 @@ import { useLanguage } from "@/lib/language-context";
 import { Loader2, Printer, ChevronLeft, FileDown, ImageIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
+import { ExportStage, CertificateExportSheet, captureExportSheet, saveCapture } from "@/components/certificate/CertificateExport";
 
 /** P99.4 — PNG/PDF download for the payout certificate (the achievement
  *  certificate's proven html-to-image + jsPDF pipeline, same capture options).
@@ -57,46 +58,28 @@ export default function PayoutCertificatePage() {
   // certificate instead of a bare "not found" (P99.1)
   const ledgerRow = pid ? q.data?.history?.find((h: any) => h.id === pid) : null;
 
-  // ---- P99.4 PNG/PDF download (shared pipeline with the achievement cert) --
+  // ---- P99.4 PNG/PDF download — P117 (owner): the capture now runs on a
+  // FIXED 1123×794 desktop-proportioned sheet mounted OFF-SCREEN (inline
+  // styles only), so phone/tablet/desktop downloads are byte-identical in
+  // proportions; the PDF page is exact A4 landscape.
   const [busyDl, setBusyDl] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const dlFired = useRef(false);
-  const captureSheet = async (): Promise<string | null> => {
-    const el = document.getElementById("payout-cert-sheet");
-    if (!el) return null;
-    const [{ toPng }] = await Promise.all([import("html-to-image")]);
-    return toPng(el, { pixelRatio: 4, cacheBust: true });
-  };
   const download = async (format: "png" | "pdf") => {
-    if (busyDl) return;
+    if (busyDl || exporting) return;
     setBusyDl(format);
+    setExporting(true);
     try {
-      const dataUrl = await captureSheet();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+      await new Promise((r) => setTimeout(r, 300));
+      const dataUrl = await captureExportSheet();
       if (!dataUrl) throw new Error("sheet missing");
       const base = `InspireTrade-Payout-Certificate-${pid || "payout"}`;
-      if (format === "png") {
-        const a = document.createElement("a");
-        a.href = dataUrl;
-        a.download = `${base}.png`;
-        a.click();
-      } else {
-        const { jsPDF } = await import("jspdf");
-        // PHASE 104 — the PDF page follows the capture's real aspect (the
-        // sheet locks 297/210 only from sm up; phone captures are taller and
-        // used to be squashed onto A4, cutting the footer)
-        const img = new Image();
-        const ratio = await new Promise<number>((resolve) => {
-          img.onload = () => resolve(img.naturalWidth / Math.max(1, img.naturalHeight));
-          img.onerror = () => resolve(297 / 210);
-          img.src = dataUrl;
-        });
-        const pageH = Math.min(400, Math.max(180, 297 / Math.max(0.75, ratio)));
-        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [297, pageH], compress: true });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 297, pageH);
-        pdf.save(`${base}.pdf`);
-      }
+      await saveCapture(dataUrl, base, format);
     } catch {
       toast({ title: "Download failed", description: "The certificate could not be captured — try the Print / PDF button.", variant: "destructive" });
     } finally {
+      setExporting(false);
       setBusyDl(null);
     }
   };
@@ -191,6 +174,30 @@ export default function PayoutCertificatePage() {
           ? "This payout has been approved and credited to the trader's InspireTrade balance."
           : "The payout has been approved — the credit is being processed."}
       />
+
+      {/* P117 (owner) — device-independent export stage (fixed desktop sheet) */}
+      <ExportStage active={exporting}>
+        <CertificateExportSheet
+          id="cert-export-node"
+          headerIdLabel="Payout ID"
+          headerId={cert.pid}
+          kicker=""
+          title="Payout Certificate"
+          subtitle=""
+          presentedLabel={t("certificatePresentedTo")}
+          name={cert.traderName || name || "Trader"}
+          statLabel={paid ? "Payout Amount" : "Approved payout"}
+          statValue={<>
+            ${Number(cert.amountUsd).toFixed(2)}
+            <span style={{ fontSize: 20, letterSpacing: "0.12em" }}> USD</span>
+          </>}
+          footerDateLabel={t("certificateIssued")}
+          footerDate={when.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
+          footnote={paid
+            ? "This payout has been approved and credited to the trader's InspireTrade balance."
+            : "The payout has been approved — the credit is being processed."}
+        />
+      </ExportStage>
 
       <p className="pt-3 text-center text-[11px] text-muted-foreground">
         A payout certificate is issued only after the payout request has been approved and processed.

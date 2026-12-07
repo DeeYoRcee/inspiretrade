@@ -138,10 +138,13 @@ test("P115 §2a — the provider's own rejection reason is surfaced (sanitized) 
   assert.equal(providerErrorText({ error: "sk_live_" + "x".repeat(30) }), null, "credential-shaped text is never echoed");
   assert.equal(providerErrorText({ message: "x".repeat(400) }).length <= 160, true, "long provider text is capped");
   const pay402 = read("../api/_src/wallet/pay402.ts");
-  assert.ok(pay402.includes("402pay rejected the payment request:"), "the 402pay adapter names the provider and the REAL reason");
+  // P117 — the message is assembled by friendlyProviderError (5xx = outage,
+  // 4xx = the provider's own reason) but still names the provider
+  assert.ok(pay402.includes("friendlyProviderError("), "the 402pay adapter delegates to the friendly mapping");
+  assert.ok(read("../api/_src/wallet/provider-error.ts").includes("rejected the payment request:"), "4xx rejections name the provider and the REAL reason");
   assert.ok(pay402.includes("payment_provider_rejected"), "402pay rejections are ledgered for Diag");
   const rampex = read("../api/_src/wallet/rampex.ts");
-  assert.ok(rampex.includes("Rampex rejected the payment request:"), "the Rampex adapter names the provider and the REAL reason");
+  assert.ok(rampex.includes("friendlyProviderError("), "the Rampex adapter delegates to the friendly mapping");
 });
 
 test("P115 §2b — NO country gate anywhere in the Rampex create path; availability data is keyless and non-gating", () => {

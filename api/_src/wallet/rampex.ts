@@ -11,7 +11,7 @@ import {
   parsePaymentStatus, parseProviderStatus,
   type RampexConfig, type CreateLinkArgs,
 } from "./rampex-core.ts";
-import { providerErrorText } from "./provider-error.ts";
+import { providerErrorText, friendlyProviderError } from "./provider-error.ts";
 
 export type FetchLike = typeof fetch;
 
@@ -53,7 +53,7 @@ export async function createRampexLink(
     // amounts, email rules, provider availability…), leaving the customer
     // and the owner with nothing actionable.
     const detail = providerErrorText(data) || `HTTP ${res.status}`;
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", `Rampex rejected the payment request: ${detail}`);
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", friendlyProviderError("Rampex", res.status, detail));
   }
   const parsed = parseCreateLinkResponse(data);
   if (!parsed.checkoutUrl || !parsed.linkId) {

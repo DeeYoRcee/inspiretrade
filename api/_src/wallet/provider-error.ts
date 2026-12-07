@@ -25,3 +25,19 @@ export function providerErrorText(data: unknown): string | null {
   }
   return null;
 }
+
+/**
+ * P117 (owner) — turn a provider rejection into the message the CUSTOMER
+ * should see. Cloudflare-class 5xx answers (500–530: the owner's screenshot
+ * showed "HTTP 530" while 402pay's origin was briefly down — the same probe
+ * succeeded minutes later) mean the provider's server is temporarily
+ * unreachable: the customer needs a retry hint, not a bare code or an
+ * implication their request was "rejected". Real 4xx rejections keep the
+ * provider's own reason.
+ */
+export function friendlyProviderError(provider: string, status: number, detail: string | null): string {
+  if (status >= 500) {
+    return `${provider} is temporarily unreachable (HTTP ${status}) — this is the provider's server, not your account. Please try again in a few minutes.`;
+  }
+  return `${provider} rejected the payment request: ${detail || `HTTP ${status}`}`;
+}

@@ -8,6 +8,10 @@ import { useTrades } from "@/hooks/use-trades";
 import { useLanguage } from "@/lib/language-context";
 import { useEconomy, useClaims } from "@/hooks/use-economy";
 import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
+import {
+  ExportStage, CertificateExportSheet, CalendarExportSheet,
+  captureExportSheet, saveCapture,
+} from "@/components/certificate/CertificateExport";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS_EN = [
@@ -43,6 +47,8 @@ export default function CertificatePage() {
   const [calYear, setCalYear] = useState(now.getFullYear());
   const [calMonth, setCalMonth] = useState(now.getMonth()); // 0-11
   const [busy, setBusy] = useState<string | null>(null);
+  // P117 (owner) — which fixed-size export sheet is currently mounted off-screen
+  const [exporting, setExporting] = useState<DownloadMode | null>(null);
   const certRef = useRef<HTMLDivElement>(null);
   const calendarRef = useRef<HTMLDivElement>(null);
 
@@ -114,41 +120,23 @@ export default function CertificatePage() {
   const issued = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
 
   const download = async (mode: DownloadMode, format: DownloadFormat) => {
-    const el = mode === "cert" ? certRef.current : calendarRef.current;
-    if (!el || busy) return;
+    if (busy || exporting) return;
     setBusy(`${mode}-${format}`);
+    setExporting(mode);
     try {
-      const [{ toPng }, { jsPDF }] = await Promise.all([
-        import("html-to-image"),
-        import("jspdf"),
-      ]);
-      const dataUrl = await toPng(el, { pixelRatio: 4, cacheBust: true });
+      // P117 (owner) — the capture runs on a FIXED 1123×794 desktop-proportioned
+      // sheet mounted OFF-SCREEN (inline styles only — responsive classes would
+      // still follow the phone viewport). Every device now downloads the exact
+      // same desktop look; the PDF page is exact A4 landscape.
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+      await new Promise((r) => setTimeout(r, 300));
+      const dataUrl = await captureExportSheet();
       const base = mode === "cert" ? `InspireTrade-Certificate-${certId}` : `InspireTrade-Calendar-${certId}-C`;
-      if (format === "png") {
-        const a = document.createElement("a");
-        a.href = dataUrl;
-        a.download = `${base}.png`;
-        a.click();
-      } else {
-        // PHASE 104 — the PDF page follows the CAPTURE's real aspect: phones
-        // render the sheet taller than A4 (the sheet only locks the 297/210
-        // ratio from sm up), and forcing 297×210 squashed/stretched the image
-        // and visually cut the footer. The page is now 297mm wide and
-        // 297/ratio mm tall — the certificate prints complete at any size.
-        const img = new Image();
-        const ratio = await new Promise<number>((resolve) => {
-          img.onload = () => resolve(img.naturalWidth / Math.max(1, img.naturalHeight));
-          img.onerror = () => resolve(297 / 210);
-          img.src = dataUrl;
-        });
-        const pageH = Math.min(400, Math.max(180, 297 / Math.max(0.75, ratio)));
-        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [297, pageH], compress: true });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 297, pageH);
-        pdf.save(`${base}.pdf`);
-      }
+      await saveCapture(dataUrl, base, format);
     } catch {
       toast({ title: t("error"), description: t("certificateNote"), variant: "destructive" });
     } finally {
+      setExporting(null);
       setBusy(null);
     }
   };
@@ -360,6 +348,39 @@ export default function CertificatePage() {
 
       <p className="text-center text-xs text-muted-foreground">{t("certificateNote")}</p>
       <p className="text-center text-xs text-muted-foreground">{t("certCalendarSubtitle")}</p>
+
+      {/* P117 (owner) — device-independent export stage: the fixed-size sheet
+          mounts off-screen only while a download runs */}
+      <ExportStage active={exporting !== null}>
+        {exporting === "calendar" ? (
+          <CalendarExportSheet
+            id="cert-export-node"
+            idCode={`${certId}-C`}
+            monthLabel={`${MONTHS_EN[calMonth]} ${calYear}`}
+            cells={calendarCells}
+            pnlByDay={tradePnlByDay}
+            claimedDays={claimedDays}
+            presentedLabel={t("certPresentedShort")}
+            name={name}
+            legendClaimed={t("calendarLegend")}
+          />
+        ) : (
+          <CertificateExportSheet
+            id="cert-export-node"
+            headerIdLabel="Certificate ID"
+            headerId={certId}
+            kicker="InspireTrade Trading Journal"
+            title="Certificate of Achievement"
+            subtitle="Trading Performance Verification"
+            presentedLabel={t("certificatePresentedTo")}
+            name={name}
+            statLabel={t("certNetPnl")}
+            statValue={`${stats.netPnl >= 0 ? "+" : "-"}$${Math.abs(stats.netPnl).toFixed(2)}`}
+            footerDateLabel={t("certificateIssued")}
+            footerDate={issued}
+          />
+        )}
+      </ExportStage>
     </div>
   );
 }

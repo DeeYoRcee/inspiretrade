@@ -3729,6 +3729,12 @@ function providerErrorText(data) {
   }
   return null;
 }
+function friendlyProviderError(provider, status, detail) {
+  if (status >= 500) {
+    return `${provider} is temporarily unreachable (HTTP ${status}) \u2014 this is the provider's server, not your account. Please try again in a few minutes.`;
+  }
+  return `${provider} rejected the payment request: ${detail || `HTTP ${status}`}`;
+}
 
 // api/_src/wallet/pay402.ts
 function pay402Configured() {
@@ -3756,7 +3762,7 @@ async function createCheckout(args) {
       await logLedger({ type: "payment_provider_rejected", provider: "402pay", status: res.status, detail, reference: String(args.reference) });
     } catch {
     }
-    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", `402pay rejected the payment request: ${detail}`);
+    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", friendlyProviderError("402pay", res.status, detail));
   }
   const parsed = parseCheckoutResponse(data);
   if (!parsed.checkoutUrl) {
@@ -4062,7 +4068,7 @@ async function createRampexLink(args, fetchImpl = fetch) {
   }
   if (!res.ok) {
     const detail = providerErrorText(data) || `HTTP ${res.status}`;
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", `Rampex rejected the payment request: ${detail}`);
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", friendlyProviderError("Rampex", res.status, detail));
   }
   const parsed = parseCreateLinkResponse(data);
   if (!parsed.checkoutUrl || !parsed.linkId) {
