@@ -367,6 +367,15 @@ export const propApi = {
   payoutCertificates: () =>
     authedFetch<{ certificates: Array<PayoutCertificate & { accountName: string }> }>("/api/trading?action=certificates"),
 
+  /** P116 (owner request) — GLOBAL payout history: every payout row (all
+   *  statuses) + certificates across ALL the user's accounts */
+  payoutHistory: () =>
+    authedFetch<{
+      ok: boolean;
+      rows: Array<{ id: string; aid: string; accountName: string; kindLabel: string; status: string; amountUsd: number; createdAt: number; paidAt: number | null }>;
+      certificates: Array<PayoutCertificate & { accountName: string }>;
+    }>("/api/trading?action=payout-history"),
+
   /** P90.5 — the ADMIN settles (or the burn flag fires inside) */
   adminPayoutSettled: (args: { uid: string; aid: string; note?: string }) =>
     authedFetch<{ ok: boolean; burn: boolean; status: string }>("/api/trading?action=admin-payout-settled", args),

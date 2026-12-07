@@ -52,13 +52,14 @@ test("P112.4 §2 — partner admin: real errors surface, every-state transitions
   const p = read("../api/_src/admin/partners.ts");
   assert.ok(p.includes("partner_action_attempt"), "every POST attempt is ledgered before any RTDB work");
   assert.ok(p.includes("PARTNER_TX_FAILED") && p.includes("PARTNER_READ_FAILED"), "RTDB failures carry the REAL message to the owner toast");
-  assert.ok(p.includes("await txRun(`partners/${uid}`,"), "approve + reject run through the guarded transaction helper");
+  // P114 — the guarded transaction helper moved into the db-injected core
+  assert.ok(p.includes("txRun(db, `partners/${uid}`, approveTx)") && p.includes("txRun(db, `partners/${uid}`, rejectTx)"), "approve + reject run through the guarded transaction helper");
   // approve: suspended → approved allowed (only already-approved is a no-op)
-  const approve = p.slice(p.indexOf('if (action === "approve")'), p.indexOf('if (action === "reject")'));
+  const approve = p.slice(p.indexOf("export async function approvePartner"), p.indexOf("/** P114 — reject core"));
   assert.ok(approve.includes('if (cur.status === "approved") return cur;'), "approve no-ops only on already-approved");
   assert.ok(!approve.includes('cur.status === "suspended"'), "approve no longer blocks on suspended");
   // reject: works from EVERY state — no state-based no-op at all
-  const reject = p.slice(p.indexOf('if (action === "reject")'), p.indexOf('if (action === "allow-reapply")'));
+  const reject = p.slice(p.indexOf("export async function rejectPartner"), p.indexOf("export default handle"));
   assert.ok(!reject.includes('cur.status === "suspended"'), "reject no longer blocks on suspended");
   assert.ok(reject.includes("status: \"rejected\""), "reject always transitions to rejected");
 });

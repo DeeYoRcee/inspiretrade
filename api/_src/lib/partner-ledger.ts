@@ -18,11 +18,11 @@
  *                      status: pending|paid|rejected, at, reviewedAt? }
  *   ledger — complete audit trail (existing logLedger)
  */
-import { rtdb, logLedger } from "./firebase";
+import { rtdb, logLedger } from "./firebase.ts";
 import {
   applyCommissionTransition, commissionRowId, computeCommission,
   commissionShouldPromote, shouldCreateCommission,
-} from "./partner-core";
+} from "./partner-core.ts";
 
 /** Settlement hook — called from the verified purchase paths ONLY. */
 export async function creditPartnerCommission(args: {

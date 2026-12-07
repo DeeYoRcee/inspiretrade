@@ -215,6 +215,23 @@ export default function WalletPage() {
     return () => unsub();
   }, []);
   const rampexEmailOk = isValidRampexEmail(depEmail);
+  // P115 — Rampex's own live provider availability (informational only, see
+  // the render site): active method count + the lowest per-provider minimum
+  const [rampexProviders, setRampexProviders] = useState<{ n: number; min: number } | null>(null);
+  useEffect(() => {
+    if (payProvider !== "rampex" || !rampexOn) return;
+    let alive = true;
+    authedFetch<{ ok?: boolean; enabled?: boolean; providers?: Array<{ status?: string; minimum_amount?: number }> }>("/api/wallet?action=rampex-provider-status", {})
+      .then((r) => {
+        if (!alive) return;
+        const list = Array.isArray(r?.providers) ? r.providers : [];
+        const active = list.filter((p) => p?.status === "active");
+        const mins = active.map((p) => Number(p?.minimum_amount)).filter((v) => Number.isFinite(v) && v > 0);
+        if (active.length) setRampexProviders({ n: active.length, min: mins.length ? Math.min(...mins) : 0 });
+      })
+      .catch(() => { /* informational only — never a gate */ });
+    return () => { alive = false; };
+  }, [payProvider, rampexOn]);
 
   const openPurchaseHistory = async () => {
     if (!auth.currentUser) {
@@ -464,7 +481,17 @@ export default function WalletPage() {
                   </Button>
                 </div>
                 {payProvider === "rampex" && (
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
+                  <>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
+                    {/* P115 — live availability from Rampex's own public
+                        provider-status (authed proxy, informational ONLY):
+                        how many methods are active and the lowest minimum.
+                        A lookup failure renders nothing and never gates the
+                        checkout attempt; amounts/minimums stay accurate. */}
+                    {rampexProviders && (
+                      <p className="text-[11px] text-muted-foreground">{t("rampexProviderHint").replace("{n}", String(rampexProviders.n)).replace("{min}", String(rampexProviders.min))}</p>
+                    )}
+                  </>
                 )}
                 <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
                 {/* P80 — soft, non-alarming fee disclosure: the card fee is the

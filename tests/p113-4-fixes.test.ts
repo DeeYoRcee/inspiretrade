@@ -80,13 +80,14 @@ test("P113.4 §1d — client mirror == server rule; server maps customerEmail �
 // -------------------------------------- §2 partners approve/reject hardening
 test("P113.4 §2 — approve/reject never hit the bare 409 wall again", () => {
   const p = read("../api/_src/admin/partners.ts");
-  const approve = p.slice(p.indexOf('if (action === "approve")'), p.indexOf('if (action === "reject")'));
+  // P114 — the transition logic lives in the db-injected core functions
+  const approve = p.slice(p.indexOf("export async function approvePartner"), p.indexOf("/** P114 — reject core"));
   assert.ok(approve.includes("if (!pre) {"), "approve pre-reads the record");
   assert.ok(approve.includes("PARTNER_NOT_FOUND"), "a missing record is an honest 404 (not a misleading 409)");
-  assert.ok(approve.includes("if (!tx?.committed) tx = await txRun(`partners/${uid}`, approveTx);"), "one fresh retry after an unexpected abort");
+  assert.ok(approve.includes("if (!tx?.committed) tx = await txRun(db, `partners/${uid}`, approveTx);"), "one fresh retry after an unexpected abort");
   assert.ok(approve.includes('if (after?.status === "approved") {'), "already-approved (double click / stale panel) → idempotent success");
   assert.ok(approve.includes("partner_action_aborted"), "every residual abort is ledgered for Diag");
-  const reject = p.slice(p.indexOf('if (action === "reject")'), p.indexOf('if (action === "allow-reapply")'));
+  const reject = p.slice(p.indexOf("export async function rejectPartner"), p.indexOf("export default handle"));
   assert.ok(reject.includes('existing.val()?.status === "rejected"'), "already-rejected → idempotent success");
   assert.ok(reject.includes("partner_action_aborted"), "reject aborts are ledgered too");
   const admin = read("../client/src/components/admin/PartnersAdmin.tsx");

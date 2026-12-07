@@ -25,13 +25,15 @@ test("P103 partners: reject/approve accept any non-active state; list shape is g
   // P112.4 (owner) — approve blocks ONLY already-approved; suspended →
   // approved is allowed now, and reject accepts EVERY state (the owner must
   // never hit a 409 wall while cleaning up partner records).
-  const approveBlock = api.slice(api.indexOf('if (action === "approve")'), api.indexOf('if (action === "reject")'));
+  // P114 — the transitions live in the db-injected core functions the
+  // behavioral tests drive; the handler is a thin JSON wrapper.
+  const approveBlock = api.slice(api.indexOf("export async function approvePartner"), api.indexOf("/** P114 — reject core"));
   assert.ok(approveBlock.includes('if (cur.status === "approved") return cur;'),
     "approve blocks only already-approved partners");
   assert.ok(!approveBlock.includes('cur.status === "suspended"'),
     "approve no longer blocks on suspended (P112.4)");
   assert.ok(api.includes("PARTNER_NOT_FOUND"), "reject on a missing record is a clear 404, not a generic 409");
-  const rejectBlock = api.slice(api.indexOf('if (action === "reject")'), api.indexOf('if (action === "allow-reapply")'));
+  const rejectBlock = api.slice(api.indexOf("export async function rejectPartner"), api.indexOf("export default handle"));
   assert.ok(!rejectBlock.includes('cur.status === "suspended"'),
     "reject accepts EVERY state — pending/approved/suspended/odd statuses all rejectable (P112.4)");
   assert.ok(api.includes("Array.isArray(p.channels) ? p.channels : p.channels && typeof p.channels === \"object\" ? Object.values(p.channels) : []"),

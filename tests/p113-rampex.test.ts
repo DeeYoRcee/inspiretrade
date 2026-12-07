@@ -309,7 +309,7 @@ test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the
   const lang = read("../client/src/lib/language-context.tsx");
   assert.ok(lang.includes('payWithCard: "402pay"'), "402pay option labelled as its own method");
   assert.ok(lang.includes('payWithRampex: "Rampex"'), "Rampex option labelled as its own method");
-  assert.ok(lang.includes('payWithRampexBtn: "Deposit via Rampex"'), "the deposit button uses an action label, not the method chip label");
+  assert.ok(lang.includes('payWithRampexBtn: "Continue to payment"'), "the deposit button uses a friendly action label (P116)");
 });
 
 // --------------------------- §26.2 initial-load status fetch (P113.2 fix)

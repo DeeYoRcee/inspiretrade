@@ -1712,6 +1712,7 @@ __export(store_exports, {
   modifyPosition: () => modifyPosition,
   payoutCancel: () => payoutCancel,
   payoutCertificatesRead: () => payoutCertificatesRead,
+  payoutHistoryRead: () => payoutHistoryRead,
   payoutRequest: () => payoutRequest,
   payoutSummaryRead: () => payoutSummaryRead,
   placeOrder: () => placeOrder,
@@ -2225,6 +2226,29 @@ async function payoutCertificatesRead(uid) {
   }
   out.sort((a, b) => b.createdAt - a.createdAt);
   return { certificates: out };
+}
+async function payoutHistoryRead(uid) {
+  const accs = await accountsCol(uid).get();
+  const rows = [];
+  for (const d of accs.docs) {
+    const acc = d.data() || {};
+    const ledger = await payoutLedger(uid, d.id);
+    for (const p of ledger) {
+      rows.push({
+        id: String(p.id),
+        aid: d.id,
+        accountName: String(acc.displayName || acc.challengeName || "Account"),
+        kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
+        status: String(p.status || "pending"),
+        amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
+        createdAt: Number(p.createdAt) || 0,
+        paidAt: p.paidAt ?? null
+      });
+    }
+  }
+  rows.sort((a, b) => b.createdAt - a.createdAt);
+  const certs = await payoutCertificatesRead(uid);
+  return { ok: true, rows: rows.slice(0, 100), certificates: certs.certificates };
 }
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();
@@ -5665,6 +5689,68 @@ async function resolveEmails(db3, uids) {
   }));
   return out;
 }
+async function txRead(db3, path) {
+  try {
+    return await db3.ref(path).get();
+  } catch (e) {
+    throw new HttpError(500, "PARTNER_READ_FAILED", `Partners read failed: ${String(e?.message || e).slice(0, 140)}`);
+  }
+}
+async function txRun(db3, path, fn) {
+  try {
+    return await db3.ref(path).transaction(fn);
+  } catch (e) {
+    throw new HttpError(500, "PARTNER_TX_FAILED", `Partners transaction failed: ${String(e?.message || e).slice(0, 140)}`);
+  }
+}
+async function approvePartner(db3, uid) {
+  const pre = (await txRead(db3, `partners/${uid}`)).val();
+  if (!pre) {
+    await logLedger({ type: "partner_action_aborted", uid, action: "approve", reason: "record-missing" }).catch(() => {
+    });
+    throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid \u2014 press Refresh and try again");
+  }
+  const code = await ensurePartnerCode(db3, uid);
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const approveTx = (cur) => {
+    if (!cur) return void 0;
+    if (cur.status === "approved") return cur;
+    return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
+  };
+  let tx = await txRun(db3, `partners/${uid}`, approveTx);
+  if (!tx?.committed) tx = await txRun(db3, `partners/${uid}`, approveTx);
+  const after = tx?.snapshot?.val?.() || null;
+  if (after?.status === "approved") {
+    const already = !(tx?.committed && after?.approveToken === token);
+    if (!already) await logLedger({ type: "partner_approved", uid, code, by: "owner" });
+    return { status: "approved", code, already };
+  }
+  await logLedger({ type: "partner_action_aborted", uid, action: "approve", storedStatus: String(after?.status ?? "missing") }).catch(() => {
+  });
+  throw new HttpError(409, "ALREADY_PROCESSED", `Approve did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
+}
+async function rejectPartner(db3, uid, reason) {
+  const existing = await txRead(db3, `partners/${uid}`);
+  if (!existing.val()) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
+  if (existing.val()?.status === "rejected") {
+    return { status: "rejected", already: true };
+  }
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const rejectTx = (cur) => {
+    if (!cur) return void 0;
+    return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
+  };
+  let tx = await txRun(db3, `partners/${uid}`, rejectTx);
+  if (!tx?.committed) tx = await txRun(db3, `partners/${uid}`, rejectTx);
+  const after = tx?.snapshot?.val?.() || null;
+  if (after?.status === "rejected") {
+    if (tx?.committed && after?.rejectToken === token) await logLedger({ type: "partner_rejected", uid, reason: reason || null });
+    return { status: "rejected" };
+  }
+  await logLedger({ type: "partner_action_aborted", uid, action: "reject", storedStatus: String(after?.status ?? "missing") }).catch(() => {
+  });
+  throw new HttpError(409, "ALREADY_PROCESSED", `Reject did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
+}
 var partners_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   void admin2;
@@ -5678,67 +5764,14 @@ var partners_default = handle(async (req, res) => {
     if (!uid) throw new HttpError(400, "UID_REQUIRED", "Partner uid required");
     await logLedger({ type: "partner_action_attempt", uid, action }).catch(() => {
     });
-    async function txRead(path) {
-      try {
-        return await db3.ref(path).get();
-      } catch (e) {
-        throw new HttpError(500, "PARTNER_READ_FAILED", `Partners read failed: ${String(e?.message || e).slice(0, 140)}`);
-      }
-    }
-    async function txRun(path, fn) {
-      try {
-        return await db3.ref(path).transaction(fn);
-      } catch (e) {
-        throw new HttpError(500, "PARTNER_TX_FAILED", `Partners transaction failed: ${String(e?.message || e).slice(0, 140)}`);
-      }
-    }
     if (action === "approve") {
-      const code = await ensurePartnerCode(db3, uid);
-      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const pre = (await txRead(`partners/${uid}`)).val();
-      if (!pre) {
-        await logLedger({ type: "partner_action_aborted", uid, action: "approve", reason: "record-missing" }).catch(() => {
-        });
-        throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid \u2014 press Refresh and try again");
-      }
-      const approveTx = (cur) => {
-        if (!cur) return void 0;
-        if (cur.status === "approved") return cur;
-        return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
-      };
-      let tx = await txRun(`partners/${uid}`, approveTx);
-      if (!tx?.committed) tx = await txRun(`partners/${uid}`, approveTx);
-      const after = tx?.snapshot?.val?.() || null;
-      if (after?.status === "approved") {
-        if (tx?.committed && after?.approveToken === token) await logLedger({ type: "partner_approved", uid, code, by: "owner" });
-        return res.status(200).json({ ok: true, status: "approved", code, already: tx?.committed && after?.approveToken !== token });
-      }
-      await logLedger({ type: "partner_action_aborted", uid, action: "approve", storedStatus: String(after?.status ?? "missing") }).catch(() => {
-      });
-      throw new HttpError(409, "ALREADY_PROCESSED", `Approve did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
+      const r = await approvePartner(db3, uid);
+      return res.status(200).json({ ok: true, ...r });
     }
     if (action === "reject") {
       const reason = String(body?.reason || "").trim().slice(0, 500);
-      const existing = await txRead(`partners/${uid}`);
-      if (!existing.val()) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
-      if (existing.val()?.status === "rejected") {
-        return res.status(200).json({ ok: true, status: "rejected", already: true });
-      }
-      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const rejectTx = (cur) => {
-        if (!cur) return void 0;
-        return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
-      };
-      let tx = await txRun(`partners/${uid}`, rejectTx);
-      if (!tx?.committed) tx = await txRun(`partners/${uid}`, rejectTx);
-      const after = tx?.snapshot?.val?.() || null;
-      if (after?.status === "rejected") {
-        if (tx?.committed && after?.rejectToken === token) await logLedger({ type: "partner_rejected", uid, reason: reason || null });
-        return res.status(200).json({ ok: true, status: "rejected" });
-      }
-      await logLedger({ type: "partner_action_aborted", uid, action: "reject", storedStatus: String(after?.status ?? "missing") }).catch(() => {
-      });
-      throw new HttpError(409, "ALREADY_PROCESSED", `Reject did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
+      const r = await rejectPartner(db3, uid, reason);
+      return res.status(200).json({ ok: true, ...r });
     }
     if (action === "allow-reapply") {
       await db3.ref(`partners/${uid}/allowReapply`).set(true);

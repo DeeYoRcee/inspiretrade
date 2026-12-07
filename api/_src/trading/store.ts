@@ -748,6 +748,38 @@ export async function payoutCertificatesRead(uid: string) {
 }
 
 /**
+ * P116 (owner request) — the user's GLOBAL payout history across ALL their
+ * accounts: every ledger row of every status (pending/approved/paid/rejected)
+ * plus the derived certificates, newest first. Read-only, own-subtree only —
+ * every path is under users/{uid}/….
+ */
+export async function payoutHistoryRead(uid: string) {
+  const accs = await accountsCol(uid).get();
+  const rows: Array<{
+    id: string; aid: string; accountName: string; kindLabel: string;
+    status: string; amountUsd: number; createdAt: number; paidAt: number | null;
+  }> = [];
+  for (const d of accs.docs) {
+    const acc = (d.data() || {}) as Record<string, any>;
+    const ledger = await payoutLedger(uid, d.id);
+    for (const p of ledger) {
+      rows.push({
+        id: String(p.id), aid: d.id,
+        accountName: String(acc.displayName || acc.challengeName || "Account"),
+        kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
+        status: String(p.status || "pending"),
+        amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
+        createdAt: Number(p.createdAt) || 0,
+        paidAt: (p as any).paidAt ?? null,
+      });
+    }
+  }
+  rows.sort((a, b) => b.createdAt - a.createdAt);
+  const certs = await payoutCertificatesRead(uid);
+  return { ok: true, rows: rows.slice(0, 100), certificates: certs.certificates };
+}
+
+/**
  * Request a payout of realized profit (the TRADER share). Everything is
  * re-derived server-side from the Firestore account doc inside a transaction:
  * client-supplied balances/profits/splits are ignored. `amountUsd === null`

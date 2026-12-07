@@ -1647,6 +1647,7 @@ __export(store_exports, {
   modifyPosition: () => modifyPosition,
   payoutCancel: () => payoutCancel,
   payoutCertificatesRead: () => payoutCertificatesRead,
+  payoutHistoryRead: () => payoutHistoryRead,
   payoutRequest: () => payoutRequest,
   payoutSummaryRead: () => payoutSummaryRead,
   placeOrder: () => placeOrder,
@@ -2160,6 +2161,29 @@ async function payoutCertificatesRead(uid) {
   }
   out.sort((a, b) => b.createdAt - a.createdAt);
   return { certificates: out };
+}
+async function payoutHistoryRead(uid) {
+  const accs = await accountsCol(uid).get();
+  const rows = [];
+  for (const d of accs.docs) {
+    const acc = d.data() || {};
+    const ledger = await payoutLedger(uid, d.id);
+    for (const p of ledger) {
+      rows.push({
+        id: String(p.id),
+        aid: d.id,
+        accountName: String(acc.displayName || acc.challengeName || "Account"),
+        kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
+        status: String(p.status || "pending"),
+        amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
+        createdAt: Number(p.createdAt) || 0,
+        paidAt: p.paidAt ?? null
+      });
+    }
+  }
+  rows.sort((a, b) => b.createdAt - a.createdAt);
+  const certs = await payoutCertificatesRead(uid);
+  return { ok: true, rows: rows.slice(0, 100), certificates: certs.certificates };
 }
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();
@@ -3683,6 +3707,29 @@ function railsGuardDecision(rails, cachedRails, removedByUs, ownerOverride, verd
   };
 }
 
+// api/_src/wallet/provider-error.ts
+function providerErrorText(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const candidates = [
+    d.error?.message,
+    d.error,
+    d.message,
+    d.detail,
+    d.reason,
+    d.data?.message,
+    d.data?.error?.message,
+    d.data?.error
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim()) {
+      const t = c.trim().slice(0, 160);
+      if (/^(sk_|whsec_|rx_live_|Bearer\s)/i.test(t)) return null;
+      return t;
+    }
+  }
+  return null;
+}
+
 // api/_src/wallet/pay402.ts
 function pay402Configured() {
   return readPay402Config() != null;
@@ -3704,7 +3751,12 @@ async function createCheckout(args) {
     data = null;
   }
   if (!res.ok) {
-    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", "Payment provider rejected the request");
+    const detail = providerErrorText(data) || `HTTP ${res.status}`;
+    try {
+      await logLedger({ type: "payment_provider_rejected", provider: "402pay", status: res.status, detail, reference: String(args.reference) });
+    } catch {
+    }
+    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", `402pay rejected the payment request: ${detail}`);
   }
   const parsed = parseCheckoutResponse(data);
   if (!parsed.checkoutUrl) {
@@ -4009,7 +4061,8 @@ async function createRampexLink(args, fetchImpl = fetch) {
     data = null;
   }
   if (!res.ok) {
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider rejected the request");
+    const detail = providerErrorText(data) || `HTTP ${res.status}`;
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", `Rampex rejected the payment request: ${detail}`);
   }
   const parsed = parseCreateLinkResponse(data);
   if (!parsed.checkoutUrl || !parsed.linkId) {

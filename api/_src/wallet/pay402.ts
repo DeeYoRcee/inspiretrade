@@ -12,6 +12,7 @@ import {
   cardPartnerVerdict, RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
   type ProviderFeeFacts, type CardPartnerHealth,
 } from "./pay402-core";
+import { providerErrorText } from "./provider-error";
 
 export function pay402Configured(): boolean {
   return readPay402Config() != null;
@@ -50,7 +51,16 @@ export async function createCheckout(args: {
     data = null;
   }
   if (!res.ok) {
-    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", "Payment provider rejected the request");
+    // P115 — the owner reported 402pay "rejecting" checkout requests without
+    // any usable reason: the provider's own error text (invalid key, amount
+    // below minimum, account issue, …) used to be swallowed here. Surface it
+    // (sanitized, never a raw dump) and ledger the rejection so the Diag
+    // surface shows what the provider actually said.
+    const detail = providerErrorText(data) || `HTTP ${res.status}`;
+    try {
+      await logLedger({ type: "payment_provider_rejected", provider: "402pay", status: res.status, detail, reference: String(args.reference) });
+    } catch { /* audit is best-effort */ }
+    throw new HttpError(res.status === 401 || res.status === 403 ? 502 : res.status, "PAYMENT_PROVIDER_ERROR", `402pay rejected the payment request: ${detail}`);
   }
   const parsed = parseCheckoutResponse(data);
   if (!parsed.checkoutUrl) {

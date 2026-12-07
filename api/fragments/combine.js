@@ -1508,6 +1508,7 @@ __export(store_exports, {
   modifyPosition: () => modifyPosition,
   payoutCancel: () => payoutCancel,
   payoutCertificatesRead: () => payoutCertificatesRead,
+  payoutHistoryRead: () => payoutHistoryRead,
   payoutRequest: () => payoutRequest,
   payoutSummaryRead: () => payoutSummaryRead,
   placeOrder: () => placeOrder,
@@ -2021,6 +2022,29 @@ async function payoutCertificatesRead(uid) {
   }
   out.sort((a, b) => b.createdAt - a.createdAt);
   return { certificates: out };
+}
+async function payoutHistoryRead(uid) {
+  const accs = await accountsCol(uid).get();
+  const rows = [];
+  for (const d of accs.docs) {
+    const acc = d.data() || {};
+    const ledger = await payoutLedger(uid, d.id);
+    for (const p of ledger) {
+      rows.push({
+        id: String(p.id),
+        aid: d.id,
+        accountName: String(acc.displayName || acc.challengeName || "Account"),
+        kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
+        status: String(p.status || "pending"),
+        amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
+        createdAt: Number(p.createdAt) || 0,
+        paidAt: p.paidAt ?? null
+      });
+    }
+  }
+  rows.sort((a, b) => b.createdAt - a.createdAt);
+  const certs = await payoutCertificatesRead(uid);
+  return { ok: true, rows: rows.slice(0, 100), certificates: certs.certificates };
 }
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();

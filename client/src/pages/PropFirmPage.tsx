@@ -11,7 +11,7 @@ import {
   CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale, Settings2, Trophy,
   Loader2,
 } from "lucide-react";
-import { LEVERAGE_STOPS } from "@shared/wallet";
+import { LEVERAGE_STOPS, formatUsdAmount } from "@shared/wallet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "@/hooks/use-auth";
@@ -611,6 +611,65 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
   );
 }
 
+/** P116 (owner request) — GLOBAL payout history at the bottom of My
+ *  challenges: every payout row (all statuses) + the derived certificates
+ *  across ALL the trader's accounts, newest first, each certificate linked
+ *  to its certificate page. Server: GET /api/trading?action=payout-history
+ *  (own-subtree only). */
+function GlobalPayoutHistory({ t }: { t: (k: string) => string }) {
+  const q = useQuery({
+    queryKey: ["pf-payout-history"],
+    queryFn: () => propApi.payoutHistory(),
+    staleTime: 30_000,
+  });
+  const rows = q.data?.rows || [];
+  const certs = q.data?.certificates || [];
+  const chip = (st: string) =>
+    st === "paid" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+    : st === "pending" || st === "approved" ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+    : st === "rejected" ? "border-red-500/40 bg-red-500/10 text-red-300"
+    : "border-border/60 bg-card/60 text-muted-foreground";
+  return (
+    <Card className="border-border/60 bg-card/60">
+      <CardContent className="space-y-3 p-4 sm:p-5">
+        <h3 className="flex items-center gap-2 text-base font-semibold"><Wallet className="h-5 w-5 text-amber-400" />{t("pfGlobalPayoutHistory")}</h3>
+        {rows.length === 0 ? (
+          <p className="rounded-xl border border-border/50 bg-background/40 px-3 py-4 text-center text-xs text-muted-foreground">{t("pfPayoutNone")}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-xs">
+              <thead>
+                <tr className="border-b border-border/60 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <th className="py-2 pe-3 font-semibold">{t("certificateIssued")}</th>
+                  <th className="py-2 pe-3 font-semibold">{t("pfPayoutType")}</th>
+                  <th className="py-2 pe-3 font-semibold">{t("pfCertHistory")}</th>
+                  <th className="py-2 pe-3 text-right font-semibold">{t("pfPayoutAmount")}</th>
+                  <th className="py-2 font-semibold">{t("pfPayoutStatus")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={`${r.aid}-${r.id}`} className="border-b border-border/40 last:border-0">
+                    <td className="py-2 pe-3 whitespace-nowrap">{new Date(r.createdAt).toLocaleDateString("en-GB")}</td>
+                    <td className="py-2 pe-3 whitespace-nowrap">{r.accountName} · {r.kindLabel}</td>
+                    <td className="py-2 pe-3">
+                      {certs.some((c) => c.pid === r.id) ? (
+                        <a href={`/certificate/payout/${r.id}?aid=${encodeURIComponent(r.aid)}`} className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300 transition-colors hover:border-amber-400/60">🏅 Certificate · ${r.amountUsd.toFixed(2)}</a>
+                      ) : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="py-2 pe-3 text-right font-semibold">{formatUsdAmount(r.amountUsd)}</td>
+                    <td className="py-2"><span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase", chip(r.status))}>{r.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** One challenge account — the full monitoring dashboard. */
 function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: string) => string }) {
   const queryClient = useQueryClient();
@@ -1015,20 +1074,23 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
             <div className="space-y-4">
               {/* account switcher — collapsible groups by account state */}
               <ChallengeSwitcher challenges={challenges} selected={selected} onSelect={setSelectedId} t={t} />
-              {selected && (
-                <div key={selected.id}>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <h2 className="text-lg font-semibold">{accountDisplayName(selected)}</h2>
-                      <StatusBadge account={selected} t={t} />
+                  {selected && (
+                    <div key={selected.id}>
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <h2 className="text-lg font-semibold">{accountDisplayName(selected)}</h2>
+                          <StatusBadge account={selected} t={t} />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {selected.startedAt ? `${t("pfDays")}: ${Math.max(1, Math.ceil((Date.now() - selected.startedAt) / 86_400_000))}${selected.rules?.maxTradingDays ? ` / ${selected.rules.maxTradingDays}` : ""}` : ""}
+                        </p>
+                      </div>
+                      <ChallengeDashboard account={selected} t={t} />
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {selected.startedAt ? `${t("pfDays")}: ${Math.max(1, Math.ceil((Date.now() - selected.startedAt) / 86_400_000))}${selected.rules?.maxTradingDays ? ` / ${selected.rules.maxTradingDays}` : ""}` : ""}
-                    </p>
-                  </div>
-                  <ChallengeDashboard account={selected} t={t} />
-                </div>
-              )}
+                  )}
+                  {/* P116 (owner request) — the GLOBAL payout history + every
+                      certificate across ALL accounts, at the very bottom */}
+                  <GlobalPayoutHistory t={t} />
             </div>
           )
         )}

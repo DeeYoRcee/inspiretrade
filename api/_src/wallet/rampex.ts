@@ -11,6 +11,7 @@ import {
   parsePaymentStatus, parseProviderStatus,
   type RampexConfig, type CreateLinkArgs,
 } from "./rampex-core.ts";
+import { providerErrorText } from "./provider-error.ts";
 
 export type FetchLike = typeof fetch;
 
@@ -47,7 +48,12 @@ export async function createRampexLink(
     data = null;
   }
   if (!res.ok) {
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider rejected the request");
+    // P115 — surface the provider's own rejection reason (sanitized): a bare
+    // "rejected the request" used to hide WHY a checkout failed (minimum
+    // amounts, email rules, provider availability…), leaving the customer
+    // and the owner with nothing actionable.
+    const detail = providerErrorText(data) || `HTTP ${res.status}`;
+    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", `Rampex rejected the payment request: ${detail}`);
   }
   const parsed = parseCreateLinkResponse(data);
   if (!parsed.checkoutUrl || !parsed.linkId) {

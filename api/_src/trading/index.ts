@@ -185,6 +185,11 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     // history across ALL their accounts (read-only, own-subtree only)
     json(res, 200, await store.payoutCertificatesRead(user.uid));
   },
+  async "payout-history"(req, res, user) {
+    // P116 (owner request) — GET ?action=payout-history — EVERY payout row
+    // (all statuses) + certificates across ALL the user's accounts
+    json(res, 200, await store.payoutHistoryRead(user.uid));
+  },
   async "payout-cancel"(_req, res, user, body) {
     // PHASE 91 — the user cancels their own pending payout (releases the hold)
     rlGuard(user, "create");
@@ -386,6 +391,7 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
 export const TRADING_GET_ACTIONS = new Set([
   "history", "challenge-types", "leaderboard", "accounts", "quote", "payout-summary",
   "certificates", // P112.4 — user's payout-certificate history (read-only)
+  "payout-history", // P116 — all-account payout rows + certificates (read-only)
 ]);
 
 export default handle(async (req, res) => {
