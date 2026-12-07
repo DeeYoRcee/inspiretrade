@@ -50,10 +50,14 @@ export function ProfileFrame({
         }}
       >
         {/* small rounding squashes the child card's rounded-3xl corners — the
-            band reads as one clean PUBG rectangle with no corner notches */}
+            band reads as one clean PUBG rectangle with no corner notches.
+            P121 — award frames add the innerRing as a second metal hairline
+            band around the card body (same footprint +2px). */}
         <div
-          className="overflow-hidden rounded-[5px]"
-          style={{ boxShadow: `inset 0 0 0 1.5px ${def.edge}, inset 0 0 0 3px rgba(0,0,0,0.35)` }}
+          className={cn("overflow-hidden rounded-[5px]", def.innerRing && "rounded-[7px] p-[2px]")}
+          style={def.innerRing
+            ? { background: def.innerRing, boxShadow: `inset 0 0 0 1px ${def.edge}` }
+            : { boxShadow: `inset 0 0 0 1.5px ${def.edge}, inset 0 0 0 3px rgba(0,0,0,0.35)` }}
         >
           {children}
         </div>
@@ -87,7 +91,10 @@ export function ProfileFrame({
   }
   return (
     // 3px gradient ring band at the OUTER edge + 11px transparent gap — the
-    // avatar inside keeps its own size and proportions untouched
+    // avatar inside keeps its own size and proportions untouched.
+    // P121 — award frames can carry an innerRing: a 2px second-metal hairline
+    // inside the gap (3+2+9 = the same 14px footprint, so the avatar size and
+    // the gap rhythm stay identical for every frame).
     <div
       className={cn("w-fit rounded-full p-[3px]", className)}
       style={{
@@ -97,7 +104,13 @@ export function ProfileFrame({
           : `inset 0 0 0 1px ${def.edge}`,
       }}
     >
-      <div className="rounded-full p-[11px]">{children}</div>
+      {def.innerRing ? (
+        <div className="rounded-full p-[2px]" style={{ background: def.innerRing }}>
+          <div className="rounded-full p-[9px]">{children}</div>
+        </div>
+      ) : (
+        <div className="rounded-full p-[11px]">{children}</div>
+      )}
     </div>
   );
 }

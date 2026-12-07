@@ -1,0 +1,23 @@
+P121 — ELITE TRADER AWARDS (3 exclusive frames + 3 matching titles, preview-only, owner-granted) + drawing-tools persistence root-cause fix + 2 owner UI tweaks.
+
+PRIORITY 1 — THREE EXCLUSIVE AWARD FRAMES (shared/frames.ts + ProfileFrame renderer):
+- trader-week "Trader of the Week": brushed-platinum conic with a single ice-cyan gleam — restrained, professional.
+- trader-month "Trader of the Month": layered rose-gold/copper conic + NEW innerRing (garnet-gold second hairline band) — clearly richer than weekly.
+- trader-year "Trader of the Year": championship gold conic + platinum-gold innerRing + the deepest glow + corner brackets — the most prestigious, still clean.
+- All three: award:true (visible in EVERY gallery as special awards, previewable, equip hidden in UI; server frame-equip refuses without an explicit owner grant in RTDB awards/<uid>/<frameId> → 403 AWARD_NOT_GRANTED + audit alert). No minLevel/vipOnly/purchase path — nothing grants them automatically; no invented winners.
+- ProfileFrame renderer: optional innerRing adds a 2px second metal hairline with the SAME 14px footprint (3+2+9) so avatar size/gap rhythm stays identical; card variant layers it too. FramesPage + FramesSection show award tiles with an Award chip + award note i18n (en/ru/uz/ar).
+
+PRIORITY 2 — THREE MATCHING TITLES (TitlesPage):
+- AWARD_TITLE_DEFS: award-week (ice-cyan, CalendarDays), award-month (rose-gold, CalendarRange), award-year (gold, Trophy) — palettes echo their frames.
+- Granted ONLY via the existing owner channel (profile.titles map, keys award-week/month/year); titlesForProfile renders granted+visible ones; the All-titles list shows them with an "Award" badge until granted. Existing level/ceo/vip/collector titles untouched.
+
+PRIORITY 3 — DRAWING TOOLS PERSISTENCE (root causes fixed):
+1) Style tweaks in the properties bar never touched the defaults map (only an explicit "Set as default" wrote it) → the terminal always reopened with built-in defaults. Now every style/risk change in the props bar auto-persists that tool's default through saveDrawingDefaults (debounced 600ms, LS mirror + RTDB users/{uid}/drawingDefaults).
+2) The `if (uid)` gate silently blocked guest saves (the button lied). Guests now persist via the localStorage-only strategy.
+3) Stale-closure risk: the callbacks now write against toolDefaultMapRef (the freshest map) — an older default can never overwrite a newer change. An empty RTDB snapshot still cannot wipe saved defaults (existing `if (!val) return` guard pinned by tests). Failed remote saves keep the LS mirror and are reported (never a silent lie). Drawings themselves untouched.
+
+UI TWEAKS (owner, this turn):
+- LevelsPage hero: the "→ Professional Trader @ 30 … 20%" prestige strip, the "→ next rank" line and the "Next: Trading Legend at level 100" milestone line are REMOVED — only level, rank, XP and the per-level bar remain.
+- Dashboard level leaderboard: TOP 10 only — the podium (ranks 1-3, medals) always visible, ranks 4-10 in a compact scrollable area (max-h ≈ 3 rows).
+
+TESTS: tests/p121-awards.test.ts (10: catalog identities/uniqueness/layering, renderer+galleries+server gate pins, title registration+pairing+grant channel, defaults sanitize/extract round-trips, auto-persist+guest+stale-guard+restore pins, LevelsPage removal pin, leaderboard top-3+scroll pins). Suite 1026/1026, tsc clean, api+vite builds verified (award gate in api/admin.js, catalog+titles in dist chunks).

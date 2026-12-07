@@ -154,8 +154,10 @@ test("P104 §8 — progression display: level, rank, XP, next level, next rank, 
   assert.ok(!card.includes("prestigeProgressFor") && !card.includes("nextMilestoneFor"), "dashboard card shows no prestige/milestone road-ahead (owner request)");
   assert.ok(card.includes("dashLevelMax"), "MAX LEVEL state displayed");
   assert.ok(card.includes("t(\"dashLevelMax\")"), "the next-level line stops at MAX");
+  // P121 (owner) — the road-ahead rows moved OFF the LevelsPage hero too:
+  // the card shows only level, rank, XP and the per-level bar now
   const levels = read("../client/src/pages/LevelsPage.tsx");
-  assert.ok(levels.includes("prestigeProgressFor") && levels.includes("nextRankFor"), "Levels page shows the road ahead");
+  assert.ok(!levels.includes("prestigeProgressFor") && !levels.includes("nextMilestoneFor"), "LevelsPage hero shows no road-ahead rows (owner P121)");
 });
 
 test("P104 §9 — reward grants and prop/wallet logic untouched by the rank migration", () => {

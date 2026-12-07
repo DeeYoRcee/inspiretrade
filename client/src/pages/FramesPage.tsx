@@ -11,7 +11,7 @@
  * frame renders only for accounts the SERVER reports as super_admin.
  */
 import { useState } from "react";
-import { Frame as FrameIcon, Lock } from "lucide-react";
+import { Frame as FrameIcon, Lock, Award } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
@@ -46,9 +46,12 @@ export default function FramesPage() {
   const selected = previewFrame ?? equippedFrame;
 
   // P112 — the gate lives on the FrameDef itself (minLevel, server-enforced
-  // in /api/admin frame-equip); the client mirrors it for the gallery UI
+  // in /api/admin frame-equip); the client mirrors it for the gallery UI.
+  // P121 — AWARD frames are always PREVIEWABLE (the owner's brief): every
+  // visitor can click one to see the big band, but the equip action is
+  // hidden — the server grants them per account (awards/<uid>) only.
   const unlocked = (f: FrameDef): boolean =>
-    f.exclusive ? isSuperAdmin === true : !frameLockedForLevel(f, level);
+    f.award ? true : f.exclusive ? isSuperAdmin === true : !frameLockedForLevel(f, level);
 
   const applyFrame = async (id: string | null) => {
     if (frameBusy) return;
@@ -66,7 +69,8 @@ export default function FramesPage() {
   };
 
   // the catalog: every non-exclusive frame + CEO for super_admins only
-  const catalog = FRAMES.filter((f) => !f.exclusive || isSuperAdmin);
+  // + the P121 special award frames (visible, preview-only)
+  const catalog = FRAMES.filter((f) => f.award || !f.exclusive || isSuperAdmin);
 
   return (
     <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
@@ -105,10 +109,15 @@ export default function FramesPage() {
                 <p className="text-center text-xs text-muted-foreground">{t("frameNone")}</p>
               );
             })()}
-            {previewFrame && previewFrame !== equippedFrame && (
+            {previewFrame && previewFrame !== equippedFrame && !getFrame(previewFrame)?.award && (
               <Button size="sm" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(previewFrame)}>
                 {t("frameEquip")}
               </Button>
+            )}
+            {previewFrame && getFrame(previewFrame)?.award && (
+              <p className="max-w-[300px] rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-300">
+                {t("frameAwardNote")}
+              </p>
             )}
             {equippedFrame && !previewFrame && (
               <Button size="sm" variant="outline" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(null)}>
@@ -141,7 +150,11 @@ export default function FramesPage() {
             >
               <ProfileFrame variant="card" frame={f.id}>
                 <div className="flex h-16 items-center justify-center bg-card/70">
-                  {isUnlocked ? (
+                  {f.award ? (
+                    <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">
+                      <Award className="h-3.5 w-3.5" /> {t("frameAwardChip")}
+                    </span>
+                  ) : isUnlocked ? (
                     <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
                       {req > 0 ? `LV ${req}` : ""}
                     </span>

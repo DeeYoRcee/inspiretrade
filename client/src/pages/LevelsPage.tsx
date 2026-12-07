@@ -26,8 +26,8 @@ import { useLanguage } from "@/lib/language-context";
 import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
 import { authedFetch } from "@/lib/api";
 import {
-  isRankMilestone, levelForXp, levelStyleFor, nextMilestoneFor,
-  nextRankFor, prestigeProgressFor, RANK_MAJOR_MILESTONES, totalXpForLevel, xpForNextLevel,
+  isRankMilestone, levelForXp, levelStyleFor,
+  RANK_MAJOR_MILESTONES, totalXpForLevel, xpForNextLevel,
   LEVEL_REWARDS, MAX_LEVEL, XP_RULES, rewardsForLevel,
   LEVEL_TITLES,
   type RewardStatus,
@@ -59,10 +59,8 @@ export default function LevelsPage() {
   const isMax = level >= MAX_LEVEL;
   const into = Math.max(0, xpTotal - levelStart);
   const remaining = Math.max(0, levelNeed - into);
-  // PHASE 104 — prestige progression display (next rank + next milestone)
-  const prestige = prestigeProgressFor(level);
-  const milestone = nextMilestoneFor(level);
-  const nextRank = nextRankFor(level);
+  // P121 (owner) — the prestige/milestone road-ahead rows are gone from the
+  // hero card; only the shared per-level progress stays.
   const isMajorMilestone = (RANK_MAJOR_MILESTONES as readonly number[]).includes(level);
 
   const claims = (ecoAny?.rewardClaims || {}) as Record<string, { status?: string; requestedAt?: number }>;
@@ -172,29 +170,10 @@ export default function LevelsPage() {
             <p className="text-center text-xs text-muted-foreground">
               {isMax ? t("levelMaxReached") : t("xpToNext").replace("{n}", remaining.toLocaleString()).replace("{m}", String(level + 1))}
             </p>
-            {/* PHASE 104 — within-tier progress toward the next 100-level
-                prestige tier (101-999) or the next rank/milestone */}
-            {prestige && (
-              <div className="pt-1">
-                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span>→ {prestige.next.name} @ {prestige.next.minLevel}</span>
-                  <span className="font-number">{Math.floor(prestige.pct)}%</span>
-                </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary">
-                  <div className="h-full rounded-full" style={{ width: `${prestige.pct}%`, background: prestige.next.gradient ?? prestige.next.color }} />
-                </div>
-              </div>
-            )}
-            {!prestige && nextRank && (
-              <p className="pt-1 text-center text-[11px] text-muted-foreground">
-                → {nextRank.name} @ {nextRank.minLevel}
-              </p>
-            )}
-            {milestone && (
-              <p className="pt-0.5 text-center text-[11px] text-muted-foreground">
-                {t("dashNextMilestone").replace("{r}", milestone.rank.name).replace("{n}", String(milestone.level))}
-              </p>
-            )}
+            {/* P121 (owner) — the prestige strip ("→ Professional Trader @ 30
+                … 20%" + its bar), the "→ next rank" line and the "Next: … at
+                level N" milestone line are REMOVED from the hero card: the
+                card shows only level, rank, XP and the per-level bar. */}
           </div>
         </CardContent>
       </Card>

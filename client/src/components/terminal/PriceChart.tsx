@@ -1056,6 +1056,11 @@ export function PriceChart({
 
   // ---- P44 §5 — per-tool drawing style defaults (LS mirror + RTDB) -------
   const [toolDefaultMap, setToolDefaultMap] = useState<DrawingDefaultsMap>({});
+  // P121.3 — ref mirror so the props-bar callbacks always persist against the
+  // FRESHEST map (a stale closure could resurrect an old default over a
+  // newer user change — the exact race the owner's audit bans).
+  const toolDefaultMapRef = useRef<DrawingDefaultsMap>({});
+  toolDefaultMapRef.current = toolDefaultMap;
   useEffect(() => {
     setToolDefaultMap({});
     if (!uid) return;
@@ -3913,7 +3918,10 @@ export function PriceChart({
               drawing={sel}
               positionEnv={renderEnv}
               onSetDefault={() => {
-                if (uid) saveDrawingDefaults(uid, { ...toolDefaultMap, [sel.type]: newDefaultFromStyle(sel.style, sel.riskPct) });
+                // P121.3 — the explicit "set as default" also works for GUESTS
+                // now (saveDrawingDefaults keeps a localStorage-only map when
+                // uid is empty — it never pretends to have saved remotely).
+                saveDrawingDefaults(uid ?? "", { ...(toolDefaultMapRef.current || {}), [sel.type]: newDefaultFromStyle(sel.style, sel.riskPct) });
               }}
               fibPresets={fibPresets}
               onSaveFibPreset={(name, lvls) => {
@@ -3922,7 +3930,26 @@ export function PriceChart({
               onDeleteFibPreset={(name) => {
                 if (uid) { deleteFibPreset(uid, name); void loadFibPresets(uid).then(setFibPresets); }
               }}
-              onChange={(patch) => commitDrawings(drawingsRef.current.map((d) => (d.id === sel.id ? { ...d, ...patch } : d)))}
+              onChange={(patch) => {
+                commitDrawings(drawingsRef.current.map((d) => (d.id === sel.id ? { ...d, ...patch } : d)));
+                // P121.3 — AUTO-PERSIST tool defaults (owner): every style or
+                // risk tweak in the properties bar now also updates that
+                // tool's saved default — saveDrawingDefaults debounces the
+                // remote write (600ms) and always mirrors localStorage, so
+                // remounts, navigation and browser refreshes restore the
+                // last-used look instead of falling back to the built-in
+                // default. Guests get the localStorage-only strategy; failed
+                // remote saves keep the LS mirror (never a silent lie).
+                const stylePatch = (patch as { style?: Partial<Drawing["style"]> }).style;
+                const riskPatch = (patch as { riskPct?: number }).riskPct;
+                if (sel?.type && (stylePatch || riskPatch !== undefined)) {
+                  const prev = toolDefaultMapRef.current || {};
+                  saveDrawingDefaults(uid ?? "", {
+                    ...prev,
+                    [sel.type]: newDefaultFromStyle({ ...sel.style, ...stylePatch }, riskPatch ?? sel.riskPct),
+                  });
+                }
+              }}
               onDuplicate={() => {
                 const dt = (TF_SECONDS[timeframe] || 3600) * 4;
                 const copy: Drawing = {

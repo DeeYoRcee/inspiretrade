@@ -12,7 +12,7 @@
  * server-side; everyone else never sees the chip.
  */
 import { useState } from "react";
-import { Frame as FrameIcon, Lock } from "lucide-react";
+import { Frame as FrameIcon, Lock, Award } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
 import { useAuth } from "@/hooks/use-auth";
@@ -58,8 +58,10 @@ export function FramesSection() {
   const equippedFrame = equipped.frame;
   const selected = previewFrame ?? equippedFrame;
 
+  // P121 — award frames are always previewable; equip stays server-gated
+  // (awards/<uid> grants) and the UI hides the equip button for them.
   const unlocked = (f: FrameDef): boolean =>
-    f.vipOnly ? isPremium : level >= frameLevelRequirement(f.id);
+    f.award ? true : f.vipOnly ? isPremium : level >= frameLevelRequirement(f.id);
 
   const applyFrame = async (id: string | null) => {
     if (frameBusy) return;
@@ -78,7 +80,8 @@ export function FramesSection() {
 
   // gallery: non-exclusive frames for everyone + the exclusive CEO bezel for
   // super_admin only (the chip renders, the equip is still server-enforced)
-  const catalog = FRAMES.filter((f) => !f.exclusive || isSuperAdmin);
+  // + the P121 special award frames (visible, preview-only)
+  const catalog = FRAMES.filter((f) => f.award || !f.exclusive || isSuperAdmin);
 
   return (
     <section className="space-y-4">
@@ -110,10 +113,15 @@ export function FramesSection() {
               <p className="text-center text-xs text-muted-foreground">{t("frameNone")}</p>
             );
           })()}
-          {previewFrame && previewFrame !== equippedFrame && (
+          {previewFrame && previewFrame !== equippedFrame && !getFrame(previewFrame)?.award && (
             <Button size="sm" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(previewFrame)}>
               {t("frameEquip")}
             </Button>
+          )}
+          {previewFrame && getFrame(previewFrame)?.award && (
+            <p className="max-w-[300px] rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-300">
+              {t("frameAwardNote")}
+            </p>
           )}
           {equippedFrame && !previewFrame && (
             <Button size="sm" variant="outline" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(null)}>
@@ -144,7 +152,11 @@ export function FramesSection() {
             >
               <ProfileFrame variant="card" frame={f.id}>
                 <div className="flex h-16 items-center justify-center bg-card/70">
-                  {isUnlocked ? (
+                  {f.award ? (
+                    <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">
+                      <Award className="h-3.5 w-3.5" /> {t("frameAwardChip")}
+                    </span>
+                  ) : isUnlocked ? (
                     <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
                       {req > 0 ? `LV ${req}` : ""}
                     </span>

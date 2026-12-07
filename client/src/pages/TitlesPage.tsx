@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff, ShieldCheck, CalendarDays, CalendarRange } from "lucide-react";
 import { ref, update } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,6 +31,9 @@ export interface TitleDef {
   description: string;
   /** P99.6 — for progression titles: the trader level that unlocks it */
   level?: number;
+  /** P121 — elite award titles: granted by the owner (profile.titles map),
+   *  never earned by level, purchase or time. */
+  award?: boolean;
 }
 
 /** P99.6 — REAL level titles (shared/xp.ts LEVEL_TITLES is the single source
@@ -85,6 +88,47 @@ export const TITLE_DEFS: TitleDef[] = [
   },
 ];
 
+/** P121 — ELITE TRADER AWARDS (owner brief): three matching pairs with the
+ *  frames in shared/frames.ts (trader-week / trader-month / trader-year).
+ *  Palettes echo their frame metals: week = ice-cyan platinum, month =
+ *  rose-gold/copper, year = championship gold. Granted explicitly by the
+ *  owner (profile.titles map) — nothing grants them automatically. */
+export const AWARD_TITLE_DEFS: TitleDef[] = [
+  {
+    id: "award-week",
+    label: "Trader of the Week",
+    color: "text-sky-200",
+    border: "border-sky-400/60",
+    bg: "bg-gradient-to-br from-sky-500/20 via-cyan-500/8 to-transparent",
+    glow: "shadow-[0_0_20px_-6px_rgba(14,165,233,0.8)]",
+    icon: CalendarDays,
+    description: "Special award — the strongest trading week, granted by InspireTrade.",
+    award: true,
+  },
+  {
+    id: "award-month",
+    label: "Trader of the Month",
+    color: "text-rose-200",
+    border: "border-rose-400/60",
+    bg: "bg-gradient-to-br from-rose-500/22 via-amber-500/8 to-transparent",
+    glow: "shadow-[0_0_22px_-5px_rgba(244,63,94,0.8)]",
+    icon: CalendarRange,
+    description: "Special award — the champion of the month, granted by InspireTrade.",
+    award: true,
+  },
+  {
+    id: "award-year",
+    label: "Trader of the Year",
+    color: "text-amber-200",
+    border: "border-amber-400/70",
+    bg: "bg-gradient-to-br from-amber-400/25 via-yellow-500/10 to-transparent",
+    glow: "shadow-[0_0_26px_-4px_rgba(250,204,21,0.9)]",
+    icon: Trophy,
+    description: "The highest award — trader of the year, granted by InspireTrade.",
+    award: true,
+  },
+];
+
 /** Compute the title list for a profile snapshot shape. `level` is the
  *  trader level (XP-derived) — it drives the REAL progression titles. */
 export function titlesForProfile(profile: {
@@ -115,8 +159,12 @@ export function titlesForProfile(profile: {
   const lvl = Number(profile.level) || 0;
   const earned = [...LEVEL_TITLE_DEFS].reverse().find((tt) => lvl >= (tt.level ?? Infinity) && !hidden[tt.id]);
   if (earned) out.push(earned);
-  // owner-granted custom titles (profile.titles) render as neutral gold chips
-  void profile.titles;
+  // P121 — elite awards ride the EXISTING owner-granted channel: the owner
+  // writes profile.titles["award-week"|"award-month"|"award-year"] (the same
+  // custom-titles map), so a grant is explicit, auditable and reversible.
+  for (const at of AWARD_TITLE_DEFS) {
+    if (profile.titles?.[at.id] && !hidden[at.id]) out.push(at);
+  }
   return out;
 }
 
@@ -218,7 +266,7 @@ export default function TitlesPage() {
         </CardHeader>
         <CardContent className="space-y-2.5">
           {/* Phase 32b: the CEO title is personal — it is not listed here; Verified was removed */}
-          {[...TITLE_DEFS.filter((tt) => tt.id !== "ceo"), ...LEVEL_TITLE_DEFS].map((tt) => {
+          {[...TITLE_DEFS.filter((tt) => tt.id !== "ceo"), ...LEVEL_TITLE_DEFS, ...AWARD_TITLE_DEFS].map((tt) => {
             // P99.6 — level titles unlock progressively; every PASSED milestone counts as owned
             const owned = tt.level != null ? unlockedLevelIds.has(tt.id) || ownedIds.has(tt.id) : ownedIds.has(tt.id);
             const isHidden = !!hidden[tt.id];
@@ -255,6 +303,8 @@ export default function TitlesPage() {
                 </div>
               ) : tt.level != null ? (
                 <Badge variant="outline" className="shrink-0 border-border/60 text-muted-foreground">Level {tt.level}</Badge>
+              ) : tt.award ? (
+                <Badge variant="outline" className="shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-300">Award</Badge>
               ) : null}
             </div>
             );

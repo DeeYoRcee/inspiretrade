@@ -123,6 +123,25 @@ const frame_default = handle(async (req, res) => {
         throw new HttpError(403, "FRAME_FORBIDDEN", "This frame is exclusive to the InspireTrade CEO account");
       }
     }
+    // P121 — AWARD frames (Trader of the Week/Month/Year): previewable in the
+    // gallery, equippable ONLY after the OWNER granted the award explicitly
+    // (RTDB awards/<uid>/<frameId> = true — written by the admin SDK, no
+    // client write path). Nothing grants them automatically.
+    if (def.award) {
+      const granted = (await rtdb().ref(`awards/${user.uid}/${def.id}`).get()).val();
+      if (!granted) {
+        await writeAdminAlert(
+          {
+            type: "suspicious_activity",
+            severity: "warning",
+            uid: user.uid,
+            text: `Non-granted attempt to equip the award "${def.id}" frame`,
+          },
+          `frame-${def.id}-${user.uid}`,
+        );
+        throw new HttpError(403, "AWARD_NOT_GRANTED", "This award frame has not been granted to your account");
+      }
+    }
     await rtdb().ref(`frames/${user.uid}`).set({ frame: def.id, updatedAt: Date.now() });
     await logLedger({ type: "frame_equip", uid: user.uid, frame: def.id });
     res.status(200).json({ ok: true, frame: def.id });

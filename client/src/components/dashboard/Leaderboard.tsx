@@ -17,9 +17,10 @@ import { TraderIdentity } from "@/components/leaderboard/TraderIdentity";
 
 interface LevelRow { name: string | null; level: number; xp: number }
 
-interface LevelRow { name: string | null; level: number; xp: number }
-
 const MEDAL: Record<number, string> = { 0: "🥇", 1: "🥈", 2: "🥉" };
+/** P121 (owner) — the dashboard list shows the TOP 10 only: the podium (top 3)
+ *  stays fully visible, ranks 4-10 live in a compact scrollable area. */
+const TOP_N = 10;
 
 export function Leaderboard() {
   const { t } = useLanguage();
@@ -62,6 +63,59 @@ export function Leaderboard() {
     );
   }
 
+  const renderRow = (entry: LevelRow, i: number) => {
+    const style = levelStyleFor(entry.level);
+    const nextXp = totalXpForLevel(entry.level + 1);
+    const prevXp = totalXpForLevel(entry.level);
+    const progress = nextXp > prevXp ? Math.min(100, Math.max(0, Math.round(((entry.xp - prevXp) / (nextXp - prevXp)) * 100))) : 100;
+    return (
+      <div
+        key={`${entry.name ?? "anon"}-${i}`}
+        className={cn(
+          "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all",
+          i === 0 && "bg-yellow-500/10 border border-yellow-500/30",
+          i === 1 && "bg-slate-400/10 border border-slate-400/20",
+          i === 2 && "bg-amber-700/10 border border-amber-700/20",
+          i > 2 && "bg-secondary/30",
+        )}
+      >
+        {/* Rank */}
+        <span className="text-lg w-6 text-center shrink-0">
+          {MEDAL[i] || <span className="text-xs text-muted-foreground font-bold">{i + 1}</span>}
+        </span>
+
+        {/* Avatar + name — both open the trader's public profile */}
+        <div className="flex-1 min-w-0">
+          <TraderIdentity
+            username={entry.name}
+            fallback={t("anonymousTrader")}
+            trailing={i === 0 ? <Crown className="w-3.5 h-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
+          />
+          <p className="text-xs text-muted-foreground font-number tabular-nums">{entry.xp.toLocaleString("en-US")} XP</p>
+        </div>
+
+        {/* Level badge + progress to next — PHASE 104: legend/ultimate
+            tiers render the iridescent gradient + shimmer badge */}
+        <div className="text-right shrink-0">
+          <span
+            className={cn(
+              "inline-flex h-6 items-center rounded-full px-2 text-xs font-bold font-number",
+              style.animated && "it-rank-badge-shimmer",
+            )}
+            style={style.gradient
+              ? { background: style.gradient, color: style.text }
+              : { backgroundColor: style.color, color: style.text }}
+          >
+            LV {entry.level}
+          </span>
+          <div className="w-16 h-1.5 rounded-full bg-secondary/50 mt-1 overflow-hidden">
+            <div className="h-full rounded-full" style={{ width: `${progress}%`, backgroundColor: style.color }} />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <Card className="border border-border/25 bg-card/[0.08]">
       <CardHeader className="pb-3">
@@ -71,58 +125,14 @@ export function Leaderboard() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2 pt-0">
-        {entries.map((entry, i) => {
-          const style = levelStyleFor(entry.level);
-          const nextXp = totalXpForLevel(entry.level + 1);
-          const prevXp = totalXpForLevel(entry.level);
-          const progress = nextXp > prevXp ? Math.min(100, Math.max(0, Math.round(((entry.xp - prevXp) / (nextXp - prevXp)) * 100))) : 100;
-          return (
-            <div
-              key={`${entry.name ?? "anon"}-${i}`}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all",
-                i === 0 && "bg-yellow-500/10 border border-yellow-500/30",
-                i === 1 && "bg-slate-400/10 border border-slate-400/20",
-                i === 2 && "bg-amber-700/10 border border-amber-700/20",
-                i > 2 && "bg-secondary/30",
-              )}
-            >
-              {/* Rank */}
-              <span className="text-lg w-6 text-center shrink-0">
-                {MEDAL[i] || <span className="text-xs text-muted-foreground font-bold">{i + 1}</span>}
-              </span>
-
-              {/* Avatar + name — both open the trader's public profile */}
-              <div className="flex-1 min-w-0">
-                <TraderIdentity
-                  username={entry.name}
-                  fallback={t("anonymousTrader")}
-                  trailing={i === 0 ? <Crown className="w-3.5 h-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
-                />
-                <p className="text-xs text-muted-foreground font-number tabular-nums">{entry.xp.toLocaleString("en-US")} XP</p>
-              </div>
-
-              {/* Level badge + progress to next — PHASE 104: legend/ultimate
-                  tiers render the iridescent gradient + shimmer badge */}
-              <div className="text-right shrink-0">
-                <span
-                  className={cn(
-                    "inline-flex h-6 items-center rounded-full px-2 text-xs font-bold font-number",
-                    style.animated && "it-rank-badge-shimmer",
-                  )}
-                  style={style.gradient
-                    ? { background: style.gradient, color: style.text }
-                    : { backgroundColor: style.color, color: style.text }}
-                >
-                  LV {entry.level}
-                </span>
-                <div className="w-16 h-1.5 rounded-full bg-secondary/50 mt-1 overflow-hidden">
-                  <div className="h-full rounded-full" style={{ width: `${progress}%`, backgroundColor: style.color }} />
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {/* P121 (owner) — the podium (ranks 1-3) is always visible; ranks
+            4-10 sit in a compact scrollable area (max-height ≈ 3 rows). */}
+        {entries.slice(0, 3).map((entry, i) => renderRow(entry, i))}
+        {entries.length > 3 && (
+          <div className="max-h-[10.5rem] space-y-2 overflow-y-auto pr-1 [scrollbar-width:thin]">
+            {entries.slice(3, TOP_N).map((entry, i) => renderRow(entry, i + 3))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

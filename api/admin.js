@@ -4488,6 +4488,49 @@ var FRAMES_LIST = [
     labelBorder: "rgba(255, 214, 107, 0.55)",
     corners: "#fde68a",
     exclusive: true
+  },
+  // --- P121 — ELITE TRADER AWARDS (owner brief): three DISTINCT identities,
+  //     previewable everywhere, granted only by the owner (awards/<uid>).
+  //     WEEK — restrained brushed-platinum with a single ice-cyan gleam.
+  {
+    id: "trader-week",
+    name: "Trader of the Week",
+    desc: "Special award frame \u2014 brushed platinum with an ice-cyan gleam, granted by InspireTrade for the strongest trading week. Preview only until granted.",
+    ring: "conic-gradient(from 45deg, #dbe7f3 0%, #5b6b7d 10%, #eef4fa 22%, #334155 34%, #c7d6e4 47%, #0ea5e9 53%, #e2e8f0 61%, #475569 76%, #f1f5f9 88%, #dbe7f3 100%)",
+    edge: "#0b1220",
+    glow: "rgba(14, 165, 233, 0.24)",
+    labelText: "#bae6fd",
+    labelBorder: "rgba(56, 189, 248, 0.55)",
+    corners: "",
+    award: true
+  },
+  //     MONTH — layered rose-gold and copper with an inner garnet hairline.
+  {
+    id: "trader-month",
+    name: "Trader of the Month",
+    desc: "Special award frame \u2014 layered rose-gold and copper around an inner garnet hairline, granted by InspireTrade to the champion of the month. Preview only until granted.",
+    ring: "conic-gradient(from 90deg, #fde68a 0%, #d97706 9%, #fca5a5 18%, #be123c 28%, #fecdd3 38%, #fb7182 46%, #fbbf24 56%, #9f1239 66%, #fdba74 76%, #fde68a 86%, #fff1f2 94%, #fde68a 100%)",
+    innerRing: "conic-gradient(from 30deg, #fbbf24 0%, #be123c 30%, #fbbf24 55%, #f59e0b 80%, #fbbf24 100%)",
+    edge: "#2a0a0f",
+    glow: "rgba(244, 63, 94, 0.34)",
+    labelText: "#fecdd3",
+    labelBorder: "rgba(253, 164, 175, 0.6)",
+    corners: "#fecdd3",
+    award: true
+  },
+  //     YEAR — the championship bezel: rich gold with a platinum inner ring.
+  {
+    id: "trader-year",
+    name: "Trader of the Year",
+    desc: "Special award frame \u2014 the championship bezel: rich gold with a platinum inner ring and the deepest luminous treatment, granted by InspireTrade to the trader of the year. Preview only until granted.",
+    ring: "conic-gradient(from 0deg, #fef9c3 0%, #d4af37 8%, #fffbeb 16%, #a16207 26%, #fde047 36%, #78350f 46%, #fbbf24 56%, #fef3c7 66%, #b45309 76%, #fef08a 86%, #fef9c3 94%, #fef9c3 100%)",
+    innerRing: "conic-gradient(from 60deg, #e5e4e2 0%, #d4af37 30%, #e5e4e2 55%, #fbbf24 80%, #e5e4e2 100%)",
+    edge: "#1c1400",
+    glow: "rgba(250, 204, 21, 0.45)",
+    labelText: "#fef3c7",
+    labelBorder: "rgba(250, 204, 21, 0.7)",
+    corners: "#fef9c3",
+    award: true
   }
 ];
 var FRAMES = FRAMES_LIST;
@@ -4571,6 +4614,21 @@ var frame_default = handle(async (req, res) => {
           `frame-${def.id}-${user.uid}`
         );
         throw new HttpError(403, "FRAME_FORBIDDEN", "This frame is exclusive to the InspireTrade CEO account");
+      }
+    }
+    if (def.award) {
+      const granted = (await rtdb().ref(`awards/${user.uid}/${def.id}`).get()).val();
+      if (!granted) {
+        await writeAdminAlert(
+          {
+            type: "suspicious_activity",
+            severity: "warning",
+            uid: user.uid,
+            text: `Non-granted attempt to equip the award "${def.id}" frame`
+          },
+          `frame-${def.id}-${user.uid}`
+        );
+        throw new HttpError(403, "AWARD_NOT_GRANTED", "This award frame has not been granted to your account");
       }
     }
     await rtdb().ref(`frames/${user.uid}`).set({ frame: def.id, updatedAt: Date.now() });

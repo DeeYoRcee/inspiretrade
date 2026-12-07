@@ -8,8 +8,11 @@ import { ALL_FRAGMENTS, expandCasePool } from "../shared/fragments.ts";
 
 test("frames: catalog is complete and unique", () => {
   // P89 (owner) — the level progression + the VIP membership frame + the
-  // exclusive CEO bezel; P112 completes the milestone family (10/20/30/40/50)
-  assert.equal(FRAMES.length, 7);
+  // exclusive CEO bezel; P112 completes the milestone family (10/20/30/40/50);
+  // P121 adds the three ELITE AWARD frames (week/month/year — previewable,
+  // owner-granted, never auto-unlocked)
+  assert.equal(FRAMES.length, 10);
+  assert.equal(FRAMES.filter((f: any) => f.award).length, 3, "exactly three award frames");
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
     assert.ok(f.id.length >= 3 && f.id.length <= 40);
