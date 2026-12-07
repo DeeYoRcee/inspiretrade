@@ -1121,6 +1121,43 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
   .it-rank-badge-shimmer { animation: none; }
 }
 
+/* P121.2 — the championship award frame's slow light sweep. The ring variant
+   masks the sweep to the OUTER METAL BAND ONLY (a radial mask cuts a hole
+   over the avatar) so the face stays fully visible; the card variant runs a
+   faint full-band sweep. Only the trader-year frame sets shimmer:true. */
+.it-award-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(255, 244, 214, 0.6) 26deg, transparent 52deg, transparent 360deg);
+  mix-blend-mode: screen;
+  opacity: 0.55;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 5px));
+  animation: it-award-sheen-spin 5.5s linear infinite;
+}
+.it-award-sheen-card {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 32%, rgba(255, 244, 214, 0.16) 46%, transparent 58%);
+  mix-blend-mode: screen;
+  opacity: 0.9;
+  animation: it-award-sheen-card 6.5s ease-in-out infinite;
+}
+@keyframes it-award-sheen-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes it-award-sheen-card {
+  0%, 100% { transform: translateX(-70%); }
+  50% { transform: translateX(70%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .it-award-sheen, .it-award-sheen-card { animation: none; opacity: 0; }
+}
+
 /* PHASE 107 — Yandex Autoplacement suppression. The third-party scripts cannot
    be unloaded inside an SPA, so while the user is on a NON-approved (app/
    private) surface the YandexAutoplacement component sets `ads-off` on <html>

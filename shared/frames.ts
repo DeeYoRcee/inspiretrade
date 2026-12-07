@@ -39,8 +39,14 @@ export interface FrameDef {
   award?: boolean;
   /** P121 — optional second hairline ring rendered INSIDE the outer band
    *  (layered-metal depth for the premium award frames; plain frames skip it
-   *  and keep the exact P76 footprint: 3px band + 11px gap). */
+   *  and keep the exact P76 footprint: 2px band + 12px gap). */
   innerRing?: string;
+  /** P121.2 — optional THIRD metal hairline (trader-year championship bezel
+   *  only). Footprint stays identical: 2+2+1+9 = 14px. */
+  innerRing2?: string;
+  /** P121.2 — slow masked light sweep over the metal band only (the avatar
+   *  is never painted over); used by the trader-year championship frame. */
+  shimmer?: boolean;
   /** P89 — requires an ACTIVE premium membership (server-enforced via
    *  vipEntitlement); swept automatically when the membership expires */
   vipOnly?: boolean;
@@ -177,19 +183,24 @@ const FRAMES_LIST: FrameDef[] = [
     corners: "#fecdd3",
     award: true,
   },
-  //     YEAR — the championship bezel: rich gold with a platinum inner ring.
+  //     YEAR — the championship bezel (P121.2 upgraded): rich 15-stop gold
+  //     conic, a gold hairline INSIDE the platinum ring (three metals total),
+  //     the deepest glow of the whole catalog, corner brackets and the slow
+  //     masked light sweep — clearly richer than trader-month.
   {
     id: "trader-year",
     name: "Trader of the Year",
-    desc: "Special award frame — the championship bezel: rich gold with a platinum inner ring and the deepest luminous treatment, granted by InspireTrade to the trader of the year. Preview only until granted.",
-    ring: "conic-gradient(from 0deg, #fef9c3 0%, #d4af37 8%, #fffbeb 16%, #a16207 26%, #fde047 36%, #78350f 46%, #fbbf24 56%, #fef3c7 66%, #b45309 76%, #fef08a 86%, #fef9c3 94%, #fef9c3 100%)",
+    desc: "Special award frame — the championship bezel: rich gold with layered platinum and gold hairlines, corner brackets and a slow light sweep, granted by InspireTrade to the trader of the year. Preview only until granted.",
+    ring: "conic-gradient(from 0deg, #fffbeb 0%, #fef9c3 5%, #d4af37 11%, #fffbeb 18%, #a16207 26%, #fde047 35%, #78350f 44%, #fbbf24 54%, #fef3c7 62%, #b45309 70%, #fde047 78%, #92400e 86%, #fef08a 92%, #fef9c3 97%, #fffbeb 100%)",
     innerRing: "conic-gradient(from 60deg, #e5e4e2 0%, #d4af37 30%, #e5e4e2 55%, #fbbf24 80%, #e5e4e2 100%)",
+    innerRing2: "conic-gradient(from 150deg, #d4af37 0%, #fffbeb 25%, #d4af37 50%, #fef3c7 75%, #d4af37 100%)",
     edge: "#1c1400",
-    glow: "rgba(250, 204, 21, 0.45)",
+    glow: "rgba(250, 204, 21, 0.5)",
     labelText: "#fef3c7",
     labelBorder: "rgba(250, 204, 21, 0.7)",
     corners: "#fef9c3",
     award: true,
+    shimmer: true,
   },
 ];
 

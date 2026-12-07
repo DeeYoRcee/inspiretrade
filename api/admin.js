@@ -124,6 +124,8 @@ var init_roles = __esm({
       "challenge.write": 3,
       "leaderboard.toggle": 3,
       "settings.write": 3,
+      "tasks.read": 1,
+      "tasks.write": 3,
       // super-admin only — role management
       "roles.write": 4
     };
@@ -422,6 +424,13 @@ var init_firebase = __esm({
 });
 
 // api/_src/lib/platform.ts
+var platform_exports = {};
+__export(platform_exports, {
+  getAdminRole: () => getAdminRole,
+  getPlatformSettings: () => getPlatformSettings,
+  invalidateSettingsCache: () => invalidateSettingsCache,
+  writeAdminAlert: () => writeAdminAlert
+});
 async function getAdminRole(user) {
   return resolveAdminRole(user);
 }
@@ -4518,19 +4527,24 @@ var FRAMES_LIST = [
     corners: "#fecdd3",
     award: true
   },
-  //     YEAR — the championship bezel: rich gold with a platinum inner ring.
+  //     YEAR — the championship bezel (P121.2 upgraded): rich 15-stop gold
+  //     conic, a gold hairline INSIDE the platinum ring (three metals total),
+  //     the deepest glow of the whole catalog, corner brackets and the slow
+  //     masked light sweep — clearly richer than trader-month.
   {
     id: "trader-year",
     name: "Trader of the Year",
-    desc: "Special award frame \u2014 the championship bezel: rich gold with a platinum inner ring and the deepest luminous treatment, granted by InspireTrade to the trader of the year. Preview only until granted.",
-    ring: "conic-gradient(from 0deg, #fef9c3 0%, #d4af37 8%, #fffbeb 16%, #a16207 26%, #fde047 36%, #78350f 46%, #fbbf24 56%, #fef3c7 66%, #b45309 76%, #fef08a 86%, #fef9c3 94%, #fef9c3 100%)",
+    desc: "Special award frame \u2014 the championship bezel: rich gold with layered platinum and gold hairlines, corner brackets and a slow light sweep, granted by InspireTrade to the trader of the year. Preview only until granted.",
+    ring: "conic-gradient(from 0deg, #fffbeb 0%, #fef9c3 5%, #d4af37 11%, #fffbeb 18%, #a16207 26%, #fde047 35%, #78350f 44%, #fbbf24 54%, #fef3c7 62%, #b45309 70%, #fde047 78%, #92400e 86%, #fef08a 92%, #fef9c3 97%, #fffbeb 100%)",
     innerRing: "conic-gradient(from 60deg, #e5e4e2 0%, #d4af37 30%, #e5e4e2 55%, #fbbf24 80%, #e5e4e2 100%)",
+    innerRing2: "conic-gradient(from 150deg, #d4af37 0%, #fffbeb 25%, #d4af37 50%, #fef3c7 75%, #d4af37 100%)",
     edge: "#1c1400",
-    glow: "rgba(250, 204, 21, 0.45)",
+    glow: "rgba(250, 204, 21, 0.5)",
     labelText: "#fef3c7",
     labelBorder: "rgba(250, 204, 21, 0.7)",
     corners: "#fef9c3",
-    award: true
+    award: true,
+    shimmer: true
   }
 ];
 var FRAMES = FRAMES_LIST;
@@ -4640,10 +4654,8 @@ var frame_default = handle(async (req, res) => {
 });
 var frame_default2 = frame_default;
 
-// api/_src/admin/platform.ts
+// api/_src/admin/tasks.ts
 init_firebase();
-init_platform();
-import * as adminNamespace2 from "firebase-admin";
 
 // api/_src/admin/platform-guard.ts
 init_firebase();
@@ -4654,7 +4666,131 @@ function assertRole(role, action) {
   }
 }
 
+// shared/tasks.ts
+var TASK_XP_MIN = 1;
+var TASK_XP_MAX = 1e4;
+var TASK_TITLE_MAX = 90;
+var TASK_DESC_MAX = 400;
+var TASK_PLATFORMS = [
+  "instagram",
+  "telegram",
+  "youtube",
+  "website",
+  "x",
+  "custom"
+];
+function taskPlatformValid(p) {
+  return typeof p === "string" && TASK_PLATFORMS.includes(p);
+}
+function taskUrlValid(url) {
+  if (typeof url !== "string") return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function slugifyTaskId(title) {
+  const base = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  return base || "task";
+}
+function sanitizeTask(raw, existing) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw;
+  const now = Date.now();
+  const title = typeof r.title === "string" ? r.title.trim() : "";
+  const desc = typeof r.desc === "string" ? r.desc.trim() : "";
+  const platform = r.platform;
+  const url = r.url;
+  const active = r.active === void 0 ? existing?.active ?? true : r.active === true;
+  const id = typeof r.id === "string" && /^[a-z0-9][a-z0-9-]{2,48}$/.test(r.id) ? r.id : existing?.id ?? slugifyTaskId(title);
+  if (!title || title.length > TASK_TITLE_MAX) return null;
+  if (desc.length > TASK_DESC_MAX) return null;
+  if (!taskPlatformValid(platform)) return null;
+  if (!taskUrlValid(url)) return null;
+  if (typeof r.xp !== "number" || !Number.isInteger(r.xp) || r.xp < TASK_XP_MIN || r.xp > TASK_XP_MAX) return null;
+  const xp = r.xp;
+  return {
+    id,
+    title,
+    desc,
+    platform,
+    url,
+    xp,
+    active,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now
+  };
+}
+
+// api/_src/admin/tasks.ts
+function bodyOf(req) {
+  const raw = typeof req.body === "string" ? (() => {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  })() : req.body;
+  return raw || {};
+}
+async function readTasks() {
+  return (await rtdb().ref("tasks").get()).val() || {};
+}
+var tasks_default = handle(async (req, res) => {
+  const action = String(
+    new URL(req.url || "/", "http://localhost").searchParams.get("action") || bodyOf(req)?.action || ""
+  );
+  if (action === "tasks-list") {
+    const user = await requireUser(req);
+    const role = await (await Promise.resolve().then(() => (init_platform(), platform_exports))).getAdminRole(user);
+    assertRole(role, "tasks.read");
+    const tasks = await readTasks();
+    const claims = (await rtdb().ref("taskClaims").get()).val() || {};
+    const stats = {};
+    for (const [taskId, users] of Object.entries(claims || {})) {
+      const usersMap = users || {};
+      stats[taskId] = {
+        claims: Object.keys(usersMap).length,
+        xpPaid: Object.values(usersMap).reduce((s, c) => s + (Number(c?.xp) || 0), 0)
+      };
+    }
+    return res.status(200).json({ ok: true, tasks, stats });
+  }
+  assertPost(req);
+  if (action === "task-save") {
+    const user = await requireUser(req);
+    const role = await (await Promise.resolve().then(() => (init_platform(), platform_exports))).getAdminRole(user);
+    assertRole(role, "tasks.write");
+    const body = bodyOf(req);
+    const existingId = typeof body?.id === "string" && body.id ? body.id : null;
+    const existing = existingId ? (await rtdb().ref(`tasks/${existingId}`).get()).val() : null;
+    if (existingId && !existing) throw new HttpError(404, "TASK_NOT_FOUND", "Unknown task");
+    const clean = sanitizeTask(body, existing);
+    if (!clean) throw new HttpError(400, "BAD_TASK", "Invalid task payload (title/url/platform/xp out of range)");
+    const id = existing ? existing.id : typeof body?.id === "string" && body.id ? body.id : slugifyTaskId(clean.title);
+    const collision = !existing && (await rtdb().ref(`tasks/${id}`).get()).val();
+    if (collision) throw new HttpError(409, "TASK_EXISTS", "A task with this id already exists");
+    await rtdb().ref(`tasks/${id}`).set({ ...clean, id });
+    return res.status(200).json({ ok: true, task: { ...clean, id } });
+  }
+  if (action === "task-delete") {
+    const user = await requireUser(req);
+    const role = await (await Promise.resolve().then(() => (init_platform(), platform_exports))).getAdminRole(user);
+    assertRole(role, "tasks.write");
+    const id = String(bodyOf(req)?.id || "");
+    if (!/^[a-z0-9][a-z0-9-]{2,48}$/.test(id)) throw new HttpError(400, "BAD_TASK", "Unknown task");
+    await rtdb().ref(`tasks/${id}`).remove();
+    return res.status(200).json({ ok: true });
+  }
+  throw new HttpError(400, "BAD_ACTION", "Unknown tasks action");
+});
+
 // api/_src/admin/platform.ts
+init_firebase();
+init_platform();
+import * as adminNamespace2 from "firebase-admin";
 init_store();
 init_prices();
 init_terminal();
@@ -6077,6 +6213,10 @@ async function handler(req, res) {
     case "frame-clear":
     case "frame-role":
       return frame_default2(req, res);
+    case "tasks-list":
+    case "task-save":
+    case "task-delete":
+      return tasks_default(req, res);
     default:
       return res.status(400).json({ error: "BAD_ACTION", message: "Unknown admin action (use ?action=gift|withdrawals|deposits|chat-delete|chat-send|set-username|caseCreate|caseDelete|caseGrant)" });
   }

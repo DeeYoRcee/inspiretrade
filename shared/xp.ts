@@ -289,7 +289,8 @@ export type XpSource =
   | "vip_first"
   | "referral"
   | "prop_purchase"
-  | "fragment_assembly";
+  | "fragment_assembly"
+  | "task";
 
 // ---------------------------------------------------------------------------
 // Level reward schedule (PHASE 76 — every level 1..29 grants cases once)

@@ -38,6 +38,7 @@ import profileRepair from "./profile-repair";
 import usernameMarket from "./username-market";
 import caseAdmin from "./cases";
 import frameAdmin from "./frame";
+import tasksAdmin from "./tasks";
 import * as platform from "./platform";
 import { payProbe } from "./pay-probe";
 import partnersAdmin from "./partners";
@@ -178,6 +179,12 @@ export default async function handler(req: any, res: any) {
       // P75 profile frames — equip/clear/role-check (CEO exclusivity and all
       // writes enforced server-side inside the module; see frame.ts)
       return frameAdmin(req, res);
+    case "tasks-list":
+    case "task-save":
+    case "task-delete":
+      // P117 — Owner Panel task management (role-gated inside the module via
+      // the shared tasks.read / tasks.write rank matrix)
+      return tasksAdmin(req, res);
     default:
       return res
         .status(400)

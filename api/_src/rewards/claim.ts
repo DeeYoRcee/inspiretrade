@@ -23,6 +23,8 @@ import { isVipActive } from "../lib/vip";
 import { createAccount } from "../trading/store";
 import { DEFAULT_PROP_RULES } from "../../../shared/trading-engine";
 import { makePaymentReference } from "../wallet/pay402-core";
+import { grantXpOnce } from "../lib/xp-server";
+import { TASKS, sanitizeTask, type TaskDef } from "./task-seed";
 import {
   XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelTitleById,
 } from "../../../shared/xp";
@@ -159,6 +161,68 @@ export default handle(async (req, res) => {
   if (action === "prop-reward") {
     const user = await requireUser(req);
     return syncPropRewards(user.uid, body, Date.now(), res);
+  }
+
+  // ---------------- P117 — REWARDS TASKS (automatic XP, no approval) --------
+  // action=task-list — the signed-in task list (the dispatcher asserts POST
+  // for every action; authedFetch always POSTs). On the very
+  // first call the idempotent reference seed (the Instagram follow task) is
+  // ensured via a transaction, so the task is available for everyone without
+  // any owner action; the Owner Panel can edit/deactivate/delete it after.
+  // Lists return the SERVER-sanitized TaskDefs only.
+  if (action === "task-list") {
+    const user = await requireUser(req);
+    const now = Date.now();
+    // idempotent seed — a transaction so two concurrent first calls can never
+    // duplicate the reference task; if the owner already edited/replaced it,
+    // the existing node wins untouched.
+    const seedRef = rtdb().ref(`tasks/${TASKS.seed.id}`);
+    await seedRef.transaction((cur: TaskDef | null) => (cur ? undefined : { ...sanitizeTask(TASKS.seed, null)!, updatedAt: now }));
+    const snap = await rtdb().ref("tasks").get();
+    const raw = (snap.val() || {}) as Record<string, TaskDef>;
+    const tasks = Object.values(raw)
+      .filter((t) => t && typeof t === "object")
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    // per-user completion status rides the economy claim markers (the user
+    // can already read their own economy) — one node, no extra read rules.
+    const eco = (await rtdb().ref(`economy/${user.uid}/xpGrants/task`).get()).val() || {};
+    return res.status(200).json({ ok: true, tasks, claimed: eco });
+  }
+
+  // action=task-claim — P117.1: the reward is granted AUTOMATICALLY, once per
+  // user per task. The XP amount comes from the AUTHORITATIVE tasks/{id}
+  // config (never from the request), the award runs through grantXpOnce —
+  // the same atomic single-transaction engine every other XP source uses
+  // (xpGrants/task/{taskId} marker = the duplicate + concurrent-proof guard).
+  if (action === "task-claim") {
+    const user = await requireUser(req);
+    const taskId = String(body?.taskId || "");
+    if (!/^[a-z0-9][a-z0-9-]{2,48}$/.test(taskId)) {
+      throw new HttpError(400, "BAD_TASK", "Unknown task");
+    }
+    const now = Date.now();
+    const task = (await rtdb().ref(`tasks/${taskId}`).get()).val() as TaskDef | null;
+    if (!task || typeof task !== "object") throw new HttpError(404, "TASK_NOT_FOUND", "Unknown task");
+    if (task.active !== true) throw new HttpError(403, "TASK_INACTIVE", "This task is not active");
+    const reward = Math.round(Number(task.xp) || 0);
+    if (reward <= 0) throw new HttpError(409, "TASK_BROKEN", "Task reward misconfigured");
+
+    const grant = await grantXpOnce(rtdb(), user.uid, "task", taskId, reward, now, async (entry) => logLedger(entry));
+    if (!grant.granted) {
+      // grantXpOnce never awards twice — conflict/already_granted both land here
+      return res.status(200).json({ ok: true, granted: false, reason: "already_claimed" });
+    }
+    // stats mirror for the Owner Panel (non-fatal: the XP grant is already
+    // committed and marked, so a stats failure can never double-award)
+    await rtdb().ref(`taskClaims/${taskId}/${user.uid}`).set({ at: now, xp: grant.gained }).catch(() => {});
+    return res.status(200).json({
+      ok: true,
+      granted: true,
+      gained: grant.gained,
+      xp: grant.xp,
+      level: grant.level,
+      levelUp: grant.levelUp,
+    });
   }
 
   if (action === "title-equip") {

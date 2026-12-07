@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P121 — Elite Trader Awards preview (exact catalog CSS)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; padding:28px 20px 48px; background:#09090b; color:#e4e4e7;
+         font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial; }
+  .wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+  h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 12px; color:#a1a1aa; font-weight:600; }
+  .note { font-size: 11px; color: #71717a; }
+  .grid { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:16px; }
+  @media (max-width: 720px){ .grid { grid-template-columns: 1fr; } }
+  /* ---- ProfileFrame "card" variant (exact structure + values) ---- */
+  .band { position:relative; width:100%; border-radius:8px; padding:7px; }
+  .band .inner { border-radius:7px; padding:2px; }
+  .band .inner-plain { border-radius:5px; box-shadow: inset 0 0 0 1.5px var(--edge), inset 0 0 0 3px rgba(0,0,0,.35); }
+  .body { height:64px; display:flex; align-items:center; justify-content:center;
+          background: rgba(9,9,11,.72); }
+  .lv { font-size:10px; letter-spacing:.25em; text-transform:uppercase; color:#a1a1aa; font-weight:600; }
+  .corner { position:absolute; width:16px; height:16px; pointer-events:none;
+            filter: drop-shadow(0 0 3px var(--corners)); }
+  .c-tl { top:-3px; left:-3px; border-top:2px solid var(--corners); border-left:2px solid var(--corners); border-top-left-radius:6px; }
+  .c-tr { top:-3px; right:-3px; border-top:2px solid var(--corners); border-right:2px solid var(--corners); border-top-right-radius:6px; }
+  .c-bl { bottom:-3px; left:-3px; border-bottom:2px solid var(--corners); border-left:2px solid var(--corners); border-bottom-left-radius:6px; }
+  .c-br { bottom:-3px; right:-3px; border-bottom:2px solid var(--corners); border-right:2px solid var(--corners); border-bottom-right-radius:6px; }
+  .plate { position:absolute; bottom:-9px; left:50%; transform:translateX(-50%); white-space:nowrap;
+           border-radius:9999px; border:1px solid var(--labelBorder); padding:2px 12px;
+           font-size:11px; font-weight:900; text-transform:uppercase; letter-spacing:.22em;
+           color: var(--labelText); background:linear-gradient(180deg, rgba(28,22,8,.96), rgba(10,8,3,.96));
+           text-shadow: 0 0 8px var(--labelBorder); box-shadow:0 2px 10px rgba(0,0,0,.55); }
+  /* ---- ProfileFrame "ring" variant: 3px band + [2px innerRing] + 9px gap ---- */
+  .ringwrap { width:fit-content; border-radius:9999px; padding:2px; }
+  .ringin { border-radius:9999px; padding:12px; }
+  .ringin3 { border-radius:9999px; padding:1px; }
+  .ringin2 { border-radius:9999px; padding:2px; }
+  .avatar { border-radius:9999px; display:flex; align-items:center; justify-content:center;
+            background:linear-gradient(145deg,#27272a,#18181b); color:#52525b; font-weight:800; }
+  .chiprow { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; border-radius:9999px; border:1px solid;
+          padding:4px 10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; font-size:11px; }
+  .chip svg { width:14px; height:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>P121/P117 — Elite Trader Awards (final)</h1>
+  <p class="note">Rendered from the exact shipped catalog values (shared/frames.ts) and the ProfileFrame card/ring structures. Award frames are preview-only: they equip only after an explicit owner grant (RTDB awards/&lt;uid&gt;/&lt;frameId&gt;) — nobody earns them automatically.</p>
+
+  <h2>Frames — gallery "card" variant (the real band)</h2>
+  <div class="grid">
+    <!-- WEEK -->
+    <div>
+      <div class="band" style="--corners:transparent; background:conic-gradient(from 45deg,#dbe7f3 0%,#5b6b7d 10%,#eef4fa 22%,#334155 34%,#c7d6e4 47%,#0ea5e9 53%,#e2e8f0 61%,#475569 76%,#f1f5f9 88%,#dbe7f3 100%); box-shadow:inset 0 0 0 1px #0b1220, 0 0 24px rgba(14,165,233,.24);">
+        <div class="inner inner-plain" style="--edge:#0b1220"><div class="body"><span class="lv">AWARD</span></div></div>
+        <span class="plate" style="--labelText:#bae6fd; --labelBorder:rgba(56,189,248,.55)">Trader of the Week</span>
+      </div>
+    </div>
+    <!-- MONTH -->
+    <div>
+      <div class="band" style="--corners:#fecdd3; background:conic-gradient(from 90deg,#fde68a 0%,#d97706 9%,#fca5a5 18%,#be123c 28%,#fecdd3 38%,#fb7182 46%,#fbbf24 56%,#9f1239 66%,#fdba74 76%,#fde68a 86%,#fff1f2 94%,#fde68a 100%); box-shadow:inset 0 0 0 1px #2a0a0f, 0 0 24px rgba(244,63,94,.34);">
+        <div class="inner" style="background:conic-gradient(from 30deg,#fbbf24 0%,#be123c 30%,#fbbf24 55%,#f59e0b 80%,#fbbf24 100%); box-shadow:inset 0 0 0 1px #2a0a0f;">
+          <div class="body" style="border-radius:5px"><span class="lv">AWARD</span></div>
+        </div>
+        <span class="plate" style="--labelText:#fecdd3; --labelBorder:rgba(253,164,175,.6)">Trader of the Month</span>
+      </div>
+    </div>
+    <!-- YEAR -->
+    <div>
+      <div class="band" style="--corners:#fef9c3; background:conic-gradient(from 0deg,#fef9c3 0%,#d4af37 8%,#fffbeb 16%,#a16207 26%,#fde047 36%,#78350f 46%,#fbbf24 56%,#fef3c7 66%,#b45309 76%,#fef08a 86%,#fef9c3 94%,#fef9c3 100%); box-shadow:inset 0 0 0 1px #1c1400, 0 0 24px rgba(250,204,21,.45);">
+        <div class="inner" style="background:conic-gradient(from 60deg,#e5e4e2 0%,#d4af37 30%,#e5e4e2 55%,#fbbf24 80%,#e5e4e2 100%); box-shadow:inset 0 0 0 1px #1c1400;">
+          <div class="body" style="border-radius:5px"><span class="lv">AWARD</span></div>
+        </div>
+        <span class="plate" style="--labelText:#fef3c7; --labelBorder:rgba(250,204,21,.7)">Trader of the Year</span>
+      </div>
+    </div>
+  </div>
+
+  <h2>Avatar crop — "ring" variant, now a 2px band (thinner, owner request); month = 2 metals, year = 3 metals + slow sheen</h2>
+  <div style="display:flex; align-items:flex-end; gap:22px; flex-wrap:wrap;">
+    <div class="ringwrap" style="background:conic-gradient(from 45deg,#dbe7f3 0%,#5b6b7d 10%,#eef4fa 22%,#334155 34%,#c7d6e4 47%,#0ea5e9 53%,#e2e8f0 61%,#475569 76%,#f1f5f9 88%,#dbe7f3 100%); box-shadow:inset 0 0 0 1px #0b1220, 0 0 14px rgba(14,165,233,.24);">
+      <div class="ringin"><div class="avatar" style="width:96px;height:96px;font-size:26px;">WK</div></div>
+    </div>
+    <div class="ringwrap" style="background:conic-gradient(from 90deg,#fde68a 0%,#d97706 9%,#fca5a5 18%,#be123c 28%,#fecdd3 38%,#fb7182 46%,#fbbf24 56%,#9f1239 66%,#fdba74 76%,#fde68a 86%,#fff1f2 94%,#fde68a 100%); box-shadow:inset 0 0 0 1px #2a0a0f, 0 0 14px rgba(244,63,94,.34);">
+      <div class="ringin2" style="background:conic-gradient(from 30deg,#fbbf24 0%,#be123c 30%,#fbbf24 55%,#f59e0b 80%,#fbbf24 100%)">
+        <div class="ringin"><div class="avatar" style="width:96px;height:96px;font-size:26px;">MO</div></div>
+      </div>
+    </div>
+    <div class="ringwrap" style="background:conic-gradient(from 0deg,#fef9c3 0%,#d4af37 8%,#fffbeb 16%,#a16207 26%,#fde047 36%,#78350f 46%,#fbbf24 56%,#fef3c7 66%,#b45309 76%,#fef08a 86%,#fef9c3 94%,#fef9c3 100%); box-shadow:inset 0 0 0 1px #1c1400, 0 0 14px rgba(250,204,21,.45);">
+      <div class="ringin2" style="background:conic-gradient(from 60deg,#e5e4e2 0%,#d4af37 30%,#e5e4e2 55%,#fbbf24 80%,#e5e4e2 100%)">
+        <div class="ringin3" style="background:conic-gradient(from 150deg,#d4af37 0%,#fffbeb 25%,#d4af37 50%,#fef3c7 75%,#d4af37 100%)">
+          <div class="ringin"><div class="avatar" style="width:96px;height:96px;font-size:26px;">YR</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="ringwrap" style="background:conic-gradient(from 0deg,#fef9c3 0%,#d4af37 8%,#fffbeb 16%,#a16207 26%,#fde047 36%,#78350f 46%,#fbbf24 56%,#fef3c7 66%,#b45309 76%,#fef08a 86%,#fef9c3 94%,#fef9c3 100%); box-shadow:inset 0 0 0 1px #1c1400, 0 0 10px rgba(250,204,21,.45);">
+      <div class="ringin2" style="background:conic-gradient(from 60deg,#e5e4e2 0%,#d4af37 30%,#e5e4e2 55%,#fbbf24 80%,#e5e4e2 100%)">
+        <div class="ringin3" style="background:conic-gradient(from 150deg,#d4af37 0%,#fffbeb 25%,#d4af37 50%,#fef3c7 75%,#d4af37 100%)">
+          <div class="ringin"><div class="avatar" style="width:48px;height:48px;font-size:14px;">YR</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="ringwrap" style="background:conic-gradient(from 90deg,#fde68a 0%,#d97706 9%,#fca5a5 18%,#be123c 28%,#fecdd3 38%,#fb7182 46%,#fbbf24 56%,#9f1239 66%,#fdba74 76%,#fde68a 86%,#fff1f2 94%,#fde68a 100%); box-shadow:inset 0 0 0 1px #2a0a0f, 0 0 10px rgba(244,63,94,.34);">
+      <div class="ringin2" style="background:conic-gradient(from 30deg,#fbbf24 0%,#be123c 30%,#fbbf24 55%,#f59e0b 80%,#fbbf24 100%)">
+        <div class="ringin"><div class="avatar" style="width:48px;height:48px;font-size:14px;">MO</div></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Titles — the matching award chips (granted via profile.titles, never automatic)</h2>
+  <div class="chiprow">
+    <span class="chip" style="color:#bae6fd; border-color:rgba(56,189,248,.6); background:linear-gradient(135deg, rgba(14,165,233,.2), rgba(6,182,212,.08), transparent); box-shadow:0 0 20px -6px rgba(14,165,233,.8);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M12 11v4"/><path d="M8 13h4"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></svg>
+      Trader of the Week
+    </span>
+    <span class="chip" style="color:#fecdd3; border-color:rgba(251,113,133,.6); background:linear-gradient(135deg, rgba(244,63,94,.22), rgba(245,158,11,.08), transparent); box-shadow:0 0 22px -5px rgba(244,63,94,.8);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg>
+      Trader of the Month
+    </span>
+    <span class="chip" style="color:#fde68a; border-color:rgba(251,191,36,.7); background:linear-gradient(135deg, rgba(251,191,36,.25), rgba(234,179,8,.1), transparent); box-shadow:0 0 26px -4px rgba(250,204,21,.9);">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+      Trader of the Year
+    </span>
+  </div>
+</div>
+</body>
+</html>

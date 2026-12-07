@@ -20,6 +20,7 @@ import {
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
+import { TasksSection } from "@/components/rewards/TasksSection";
 import {
   FRAGMENTS, GOLD_FRAGMENTS, TRADING_FRAGMENTS, CASES, REWARD_CYCLE_DAYS, GOLD_CASE_DAY,
   cycleDayOf, caseTypeForCycleDay,
@@ -468,6 +469,9 @@ export default function RewardsPage() {
           </Card>
         </motion.div>
       </div>
+
+      {/* P117 — REWARDS → TASKS: config-driven promo tasks (auto-claim XP) */}
+      <TasksSection />
 
       {/* Fragment collections — tabbed like the Inventory page (P40) */}
       <Tabs defaultValue="inspire" className="space-y-4">

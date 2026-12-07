@@ -49,17 +49,25 @@ export function ProfileFrame({
             : `inset 0 0 0 1px ${def.edge}`,
         }}
       >
+        {def.shimmer && <span className="it-award-sheen-card" aria-hidden="true" />}
         {/* small rounding squashes the child card's rounded-3xl corners — the
             band reads as one clean PUBG rectangle with no corner notches.
             P121 — award frames add the innerRing as a second metal hairline
-            band around the card body (same footprint +2px). */}
+            around the card body; trader-year layers innerRing2 too and
+            carries the slow championship sheen. */}
         <div
-          className={cn("overflow-hidden rounded-[5px]", def.innerRing && "rounded-[7px] p-[2px]")}
-          style={def.innerRing
-            ? { background: def.innerRing, boxShadow: `inset 0 0 0 1px ${def.edge}` }
+          className={cn("overflow-hidden rounded-[5px]", (def.innerRing || def.innerRing2) && "rounded-[7px] p-[2px]")}
+          style={(def.innerRing || def.innerRing2)
+            ? { background: def.innerRing ?? def.innerRing2, boxShadow: `inset 0 0 0 1px ${def.edge}` }
             : { boxShadow: `inset 0 0 0 1.5px ${def.edge}, inset 0 0 0 3px rgba(0,0,0,0.35)` }}
         >
-          {children}
+          {def.innerRing && def.innerRing2 ? (
+            <div className="rounded-[5px] p-[1px]" style={{ background: def.innerRing2 }}>
+              {children}
+            </div>
+          ) : (
+            children
+          )}
         </div>
         {/* P90.5 — PUBG corner brackets: bright L-shaped reinforcements at the
             four corners of the band (per-frame accent color) */}
@@ -90,13 +98,16 @@ export function ProfileFrame({
     );
   }
   return (
-    // 3px gradient ring band at the OUTER edge + 11px transparent gap — the
-    // avatar inside keeps its own size and proportions untouched.
-    // P121 — award frames can carry an innerRing: a 2px second-metal hairline
-    // inside the gap (3+2+9 = the same 14px footprint, so the avatar size and
-    // the gap rhythm stay identical for every frame).
+    // P121.1 (owner) — the band was thinned from 3px to 2px (the gap grew to
+    // 12px so the 14px footprint and the avatar size stay identical).
+    // P121.2 — award frames can carry up to TWO inner hairline rings:
+    //   innerRing  = 2px second metal (trader-month, trader-year)
+    //   innerRing2 = 1px third metal (trader-year only — the championship
+    //                bezel). 2+2+1+9 = the same 14px footprint.
+    // The sheen overlay sits on the OUTER container and is mask-limited to
+    // the metal band itself — the avatar area is never painted over.
     <div
-      className={cn("w-fit rounded-full p-[3px]", className)}
+      className={cn("relative w-fit rounded-full p-[2px]", className)}
       style={{
         background: def.ring,
         boxShadow: def.glow
@@ -104,12 +115,19 @@ export function ProfileFrame({
           : `inset 0 0 0 1px ${def.edge}`,
       }}
     >
+      {def.shimmer && <span className="it-award-sheen" aria-hidden="true" />}
       {def.innerRing ? (
         <div className="rounded-full p-[2px]" style={{ background: def.innerRing }}>
-          <div className="rounded-full p-[9px]">{children}</div>
+          {def.innerRing2 ? (
+            <div className="rounded-full p-[1px]" style={{ background: def.innerRing2 }}>
+              <div className="rounded-full p-[9px]">{children}</div>
+            </div>
+          ) : (
+            <div className="rounded-full p-[9px]">{children}</div>
+          )}
         </div>
       ) : (
-        <div className="rounded-full p-[11px]">{children}</div>
+        <div className="rounded-full p-[12px]">{children}</div>
       )}
     </div>
   );

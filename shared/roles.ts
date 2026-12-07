@@ -41,6 +41,8 @@ export const ACTION_MIN_RANK: Record<string, number> = {
   "challenge.write": 3,
   "leaderboard.toggle": 3,
   "settings.write": 3,
+  "tasks.read": 1,
+  "tasks.write": 3,
   // super-admin only — role management
   "roles.write": 4,
 };

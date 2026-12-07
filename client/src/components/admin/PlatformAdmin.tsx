@@ -8,7 +8,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, Activity, BellRing, Settings2, Search, RefreshCw, Loader2,
-  CirclePause, CirclePlay, ShieldBan, ShieldCheck, NotebookPen, Trophy,
+  CirclePause, CirclePlay, ShieldBan, ShieldCheck, NotebookPen, Trophy, CalendarCheck,
 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +23,7 @@ import {
   platformApi, type AdminUserDetail, type AdminAnalytics, type MonitorData, type PlatformSettingsShape,
 } from "@/lib/platform-api";
 import { cn } from "@/lib/utils";
+import { TasksAdminSection } from "@/components/admin/TasksAdmin";
 
 const money = (v: number) => `$${Math.round(v).toLocaleString("en-US")}`;
 const date = (t: number | null | undefined) => (t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "—");
@@ -509,12 +510,14 @@ export function PlatformAdmin() {
         <TabsTrigger value="users" className="gap-1.5 rounded-full"><Users className="h-4 w-4" />{t("adminUsersTab")}</TabsTrigger>
         <TabsTrigger value="monitor" className="gap-1.5 rounded-full"><Activity className="h-4 w-4" />{t("adminMonitorTab")}</TabsTrigger>
         <TabsTrigger value="alerts" className="gap-1.5 rounded-full"><BellRing className="h-4 w-4" />{t("adminAlertsTab")}</TabsTrigger>
+        <TabsTrigger value="tasks" className="gap-1.5 rounded-full"><CalendarCheck className="h-4 w-4" />{t("adminTasksTab")}</TabsTrigger>
         <TabsTrigger value="settings" className="gap-1.5 rounded-full"><Settings2 className="h-4 w-4" />{t("adminPlatformTab")}</TabsTrigger>
       </TabsList>
       <TabsContent value="overview"><OverviewSection /></TabsContent>
       <TabsContent value="users"><UsersSection /></TabsContent>
       <TabsContent value="monitor"><MonitorSection /></TabsContent>
       <TabsContent value="alerts"><AlertsSection /></TabsContent>
+      <TabsContent value="tasks"><TasksAdminSection /></TabsContent>
       <TabsContent value="settings"><PlatformSection /></TabsContent>
     </Tabs>
   );
