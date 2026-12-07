@@ -684,16 +684,22 @@ export async function payoutSummaryRead(uid: string, aid: string) {
   // rejections never mint one, and legacy P93 "Pending" certificates are no
   // longer served.
   const certificates: Record<string, PayoutCertificate> = {};
-  // P112 — the certificate must carry the trader's SITE NICKNAME: prefer the
-  // account's display name, then the challenge name, then the RTDB profile
-  // username (users/{uid}/profile.username — the primary handle the whole
-  // site shows), and only fall back to "Trader" when nothing is set.
+  // P112 — the certificate must carry the trader's SITE NAME: prefer the
+  // account's display name, then the challenge name, then the RTDB profile.
+  // P113.4 — profile.displayName (the Firebase-Auth nick the whole site
+  // shows as the trader's name) comes BEFORE the @username handle: a payout
+  // certificate must never present a raw handle when the trader has a real
+  // name. "Trader" stays the last resort when nothing is set at all.
   let trader = String((acc as any).displayName || acc.challengeName || "");
   if (!trader) {
     try {
       const prof = await rtdb().ref(`users/${uid}/profile`).get();
-      const uname = prof?.val?.()?.username ?? prof?.val?.()?.usernameKey;
-      if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+      const v = prof?.val?.() || {};
+      trader = typeof v.displayName === "string" ? v.displayName.trim() : "";
+      if (!trader) {
+        const uname = v.username ?? v.usernameKey;
+        if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+      }
     } catch { /* profile unavailable — keep the fallback chain */ }
   }
   if (!trader) trader = "Trader";
@@ -713,11 +719,21 @@ export async function payoutSummaryRead(uid: string, aid: string) {
  *  every path is under users/{uid}/…. */
 export async function payoutCertificatesRead(uid: string) {
   const accs = await accountsCol(uid).get();
+  // P113.4 — the trader's SITE NAME once per call (profile.displayName, then
+  // the @username handle) so every certificate row carries the real name
+  // instead of a bare "Trader" or a raw handle
+  let siteName = "";
+  try {
+    const prof = await rtdb().ref(`users/${uid}/profile`).get();
+    const v = prof?.val?.() || {};
+    siteName = typeof v.displayName === "string" ? v.displayName.trim() : "";
+    if (!siteName && typeof v.username === "string") siteName = v.username.trim();
+  } catch { /* profile unavailable — keep the per-account fallback */ }
   const out: Array<PayoutCertificate & { accountName: string }> = [];
   for (const d of accs.docs) {
     const acc = (d.data() || {}) as Record<string, any>;
     const ledger = await payoutLedger(uid, d.id);
-    const name = String(acc.displayName || acc.challengeName || "Trader");
+    const name = String(acc.displayName || acc.challengeName || siteName || "Trader");
     for (const p of ledger) {
       if (p.status !== "approved" && p.status !== "paid") continue;
       const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";

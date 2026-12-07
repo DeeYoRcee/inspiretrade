@@ -402,7 +402,10 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
   const tooBig = parsed != null && sm ? parsed > sm.availableUsd : false;
   const canSubmit = !!sm?.eligible && parsed != null && !tooSmall && !tooBig;
   const pendingRow = history.find((h) => h.status === "pending" || h.status === "approved");
-  const kindLabel = sm?.kind === "instant" ? "Instant" : sm?.kind === "1step" ? "1-Step" : sm?.kind === "2step" ? "2-Step" : "—";
+  // P113.4 — ACCOUNT TYPE must never render a bare dash: custom challenges
+  // (kind outside the classic trio) show the account's own challenge name.
+  const kindRaw = String((sm as any)?.kind ?? "");
+  const kindLabel = kindRaw === "instant" ? "Instant" : kindRaw === "1step" ? "1-Step" : kindRaw === "2step" ? "2-Step" : kindRaw === "custom" ? (account.challengeName || "Custom") : (account.challengeName || kindRaw || "—");
   const statusChip = (st: string) =>
     st === "paid" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
     : st === "pending" || st === "approved" ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
@@ -437,16 +440,18 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
             ))}
           </div>
         )}
-        {/* P112.4 — CERTIFICATES HISTORY: every payout certificate across the
-            user's accounts, newest first (the per-account chips above only
-            cover the account currently open) */}
-        {(certs.data?.certificates?.length ?? 0) > 0 && (
+        {/* P112.4 — CERTIFICATES HISTORY. P113.4 — scoped to the account the
+            owner opened: this payout panel must NOT list certificates earned
+            on the trader's OTHER accounts (that read as data leaking into a
+            section where it does not belong). The per-account chips above
+            already cover the current account; the rows add dates. */}
+        {(certs.data?.certificates?.filter((c) => c.aid === account.id)?.length ?? 0) > 0 && (
           <div className="rounded-lg border border-border/60 bg-card/40 p-3">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               <Award className="h-3.5 w-3.5 text-amber-400" />{t("pfCertHistory")}
             </p>
             <div className="mt-2 space-y-1">
-              {certs.data!.certificates.map((c) => (
+              {certs.data!.certificates.filter((c) => c.aid === account.id).map((c) => (
                 <a
                   key={c.pid}
                   href={`/certificate/payout/${c.pid}?aid=${encodeURIComponent(c.aid)}`}

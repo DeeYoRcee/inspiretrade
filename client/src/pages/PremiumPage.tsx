@@ -21,6 +21,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
 import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, type WhopPlanKey } from "@/lib/whop";
 import { authedFetch } from "@/lib/api";
+import { isValidRampexEmail } from "@/lib/rampex-email";
+import { Input } from "@/components/ui/input";
 
 // P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
 // (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
@@ -78,6 +80,13 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   // status lookup keeps the default-ON posture instead of hiding the rail.
   const [rampexOn, setRampexOn] = useState(true);
   const [rampexBusy, setRampexBusy] = useState<PlanKey | null>(null);
+  // P113.4 — Rampex checkouts require a receipt email: prefilled from the
+  // authenticated account's verified email, validated before the request,
+  // kept across retries
+  const [rampexEmail, setRampexEmail] = useState("");
+  useEffect(() => {
+    if (user?.email) setRampexEmail((e) => e || user.email!);
+  }, [user?.uid]);
   useEffect(() => {
     let alive = true;
     authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
@@ -88,7 +97,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const onRampexVip = async (key: PlanKey) => {
     setRampexBusy(key);
     try {
-      const res = await authedFetch<{ ok?: boolean; checkoutUrl?: string }>("/api/wallet?action=rampex-vip", { plan: key });
+      const res = await authedFetch<{ ok?: boolean; checkoutUrl?: string }>("/api/wallet?action=rampex-vip", { plan: key, customerEmail: rampexEmail.trim() });
       if (res?.checkoutUrl) {
         window.location.href = res.checkoutUrl;
         return;
@@ -281,10 +290,25 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                     days only after the verified webhook) */}
                 {rampexOn && (
                   <>
+                    {/* P113.4 — required receipt email, validated before the request */}
+                    <div className="space-y-1">
+                      <label htmlFor={`rampex-vip-email-${planCard.key}`} className="text-[11px] font-medium text-muted-foreground">{t("rampexEmailLabel")}</label>
+                      <Input
+                        id={`rampex-vip-email-${planCard.key}`}
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
+                        value={rampexEmail}
+                        onChange={(e) => setRampexEmail(e.target.value)}
+                        placeholder="name@example.com"
+                        className={cn("h-9 rounded-xl", rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && "border-red-500/60 focus-visible:ring-red-500/40")}
+                      />
+                      {rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && <p className="text-[11px] text-red-400">{t("rampexEmailInvalid")}</p>}
+                    </div>
                     <Button
                       className="w-full gap-2"
                       variant="outline"
-                      disabled={rampexBusy != null}
+                      disabled={rampexBusy != null || !isValidRampexEmail(rampexEmail)}
                       onClick={() => onRampexVip(planCard.key)}
                     >
                       {rampexBusy === planCard.key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}

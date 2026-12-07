@@ -2116,8 +2116,12 @@ async function payoutSummaryRead(uid, aid) {
   if (!trader) {
     try {
       const prof = await rtdb().ref(`users/${uid}/profile`).get();
-      const uname = prof?.val?.()?.username ?? prof?.val?.()?.usernameKey;
-      if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+      const v = prof?.val?.() || {};
+      trader = typeof v.displayName === "string" ? v.displayName.trim() : "";
+      if (!trader) {
+        const uname = v.username ?? v.usernameKey;
+        if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+      }
     } catch {
     }
   }
@@ -2132,11 +2136,19 @@ async function payoutSummaryRead(uid, aid) {
 }
 async function payoutCertificatesRead(uid) {
   const accs = await accountsCol(uid).get();
+  let siteName = "";
+  try {
+    const prof = await rtdb().ref(`users/${uid}/profile`).get();
+    const v = prof?.val?.() || {};
+    siteName = typeof v.displayName === "string" ? v.displayName.trim() : "";
+    if (!siteName && typeof v.username === "string") siteName = v.username.trim();
+  } catch {
+  }
   const out = [];
   for (const d of accs.docs) {
     const acc = d.data() || {};
     const ledger = await payoutLedger(uid, d.id);
-    const name = String(acc.displayName || acc.challengeName || "Trader");
+    const name = String(acc.displayName || acc.challengeName || siteName || "Trader");
     for (const p of ledger) {
       if (p.status !== "approved" && p.status !== "paid") continue;
       const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";

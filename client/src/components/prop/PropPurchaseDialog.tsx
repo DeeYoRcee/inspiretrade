@@ -18,6 +18,10 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
+import { auth } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { isValidRampexEmail } from "@/lib/rampex-email";
+import { Input } from "@/components/ui/input";
 import { useEconomy } from "@/hooks/use-economy";
 import { computePropPriceUsd, formatUsdAmount, type PropKind } from "@shared/wallet";
 import { cn } from "@/lib/utils";
@@ -54,6 +58,14 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   // OFF switch is set (pay-status providers.rampex=false). A failed status
   // lookup keeps the default-ON posture instead of hiding the rail.
   const [rampexOn, setRampexOn] = useState(true);
+  // P113.4 — Rampex checkouts require a receipt email: prefilled from the
+  // authenticated account's verified email, validated before the request,
+  // kept across retries
+  const [rampexEmail, setRampexEmail] = useState("");
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => { if (u?.email) setRampexEmail((e) => e || u.email!); });
+    return () => unsub();
+  }, []);
   useEffect(() => {
     if (!spec) return;
     let alive = true;
@@ -93,7 +105,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
         return authedFetch("/api/wallet?action=order-prop", body) as Promise<{ ok?: boolean; account?: { id: string } }>;
       }
       if (payWith === "rampex") {
-        return authedFetch("/api/wallet?action=rampex-order", body) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
+        return authedFetch("/api/wallet?action=rampex-order", { ...body, customerEmail: rampexEmail.trim() }) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
       }
       return authedFetch("/api/wallet?action=order-checkout", body) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
     },
@@ -198,7 +210,24 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               )}
             </div>
             {payWith === "rampex" && (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
+              <>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
+                {/* P113.4 — required receipt email, validated before the request */}
+                <div className="space-y-1">
+                  <label htmlFor="rampex-order-email" className="text-[11px] font-medium text-muted-foreground">{t("rampexEmailLabel")}</label>
+                  <Input
+                    id="rampex-order-email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    value={rampexEmail}
+                    onChange={(e) => setRampexEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className={cn("h-10 rounded-xl", rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && "border-red-500/60 focus-visible:ring-red-500/40")}
+                  />
+                  {rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && <p className="text-[11px] text-red-400">{t("rampexEmailInvalid")}</p>}
+                </div>
+              </>
             )}
 
             {insufficient && (
@@ -211,7 +240,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
             <Button
               size="lg"
               className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
-              disabled={orderMutation.isPending || (payWith === "wallet" && insufficient)}
+              disabled={orderMutation.isPending || (payWith === "wallet" && insufficient) || (payWith === "rampex" && !isValidRampexEmail(rampexEmail))}
               onClick={() => orderMutation.mutate()}
             >
               {orderMutation.isPending ? t("processing") : `${t("payNow")} · ${formatUsdAmount(priceUsd)}`}

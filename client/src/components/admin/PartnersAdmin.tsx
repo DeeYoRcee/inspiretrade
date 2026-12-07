@@ -96,6 +96,9 @@ export function PartnersAdmin() {
     },
     onError: (e: any) => {
       toast({ title: t("serverError"), description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+      // P113.4 — reload even after a failure: a success-then-error sequence
+      // (duplicate click) must never leave the panel showing a stale row
+      void load();
     },
   });
 

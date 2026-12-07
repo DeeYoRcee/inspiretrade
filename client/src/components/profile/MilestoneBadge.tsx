@@ -9,6 +9,10 @@
  * hard-coded here: below the first milestone (level 10) the badge renders
  * nothing, and the color/contrast always come from the shared config
  * (band.text carries the dark-text override for light fills).
+ *
+ * P113.4 — the badge shows the LEVEL NUMBER (LVL 20) instead of the title
+ * word, so every surface answers "which level?" at a glance; the title name
+ * stays in the tooltip. Color still = the milestone's level-band palette.
  */
 import { unlockedTitleForLevel, levelStyleFor } from "@shared/xp";
 import { cn } from "@/lib/utils";
@@ -49,7 +53,7 @@ export function MilestoneBadge({
         className={cn("rounded-[2px] rotate-45", size === "sm" ? "h-[5px] w-[5px]" : "h-[6px] w-[6px]")}
         style={{ background: fg, opacity: 0.85 }}
       />
-      {title.name}
+      LVL {title.level}
     </span>
   );
 }

@@ -2181,8 +2181,12 @@ async function payoutSummaryRead(uid, aid) {
   if (!trader) {
     try {
       const prof = await rtdb().ref(`users/${uid}/profile`).get();
-      const uname = prof?.val?.()?.username ?? prof?.val?.()?.usernameKey;
-      if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+      const v = prof?.val?.() || {};
+      trader = typeof v.displayName === "string" ? v.displayName.trim() : "";
+      if (!trader) {
+        const uname = v.username ?? v.usernameKey;
+        if (typeof uname === "string" && uname.trim()) trader = uname.trim();
+      }
     } catch {
     }
   }
@@ -2197,11 +2201,19 @@ async function payoutSummaryRead(uid, aid) {
 }
 async function payoutCertificatesRead(uid) {
   const accs = await accountsCol(uid).get();
+  let siteName = "";
+  try {
+    const prof = await rtdb().ref(`users/${uid}/profile`).get();
+    const v = prof?.val?.() || {};
+    siteName = typeof v.displayName === "string" ? v.displayName.trim() : "";
+    if (!siteName && typeof v.username === "string") siteName = v.username.trim();
+  } catch {
+  }
   const out = [];
   for (const d of accs.docs) {
     const acc = d.data() || {};
     const ledger = await payoutLedger(uid, d.id);
-    const name = String(acc.displayName || acc.challengeName || "Trader");
+    const name = String(acc.displayName || acc.challengeName || siteName || "Trader");
     for (const p of ledger) {
       if (p.status !== "approved" && p.status !== "paid") continue;
       const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
@@ -5683,33 +5695,50 @@ var partners_default = handle(async (req, res) => {
     if (action === "approve") {
       const code = await ensurePartnerCode(db3, uid);
       const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const tx = await txRun(`partners/${uid}`, (cur) => {
-        if (!cur) return;
+      const pre = (await txRead(`partners/${uid}`)).val();
+      if (!pre) {
+        await logLedger({ type: "partner_action_aborted", uid, action: "approve", reason: "record-missing" }).catch(() => {
+        });
+        throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid \u2014 press Refresh and try again");
+      }
+      const approveTx = (cur) => {
+        if (!cur) return void 0;
         if (cur.status === "approved") return cur;
         return { ...cur, status: "approved", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: null, approvedCode: code, approveToken: token };
-      });
+      };
+      let tx = await txRun(`partners/${uid}`, approveTx);
+      if (!tx?.committed) tx = await txRun(`partners/${uid}`, approveTx);
       const after = tx?.snapshot?.val?.() || null;
-      if (!tx?.committed || after?.approveToken !== token) {
-        throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
+      if (after?.status === "approved") {
+        if (tx?.committed && after?.approveToken === token) await logLedger({ type: "partner_approved", uid, code, by: "owner" });
+        return res.status(200).json({ ok: true, status: "approved", code, already: tx?.committed && after?.approveToken !== token });
       }
-      await logLedger({ type: "partner_approved", uid, code, by: "owner" });
-      return res.status(200).json({ ok: true, status: "approved", code });
+      await logLedger({ type: "partner_action_aborted", uid, action: "approve", storedStatus: String(after?.status ?? "missing") }).catch(() => {
+      });
+      throw new HttpError(409, "ALREADY_PROCESSED", `Approve did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
     }
     if (action === "reject") {
       const reason = String(body?.reason || "").trim().slice(0, 500);
       const existing = await txRead(`partners/${uid}`);
       if (!existing.val()) throw new HttpError(404, "PARTNER_NOT_FOUND", "No partner application for this uid");
-      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-      const tx = await txRun(`partners/${uid}`, (cur) => {
-        if (!cur) return;
-        return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
-      });
-      const after = tx?.snapshot?.val?.() || null;
-      if (!tx?.committed || after?.rejectToken !== token) {
-        throw new HttpError(409, "ALREADY_PROCESSED", "This application was already processed");
+      if (existing.val()?.status === "rejected") {
+        return res.status(200).json({ ok: true, status: "rejected", already: true });
       }
-      await logLedger({ type: "partner_rejected", uid, reason: reason || null });
-      return res.status(200).json({ ok: true, status: "rejected" });
+      const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+      const rejectTx = (cur) => {
+        if (!cur) return void 0;
+        return { ...cur, status: "rejected", reviewedAt: Date.now(), reviewedBy: "owner", rejectionReason: reason || null, rejectToken: token };
+      };
+      let tx = await txRun(`partners/${uid}`, rejectTx);
+      if (!tx?.committed) tx = await txRun(`partners/${uid}`, rejectTx);
+      const after = tx?.snapshot?.val?.() || null;
+      if (after?.status === "rejected") {
+        if (tx?.committed && after?.rejectToken === token) await logLedger({ type: "partner_rejected", uid, reason: reason || null });
+        return res.status(200).json({ ok: true, status: "rejected" });
+      }
+      await logLedger({ type: "partner_action_aborted", uid, action: "reject", storedStatus: String(after?.status ?? "missing") }).catch(() => {
+      });
+      throw new HttpError(409, "ALREADY_PROCESSED", `Reject did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
     }
     if (action === "allow-reapply") {
       await db3.ref(`partners/${uid}/allowReapply`).set(true);

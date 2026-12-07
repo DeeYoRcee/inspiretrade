@@ -304,10 +304,12 @@ test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the
   // separate methods, never merged: two distinct actions behind the choice
   assert.ok(wallet.includes('"/api/wallet?action=rampex-checkout"'), "Rampex selection → rampex-checkout action");
   assert.ok(wallet.includes('"/api/wallet?action=checkout"'), "402pay selection → the untouched checkout action");
-  // the two provider labels are distinct strings in the UI copy
+  // the two provider labels are distinct SHORT strings (P113.4 — the long
+  // descriptors were removed from the chips and the button by owner request)
   const lang = read("../client/src/lib/language-context.tsx");
-  assert.ok(lang.includes("402pay — Card Payment"), "402pay option labelled as its own method");
-  assert.ok(lang.includes("Rampex — Card / Available Payment Providers"), "Rampex option labelled as its own method");
+  assert.ok(lang.includes('payWithCard: "402pay"'), "402pay option labelled as its own method");
+  assert.ok(lang.includes('payWithRampex: "Rampex"'), "Rampex option labelled as its own method");
+  assert.ok(lang.includes('payWithRampexBtn: "Deposit via Rampex"'), "the deposit button uses an action label, not the method chip label");
 });
 
 // --------------------------- §26.2 initial-load status fetch (P113.2 fix)
