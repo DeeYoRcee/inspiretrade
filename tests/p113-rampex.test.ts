@@ -298,22 +298,28 @@ import { sanitizePlatformSettings, PLATFORM_SETTINGS_DEFAULTS } from "../shared/
 // PHASE 113.3 — dual deposit providers: default-ON Rampex + Wallet UI fix
 // ===========================================================================
 
-// ---------------------------------- §26.1 two visible options, 402pay default
+// ---------------------------------- §26.1 visible options, 402pay default
+// P130 — a THIRD rail (HighRiskPay Visa/Mastercard) joined the choice: the
+// 402pay chip stays unconditional, Rampex + HRP are the conditional ones,
+// and 402pay remains the initial selection. Assertions updated in place.
 test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the initial selection", () => {
   const wallet = read("../client/src/pages/WalletPage.tsx");
-  // the 402pay chip is unconditional, the Rampex chip is the ONLY conditional one
+  // the 402pay chip is unconditional; the Rampex and HRP chips are conditional
   assert.ok(wallet.includes('onClick={() => setPayProvider("pay402")}'), "402pay chip always rendered");
-  assert.ok(wallet.includes("{rampexOn && ("), "Rampex chip is the only conditional element");
-  assert.ok(wallet.includes('useState<"pay402" | "rampex">("pay402")'), "402pay remains the INITIAL selected provider");
-  // separate methods, never merged: two distinct actions behind the choice
+  assert.ok(wallet.includes("{rampexOn && ("), "Rampex chip is conditional");
+  assert.ok(wallet.includes("{hrpOn && ("), "P130 — the HighRiskPay chip is conditional (fail-closed UI)");
+  assert.ok(wallet.includes('useState<"pay402" | "rampex" | "hrp">("pay402")'), "402pay remains the INITIAL selected provider");
+  // separate methods, never merged: distinct actions behind each choice
   assert.ok(wallet.includes('"/api/wallet?action=rampex-checkout"'), "Rampex selection → rampex-checkout action");
   assert.ok(wallet.includes('"/api/wallet?action=checkout"'), "402pay selection → the untouched checkout action");
-  // the two provider labels are distinct SHORT strings (P113.4 — the long
+  assert.ok(wallet.includes('"/api/wallet?action=highriskpay-checkout"'), "P130 — HRP selection → highriskpay-checkout action");
+  // the provider labels are distinct SHORT strings (P113.4 — the long
   // descriptors were removed from the chips and the button by owner request)
   const lang = read("../client/src/lib/language-context.tsx");
   assert.ok(lang.includes('payWithCard: "402pay"'), "402pay option labelled as its own method");
   assert.ok(lang.includes('payWithRampex: "Rampex"'), "Rampex option labelled as its own method");
   assert.ok(lang.includes('payWithRampexBtn: "Continue to payment"'), "the deposit button uses a friendly action label (P116)");
+  assert.ok(lang.includes('payWithHrp: "Visa / Mastercard"'), "P130 — HRP labelled Visa / Mastercard");
 });
 
 // --------------------------- §26.2 initial-load status fetch (P113.2 fix)
@@ -344,7 +350,7 @@ test("P113.3 §26.4 — pay-status providers contract: boolean rail state, no st
   assert.ok(orders.includes("rampexEmergencyOff: emergencyOff,"), "providers rows expose the emergency state");
   assert.ok(!orders.includes("settings.payments?.rampexEnabled === true"), "the retired field no longer drives the server gate");
   const client = read("../client/src/lib/platform-api.ts");
-  assert.ok(client.includes("payments: { rampexEmergencyOff: boolean }"), "client settings type matches the server");
+  assert.ok(client.includes("payments: { rampexEmergencyOff: boolean; highriskPayEmergencyOff: boolean }"), "client settings type matches the server (P130 added the HRP switch)");
   // UI and server stay consistent: the checkout gate and the providers row are
   // derived from the SAME expression (config present AND not emergency-off)
   assert.ok(

@@ -20,6 +20,12 @@
  *                   Never trusts a browser success redirect.
  * pay-status      — P84 §5 the authed user's payment rows (pending rows carry
  *                   checkoutUrl so the wallet page can resume a checkout).
+ * highriskpay-    — P130 Visa/Mastercard deposits via HighRiskPay: the same
+ *   checkout         architecture (pending row + hosted checkout; credited
+ *                    ONLY by the verified webhook — a redirect never credits).
+ * highriskpay-    — P130 webhook: signature-verified over the RAW body
+ *   webhook          (highriskpay-core, the SDK's `90to-signature` scheme),
+ *                    idempotent settlement. Never trusts a browser redirect.
  */
 import withdraw from "./withdraw";
 import deposit from "./deposit";
@@ -27,9 +33,11 @@ import {
   createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments,
   createDepositRampexCheckout, createPropRampexCheckout, settleRampexEvent,
   rampexCheckoutEnabled, paymentProvidersInfo,
+  createDepositHighRiskPayCheckout, settleHighRiskPayEvent,
 } from "./orders";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
 import { readRampexConfig, verifyRampexSignature, normalizeRampexEvent as normalizeRampex, parseProviderStatus } from "./rampex-core";
+import { readHighRiskPayConfig, verifyWebhookSignature as verifyHighRiskPaySignature, normalizeWebhookEvent as normalizeHighRiskPay } from "./highriskpay-core";
 import { fetchRampexProviderStatus } from "./rampex";
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
@@ -139,6 +147,45 @@ async function handleRampexWebhook(req: any, res: any) {
   return res.status(200).json({ ok: true, action: result.action });
 }
 
+/**
+ * P130 — HighRiskPay webhook: POST /api/wallet?action=highriskpay-webhook
+ * (provider → server, no user token). Signature-verified over the RAW body
+ * BEFORE any JSON parsing (the official SDK's verifyWebhook scheme: header
+ * `90to-signature`, Stripe-style `t=<ts>,v1=<hex>` HMAC-SHA256 over
+ * `{t}.{rawBody}` + the SDK's plain-hex fallback, ±300 s tolerance,
+ * constant-time compare). Unverifiable deliveries are ALWAYS rejected (401) —
+ * never processed. Settlement is idempotent (event dedupe + exclusive claim)
+ * and answers 2xx fast (8 retries with exponential backoff).
+ */
+async function handleHighRiskPayWebhook(req: any, res: any) {
+  const cfg = readHighRiskPayConfig();
+  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "HighRiskPay is not configured" });
+  const raw = await readRawBody(req);
+  const candidates: string[] = [];
+  if (raw) candidates.push(raw);
+  if (req.body && typeof req.body === "object") {
+    const s = JSON.stringify(req.body);
+    if (s && !candidates.includes(s)) candidates.push(s);
+  }
+  const sig = String(req.headers?.["90to-signature"] || "");
+  if (!sig) return res.status(401).json({ error: "BAD_SIGNATURE", message: "Missing HighRiskPay signature header" });
+  const verified = candidates.some((c) => verifyHighRiskPaySignature(c, sig, cfg.webhookSecret));
+  if (!verified) {
+    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
+  }
+  // signature OK — NOW parse
+  const event = normalizeHighRiskPay(safeParse(raw || JSON.stringify(req.body || {})));
+  // event dedupe: retried deliveries carry the same documented envelope id
+  if (event.eventId) {
+    const evRef = rtdb().ref(`highriskpayEvents/${event.eventId.replace(/[.$#[\]/]/g, "_").slice(0, 180)}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {});
+  }
+  const result = await settleHighRiskPayEvent(event);
+  return res.status(200).json({ ok: true, action: result.action });
+}
+
 /** P113 §9 — PUBLIC provider availability (informational only; availability
  *  never implies country/card/product support). Authed + 5-min cached. */
 let rampexStatusCache: { at: number; data: ReturnType<typeof parseProviderStatus> | null } | null = null;
@@ -215,6 +262,17 @@ export default async function handler(req: any, res: any) {
     }
   }
 
+  // P130 — the HighRiskPay webhook (Visa/Mastercard deposits): same shape,
+  // the official SDK's 90to-signature scheme
+  if (action === "highriskpay-webhook") {
+    try {
+      return await handleHighRiskPayWebhook(req, res);
+    } catch (e: any) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
+
   try {
     switch (action) {
       case "withdraw":
@@ -247,6 +305,10 @@ export default async function handler(req: any, res: any) {
         });
       case "rampex-provider-status":
         return await guardUser(req, res, rampexProviderStatusAction);
+      // P130 — HighRiskPay Visa/Mastercard deposit rail (fails closed without
+      // its env secrets; the action re-checks the gate server-side)
+      case "highriskpay-checkout":
+        return await guardUser(req, res, createDepositHighRiskPayCheckout);
       default:
         return res
           .status(400)

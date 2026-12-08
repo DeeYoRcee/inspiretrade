@@ -45,6 +45,14 @@ import {
   type NormalizedRampexEvent, type RampexVipPlan,
 } from "./rampex-core";
 import { createRampexLink } from "./rampex";
+// PHASE 130 — HighRiskPay rail (Visa/Mastercard deposits; a SEPARATE provider
+// next to 402pay and Rampex — every function above is untouched). Same
+// architecture: pure core + thin adapter + verified-webhook settlement.
+import {
+  readHighRiskPayConfig, decideHighRiskPaySettlement, sanitizeInvoiceKey,
+  type NormalizedHighRiskPayEvent,
+} from "./highriskpay-core";
+import { createHighRiskPayInvoice, highriskPayConfigured } from "./highriskpay";
 import { PUBLIC_PLANS } from "../whop/webhook-core";
 import { XP_RULES } from "../../../shared/xp";
 import { grantVipWelcomeBundle } from "../whop/welcome";
@@ -1014,15 +1022,176 @@ export async function settleRampexEvent(event: NormalizedRampexEvent): Promise<{
   return { ok: true, action: "ignored:unknown-kind" };
 }
 
+// ===========================================================================
+// PHASE 130 — HIGHRISKPAY RAIL (Visa/Mastercard deposits; a SEPARATE provider
+// next to 402pay and Rampex — every existing provider path above is
+// untouched). Same architecture: server-validated pending deposit + the
+// provider's hosted checkout; ONLY the signature-verified invoice.paid
+// webhook settles (amount + currency guarded, exclusive claim, replay-safe).
+// ON by default when the env pair is present; only the admin EMERGENCY switch
+// (platform settings payments.highriskPayEmergencyOff) stops it; fails closed
+// without HIGHRISK_PAY_API_KEY + HIGHRISK_PAY_WEBHOOK_SECRET. ABSORB: the
+// customer is charged exactly the invoice amount — no InspireTrade markup;
+// the provider's processing fees come out of the merchant settlement
+// (merchantAmount recorded verbatim when the provider reports it).
+// ===========================================================================
+
+/** HighRiskPay checkout gate: env-configured AND not emergency-disabled. */
+export async function highriskPayCheckoutEnabled(): Promise<boolean> {
+  if (readHighRiskPayConfig() == null) return false;
+  const settings = await getPlatformSettings();
+  return settings.payments?.highriskPayEmergencyOff !== true;
+}
+
+/** deposit via HighRiskPay (Visa/Mastercard hosted checkout): credited ONLY
+ *  by the verified invoice.paid webhook — a browser redirect never credits. */
+export async function createDepositHighRiskPayCheckout(uid: string, body: any) {
+  if (!(await highriskPayCheckoutEnabled())) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Visa/Mastercard payments are not available — use the wallet balance or another payment method");
+  }
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT_USD}`);
+  }
+  if (amount > MAX_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT_USD.toLocaleString("en-US")}`);
+  }
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key as string;
+  const reference = makePaymentReference("DEP");
+  await paymentRef.set({
+    id: paymentId, uid, kind: "deposit", amountUsd: amount,
+    provider: "highriskpay", reference, status: "pending", createdAt: Date.now(),
+  });
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "deposit", provider: "highriskpay", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid, kind: "deposit", amountUsd: amount, status: "pending",
+    payWith: "highriskpay", reference, createdAt: Date.now(),
+  });
+  const checkout = await createHighRiskPayInvoice({
+    amountUsd: amount, reference, paymentId, uid,
+    description: "InspireTrade wallet deposit",
+    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+    cancelUrl: `${APP_URL}/wallet?payment=cancelled`,
+  });
+  const payRef = rtdb().ref(`payments/${uid}/${paymentId}`);
+  await payRef.child("checkoutUrl").set(checkout.checkoutUrl);
+  await payRef.child("invoiceId").set(checkout.invoiceId);
+  if (checkout.mode) await payRef.child("invoiceMode").set(checkout.mode);
+  if (checkout.merchantAmountUsd != null) await payRef.child("merchantAmountUsd").set(checkout.merchantAmountUsd);
+  // reverse index: the webhook only promises the invoice id — with or without
+  // our metadata echo the order is always findable (Rampex's rampexLinks pattern)
+  await rtdb().ref(`hrpRefs/${sanitizeInvoiceKey(checkout.invoiceId)}`).set({ uid, paymentId, reference, at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}/invoiceId`).set(checkout.invoiceId);
+  // P84.1 — this attempt supersedes older pending deposits
+  await supersedeOlderPending(uid, "deposit", paymentId);
+  // audit: the returned invoice mode must be live for real money — a test
+  // mode shape is recorded visibly (never silently treated as a live rail)
+  if (checkout.mode === "test") {
+    await logLedger({ type: "highriskpay_test_mode_checkout", uid, paymentId, reference, invoiceId: checkout.invoiceId }).catch(() => {});
+  }
+  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, provider: "highriskpay" };
+}
+
+/**
+ * Settle a SIGNATURE-VERIFIED HighRiskPay webhook event. Only invoice.paid
+ * (the official SDK README's documented credit point) credits;
+ * invoice.confirmed / invoice.settled are audit-recorded WITHOUT crediting;
+ * amount + currency guarded; unknown invoices parked (never granted); the
+ * credit is idempotent by the payment status AND the exclusive settleClaim —
+ * concurrent or repeated deliveries can never double-credit.
+ */
+export async function settleHighRiskPayEvent(event: NormalizedHighRiskPayEvent): Promise<{ ok: true; action: string }> {
+  const db = rtdb();
+  // resolve the order: our metadata echo (uid + paymentId) first — the event
+  // is signature-verified and the pair is cross-checked against the STORED
+  // row — then the invoice-id reverse index (hrpRefs/{invoiceId})
+  let uid = "";
+  let paymentId = "";
+  if (event.uid && event.paymentId) {
+    const row = (await db.ref(`payments/${event.uid}/${event.paymentId}`).get()).val() as any;
+    if (row && row.provider === "highriskpay" && row.kind === "deposit") { uid = String(event.uid); paymentId = String(event.paymentId); }
+  }
+  if (!paymentId && event.invoiceId) {
+    const refRow = (await db.ref(`hrpRefs/${sanitizeInvoiceKey(event.invoiceId)}`).get()).val() as any;
+    if (refRow?.uid && refRow?.paymentId) { uid = String(refRow.uid); paymentId = String(refRow.paymentId); }
+  }
+  if (!paymentId) {
+    await db.ref("highriskpayUnmatched").push({
+      event: event.event, invoiceId: event.invoiceId || null, reference: event.reference || null,
+      amountUsd: event.amountUsd, currency: event.currency, eventId: event.eventId, at: Date.now(),
+    }).catch(() => {});
+    await logLedger({ type: "highriskpay_unmatched_event", event: event.event, invoiceId: event.invoiceId || null, reference: event.reference || null, amountUsd: event.amountUsd, eventId: event.eventId }).catch(() => {});
+    return { ok: true, action: "ignored:unknown-invoice" };
+  }
+
+  const payRef = db.ref(`payments/${uid}/${paymentId}`);
+  const payment = (await payRef.get()).val() as any;
+  const decision = decideHighRiskPaySettlement(event, payment);
+  const setIndexStatus = async (status: string, extra: Record<string, unknown> = {}) => {
+    await db.ref(`paymentIndex/${paymentId}/status`).set(status);
+    for (const [k, v] of Object.entries(extra)) await db.ref(`paymentIndex/${paymentId}/${k}`).set(v as any);
+  };
+
+  // audit trail for every non-credit stage (confirmed / settled / unknown)
+  if (event.event !== "invoice.paid") {
+    await payRef.child("auditEvents").push({ event: event.event, invoiceId: event.invoiceId || null, amountUsd: event.amountUsd, eventId: event.eventId, at: Date.now() }).catch(() => {});
+  }
+
+  switch (decision.action) {
+    case "already-settled":
+      return { ok: true, action: "already-settled" }; // duplicate delivery — no-op
+    case "ignored:pending":
+    case "ignored:no-reference":
+    case "ignored:unknown-kind":
+    case "ignored:unknown-invoice":
+      return { ok: true, action: decision.action };
+    case "currency-mismatch-parked":
+    case "mismatch-parked": {
+      await payRef.child("status").set("mismatch");
+      await payRef.child("webhookAmountUsd").set(event.amountUsd);
+      await payRef.child("webhookCurrency").set(event.currency);
+      await payRef.child("webhookAt").set(Date.now());
+      await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
+      await logLedger({
+        type: decision.action === "currency-mismatch-parked" ? "payment_currency_mismatch" : "payment_mismatch",
+        uid, reference: event.reference || payment?.reference, expected: Number(payment?.amountUsd), received: event.amountUsd, provider: "highriskpay",
+      });
+      return { ok: true, action: decision.action };
+    }
+  }
+
+  // --- credit branch: exactly one concurrent delivery may proceed ---
+  const exclusive = await claimSettlement(payRef);
+  if (!exclusive) return { ok: true, action: "already-settled" };
+
+  if (decision.action === "deposit-credited") {
+    await db.ref(`economy/${uid}/coins`).transaction((cur: any) => Math.round(((Number(cur) || 0) + Number(payment.amountUsd)) * 100) / 100);
+    await payRef.child("status").set("paid");
+    await payRef.child("settledAt").set(Date.now());
+    if (event.invoiceId) await payRef.child("providerPaymentId").set(event.invoiceId);
+    if (event.merchantAmountUsd != null) await payRef.child("merchantAmountUsd").set(event.merchantAmountUsd);
+    await setIndexStatus("paid", { providerPaymentId: event.invoiceId || null });
+    await logLedger({ type: "deposit_settled", uid, amountUsd: payment.amountUsd, reference: event.reference || payment.reference, provider: "highriskpay", providerPaymentId: event.invoiceId || null, merchantAmountUsd: event.merchantAmountUsd ?? undefined });
+    return { ok: true, action: "deposit-credited" };
+  }
+
+  return { ok: true, action: "ignored:unknown-kind" };
+}
+
 /** P113 — the provider rows `pay-status` reports to the client: which rails
  *  exist and whether Rampex is currently offered (P113.3: ON by default —
  *  only the admin emergency switch flips it). Booleans only — no secrets. */
-export async function paymentProvidersInfo(): Promise<{ pay402: boolean; rampex: boolean; rampexEmergencyOff: boolean }> {
+export async function paymentProvidersInfo(): Promise<{ pay402: boolean; rampex: boolean; rampexEmergencyOff: boolean; highriskPay: boolean; highriskPayEmergencyOff: boolean }> {
   const settings = await getPlatformSettings();
   const emergencyOff = settings.payments?.rampexEmergencyOff === true;
+  const hrpOff = settings.payments?.highriskPayEmergencyOff === true;
   return {
     pay402: pay402Configured(),
     rampex: readRampexConfig() != null && !emergencyOff,
     rampexEmergencyOff: emergencyOff,
+    // PHASE 130 — Visa/Mastercard rail (HighRiskPay), same gate shape
+    highriskPay: highriskPayConfigured() && !hrpOff,
+    highriskPayEmergencyOff: hrpOff,
   };
 }

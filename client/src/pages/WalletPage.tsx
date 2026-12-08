@@ -63,7 +63,7 @@ const MIN_DEPOSIT = 10;
     prop purchases + the manual request fallback (owner-approved). */
 const WALLET_SOON = false;
 import { formatUsdAmount } from "@shared/wallet";
-import { CreditCard, Package, Zap, CheckCircle2 } from "lucide-react";
+import { CreditCard, Package, Zap, CheckCircle2, Landmark } from "lucide-react";
 
 interface PropOrder {
   id: string;
@@ -204,7 +204,11 @@ export default function WalletPage() {
   // EMERGENCY OFF switch is set (pay-status reports providers.rampex=false);
   // a failed status lookup must never hide the default-enabled provider
   const [rampexOn, setRampexOn] = useState(true);
-  const [payProvider, setPayProvider] = useState<"pay402" | "rampex">("pay402");
+  // P130 — HighRiskPay (Visa/Mastercard) is a NEW rail: unlike Rampex it is
+  // hidden until pay-status confirms providers.highriskPay=true (fail-closed
+  // UI for an unverified rail; the server re-checks every gate anyway)
+  const [hrpOn, setHrpOn] = useState(false);
+  const [payProvider, setPayProvider] = useState<"pay402" | "rampex" | "hrp">("pay402");
   // P113.4 — the Rampex checkout REQUIRES a receipt email: the field is shown
   // whenever Rampex is the selected provider, prefilled from the authenticated
   // account's verified email when one exists (kept across retries — the value
@@ -265,7 +269,9 @@ export default function WalletPage() {
     mutationFn: async () =>
       payProvider === "rampex"
         ? authedFetch("/api/wallet?action=rampex-checkout", { amount: Number(depAmount), customerEmail: depEmail.trim() }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>
-        : authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
+        : payProvider === "hrp"
+          ? authedFetch("/api/wallet?action=highriskpay-checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>
+          : authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
     onSuccess: (data) => {
       setCardRouteOk(typeof data?.cardRouteOk === "boolean" ? data.cardRouteOk : null);
       if (data?.checkoutUrl) {
@@ -304,11 +310,14 @@ export default function WalletPage() {
     openPurchaseHistory();
     const returningFromCheckout = new URLSearchParams(window.location.search).get("payment") === "success";
     if (!returningFromCheckout) {
-      authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
+      authedFetch<{ providers?: { rampex?: boolean; highriskPay?: boolean } }>("/api/wallet?action=pay-status", {})
         .then((res) => {
           if (res?.providers) setRampexOn(res.providers.rampex !== false);
+          // P130 — the new Visa/Mastercard rail shows ONLY when the server
+          // confirms it is configured and not emergency-disabled
+          if (res?.providers) setHrpOn(res.providers.highriskPay === true);
         })
-        .catch(() => { /* keep the default-ON posture */ });
+        .catch(() => { /* keep the default-ON posture for Rampex; HRP stays hidden */ });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -412,7 +421,7 @@ export default function WalletPage() {
                     cards: short names only (the long descriptors are gone),
                     an icon per rail and a visible selected state so the
                     choice reads at a glance */}
-                <div className={cn("grid gap-2", rampexOn ? "grid-cols-2" : "grid-cols-1")}>
+                <div className={cn("grid gap-2", rampexOn && hrpOn ? "grid-cols-3" : rampexOn || hrpOn ? "grid-cols-2" : "grid-cols-1")}>
                   <button
                     type="button"
                     onClick={() => setPayProvider("pay402")}
@@ -441,6 +450,22 @@ export default function WalletPage() {
                       <Zap className={cn("h-4 w-4 shrink-0", payProvider === "rampex" && "text-sky-300")} />
                       <span className="flex-1 text-xs font-bold">{t("payWithRampex")}</span>
                       {payProvider === "rampex" && <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-300" />}
+                    </button>
+                  )}
+                  {hrpOn && (
+                    <button
+                      type="button"
+                      onClick={() => setPayProvider("hrp")}
+                      className={cn(
+                        "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
+                        payProvider === "hrp"
+                          ? "border-violet-400/60 bg-violet-500/15 text-violet-100 shadow-[0_0_18px_-6px] shadow-violet-500/50"
+                          : "border-border/60 bg-card/50 text-muted-foreground hover:border-violet-400/40",
+                      )}
+                    >
+                      <Landmark className={cn("h-4 w-4 shrink-0", payProvider === "hrp" && "text-violet-300")} />
+                      <span className="flex-1 text-xs font-bold">{t("payWithHrp")}</span>
+                      {payProvider === "hrp" && <CheckCircle2 className="h-4 w-4 shrink-0 text-violet-300" />}
                     </button>
                   )}
                 </div>
@@ -474,12 +499,18 @@ export default function WalletPage() {
                   />
                   <Button
                     className="h-11 shrink-0 rounded-xl bg-emerald-600 font-semibold text-white hover:bg-emerald-500"
-                    disabled={checkoutMutation.isPending || !Number(depAmount) || Number(depAmount) < MIN_DEPOSIT || (payProvider === "rampex" && !rampexEmailOk)}
+                    disabled={checkoutMutation.isPending || !Number(depAmount) || Number(depAmount) < MIN_DEPOSIT || (payProvider === "rampex" && !rampexEmailOk) || (payProvider === "hrp" && !hrpOn)}
                     onClick={() => checkoutMutation.mutate()}
                   >
-                    {checkoutMutation.isPending ? t("depositing") : payProvider === "rampex" ? t("payWithRampexBtn") : t("depositPayCard")}
+                    {checkoutMutation.isPending ? t("depositing") : payProvider === "rampex" ? t("payWithRampexBtn") : payProvider === "hrp" ? t("payWithHrpBtn") : t("depositPayCard")}
                   </Button>
                 </div>
+                {/* P130 — the HighRiskPay (Visa/Mastercard) rail note: the
+                    EXACT-amount promise (ABSORB — no added markup) and the
+                    honest crediting rule (a redirect alone never credits) */}
+                {payProvider === "hrp" && (
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">{t("hrpNote")}</p>
+                )}
                 {payProvider === "rampex" && (
                   <>
                     <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>

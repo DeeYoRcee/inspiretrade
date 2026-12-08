@@ -59,7 +59,8 @@ function sanitizePlatformSettings(raw, current) {
       // boolean, OFF by default — only an explicit admin patch can flip the
       // emergency switch; a malformed patch can never disable a rail by
       // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
+      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true,
+      highriskPayEmergencyOff: raw?.payments?.highriskPayEmergencyOff === void 0 ? base.payments.highriskPayEmergencyOff : raw.payments.highriskPayEmergencyOff === true
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -149,7 +150,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEmergencyOff: false },
+      payments: { rampexEmergencyOff: false, highriskPayEmergencyOff: false },
       updatedAt: null,
       updatedBy: null
     };
@@ -5596,6 +5597,9 @@ async function fetchAcceptedRails() {
 }
 
 // api/_src/wallet/rampex.ts
+init_firebase();
+
+// api/_src/wallet/highriskpay.ts
 init_firebase();
 
 // api/_src/whop/webhook-core.ts

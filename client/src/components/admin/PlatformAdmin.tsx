@@ -433,8 +433,14 @@ function PlatformSection() {
                     checkbox is the admin-only EMERGENCY OFF switch. 402pay has
                     no switch here (env fail-closed) and is unaffected */}
                 <label className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={s.payments?.rampexEmergencyOff === true} onChange={(e) => setForm({ ...s, payments: { rampexEmergencyOff: e.target.checked } })} className="h-4 w-4" />
+                  <input type="checkbox" checked={s.payments?.rampexEmergencyOff === true} onChange={(e) => setForm({ ...s, payments: { ...s.payments, rampexEmergencyOff: e.target.checked } })} className="h-4 w-4" />
                   <span className={s.payments?.rampexEmergencyOff ? "font-semibold text-amber-400" : "text-muted-foreground"}>{t("adminRampexEmergencyOff")}</span>
+                </label>
+                {/* P130 — the same emergency switch for the HighRiskPay
+                    Visa/Mastercard rail (ON by default; env fail-closed) */}
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={s.payments?.highriskPayEmergencyOff === true} onChange={(e) => setForm({ ...s, payments: { ...s.payments, highriskPayEmergencyOff: e.target.checked } })} className="h-4 w-4" />
+                  <span className={s.payments?.highriskPayEmergencyOff ? "font-semibold text-amber-400" : "text-muted-foreground"}>{t("adminHrpEmergencyOff")}</span>
                 </label>
               </div>
               <p className="text-[10px] leading-relaxed text-muted-foreground">{t("adminRampexHint")}</p>
