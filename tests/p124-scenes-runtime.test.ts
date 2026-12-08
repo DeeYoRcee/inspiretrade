@@ -1,5 +1,6 @@
 /**
- * P124 — runtime verification: ALL 15 animated scenes actually render.
+ * P124 (P133-aligned) — runtime verification: ALL 10 shipped animated scenes
+ * actually render.
  * The scenes are pure canvas-2D math, so a no-op Proxy context exercises the
  * real init/draw code paths (no browser, no pixels — but every property
  * access, seed build and draw call runs for real).
@@ -17,8 +18,8 @@ const ctx = new Proxy({}, {
   },
 }) as unknown as CanvasRenderingContext2D;
 
-test("P124 — all 15 scenes init and draw clean at several timestamps and sizes", () => {
-  assert.equal(ANIMATED_BGS.length, 15);
+test("P124 — all 10 shipped scenes init and draw clean at several timestamps and sizes", () => {
+  assert.equal(ANIMATED_BGS.length, 10);
   let failures = 0;
   for (const scene of ANIMATED_BGS) {
     try {
