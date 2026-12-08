@@ -20,7 +20,9 @@
  *                   Never trusts a browser success redirect.
  * pay-status      — P84 §5 the authed user's payment rows (pending rows carry
  *                   checkoutUrl so the wallet page can resume a checkout).
- * highriskpay-    — P130 Visa/Mastercard deposits via HighRiskPay: the same
+ * highriskpay-    — P130 HighRiskPay deposits (hosted checkout is crypto-
+ *   checkout         primary; card attempted via the provider's on-ramp when
+ *                    active — P131): the same
  *   checkout         architecture (pending row + hosted checkout; credited
  *                    ONLY by the verified webhook — a redirect never credits).
  * highriskpay-    — P130 webhook: signature-verified over the RAW body
@@ -262,7 +264,7 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  // P130 — the HighRiskPay webhook (Visa/Mastercard deposits): same shape,
+  // P130 — the HighRiskPay webhook (card/crypto deposits): same shape,
   // the official SDK's 90to-signature scheme
   if (action === "highriskpay-webhook") {
     try {
@@ -305,7 +307,7 @@ export default async function handler(req: any, res: any) {
         });
       case "rampex-provider-status":
         return await guardUser(req, res, rampexProviderStatusAction);
-      // P130 — HighRiskPay Visa/Mastercard deposit rail (fails closed without
+      // P130 — HighRiskPay deposit rail (fails closed without
       // its env secrets; the action re-checks the gate server-side)
       case "highriskpay-checkout":
         return await guardUser(req, res, createDepositHighRiskPayCheckout);

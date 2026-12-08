@@ -5148,7 +5148,7 @@ async function highriskPayCheckoutEnabled() {
 }
 async function createDepositHighRiskPayCheckout(uid, body) {
   if (!await highriskPayCheckoutEnabled()) {
-    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Visa/Mastercard payments are not available \u2014 use the wallet balance or another payment method");
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "HighRiskPay payments are not available \u2014 use the wallet balance or another payment method");
   }
   const amount = Math.round(Number(body.amount) * 100) / 100;
   if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
@@ -5296,7 +5296,7 @@ async function paymentProvidersInfo() {
     pay402: pay402Configured(),
     rampex: readRampexConfig() != null && !emergencyOff,
     rampexEmergencyOff: emergencyOff,
-    // PHASE 130 — Visa/Mastercard rail (HighRiskPay), same gate shape
+    // PHASE 130 — HighRiskPay rail (card/crypto), same gate shape
     highriskPay: highriskPayConfigured() && !hrpOff,
     highriskPayEmergencyOff: hrpOff
   };
@@ -5510,7 +5510,7 @@ async function handler(req, res) {
         });
       case "rampex-provider-status":
         return await guardUser(req, res, rampexProviderStatusAction);
-      // P130 — HighRiskPay Visa/Mastercard deposit rail (fails closed without
+      // P130 — HighRiskPay deposit rail (fails closed without
       // its env secrets; the action re-checks the gate server-side)
       case "highriskpay-checkout":
         return await guardUser(req, res, createDepositHighRiskPayCheckout);

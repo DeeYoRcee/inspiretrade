@@ -299,7 +299,8 @@ import { sanitizePlatformSettings, PLATFORM_SETTINGS_DEFAULTS } from "../shared/
 // ===========================================================================
 
 // ---------------------------------- §26.1 visible options, 402pay default
-// P130 — a THIRD rail (HighRiskPay Visa/Mastercard) joined the choice: the
+// P130 — a THIRD rail (HighRiskPay) joined the choice (P131: honestly
+// labelled — the checkout is crypto-primary, no fake card branding): the
 // 402pay chip stays unconditional, Rampex + HRP are the conditional ones,
 // and 402pay remains the initial selection. Assertions updated in place.
 test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the initial selection", () => {
@@ -319,7 +320,7 @@ test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the
   assert.ok(lang.includes('payWithCard: "402pay"'), "402pay option labelled as its own method");
   assert.ok(lang.includes('payWithRampex: "Rampex"'), "Rampex option labelled as its own method");
   assert.ok(lang.includes('payWithRampexBtn: "Continue to payment"'), "the deposit button uses a friendly action label (P116)");
-  assert.ok(lang.includes('payWithHrp: "Visa / Mastercard"'), "P130 — HRP labelled Visa / Mastercard");
+  assert.ok(lang.includes('payWithHrp: "HighRiskPay"'), "P131 — HRP honestly labelled (no fake Visa/Mastercard claim)");
 });
 
 // --------------------------- §26.2 initial-load status fetch (P113.2 fix)
@@ -336,7 +337,10 @@ test("P113.3 §26.2 — Wallet fetches pay-status on mount (unless returning fro
 test("P113.3 §26.3 — the admin checkbox IS the emergency switch; OFF blocks server-side, ON restores", () => {
   const admin = read("../client/src/components/admin/PlatformAdmin.tsx");
   assert.ok(admin.includes("s.payments?.rampexEmergencyOff === true"), "checkbox binds to the emergency field");
-  assert.ok(admin.includes("payments: { rampexEmergencyOff: e.target.checked } }"), "unticking restores Rampex (persisted through admin-settings-save)");
+  // P130 — the save spreads the existing switches so one toggle never wipes the other
+  assert.ok(admin.includes("payments: { ...s.payments, rampexEmergencyOff: e.target.checked } }"), "unticking restores Rampex (persisted through admin-settings-save)");
+  // P130/P131 — the HighRiskPay rail has the same emergency switch shape
+  assert.ok(admin.includes("highriskPayEmergencyOff: e.target.checked } }"), "the HRP switch persists the same way (other switch preserved)");
   const lang = read("../client/src/lib/language-context.tsx");
   assert.ok(lang.includes("adminRampexEmergencyOff: \"Rampex EMERGENCY OFF (default: ON)\""), "the switch is documented as EMERGENCY OFF, default ON");
   assert.ok(!lang.includes("adminRampexToggle"), "the old enable-toggle label is fully retired");

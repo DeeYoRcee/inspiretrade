@@ -437,7 +437,8 @@ function PlatformSection() {
                   <span className={s.payments?.rampexEmergencyOff ? "font-semibold text-amber-400" : "text-muted-foreground"}>{t("adminRampexEmergencyOff")}</span>
                 </label>
                 {/* P130 — the same emergency switch for the HighRiskPay
-                    Visa/Mastercard rail (ON by default; env fail-closed) */}
+                    rail — card checkout via the provider's on-ramp when active;
+                    crypto USDT-TRON otherwise (ON by default; env fail-closed) */}
                 <label className="flex items-center gap-2 text-xs">
                   <input type="checkbox" checked={s.payments?.highriskPayEmergencyOff === true} onChange={(e) => setForm({ ...s, payments: { ...s.payments, highriskPayEmergencyOff: e.target.checked } })} className="h-4 w-4" />
                   <span className={s.payments?.highriskPayEmergencyOff ? "font-semibold text-amber-400" : "text-muted-foreground"}>{t("adminHrpEmergencyOff")}</span>

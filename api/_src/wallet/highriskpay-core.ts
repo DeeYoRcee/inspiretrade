@@ -65,6 +65,19 @@
  *              invented locally; /pricing calculator: $100 → rate −$10.00, gas
  *              −$0.01 → "You receive $89.99").
  *
+ * P131 FORENSIC ADDENDUM (2026-12-08, verified live on the official public
+ * demo checkout https://highriskpay.top/checkout): the engine's hosted
+ * checkout renders the card interface as an embedded TRANSAK on-ramp
+ * iframe. On the current environment that iframe URL carries an EMPTY
+ * apiKey and points at the STAGING host (global-stg.transak.com); the
+ * widget fails to load (HTTP 403 / refused to connect) and the checkout
+ * effectively shows only the crypto rail: "Merchant receives … USDT ·
+ * tron" + a TRON deposit address + status "awaiting_payment". There is NO
+ * merchant-side or API-side parameter to force the card option (the SDK
+ * surface is create/get/refund only). Card acquiring therefore requires
+ * PROVIDER-SIDE activation (production Transak on-ramp + approval); the
+ * page itself states "a live test needs production Transak + a real card".
+ *
  * Fail-closed: without HIGHRISK_PAY_API_KEY + HIGHRISK_PAY_WEBHOOK_SECRET the
  * rail does not exist. Those are the exact names already provisioned in
  * Vercel for this phase (HIGHRISK_PAY_API_URL is an optional override).

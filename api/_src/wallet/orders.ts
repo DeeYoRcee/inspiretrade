@@ -45,7 +45,7 @@ import {
   type NormalizedRampexEvent, type RampexVipPlan,
 } from "./rampex-core";
 import { createRampexLink } from "./rampex";
-// PHASE 130 — HighRiskPay rail (Visa/Mastercard deposits; a SEPARATE provider
+// PHASE 130 — HighRiskPay rail (card/crypto deposits; a SEPARATE provider
 // next to 402pay and Rampex — every function above is untouched). Same
 // architecture: pure core + thin adapter + verified-webhook settlement.
 import {
@@ -1023,7 +1023,7 @@ export async function settleRampexEvent(event: NormalizedRampexEvent): Promise<{
 }
 
 // ===========================================================================
-// PHASE 130 — HIGHRISKPAY RAIL (Visa/Mastercard deposits; a SEPARATE provider
+// PHASE 130 — HIGHRISKPAY RAIL (card/crypto deposits; a SEPARATE provider
 // next to 402pay and Rampex — every existing provider path above is
 // untouched). Same architecture: server-validated pending deposit + the
 // provider's hosted checkout; ONLY the signature-verified invoice.paid
@@ -1043,11 +1043,13 @@ export async function highriskPayCheckoutEnabled(): Promise<boolean> {
   return settings.payments?.highriskPayEmergencyOff !== true;
 }
 
-/** deposit via HighRiskPay (Visa/Mastercard hosted checkout): credited ONLY
+/** deposit via HighRiskPay (hosted checkout — crypto-primary: USDT-TRON deposit
+ *  address; card attempted via the provider's Transak on-ramp only when the
+ *  provider has it active — P131): credited ONLY
  *  by the verified invoice.paid webhook — a browser redirect never credits. */
 export async function createDepositHighRiskPayCheckout(uid: string, body: any) {
   if (!(await highriskPayCheckoutEnabled())) {
-    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Visa/Mastercard payments are not available — use the wallet balance or another payment method");
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "HighRiskPay payments are not available — use the wallet balance or another payment method");
   }
   const amount = Math.round(Number(body.amount) * 100) / 100;
   if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
@@ -1190,7 +1192,7 @@ export async function paymentProvidersInfo(): Promise<{ pay402: boolean; rampex:
     pay402: pay402Configured(),
     rampex: readRampexConfig() != null && !emergencyOff,
     rampexEmergencyOff: emergencyOff,
-    // PHASE 130 — Visa/Mastercard rail (HighRiskPay), same gate shape
+    // PHASE 130 — HighRiskPay rail (card/crypto), same gate shape
     highriskPay: highriskPayConfigured() && !hrpOff,
     highriskPayEmergencyOff: hrpOff,
   };

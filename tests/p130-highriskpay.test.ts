@@ -322,3 +322,13 @@ test("P130 §15 — invoice-id key sanitizer (untrusted provider id on a signed 
   assert.equal(sanitizeInvoiceKey("a.$#[]/b"), "a______b");
   assert.equal(sanitizeInvoiceKey("x".repeat(300)).length, 180);
 });
+
+// --------------------------------- §16 honest labelling (P131)
+test("P130 §16 — P131 honesty: the rail is NOT labelled Visa/Mastercard; crypto-primary disclosed", () => {
+  const lang = read("../client/src/lib/language-context.tsx");
+  assert.ok(!lang.includes('payWithHrp: "Visa'), "no fake card branding on an unverified card rail");
+  assert.ok(lang.includes('payWithHrp: "HighRiskPay"'), "the chip is labelled by provider name");
+  assert.ok(lang.includes("USDT (TRON) deposit address"), "the note discloses the crypto-primary checkout reality");
+  const orders = read("../api/_src/wallet/orders.ts");
+  assert.ok(orders.includes('"HighRiskPay payments are not available'), "the gate message no longer claims card support");
+});

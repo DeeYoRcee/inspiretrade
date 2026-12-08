@@ -204,7 +204,8 @@ export default function WalletPage() {
   // EMERGENCY OFF switch is set (pay-status reports providers.rampex=false);
   // a failed status lookup must never hide the default-enabled provider
   const [rampexOn, setRampexOn] = useState(true);
-  // P130 — HighRiskPay (Visa/Mastercard) is a NEW rail: unlike Rampex it is
+  // P130 — HighRiskPay is a NEW rail (hosted checkout: crypto USDT-TRON
+  // primary; card only when the provider's on-ramp is active — P131): unlike Rampex it is
   // hidden until pay-status confirms providers.highriskPay=true (fail-closed
   // UI for an unverified rail; the server re-checks every gate anyway)
   const [hrpOn, setHrpOn] = useState(false);
@@ -313,7 +314,7 @@ export default function WalletPage() {
       authedFetch<{ providers?: { rampex?: boolean; highriskPay?: boolean } }>("/api/wallet?action=pay-status", {})
         .then((res) => {
           if (res?.providers) setRampexOn(res.providers.rampex !== false);
-          // P130 — the new Visa/Mastercard rail shows ONLY when the server
+          // P130 — the HighRiskPay rail shows ONLY when the server
           // confirms it is configured and not emergency-disabled
           if (res?.providers) setHrpOn(res.providers.highriskPay === true);
         })
@@ -505,9 +506,10 @@ export default function WalletPage() {
                     {checkoutMutation.isPending ? t("depositing") : payProvider === "rampex" ? t("payWithRampexBtn") : payProvider === "hrp" ? t("payWithHrpBtn") : t("depositPayCard")}
                   </Button>
                 </div>
-                {/* P130 — the HighRiskPay (Visa/Mastercard) rail note: the
-                    EXACT-amount promise (ABSORB — no added markup) and the
-                    honest crediting rule (a redirect alone never credits) */}
+                {/* P130+P131 — the HighRiskPay rail note: honest disclosure that the
+                    checkout is crypto-primary (USDT-TRON deposit address)
+                    with card attempted via the provider's on-ramp, and that
+                    a redirect alone never credits */}
                 {payProvider === "hrp" && (
                   <p className="text-[11px] leading-relaxed text-muted-foreground">{t("hrpNote")}</p>
                 )}
