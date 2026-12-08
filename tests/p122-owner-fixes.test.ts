@@ -66,8 +66,11 @@ test("P122 §4 — the music player recovers from stalls automatically (v2: nudg
   assert.ok(mp.includes("stallTicksRef.current >= 6"), "12s frozen-time verdict");
   assert.ok(mp.includes("SEEK_GRACE_MS = 8000"), "seek grace — scrubbing never rescues");
   assert.ok(mp.includes("progressSeenRef.current = true"), "rebuffer verdicts only after real audio");
-  assert.ok(mp.includes("if (!nudgedRef.current) nudge(); else fire();"), "first verdict = soft nudge, second = source switch");
-  assert.ok(mp.includes("That one kept stopping — skipped to the next song"), "the stall rescues into the next row with an honest note");
+  // P128b policy evolution — the verdict ladder is now SAME-TRACK ONLY:
+  // nudge → hard recover (position restored) ×2 → honest stop. The P122
+  // "source switch" (skip to next song) was removed by owner requirement B7.
+  assert.ok(mp.includes("if (!nudgedRef.current) { nudge(); return; }") && mp.includes("if (recoverRef.current < 2) { hardRecover(); return; }"), "first verdict = soft nudge, then same-track recovery, never a skip");
+  assert.ok(!/setNote\([^)]*skipped to the next song/.test(mp), "P128b: a stall must NEVER skip to the next song (honest stop instead)");
   assert.ok(mp.includes("setTimeout(() => warmBlobCache(t.id, t.url), 15000)"), "the blob warm no longer competes with playback (15s buffer-first)");
   assert.ok(mp.includes('preload="auto"'), "the audio element preloads aggressively");
   // Audius nodes race instead of a sequential 4×7s walk

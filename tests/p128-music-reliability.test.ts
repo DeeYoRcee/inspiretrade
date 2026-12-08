@@ -17,7 +17,7 @@ test("P128 §A3 — the watchdog never touches an intentionally paused track", (
   assert.ok(s.includes("userPausedRef.current = true; // P127 §A3 — intentional pause"), "toggle() marks user pauses");
   assert.ok(s.includes("const onPlay = () => { playingRef.current = true; userPausedRef.current = false;"), "play clears the flag");
   assert.ok(s.includes("if (userPausedRef.current) { stallTicksRef.current = 0; loadStartRef.current = Date.now(); return; }"), "verdicts bail out on user pause (no auto-resume, no rescue)");
-  assert.ok(s.includes("if (!nudgedRef.current) nudge(); else fire();"), "nudge-first architecture preserved");
+  assert.ok(s.includes("if (!nudgedRef.current) { nudge(); return; }"), "nudge-first architecture preserved (P128b ladder)");
 });
 
 test("P128 §A4 — HLS duration/seek fix (durationchange, Infinity/NaN/0 guarded)", () => {
@@ -73,7 +73,7 @@ test("P128 §A7 — sanitized diagnostics: scalars only, throttled, no URLs/toke
   assert.ok(s.includes('diag("track_start"'), "source-class event");
   assert.ok(s.includes('diag("first_audio", { ms: Date.now() - diagStartRef.current }, true)'), "time-to-first-audio measured");
   assert.ok(s.includes('diag("resolve", { ms: Date.now() - t0, ok: !!url })'), "resolve latency measured (boolean only — the URL is never written)");
-  assert.ok(s.includes('diag("watchdog", { action: nudgedRef.current ? "rescue" : "nudge" })'), "watchdog verdicts recorded");
+  assert.ok(s.includes('diag("watchdog", { action: recoverRef.current > 0 ? "recover" : "nudge" })'), "watchdog verdicts recorded");
   assert.ok(s.includes('diag("rescue", { kind: "alt_full" }') && s.includes('diag("rescue", { kind: "preview" }'), "recovery path + kind recorded");
   // the diag `extra` objects must never interpolate a dynamic string value
   // (a stream URL/token would need `${…}` — booleans, numbers and fixed

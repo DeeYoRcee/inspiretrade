@@ -408,6 +408,19 @@ export function MusicPlayer() {
   // P127 §A3 — true only when the USER (not the watchdog) paused: an
   // intentionally paused track must never be nudged/rescued into playing
   const userPausedRef = useRef(false);
+  // P128b — STRICT FULL-TRACK PROTECTION state:
+  // `endedGuardRef` — id of the track we already auto-advanced from (dedup:
+  // a duplicate `ended` or an `ended` racing a recovery must never advance
+  // the playlist twice)
+  const endedGuardRef = useRef<string | null>(null);
+  // `resumeAtRef` — position to restore after a same-track recovery reload
+  // (consumed once on canplay; cleared on new tracks and user seeks)
+  const resumeAtRef = useRef<number | null>(null);
+  // `recoverRef` — same-track recovery attempts in the current episode
+  // (nudge → hard recover → hard recover → honest stop; never auto-advance)
+  const recoverRef = useRef(0);
+  // `hlsFatalRef` — fatal HLS errors already recovered this episode
+  const hlsFatalRef = useRef(0);
   const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // track ids already retried as a 30s preview (avoid loops)
   const previewTriedRef = useRef<Set<string>>(new Set());
@@ -569,6 +582,46 @@ export function MusicPlayer() {
           hlsRef.current = h;
           h.attachMedia(el);
           h.loadSource(url);
+          // P128b — hls.js fatal errors are RECOVERY triggers, never skips.
+          // SoundCloud playback URLs expire within MINUTES, so a long track
+          // can hit segment/playlist 403s MID-SONG: recover the SAME track at
+          // the SAME position with a freshly resolved url. Non-fatal errors
+          // stay hls.js-internal (its own recovery). Bounded by hlsFatalRef.
+          const myIdx = idxRef.current;
+          h.on(Hls.Events.ERROR, (_evt, data) => {
+            if (!data.fatal) return; // recoverable — hls.js handles it
+            const ct = queueRef.current[idxRef.current];
+            diag("error", { kind: "hls" }, true);
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hlsFatalRef.current < 3) {
+              hlsFatalRef.current += 1;
+              try { h.recoverMediaError(); } catch { /* fall through to reload */ }
+              return;
+            }
+            if (hlsFatalRef.current >= 3) {
+              setPlaying(false);
+              setLoading(false);
+              setNote("This stream keeps stopping — press play to retry, or skip to another song");
+              return;
+            }
+            hlsFatalRef.current += 1;
+            const pos = el.currentTime;
+            resumeAtRef.current = pos > 1 ? pos : null;
+            hlsRef.current?.destroy();
+            hlsRef.current = null;
+            if (ct?.hint && !ct.url) {
+              void resolveYtStream(ct.id, ct.hint).then((u2) => {
+                if (idxRef.current !== myIdx) return;
+                if (u2) playUrl(u2);
+                else {
+                  setPlaying(false);
+                  setLoading(false);
+                  setNote("This stream keeps stopping — press play to retry, or skip to another song");
+                }
+              });
+            } else if (ct) {
+              playUrl(el.currentSrc || el.src); // same source reload, position restored on canplay
+            }
+          });
           activeAudioSrc = null;
           el.play().catch(() => { setPlaying(false); setLoading(false); });
         })
@@ -622,6 +675,11 @@ export function MusicPlayer() {
     stallTicksRef.current = 0;
     loadingRef.current = true;
     loadStartRef.current = Date.now();
+    // P128b — full-track protection state resets with the new episode
+    endedGuardRef.current = null;
+    resumeAtRef.current = null;
+    recoverRef.current = 0;
+    hlsFatalRef.current = 0;
     const el = audioRef.current;
     if (!el) return;
     try { el.pause(); } catch { /* ignore */ }
@@ -672,7 +730,7 @@ export function MusicPlayer() {
             void rescueTrack(t).then((ok) => {
               if (ok) return;
               setLoading(false);
-              setNote("Couldn't load that song — try another one");
+              setNote("Couldn't load that song — press play to retry, or skip to another one");
             });
           }
         })
@@ -683,7 +741,7 @@ export function MusicPlayer() {
           void rescueTrack(t).then((ok) => {
             if (ok) return;
             setLoading(false);
-            setNote("Couldn't load that song — try another one");
+            setNote("Couldn't load that song — press play to retry, or skip to another one");
           });
         });
     }
@@ -698,6 +756,7 @@ export function MusicPlayer() {
    * Returns true when something started playing.
    */
   const rescueTrack = async (t: Track): Promise<boolean> => {
+    const myIdx = idxRef.current; // P128b — generation guard: the user may pick another song while we work
     const norm = (s: string) =>
       s.toLowerCase().replace(/\(.*?\)|\[.*?\]|official|video|audio|lyrics?|hd|4k|feat\..*$/g, "").replace(/[^a-z0-9]+/g, "").slice(0, 44);
     const target = norm(`${t.title} ${t.artist}`);
@@ -713,12 +772,14 @@ export function MusicPlayer() {
     if (alt) {
       const j = queueRef.current.indexOf(alt);
       if (j >= 0) {
+        if (idxRef.current !== myIdx) return false; // stale — never hijack the user's pick
         diag("rescue", { kind: "alt_full" }, true); // P127 §A7
         setNote("Trying another full-length source for this song…");
         playIndex(j);
         return true;
       }
     }
+    if (idxRef.current !== myIdx) return false;
     return playPreviewFor(t);
   };
 
@@ -763,6 +824,17 @@ export function MusicPlayer() {
       if (!loadStartRef.current) loadStartRef.current = Date.now();
     };
     const onCan = () => {
+      // P128b — same-track recovery: restore the interrupted position once
+      // the reloaded source can play again. Only seeks when the element
+      // actually reset (currentTime < at); a play() is NEVER issued here, so
+      // this cannot violate the no-autoplay-after-pause contract.
+      const at = resumeAtRef.current;
+      if (at != null) {
+        resumeAtRef.current = null;
+        if (el.currentTime < at - 0.75) {
+          try { el.currentTime = at; } catch { /* some sources reject seeks */ }
+        }
+      }
       setLoading(false);
       loadingRef.current = false;
       loadStartRef.current = 0;
@@ -770,41 +842,58 @@ export function MusicPlayer() {
     };
     // P123 — a seek legitimately buffers for a while: it must NEVER count as
     // a stall (the user scrubs a long track → silence while it re-buffers)
-    const onSeeked = () => { lastSeekAtRef.current = Date.now(); stallTicksRef.current = 0; loadStartRef.current = loadStartRef.current || Date.now(); loadingRef.current = true; };
+    const onSeeked = () => {
+      lastSeekAtRef.current = Date.now();
+      stallTicksRef.current = 0;
+      loadStartRef.current = loadStartRef.current || Date.now();
+      loadingRef.current = true;
+      resumeAtRef.current = null; // the user's own position wins
+    };
+    // P128b — a genuine natural end is the ONLY automatic advancement
+    // trigger. Duplicated `ended` events (or an `ended` racing a pending
+    // recovery of the same track) are absorbed by the per-track guard so the
+    // playlist can never advance twice for one song.
     const onEnd = () => {
+      const t = queueRef.current[idxRef.current];
+      if (!t) return;
+      if (endedGuardRef.current === t.id) return; // duplicate — already handled
+      endedGuardRef.current = t.id;
       const i = nextIndex(idxRef.current, true);
-      if (i === idxRef.current) { el.currentTime = 0; el.play().catch(() => {}); }
-      else if (i >= 0) playIndex(i);
+      if (i === idxRef.current) {
+        // repeat-one: the SAME song restarts — re-arm the guard for its next end
+        endedGuardRef.current = null;
+        el.currentTime = 0;
+        el.play().catch(() => {});
+      } else if (i >= 0) playIndex(i);
       else setPlaying(false);
     };
     const onError = () => {
+      const myIdx = idxRef.current; // generation guard for the async rescue
       const t = queueRef.current[idxRef.current];
       if (!t) return;
       loadingRef.current = false;
       diag("error", { kind: "media" }, true); // P127 §A7
-      // first line of defense: the same song from another source / as a
-      // short preview (async, fire-and-forget — the audio element may keep
-      // firing events meanwhile)
+      // P128b — a media error is a RECOVERY trigger, never a skip. The
+      // P122 behavior ("skipped to the next song") is REMOVED: a transient
+      // provider error mid-song must not advance the playlist. Same-song
+      // ladder first (alt full source → explicitly-labeled preview), then an
+      // HONEST stop the user controls.
       void rescueTrack(t).then((ok) => {
+        if (idxRef.current !== myIdx) return; // the user picked another song meanwhile
         if (ok) return;
-        const i = nextIndex(idxRef.current, false);
-        if (i >= 0 && i !== idxRef.current && failRef.current < 3) {
-          failRef.current += 1;
-          setNote("That one didn't load — skipped to the next song");
-          playIndex(i);
-        } else {
-          setPlaying(false);
-          setLoading(false);
-          setNote("Couldn't load that song — try another one");
-        }
+        setPlaying(false);
+        setLoading(false);
+        setNote("Couldn't load that song — press play to retry, or skip to another one");
       });
     };
     // P123 — STALL WATCHDOG v2 ("music keeps stopping", now WITHOUT the
     // P122 over-eagerness that pulled songs into the 30s preview):
-    // every 2s classify the element state; the FIRST verdict of an episode
-    // answers with a soft NUDGE (pause→play restarts a stuck stream/decoder),
-    // only the SECOND one runs the same-song rescue chain (alt full source →
-    // 30s preview → next row, failRef-capped). Verdict windows are generous:
+    // every 2s classify the element state. P128b — the verdict ladder is
+    // SAME-TRACK ONLY: soft nudge → hard recovery of the same song (position
+    // restored, resolvable sources get a FRESH url) → honest stop. The old
+    // "kept stopping — skipped to the next song" behavior is REMOVED: a
+    // temporary stall, buffer or provider hiccup must never advance the
+    // playlist. Verdict windows are generous:
     //   (a) never-started loading for >20s (dead URL)
     //   (b) initial buffer taking >25s (slow source — give it room)
     //   (c) rebuffering AFTER real playback for >16s (endless rebuffer)
@@ -816,6 +905,7 @@ export function MusicPlayer() {
       if (!t) return;
       const now = Date.now();
       if (now - lastSeekAtRef.current < SEEK_GRACE_MS) { stallTicksRef.current = 0; return; }
+      const myIdx = idxRef.current; // generation guard for async recovery
       const nudge = () => {
         // soft restart: often enough for a stuck CDN/decoder — keeps the FULL
         // track instead of degrading to the 30s preview
@@ -825,30 +915,46 @@ export function MusicPlayer() {
         try { el.pause(); } catch { /* ignore */ }
         setTimeout(() => { el.play().catch(() => { setPlaying(false); setLoading(false); }); }, 250);
       };
-      const fire = () => {
+      // P128b — hard recovery of the SAME track (never a skip): reload the
+      // same source and restore the last playback position; for resolvable
+      // tracks re-resolve a FRESH url first (SoundCloud playback URLs expire
+      // within minutes — a mid-song 403 is a stall, NOT the end of the song)
+      const hardRecover = () => {
+        recoverRef.current += 1;
         stallTicksRef.current = 0;
-        loadStartRef.current = 0;
-        void rescueTrack(t).then((ok) => {
-          if (ok) return;
-          const i = nextIndex(idxRef.current, false);
-          if (i >= 0 && i !== idxRef.current && failRef.current < 3) {
-            failRef.current += 1;
-            setNote("That one kept stopping — skipped to the next song");
-            playIndex(i);
-          } else {
-            setPlaying(false);
-            setLoading(false);
-            setNote("Couldn't load that song — try another one");
-          }
-        });
+        loadStartRef.current = Date.now();
+        loadingRef.current = true;
+        const pos = lastProgressRef.current.time;
+        resumeAtRef.current = pos > 1 ? pos : null;
+        if (t.hint && !t.url) {
+          void resolveYtStream(t.id, t.hint).then((url) => {
+            if (idxRef.current !== myIdx) return;
+            playUrl(url || el.currentSrc || el.src);
+          });
+        } else {
+          try { el.load(); } catch { /* ignore */ }
+          setTimeout(() => { el.play().catch(() => { setPlaying(false); setLoading(false); }); }, 250);
+        }
       };
       const verdict = () => {
         // P127 §A3 — an intentional user pause is NEVER a stall: no nudge, no
         // rescue, counters reset so resuming opens a fresh episode. This kills
         // the P126 B-4 hole (paused scrub + slow buffer → surprise autoplay).
         if (userPausedRef.current) { stallTicksRef.current = 0; loadStartRef.current = Date.now(); return; }
-        diag("watchdog", { action: nudgedRef.current ? "rescue" : "nudge" });
-        if (!nudgedRef.current) nudge(); else fire();
+        // P128b — recovery ladder: soft nudge → hard same-track recovery ×2 →
+        // HONEST STOP the user controls. No verdict may force the next track.
+        diag("watchdog", { action: recoverRef.current > 0 ? "recover" : "nudge" });
+        if (!nudgedRef.current) { nudge(); return; }
+        if (recoverRef.current < 2) { hardRecover(); return; }
+        stallTicksRef.current = 0;
+        recoverRef.current = 0;
+        nudgedRef.current = false;
+        loadingRef.current = false;
+        try { el.pause(); } catch { /* ignore */ }
+        userPausedRef.current = true; // the episode ends here — no re-fire loop
+        setPlaying(false);
+        setLoading(false);
+        setNote("This stream keeps stopping — press play to retry, or skip to another song");
       };
       // (a) dead loading with nothing playing at all
       if (loadingRef.current && !playingRef.current) {
