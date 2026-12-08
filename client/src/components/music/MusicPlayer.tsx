@@ -381,6 +381,17 @@ export function MusicPlayer() {
   const lastProgressRef = useRef({ time: 0, at: 0 });
   const stallTicksRef = useRef(0);
   const loadStartRef = useRef(0);
+  // P123 — the P122 watchdog was too aggressive (an 8s initial buffer on a
+  // slow source got rescued into the 30s preview, so songs that used to play
+  // full fell to previews). Reworked: NUDGE-FIRST — the first stall verdict
+  // restarts playback (kickstarts a stuck decoder/stream), only the SECOND
+  // one switches the source; generous windows + seek grace.
+  /** heard at least ~1s of THIS track — rebuffer verdicts only count after real progress */
+  const progressSeenRef = useRef(false);
+  /** a stall verdict was already answered with a soft nudge (pause→play) */
+  const nudgedRef = useRef(false);
+  /** last seek timestamp — a seek causes legitimate buffering, never rescue */
+  const lastSeekAtRef = useRef(0);
   const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // track ids already retried as a 30s preview (avoid loops)
   const previewTriedRef = useRef<Set<string>>(new Set());
@@ -562,6 +573,13 @@ export function MusicPlayer() {
     setDur(t.duration || 0);
     setNote(null);
     fullTriedRef.current.add(t.id); // this full version gets one shot
+    // P123 — a fresh load episode: reset the watchdog state so the generous
+    // initial-buffer window applies (never inherit the previous song's ticks)
+    progressSeenRef.current = false;
+    nudgedRef.current = false;
+    stallTicksRef.current = 0;
+    loadingRef.current = true;
+    loadStartRef.current = Date.now();
     const el = audioRef.current;
     if (!el) return;
     try { el.pause(); } catch { /* ignore */ }
@@ -653,10 +671,14 @@ export function MusicPlayer() {
     const onTime = () => {
       setCur(el.currentTime);
       setLoading(false);
-      // P122 — the watchdog's progress signal (frozen time = stall)
+      // P123 — the watchdog's progress signal (frozen time = stall) and the
+      // "heard real audio" marker: rebuffer verdicts only count after ~1s of
+      // actual playback, so a slow INITIAL buffer can never be rescued into
+      // the 30s preview prematurely
       lastProgressRef.current = { time: el.currentTime, at: Date.now() };
       loadingRef.current = false;
       loadStartRef.current = 0;
+      if (el.currentTime > 1) progressSeenRef.current = true;
     };
     const onMeta = () => {
       const t = queueRef.current[idxRef.current];
@@ -675,6 +697,9 @@ export function MusicPlayer() {
       loadStartRef.current = 0;
       stallTicksRef.current = 0;
     };
+    // P123 — a seek legitimately buffers for a while: it must NEVER count as
+    // a stall (the user scrubs a long track → silence while it re-buffers)
+    const onSeeked = () => { lastSeekAtRef.current = Date.now(); stallTicksRef.current = 0; loadStartRef.current = loadStartRef.current || Date.now(); loadingRef.current = true; };
     const onEnd = () => {
       const i = nextIndex(idxRef.current, true);
       if (i === idxRef.current) { el.currentTime = 0; el.play().catch(() => {}); }
@@ -702,18 +727,32 @@ export function MusicPlayer() {
         }
       });
     };
-    // P122 — STALL WATCHDOG ("music keeps stopping even on fast internet"):
-    // every 2s classify the element state and rescue when a source is
-    // genuinely stuck instead of leaving the user with a frozen song:
-    //   (a) loading spinner with no playback for >12s
-    //   (b) endless rebuffering (waiting without playing) for ~8s
-    //   (c) element claims to play but currentTime is frozen for ~8s
-    // The rescue is the SAME chain as onError: another full-length source of
-    // the same song → the 30s preview → the next queue row (failRef-capped).
+    // P123 — STALL WATCHDOG v2 ("music keeps stopping", now WITHOUT the
+    // P122 over-eagerness that pulled songs into the 30s preview):
+    // every 2s classify the element state; the FIRST verdict of an episode
+    // answers with a soft NUDGE (pause→play restarts a stuck stream/decoder),
+    // only the SECOND one runs the same-song rescue chain (alt full source →
+    // 30s preview → next row, failRef-capped). Verdict windows are generous:
+    //   (a) never-started loading for >20s (dead URL)
+    //   (b) initial buffer taking >25s (slow source — give it room)
+    //   (c) rebuffering AFTER real playback for >16s (endless rebuffer)
+    //   (d) element claims to play but time is frozen for >12s
+    // A seek arms an 8s grace window so scrubbing can never trigger it.
+    const SEEK_GRACE_MS = 8000;
     const watchdog = setInterval(() => {
       const t = queueRef.current[idxRef.current];
       if (!t) return;
       const now = Date.now();
+      if (now - lastSeekAtRef.current < SEEK_GRACE_MS) { stallTicksRef.current = 0; return; }
+      const nudge = () => {
+        // soft restart: often enough for a stuck CDN/decoder — keeps the FULL
+        // track instead of degrading to the 30s preview
+        nudgedRef.current = true;
+        stallTicksRef.current = 0;
+        loadStartRef.current = Date.now();
+        try { el.pause(); } catch { /* ignore */ }
+        setTimeout(() => { el.play().catch(() => { setPlaying(false); setLoading(false); }); }, 250);
+      };
       const fire = () => {
         stallTicksRef.current = 0;
         loadStartRef.current = 0;
@@ -731,19 +770,26 @@ export function MusicPlayer() {
           }
         });
       };
+      const verdict = () => { if (!nudgedRef.current) nudge(); else fire(); };
+      // (a) dead loading with nothing playing at all
       if (loadingRef.current && !playingRef.current) {
-        if (loadStartRef.current && now - loadStartRef.current > 12000) fire();
+        if (loadStartRef.current && now - loadStartRef.current > 20000) verdict();
         return;
       }
       if (!playingRef.current) return;
+      // (b)/(c) still waiting for the first second of audio (initial buffer)
+      // vs. rebuffering after real playback started
       if (loadingRef.current) {
         stallTicksRef.current += 1;
-        if (stallTicksRef.current >= 4) fire();
+        if (!progressSeenRef.current) {
+          if (loadStartRef.current && now - loadStartRef.current > 25000) verdict();
+        } else if (stallTicksRef.current >= 8) verdict();
         return;
       }
+      // (d) the element thinks it is playing but time is frozen
       if (el.currentTime - lastProgressRef.current.time < 0.3) {
         stallTicksRef.current += 1;
-        if (stallTicksRef.current >= 4) fire();
+        if (stallTicksRef.current >= 6) verdict();
       } else {
         stallTicksRef.current = 0;
         lastProgressRef.current = { time: el.currentTime, at: now };
@@ -754,6 +800,7 @@ export function MusicPlayer() {
     el.addEventListener("play", onPlay);
     el.addEventListener("pause", onPause);
     el.addEventListener("waiting", onWait);
+    el.addEventListener("seeked", onSeeked);
     el.addEventListener("playing", onCan);
     el.addEventListener("canplay", onCan);
     el.addEventListener("ended", onEnd);
@@ -768,6 +815,7 @@ export function MusicPlayer() {
       el.removeEventListener("play", onPlay);
       el.removeEventListener("pause", onPause);
       el.removeEventListener("waiting", onWait);
+      el.removeEventListener("seeked", onSeeked);
       el.removeEventListener("playing", onCan);
       el.removeEventListener("canplay", onCan);
       el.removeEventListener("ended", onEnd);

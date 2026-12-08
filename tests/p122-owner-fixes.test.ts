@@ -52,12 +52,21 @@ test("P122 §3 — the title chip stays on ONE line (nowrap + shrink-0)", () => 
 });
 
 // ------------------------------------------------------------ 4) music ---
-test("P122 §4 — the music player recovers from stalls automatically", () => {
+// P123 rework — the P122 verdicts (12s dead-load / 8s stall) were TOO eager:
+// an 8s initial buffer on a slow source got rescued into the 30s preview, so
+// songs that used to play full fell to previews. v2 = nudge-first + generous
+// windows; pinned here so the eager verdicts can never come back.
+test("P122 §4 — the music player recovers from stalls automatically (v2: nudge-first)", () => {
   const mp = read("../client/src/components/music/MusicPlayer.tsx");
-  assert.ok(mp.includes("STALL WATCHDOG"), "the watchdog exists");
+  assert.ok(mp.includes("STALL WATCHDOG v2"), "the watchdog exists");
   assert.ok(mp.includes("setInterval(() => {"), "it polls every 2s");
-  assert.ok(mp.includes("now - loadStartRef.current > 12000"), "12s dead-loading verdict");
-  assert.ok(mp.includes("stallTicksRef.current >= 4"), "~8s frozen-time / rebuffer verdict");
+  assert.ok(mp.includes("now - loadStartRef.current > 20000"), "20s dead-loading verdict");
+  assert.ok(mp.includes("now - loadStartRef.current > 25000"), "25s initial-buffer verdict (slow sources get room)");
+  assert.ok(mp.includes("stallTicksRef.current >= 8"), "16s post-playback rebuffer verdict");
+  assert.ok(mp.includes("stallTicksRef.current >= 6"), "12s frozen-time verdict");
+  assert.ok(mp.includes("SEEK_GRACE_MS = 8000"), "seek grace — scrubbing never rescues");
+  assert.ok(mp.includes("progressSeenRef.current = true"), "rebuffer verdicts only after real audio");
+  assert.ok(mp.includes("if (!nudgedRef.current) nudge(); else fire();"), "first verdict = soft nudge, second = source switch");
   assert.ok(mp.includes("That one kept stopping — skipped to the next song"), "the stall rescues into the next row with an honest note");
   assert.ok(mp.includes("setTimeout(() => warmBlobCache(t.id, t.url), 15000)"), "the blob warm no longer competes with playback (15s buffer-first)");
   assert.ok(mp.includes('preload="auto"'), "the audio element preloads aggressively");
@@ -71,8 +80,18 @@ test("P122 §4 — the music player recovers from stalls automatically", () => {
   assert.ok(mp.includes("c.abort(), 10000"), "10s resolver timeout (healthy-but-slow resolves survive)");
 });
 
-test("P122 §4 — server resolver verdicts are faster", () => {
+test("P122 §4 — server resolver verdicts are reliable again (5s, not the regression 3.5s)", () => {
   const m = read("../api/_src/music/index.ts");
-  assert.ok(m.includes("c.abort(), 3500);") && m.includes("c2.abort(), 3500);"), "HEAD + ranged-GET audio checks time out at 3.5s each");
-  assert.ok(!m.includes("c.abort(), 5000);"), "no 5s checks remain in audioOk");
+  assert.ok(m.includes("c.abort(), 5000);") && m.includes("c2.abort(), 5000);"), "HEAD + ranged-GET audio checks use the original 5s budget");
+  assert.ok(!m.includes("c.abort(), 3500);") && !m.includes("c2.abort(), 3500);"), "the 3.5s verdicts are gone (they false-negatived googlevideo → previews)");
+});
+
+// ------------------------------------------- 5) replay ≠ live P/L (P123) ---
+test("P123 §5 — bar replay can no longer poison the live price bus", () => {
+  const pc = read("../client/src/components/terminal/PriceChart.tsx");
+  assert.ok(pc.includes("if (!replayModeRef.current) priceBusUpdate(symbol, lastBar.close);"), "the live-feed publish is gated on replay mode");
+  assert.ok(!pc.includes("if (last) priceBusUpdate(symbol, last.close);"), "the replay-cursor publish is removed entirely");
+  assert.ok(pc.includes("replay prices must never reach"), "the no-poison rationale is pinned in the source");
+  const blotter = read("../client/src/components/terminal/TradingBlotter.tsx");
+  assert.ok(blotter.includes("usePriceMap()"), "the blotter still reads the (now clean) shared store");
 });

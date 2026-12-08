@@ -72,6 +72,7 @@ import {
   DrawingCanvas, type ChartConverter, type DrawingCanvasHandle, type TradeLine, type TwoFingerGesture,
 } from "@/components/terminal/chart/DrawingCanvas";
 import { ChartToolbar } from "@/components/terminal/chart/ChartToolbar";
+import { AnimatedBg } from "@/components/terminal/chart/AnimatedBg";
 import { InstrumentExplorer } from "@/components/terminal/InstrumentExplorer";
 import { LeftRail } from "@/components/terminal/chart/LeftRail";
 import { DrawingPropsBar } from "@/components/terminal/chart/DrawingPropsBar";
@@ -219,6 +220,8 @@ function normalizeChartBg(id: string | undefined | null): string {
   // image instantly "became rain". (P119: the `bg:{car}` static picks were
   // removed at the owner's request — any stale saved id falls back to Rain.)
   if (id.startsWith("media:")) return id;
+  // P124 — the original animated canvas scenes survive normalization too
+  if (id.startsWith("anim:")) return id;
   if (/^(https?:|data:image\/)/i.test(id)) return id;
   // remaining legacy ids (P78 images, P83 CSS art, P84.1 knight/aurora,
   // P118 car picks) remap onto Rain so nobody sees an empty layer
@@ -2160,7 +2163,12 @@ export function PriceChart({
           updateLegend(null);
           updateBidAsk(lastBar.close);
           canvasRef.current?.redraw();
-          priceBusUpdate(symbol, lastBar.close); // panels read live prices from the store
+          // P123 (owner) — publish LIVE prices only: in replay mode lastBar is
+          // a HISTORICAL bar and pushing its close poisoned the shared price
+          // bus, so the blotter/ticket computed the REAL positions' floating
+          // P/L from replayed candles. Replay prices stay inside the replay
+          // hook (r.currentPrice) — the bus keeps real quotes only.
+          if (!replayModeRef.current) priceBusUpdate(symbol, lastBar.close);
         });
       } catch (e: any) {
         if (disposed) return;
@@ -2204,8 +2212,10 @@ export function PriceChart({
     }
     updateLegend(null);
     canvasRef.current?.redraw();
-    const last = next[next.length - 1];
-    if (last) priceBusUpdate(symbol, last.close); // ticket/blotter read live prices
+    // P123 (owner) — NO priceBusUpdate here: this effect runs in replay mode
+    // and `last` is a historical bar; replay prices must never reach the
+    // shared live-price bus (real-position P/L reads it). The replay ticket,
+    // book and chart all read the price from the replay hook itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayCursor, replayForming]);
 
@@ -3516,6 +3526,13 @@ export function PriceChart({
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
           const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
+          // P124 — ORIGINAL canvas-animated scenes ("anim:*"): one lightweight
+          // canvas behind the panes, zero network cost (pure code art, no
+          // videos/GIFs), only the SELECTED scene runs. The component handles
+          // 30fps capping, hidden-tab pausing, reduced-motion and fallbacks.
+          if (bg.startsWith("anim:")) {
+            return <AnimatedBg id={bg} opacity={opacity} />;
+          }
           // P84.1 — seamless VIDEO loops behind the candles (rain / knight
           // swords / aurora); muted + playsInline so mobile never blocks
           const videoSrc = CHART_BG_VIDEO[bg];

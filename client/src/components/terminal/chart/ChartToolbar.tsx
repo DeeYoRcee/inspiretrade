@@ -14,6 +14,8 @@ import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/
 import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/chart/dialogs";
+import { ANIMATED_BGS } from "@/lib/animated-backgrounds";
+import { AnimatedBgThumb } from "@/components/terminal/chart/AnimatedBg";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { SYMBOLS } from "@/lib/news-api";
@@ -315,6 +317,40 @@ export function ChartToolbar({
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
                     {o.label}
+                  </button>
+                );
+              })}
+              {/* P124 — the ORIGINAL animated scene library: 15 live-previewed
+                  canvas scenes (no videos, no downloads — code-drawn art).
+                  The thumbnails run the REAL scene draw at ~11fps via a shared
+                  ticker, only while this dropdown is open. Same VIP gate. */}
+              <p className="mt-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                Animated {!bgIsVip && <Lock className="inline h-3 w-3" />}
+              </p>
+              {ANIMATED_BGS.map((o) => {
+                const active = readBgImage() === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    onClick={() => {
+                      setBgOpen(false);
+                      if (!bgIsVip) {
+                        toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                        navigate("/premium");
+                        return;
+                      }
+                      applyBgImage(o.id);
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                      active ? "bg-slate-800 text-primary" : "text-slate-300",
+                    )}
+                  >
+                    <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
+                      <AnimatedBgThumb id={o.id} className="h-full w-full" />
+                    </span>
+                    <span className="flex-1 truncate">{o.label} ✦</span>
+                    {active && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" title="Active background" />}
                   </button>
                 );
               })}
