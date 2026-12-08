@@ -131,8 +131,11 @@ export function FramesSection() {
         </div>
       </div>
 
-      {/* the catalog — locked tiles dimmed with their requirement */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {/* the catalog — locked tiles dimmed with their requirement.
+          P133 (owner) — the grid is width-capped and the tiles use the
+          compact nameplate so wide labels (TRADER OF THE MONTH/YEAR,
+          EQUIPPED/EXCLUSIVE) can no longer overflow onto the neighbours. */}
+      <div className="mx-auto grid w-full max-w-[640px] grid-cols-2 gap-4 sm:grid-cols-4">
         {catalog.map((f) => {
           const req = frameLevelRequirement(f.id);
           const isUnlocked = unlocked(f);
@@ -150,7 +153,7 @@ export function FramesSection() {
                 !isUnlocked && "cursor-not-allowed opacity-45 saturate-0",
               )}
             >
-              <ProfileFrame variant="card" frame={f.id}>
+              <ProfileFrame variant="card" frame={f.id} compact>
                 <div className="flex h-16 items-center justify-center bg-card/70">
                   {f.award ? (
                     <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">
