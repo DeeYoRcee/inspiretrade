@@ -230,13 +230,13 @@ async function audioOk(url: string): Promise<boolean> {
   };
   try {
     const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 5000);
+    const t = setTimeout(() => c.abort(), 3500);
     const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA } });
     clearTimeout(t);
     if (isAudio(r)) return true;
     // 403/405 on HEAD ≠ broken audio — retry with a tiny ranged GET
     const c2 = new AbortController();
-    const t2 = setTimeout(() => c2.abort(), 5000);
+    const t2 = setTimeout(() => c2.abort(), 3500);
     const r2 = await fetch(url, { redirect: "follow", headers: { "user-agent": UA, Range: "bytes=0-1" }, signal: c2.signal });
     clearTimeout(t2);
     return isAudio(r2);

@@ -170,30 +170,40 @@ async function audiusSearch(q: string): Promise<Track[]> {
     "https://discoveryprovider2.audius.co",
     "https://discoveryprovider3.audius.co",
   ];
-  for (const host of hosts) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(`${host}/v1/tracks/search?query=${encodeURIComponent(q)}&limit=40&app_name=InspireTrade`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-      const json = await res.json();
-      const list: Track[] = (json?.data ?? [])
-        .filter((t: any) => t?.id && t.title && t.is_original_available !== false && t.duration > 60)
-        .map((t: any) => ({
-          id: `a_${t.id}`,
-          title: t.title,
-          artist: t.user?.name ?? "Unknown artist",
-          art: t.artwork?.["480x480"] ?? t.artwork?.["150x150"] ?? "",
-          url: `${host}/v1/tracks/${t.id}/stream?app_name=InspireTrade`,
-          duration: Number(t.duration) || 0,
-        }));
-      if (list.length) return list;
-    } catch { /* try the next discovery node */ }
-  }
-  return [];
+  // P122 — RACE the nodes instead of walking them: the sequential loop sat
+  // up to 4×7s on dead/slow nodes before giving up (the reported "searching
+  // forever / music slow even on fast internet"). First non-empty list wins.
+  const jobs = hosts.map(async (host) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(`${host}/v1/tracks/search?query=${encodeURIComponent(q)}&limit=40&app_name=InspireTrade`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(String(res.status));
+    const json = await res.json();
+    return (json?.data ?? [])
+      .filter((t: any) => t?.id && t.title && t.is_original_available !== false && t.duration > 60)
+      .map((t: any) => ({
+        id: `a_${t.id}`,
+        title: t.title,
+        artist: t.user?.name ?? "Unknown artist",
+        art: t.artwork?.["480x480"] ?? t.artwork?.["150x150"] ?? "",
+        url: `${host}/v1/tracks/${t.id}/stream?app_name=InspireTrade`,
+        duration: Number(t.duration) || 0,
+      })) as Track[];
+  });
+  return new Promise<Track[]>((resolve) => {
+    let pending = jobs.length;
+    let done = false;
+    if (!pending) { resolve([]); return; }
+    for (const job of jobs) {
+      job.then(
+        (list) => { if (!done && list.length) { done = true; resolve(list); } else if (--pending === 0 && !done) resolve([]); },
+        () => { if (--pending === 0 && !done) resolve([]); },
+      );
+    }
+  });
 }
 
 /**
@@ -269,19 +279,23 @@ const resolvedStreamCache = new Map<string, { url: string; at: number }>();
 const RESOLVED_TTL = 25 * 60 * 1000;
 
 async function resolveYtStream(id: string, hint?: string): Promise<string | null> {
-  try {
-    const q = new URLSearchParams({ id });
-    if (hint) q.set("hint", hint.slice(0, 400));
-    const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 6000); // fail fast → preview path
-    const r = await fetch(`/api/news?music=stream&${q.toString()}`, { signal: c.signal });
-    clearTimeout(t);
-    if (!r.ok) return null;
-    const j = await r.json();
-    return j?.url ? String(j.url) : null;
-  } catch {
-    return null;
+  // P122 — one immediate RETRY: the resolver is a chain of third-party
+  // mirrors server-side and a single 5xx/timeout is common, while two in a
+  // row are not. (The old 6s cap also killed healthy-but-slow resolves.)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const q = new URLSearchParams({ id });
+      if (hint) q.set("hint", hint.slice(0, 400));
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 10000);
+      const r = await fetch(`/api/news?music=stream&${q.toString()}`, { signal: c.signal });
+      clearTimeout(t);
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j?.url) return String(j.url);
+    } catch { /* retry once, then fall through to the rescue chain */ }
   }
+  return null;
 }
 
 /** Mainstream catalog index — iTunes Search API (CORS-open, no key). */
@@ -360,6 +374,14 @@ export function MusicPlayer() {
   const shuffleRef = useRef<boolean>(shuffle);
   // consecutive load failures — stop the auto-skip chain after too many
   const failRef = useRef(0);
+  // P122 — stall watchdog state: playback that keeps stopping is detected as
+  // a frozen currentTime / endless rebuffer and rescued automatically
+  const playingRef = useRef(false);
+  const loadingRef = useRef(false);
+  const lastProgressRef = useRef({ time: 0, at: 0 });
+  const stallTicksRef = useRef(0);
+  const loadStartRef = useRef(0);
+  const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // track ids already retried as a 30s preview (avoid loops)
   const previewTriedRef = useRef<Set<string>>(new Set());
   // track ids whose FULL version already failed once — the same-song retry
@@ -553,7 +575,11 @@ export function MusicPlayer() {
         return;
       }
       playUrl(t.url); // first play streams exactly as before…
-      warmBlobCache(t.id, t.url); // …then warms the cache for next time
+      // P122 — the background warm used to start INSTANTLY, competing with
+      // the actual playback for bandwidth (the "keeps stopping" stutter):
+      // give the player ~15s to fill its buffer before pre-warming replays
+      if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
+      warmTimerRef.current = setTimeout(() => warmBlobCache(t.id, t.url), 15000);
     } else {
       // full-length YouTube/SoundCloud track — resolve the stream first
       const memo = resolvedStreamCache.get(t.id);
@@ -624,15 +650,31 @@ export function MusicPlayer() {
   useEffect(() => {
     const el = audioEl;
     if (!el) return;
-    const onTime = () => { setCur(el.currentTime); setLoading(false); };
+    const onTime = () => {
+      setCur(el.currentTime);
+      setLoading(false);
+      // P122 — the watchdog's progress signal (frozen time = stall)
+      lastProgressRef.current = { time: el.currentTime, at: Date.now() };
+      loadingRef.current = false;
+      loadStartRef.current = 0;
+    };
     const onMeta = () => {
       const t = queueRef.current[idxRef.current];
       setDur(el.duration && Number.isFinite(el.duration) ? el.duration : t?.duration || 0);
     };
-    const onPlay = () => { setPlaying(true); failRef.current = 0; };
-    const onPause = () => setPlaying(false);
-    const onWait = () => setLoading(true);
-    const onCan = () => setLoading(false);
+    const onPlay = () => { playingRef.current = true; stallTicksRef.current = 0; failRef.current = 0; setPlaying(true); };
+    const onPause = () => { playingRef.current = false; setPlaying(false); };
+    const onWait = () => {
+      setLoading(true);
+      loadingRef.current = true;
+      if (!loadStartRef.current) loadStartRef.current = Date.now();
+    };
+    const onCan = () => {
+      setLoading(false);
+      loadingRef.current = false;
+      loadStartRef.current = 0;
+      stallTicksRef.current = 0;
+    };
     const onEnd = () => {
       const i = nextIndex(idxRef.current, true);
       if (i === idxRef.current) { el.currentTime = 0; el.play().catch(() => {}); }
@@ -642,6 +684,7 @@ export function MusicPlayer() {
     const onError = () => {
       const t = queueRef.current[idxRef.current];
       if (!t) return;
+      loadingRef.current = false;
       // first line of defense: the same song from another source / as a
       // short preview (async, fire-and-forget — the audio element may keep
       // firing events meanwhile)
@@ -659,6 +702,53 @@ export function MusicPlayer() {
         }
       });
     };
+    // P122 — STALL WATCHDOG ("music keeps stopping even on fast internet"):
+    // every 2s classify the element state and rescue when a source is
+    // genuinely stuck instead of leaving the user with a frozen song:
+    //   (a) loading spinner with no playback for >12s
+    //   (b) endless rebuffering (waiting without playing) for ~8s
+    //   (c) element claims to play but currentTime is frozen for ~8s
+    // The rescue is the SAME chain as onError: another full-length source of
+    // the same song → the 30s preview → the next queue row (failRef-capped).
+    const watchdog = setInterval(() => {
+      const t = queueRef.current[idxRef.current];
+      if (!t) return;
+      const now = Date.now();
+      const fire = () => {
+        stallTicksRef.current = 0;
+        loadStartRef.current = 0;
+        void rescueTrack(t).then((ok) => {
+          if (ok) return;
+          const i = nextIndex(idxRef.current, false);
+          if (i >= 0 && i !== idxRef.current && failRef.current < 3) {
+            failRef.current += 1;
+            setNote("That one kept stopping — skipped to the next song");
+            playIndex(i);
+          } else {
+            setPlaying(false);
+            setLoading(false);
+            setNote("Couldn't load that song — try another one");
+          }
+        });
+      };
+      if (loadingRef.current && !playingRef.current) {
+        if (loadStartRef.current && now - loadStartRef.current > 12000) fire();
+        return;
+      }
+      if (!playingRef.current) return;
+      if (loadingRef.current) {
+        stallTicksRef.current += 1;
+        if (stallTicksRef.current >= 4) fire();
+        return;
+      }
+      if (el.currentTime - lastProgressRef.current.time < 0.3) {
+        stallTicksRef.current += 1;
+        if (stallTicksRef.current >= 4) fire();
+      } else {
+        stallTicksRef.current = 0;
+        lastProgressRef.current = { time: el.currentTime, at: now };
+      }
+    }, 2000);
     el.addEventListener("timeupdate", onTime);
     el.addEventListener("loadedmetadata", onMeta);
     el.addEventListener("play", onPlay);
@@ -669,6 +759,8 @@ export function MusicPlayer() {
     el.addEventListener("ended", onEnd);
     el.addEventListener("error", onError);
     return () => {
+      clearInterval(watchdog);
+      if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
       hlsRef.current?.destroy();
       hlsRef.current = null;
       el.removeEventListener("timeupdate", onTime);
@@ -794,7 +886,7 @@ export function MusicPlayer() {
 
   return (
     <>
-      <audio ref={(el) => { audioRef.current = el; setAudioEl(el); }} className="hidden" />
+      <audio ref={(el) => { audioRef.current = el; setAudioEl(el); }} className="hidden" preload="auto" />
       <div
         data-music-panel
         className="fixed left-2 top-[7rem] z-[45] sm:left-3 sm:top-[4.25rem]"

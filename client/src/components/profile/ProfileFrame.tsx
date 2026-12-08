@@ -24,6 +24,8 @@ export function ProfileFrame({
   /** P90.5 — the card band's metal nameplate; off in the gallery tiles where
    *  the tier-colored name already sits under the frame */
   plate = true,
+  /** P122 — compact nameplate for the small gallery tiles (see the type) */
+  compact = false,
 }: {
   /** catalog frame id; null/undefined renders children unchanged */
   frame?: string | null;
@@ -31,6 +33,11 @@ export function ProfileFrame({
   children: React.ReactNode;
   variant?: "ring" | "card";
   plate?: boolean;
+  /** P122 (owner) — compact nameplate for the small gallery tiles: the
+   *  full-size 11px plate with 0.22em tracking overflows a ~150px tile and
+   *  collides with its neighbours; compact = 8px + tighter tracking and the
+   *  same centered bottom position. Wide cards keep the full plate. */
+  compact?: boolean;
 }) {
   const def = getFrame(frame);
   if (!def) return <div className={cn(variant === "card" ? "w-full" : "w-fit", className)}>{children}</div>;
@@ -82,7 +89,12 @@ export function ProfileFrame({
             speaks the TIER'S color (P90.5): Rookie slate-blue, VIP gold, … */}
         {plate && (
           <span
-            className="absolute -bottom-[9px] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border px-3 py-[2px] text-[11px] font-black uppercase tracking-[0.22em]"
+            className={cn(
+              "absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border font-black uppercase",
+              compact
+                ? "-bottom-[7px] max-w-[min(100%,150px)] truncate px-2 py-[1px] text-[8px] tracking-[0.14em]"
+                : "-bottom-[9px] px-3 py-[2px] text-[11px] tracking-[0.22em]",
+            )}
             style={{
               color: def.labelText,
               borderColor: def.labelBorder,

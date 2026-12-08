@@ -148,7 +148,9 @@ export default function FramesPage() {
                 !isUnlocked && "cursor-not-allowed opacity-45 saturate-0",
               )}
             >
-              <ProfileFrame variant="card" frame={f.id}>
+              {/* P122 — compact=true: the award nameplates shrink to the tile
+                  (the 11px plate overflowed and collided with neighbours) */}
+              <ProfileFrame variant="card" frame={f.id} compact>
                 <div className="flex h-16 items-center justify-center bg-card/70">
                   {f.award ? (
                     <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">

@@ -28,7 +28,7 @@ import {
 } from "@shared/fragments";
 import {
   levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel,
-  PROP_REWARD_LEVEL, WEEKLY_PROP_LEVEL,
+  FREE_PROP_LEVEL, WEEKLY_PROP_LEVEL,
 } from "@shared/xp";
 import { cn } from "@/lib/utils";
 
@@ -210,9 +210,11 @@ export default function RewardsPage() {
             <span>{t("xpToNext").replace("{n}", levelRemaining.toLocaleString()).replace("{m}", String(level + 1))}</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="outline" className={cn("rounded-full px-2.5 py-1", level >= PROP_REWARD_LEVEL ? "border-amber-500/60 bg-amber-500/10 text-amber-300" : "border-border/60 text-muted-foreground")}>
-              {level >= PROP_REWARD_LEVEL && <BadgeCheck className="mr-1 h-3 w-3" />}
-              {t("propUnlock20")}
+            {/* P122 (owner) — the chip surfaces the $10,000 Level-30 reward
+                (the P102 truth), not the older $5,000@20 eligibility line */}
+            <Badge variant="outline" className={cn("rounded-full px-2.5 py-1", level >= FREE_PROP_LEVEL ? "border-amber-500/60 bg-amber-500/10 text-amber-300" : "border-border/60 text-muted-foreground")}>
+              {level >= FREE_PROP_LEVEL && <BadgeCheck className="mr-1 h-3 w-3" />}
+              {t("propUnlock30")}
             </Badge>
             <Badge variant="outline" className={cn("rounded-full px-2.5 py-1", level >= WEEKLY_PROP_LEVEL ? "border-cyan-500/60 bg-cyan-500/10 text-cyan-300" : "border-border/60 text-muted-foreground")}>
               {level >= WEEKLY_PROP_LEVEL && <BadgeCheck className="mr-1 h-3 w-3" />}

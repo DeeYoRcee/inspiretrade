@@ -235,6 +235,10 @@ export function nextMilestoneFor(level: number): { level: number; rank: LevelSty
 
 /** Planned reward eligibility gates (display-only unlocks, no auto payouts). */
 export const PROP_REWARD_LEVEL = 20; // $5,000 prop account reward eligibility
+/** P102 — the Level-30 reward: ONE free $10,000 2-Step challenge (granted by
+ *  xp-server grantFreePropLevel, marker xpGrants/freeProp30). The Rewards
+ *  page chip surfaces THIS reward — the more valuable next milestone. */
+export const FREE_PROP_LEVEL = 30;
 export const WEEKLY_PROP_LEVEL = 100; // weekly free prop rewards eligibility
 
 /**

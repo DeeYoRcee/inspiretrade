@@ -274,8 +274,11 @@ export default function TitlesPage() {
             return (
             <div key={tt.id} className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/40 px-3.5 py-2.5">
               <div className="flex items-center gap-3 min-w-0">
+                {/* P122 (owner) — shrink-0 + nowrap: "TRADER OF THE MONTH" used
+                    to wrap into two lines when the row squeezed the chip; the
+                    description truncates instead (min-w-0 container) */}
                 <span className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
                   !owned
                     ? "border-border/40 bg-black/20 text-muted-foreground" // P99.10 — locked rows stay muted, not black plates
                     : tt.border, tt.bg, tt.color,
