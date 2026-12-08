@@ -38,10 +38,10 @@ def metrics(a, b):
     diff_pct = 100 * diff_px / (total / 4)
     return mean_lum, diff_pct, band_lum / max(1, band_n)
 
-s1 = Image.open("/tmp/bgqa/sheet1.png")
-s2 = Image.open("/tmp/bgqa/sheet2.png")
-names = ["Cosmic Nebula", "Electric Aurora", "Cyber Grid", "Liquid Chrome", "Deep Ocean",
-         "Golden Storm", "Plasma Flow", "Solar Flare", "Holographic Wave", "Dark Matter"]
+s1 = Image.open("/tmp/bgqa3d/sheet1.png")
+s2 = Image.open("/tmp/bgqa3d/sheet2.png")
+names = ["Bull vs Bear", "Trading Universe", "Golden Empire", "Bitcoin Dimension", "Wall Street 3D",
+         "Neon Market", "Liquid Chrome", "Cyberpunk Trader", "Diamond Vault", "Cosmic Finance"]
 print(f"{'scene':<18}{'lum(0-255)':>11}{'motion%':>9}{'candle-band lum':>17}  verdict")
 warn = 0
 for i, (c1, c2) in enumerate(zip(cells(s1), cells(s2))):

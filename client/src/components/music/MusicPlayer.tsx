@@ -214,7 +214,12 @@ async function audiusSearch(q: string): Promise<Track[]> {
  */
 async function ytApiSearch(q: string): Promise<Track[]> {
   try {
-    const r = await fetch(`/api/news?music=search&q=${encodeURIComponent(q)}`);
+    // P127 §A6 — bounded like every other client fetch: a stalled transport
+    // can no longer hold the "Searching…" spinner open indefinitely
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 8000);
+    const r = await fetch(`/api/news?music=search&q=${encodeURIComponent(q)}`, { signal: c.signal });
+    clearTimeout(t);
     if (!r.ok) return [];
     const j = await r.json();
     return (j?.items ?? [])
@@ -247,7 +252,12 @@ async function ytApiSearch(q: string): Promise<Track[]> {
 //      HTTP cache serves the bytes.
 // ---------------------------------------------------------------------------
 const audioBlobCache = new Map<string, string>();
-const AUDIO_CACHE_MAX = 15;
+// P127 §A5 — 8 full tracks (was 15): blob replay is a convenience, not an
+// archive; ≈8×~8MB is a bounded, comfortable footprint for long sessions
+const AUDIO_CACHE_MAX = 8;
+// P127 §A5 — the URL the element is currently fed (blob or network): eviction
+// must never revoke it mid-playback
+let activeAudioSrc: string | null = null;
 
 function cacheGet(key: string): string | null {
   const hit = audioBlobCache.get(key);
@@ -258,13 +268,16 @@ function cacheGet(key: string): string | null {
 function cachePut(key: string, objectUrl: string): void {
   if (audioBlobCache.has(key)) return;
   audioBlobCache.set(key, objectUrl);
-  while (audioBlobCache.size > AUDIO_CACHE_MAX) {
-    const oldest = audioBlobCache.keys().next().value as string | undefined;
-    if (oldest == null) break;
-    const stale = audioBlobCache.get(oldest);
-    audioBlobCache.delete(oldest);
-    if (stale) { try { URL.revokeObjectURL(stale); } catch { /* ignore */ } }
-  }
+    while (audioBlobCache.size > AUDIO_CACHE_MAX) {
+      const oldest = audioBlobCache.keys().next().value as string | undefined;
+      if (oldest == null) break;
+      const stale = audioBlobCache.get(oldest);
+      // P127 §A5 — NEVER revoke the object URL the element is playing right
+      // now (radio-style skipping used to kill the current track mid-stream)
+      if (stale === activeAudioSrc) break;
+      audioBlobCache.delete(oldest);
+      if (stale) { try { URL.revokeObjectURL(stale); } catch { /* ignore */ } }
+    }
 }
 
 function warmBlobCache(key: string, url: string): void {
@@ -392,6 +405,9 @@ export function MusicPlayer() {
   const nudgedRef = useRef(false);
   /** last seek timestamp — a seek causes legitimate buffering, never rescue */
   const lastSeekAtRef = useRef(0);
+  // P127 §A3 — true only when the USER (not the watchdog) paused: an
+  // intentionally paused track must never be nudged/rescued into playing
+  const userPausedRef = useRef(false);
   const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // track ids already retried as a 30s preview (avoid loops)
   const previewTriedRef = useRef<Set<string>>(new Set());
@@ -405,6 +421,21 @@ export function MusicPlayer() {
   idxRef.current = idx;
   repeatRef.current = repeat;
   shuffleRef.current = shuffle;
+
+  // P127 §A7 — sanitized playback diagnostics: throttled RTDB writes with
+  // SCALAR fields only (event, source class, timings, outcome) — never a
+  // stream URL, signed token, hint or credential. Worst case is a handful of
+  // writes per minute while the user actively plays music.
+  const lastDiagAtRef = useRef(0);
+  const diagStartRef = useRef(0);
+  const firstAudioDiagRef = useRef(false);
+  const diag = (ev: string, extra: Record<string, number | string | boolean>, force = false) => {
+    if (!user) return;
+    const now = Date.now();
+    if (!force && now - lastDiagAtRef.current < 3000) return;
+    lastDiagAtRef.current = now;
+    try { void set(ref(db, `musicDiag/${user.uid}/${now}`), { ev, ...extra, t: now }); } catch { /* ignore */ }
+  };
 
   const view = prefs.view;
   const setView = (v: View) => setPrefs((p) => ({ ...p, view: v }));
@@ -528,6 +559,7 @@ export function MusicPlayer() {
         .then(({ default: Hls }) => {
           if (!Hls.isSupported()) {
             // Safari plays m3u8 natively
+            activeAudioSrc = null; // MSE/native m3u8 — blob cache not involved
             el.src = url;
             el.play().catch(() => { setPlaying(false); setLoading(false); });
             return;
@@ -537,6 +569,7 @@ export function MusicPlayer() {
           hlsRef.current = h;
           h.attachMedia(el);
           h.loadSource(url);
+          activeAudioSrc = null;
           el.play().catch(() => { setPlaying(false); setLoading(false); });
         })
         .catch(() => setNote("Stream loader failed — try another song"));
@@ -546,6 +579,7 @@ export function MusicPlayer() {
     // attached and silently breaks plain mp3/m4a playback — always detach
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    activeAudioSrc = url; // P127 §A5 — eviction guard knows what is live
     el.src = url;
     el.play().catch(() => { setPlaying(false); setLoading(false); });
   };
@@ -553,10 +587,12 @@ export function MusicPlayer() {
   const playPreviewFor = async (t: Track): Promise<boolean> => {
     if (previewTriedRef.current.has(t.id)) return false;
     previewTriedRef.current.add(t.id);
+    diag("rescue", { kind: "preview" }, true); // P127 §A7
     const hits = await itunesSearch(`${t.title} ${t.artist}`.slice(0, 90));
     const hit = hits[0];
     const el = audioRef.current;
     if (!hit?.url || !el) return false;
+    activeAudioSrc = hit.url;
     el.src = hit.url;
     el.play().catch(() => { setPlaying(false); setLoading(false); });
     setNote("Full version didn't load — playing a short preview");
@@ -573,6 +609,10 @@ export function MusicPlayer() {
     setDur(t.duration || 0);
     setNote(null);
     fullTriedRef.current.add(t.id); // this full version gets one shot
+    // P127 §A7 — open a diagnostics episode (source class only, no URLs)
+    diagStartRef.current = Date.now();
+    firstAudioDiagRef.current = false;
+    diag("track_start", { src: t.url ? "direct" : t.hint ? "sc" : "yt" }, true);
     // P123 — a fresh load episode: reset the watchdog state so the generous
     // initial-buffer window applies (never inherit the previous song's ticks)
     progressSeenRef.current = false;
@@ -606,11 +646,18 @@ export function MusicPlayer() {
         if (idxRef.current === i) playUrl(memo.url);
         return;
       }
+      setNote("Resolving stream…"); // P127 §A8 — resolving ≠ buffering
+      const t0 = Date.now();
       void resolveYtStream(t.id, t.hint)
         .then((url) => {
           if (idxRef.current !== i) return; // the user picked another song meanwhile
+          diag("resolve", { ms: Date.now() - t0, ok: !!url });
           if (url) {
-            if (!url.includes(".m3u8")) resolvedStreamCache.set(t.id, { url, at: Date.now() });
+            // P127 §A2 — memo HLS too: the live probe showed SC signed
+            // playlists carry ≈24h-class expiry, far above the 25-min TTL —
+            // replays skip the resolver round-trip and start immediately
+            resolvedStreamCache.set(t.id, { url, at: Date.now() });
+            setNote(null);
             playUrl(url);
           } else {
             void rescueTrack(t).then((ok) => {
@@ -657,6 +704,7 @@ export function MusicPlayer() {
     if (alt) {
       const j = queueRef.current.indexOf(alt);
       if (j >= 0) {
+        diag("rescue", { kind: "alt_full" }, true); // P127 §A7
         setNote("Trying another full-length source for this song…");
         playIndex(j);
         return true;
@@ -678,13 +726,27 @@ export function MusicPlayer() {
       lastProgressRef.current = { time: el.currentTime, at: Date.now() };
       loadingRef.current = false;
       loadStartRef.current = 0;
-      if (el.currentTime > 1) progressSeenRef.current = true;
+      if (el.currentTime > 1) {
+        // P127 §A7 — time to first audio of the episode (the key startup metric)
+        if (!firstAudioDiagRef.current) {
+          firstAudioDiagRef.current = true;
+          diag("first_audio", { ms: Date.now() - diagStartRef.current }, true);
+        }
+        progressSeenRef.current = true;
+      }
     };
     const onMeta = () => {
       const t = queueRef.current[idxRef.current];
       setDur(el.duration && Number.isFinite(el.duration) ? el.duration : t?.duration || 0);
     };
-    const onPlay = () => { playingRef.current = true; stallTicksRef.current = 0; failRef.current = 0; setPlaying(true); };
+    // P127 §A4 — HLS (SoundCloud full-length m3u8) reports its real duration
+    // only after the first level loads — `loadedmetadata` fires with
+    // Infinity/0 and the seek bar stayed dead. `durationchange` carries the
+    // actual level duration; guard against Infinity/NaN/0 for valid streams.
+    const onDur = () => {
+      if (el.duration && Number.isFinite(el.duration) && el.duration > 0) setDur(el.duration);
+    };
+    const onPlay = () => { playingRef.current = true; userPausedRef.current = false; stallTicksRef.current = 0; failRef.current = 0; setPlaying(true); };
     const onPause = () => { playingRef.current = false; setPlaying(false); };
     const onWait = () => {
       setLoading(true);
@@ -710,6 +772,7 @@ export function MusicPlayer() {
       const t = queueRef.current[idxRef.current];
       if (!t) return;
       loadingRef.current = false;
+      diag("error", { kind: "media" }, true); // P127 §A7
       // first line of defense: the same song from another source / as a
       // short preview (async, fire-and-forget — the audio element may keep
       // firing events meanwhile)
@@ -770,7 +833,14 @@ export function MusicPlayer() {
           }
         });
       };
-      const verdict = () => { if (!nudgedRef.current) nudge(); else fire(); };
+      const verdict = () => {
+        // P127 §A3 — an intentional user pause is NEVER a stall: no nudge, no
+        // rescue, counters reset so resuming opens a fresh episode. This kills
+        // the P126 B-4 hole (paused scrub + slow buffer → surprise autoplay).
+        if (userPausedRef.current) { stallTicksRef.current = 0; loadStartRef.current = Date.now(); return; }
+        diag("watchdog", { action: nudgedRef.current ? "rescue" : "nudge" });
+        if (!nudgedRef.current) nudge(); else fire();
+      };
       // (a) dead loading with nothing playing at all
       if (loadingRef.current && !playingRef.current) {
         if (loadStartRef.current && now - loadStartRef.current > 20000) verdict();
@@ -797,6 +867,7 @@ export function MusicPlayer() {
     }, 2000);
     el.addEventListener("timeupdate", onTime);
     el.addEventListener("loadedmetadata", onMeta);
+    el.addEventListener("durationchange", onDur);
     el.addEventListener("play", onPlay);
     el.addEventListener("pause", onPause);
     el.addEventListener("waiting", onWait);
@@ -806,12 +877,18 @@ export function MusicPlayer() {
     el.addEventListener("ended", onEnd);
     el.addEventListener("error", onError);
     return () => {
+      // P127 §A5 — a GENUINE unmount (sign-out, desktop→mobile flip) must stop
+      // the audio: without this, a detached element can keep sounding with no
+      // UI. Hide/minimize never reaches here (the view switch keeps the
+      // element mounted — "Hide (keep playing)" behavior is unchanged).
+      try { el.pause(); } catch { /* ignore */ }
       clearInterval(watchdog);
       if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
       hlsRef.current?.destroy();
       hlsRef.current = null;
       el.removeEventListener("timeupdate", onTime);
       el.removeEventListener("loadedmetadata", onMeta);
+      el.removeEventListener("durationchange", onDur);
       el.removeEventListener("play", onPlay);
       el.removeEventListener("pause", onPause);
       el.removeEventListener("waiting", onWait);
@@ -837,6 +914,9 @@ export function MusicPlayer() {
     failRef.current = 0;
     previewTriedRef.current = new Set();
     fullTriedRef.current = new Set();
+    // P127 §A2 — prefetch the HLS loader on search intent so the FIRST
+    // SoundCloud full-track play never pays the lazy-chunk fetch (~100-300ms)
+    void import("hls.js").catch(() => { /* prefetch only */ });
     try {
       // full-length sources first: our serverless YouTube resolver, then
       // Audius — the mainstream index ALWAYS follows so the exact song is
@@ -885,13 +965,38 @@ export function MusicPlayer() {
     const el = audioRef.current;
     if (!el || !track) return;
     if (el.paused) el.play().catch(() => {});
-    else el.pause();
+    else {
+      userPausedRef.current = true; // P127 §A3 — intentional pause
+      el.pause();
+    }
   };
 
   const seek = (frac: number) => {
     const el = audioRef.current;
     if (el && dur > 0) el.currentTime = frac * dur;
   };
+
+  // P127 §A8 — OS-level playback controls (lockscreen, media keys) when the
+  // browser supports MediaSession; purely additive and silently skipped
+  // otherwise. No deps array: closures stay fresh, the calls are trivial.
+  useEffect(() => {
+    const ms = typeof navigator !== "undefined" ? navigator.mediaSession : null;
+    if (!ms || typeof MediaMetadata === "undefined") return;
+    try {
+      ms.metadata = track
+        ? new MediaMetadata({
+            title: track.title,
+            artist: track.artist,
+            album: "InspireTrade",
+            artwork: track.art ? [{ src: track.art, sizes: "300x300" }] : [],
+          })
+        : null;
+      ms.setActionHandler("play", () => toggle());
+      ms.setActionHandler("pause", () => toggle());
+      ms.setActionHandler("previoustrack", () => skip(-1));
+      ms.setActionHandler("nexttrack", () => skip(1));
+    } catch { /* some actions unsupported on this browser */ }
+  });
 
   const skip = (dir: 1 | -1) => {
     // bounds from queueRef — the ACTUAL list being played (it can be the

@@ -162,7 +162,10 @@ async function scStream(scNumericId: string): Promise<string | null> {
   const t = await jget(`https://api-v2.soundcloud.com/tracks/${scNumericId}?client_id=${id}`, 7000);
   const tr = (t?.media?.transcodings ?? []) as any[];
   const prog = tr.find((x) => x?.format?.protocol === "progressive" && x?.url)?.url ?? null;
-  if (prog && (await resolveScHint(String(prog)))) return resolveScHint(String(prog));
+  // P127 §A6 — resolve progressive ONCE (the truthiness check used to call
+  // resolveScHint a second time: double round-trip + double audioOk)
+  const progUrl = prog ? await resolveScHint(String(prog)) : null;
+  if (progUrl) return progUrl;
   const hls = tr.find((x) => x?.format?.protocol === "hls" && x?.url)?.url ?? null;
   if (hls) return resolveScHint(String(hls));
   return null;
@@ -231,7 +234,9 @@ async function audioOk(url: string): Promise<boolean> {
   try {
     const c = new AbortController();
     const t = setTimeout(() => c.abort(), 5000);
-    const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA } });
+    // P127 §A6 — the HEAD check was the ONLY unbounded fetch (the abort
+    // controller existed but its signal was never passed) — bound it
+    const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA }, signal: c.signal });
     clearTimeout(t);
     if (isAudio(r)) return true;
     // 403/405 on HEAD ≠ broken audio — retry with a tiny ranged GET
@@ -258,26 +263,36 @@ export async function musicStream(id: string, hint?: string | null): Promise<str
   // Piped/Invidious stream extraction is REMOVED here: verified dead from
   // Vercel egress (13+10 hosts), they only added 9s of latency before the
   // honest failure. ANDROID URLs are historically non-IP-locked.
+  // P127 §A6 — every POST is bounded (5s): a hung request can no longer hold
+  // the function while the client sits through two 10s aborts (~21s worst
+  // case before the preview rescue — now ≤ ~7s).
   const tube = ["ANDROID", "IOS", "TV"].map(async (clientName) => {
-    const r = await fetch("https://www.youtube.com/youtubei/v1/player", {
-      method: "POST",
-      headers: { "content-type": "application/json", "user-agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip" },
-      body: JSON.stringify({
-        videoId: id,
-        contentCheckOk: true,
-        racyCheckOk: true,
-        context: { client: { clientName, clientVersion: "19.09.37", androidSdkVersion: 30, hl: "en", gl: "US" } },
-      }),
-    });
-    if (!r.ok) throw new Error("player fail");
-    const j = await r.json();
-    const f = (j?.streamingData?.adaptiveFormats ?? []) as any[];
-    const aud = f.filter((x) => x?.url && String(x.mimeType ?? "").startsWith("audio/"));
-    aud.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
-    const url = aud[0]?.url ?? null;
-    if (!url) throw new Error("no formats");
-    if (!(await audioOk(url))) throw new Error("not audio");
-    return url;
+    const c = new AbortController();
+    const timer = setTimeout(() => c.abort(), 5000);
+    try {
+      const r = await fetch("https://www.youtube.com/youtubei/v1/player", {
+        method: "POST",
+        signal: c.signal,
+        headers: { "content-type": "application/json", "user-agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip" },
+        body: JSON.stringify({
+          videoId: id,
+          contentCheckOk: true,
+          racyCheckOk: true,
+          context: { client: { clientName, clientVersion: "19.09.37", androidSdkVersion: 30, hl: "en", gl: "US" } },
+        }),
+      });
+      if (!r.ok) throw new Error("player fail");
+      const j = await r.json();
+      const f = (j?.streamingData?.adaptiveFormats ?? []) as any[];
+      const aud = f.filter((x) => x?.url && String(x.mimeType ?? "").startsWith("audio/"));
+      aud.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      const url = aud[0]?.url ?? null;
+      if (!url) throw new Error("no formats");
+      if (!(await audioOk(url))) throw new Error("not audio");
+      return url;
+    } finally {
+      clearTimeout(timer);
+    }
   });
   return firstOk<string>(tube);
 }
