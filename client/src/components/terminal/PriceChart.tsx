@@ -73,6 +73,7 @@ import {
 } from "@/components/terminal/chart/DrawingCanvas";
 import { ChartToolbar } from "@/components/terminal/chart/ChartToolbar";
 import { AnimatedBg } from "@/components/terminal/chart/AnimatedBg";
+import { normalizeAnimatedBgId } from "@/lib/animated-backgrounds";
 import { InstrumentExplorer } from "@/components/terminal/InstrumentExplorer";
 import { LeftRail } from "@/components/terminal/chart/LeftRail";
 import { DrawingPropsBar } from "@/components/terminal/chart/DrawingPropsBar";
@@ -220,8 +221,10 @@ function normalizeChartBg(id: string | undefined | null): string {
   // image instantly "became rain". (P119: the `bg:{car}` static picks were
   // removed at the owner's request — any stale saved id falls back to Rain.)
   if (id.startsWith("media:")) return id;
-  // P124 — the original animated canvas scenes survive normalization too
-  if (id.startsWith("anim:")) return id;
+  // P125 — the 10 vivid scenes pass through; RETIRED anim ids (the P124
+  // library was replaced) map onto Cosmic Nebula so no saved preference can
+  // ever reference a missing scene
+  if (id.startsWith("anim:")) return normalizeAnimatedBgId(id);
   if (/^(https?:|data:image\/)/i.test(id)) return id;
   // remaining legacy ids (P78 images, P83 CSS art, P84.1 knight/aurora,
   // P118 car picks) remap onto Rain so nobody sees an empty layer
@@ -3526,12 +3529,14 @@ export function PriceChart({
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
           const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
-          // P124 — ORIGINAL canvas-animated scenes ("anim:*"): one lightweight
-          // canvas behind the panes, zero network cost (pure code art, no
-          // videos/GIFs), only the SELECTED scene runs. The component handles
-          // 30fps capping, hidden-tab pausing, reduced-motion and fallbacks.
+          // P125 — the 10 vivid canvas scenes ("anim:*"): one lightweight
+          // canvas behind the panes, zero network cost (pure code art), only
+          // the SELECTED scene runs. Intensity is a DEDICATED user setting
+          // (animIntensity, DEFAULT 100%) — bgOpacity keeps governing the
+          // video/image picks only, so scenes never inherit its 0.45 dim.
           if (bg.startsWith("anim:")) {
-            return <AnimatedBg id={bg} opacity={opacity} />;
+            const intensity = Math.min(1, Math.max(0, mergedSettings.animIntensity ?? 1));
+            return <AnimatedBg id={bg} intensity={intensity} />;
           }
           // P84.1 — seamless VIDEO loops behind the candles (rain / knight
           // swords / aurora); muted + playsInline so mobile never blocks

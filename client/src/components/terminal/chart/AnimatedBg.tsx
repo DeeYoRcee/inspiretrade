@@ -1,10 +1,15 @@
 /**
- * P124 — renderer for the ORIGINAL animated chart backgrounds (the registry
+ * P125 — renderer for the ORIGINAL animated chart backgrounds (the registry
  * lives in @/lib/animated-backgrounds). ONE canvas, only the SELECTED scene,
- * DPR capped at 1, 30fps cap, rAF paused on document.hidden, and a
- * prefers-reduced-motion path that paints the static gradient only. A CSS
- * gradient div (the scene's own colors) always sits BEHIND the canvas, so an
- * unsupported device shows the scene's palette with zero JS.
+ * DPR capped at 1, 30fps cap, rAF paused on document.hidden. The layer's
+ * opacity IS the user's intensity setting (animIntensity, DEFAULT 100%) —
+ * scenes are designed to be unmistakably visible at 100% while the vignette
+ * inside each scene keeps candles/labels readable.
+ *
+ * prefers-reduced-motion renders ONE REAL FRAME (developed art state, fixed
+ * t) instead of animating — the static fallback still looks like the scene.
+ * A CSS gradient div (the scene's own colors) always sits BEHIND the canvas,
+ * so an unsupported device shows the scene's palette with zero JS.
  *
  * The layer is pointer-events-none + aria-hidden and lives behind the panes
  * (z-0) — chart interaction, crosshair and drawings are never touched.
@@ -13,7 +18,7 @@ import { useEffect, useRef } from "react";
 import { getAnimatedBg, paintStaticGradient } from "@/lib/animated-backgrounds";
 
 /** full-size chart layer: animate only the selected scene */
-export function AnimatedBg({ id, opacity }: { id: string; opacity: number }) {
+export function AnimatedBg({ id, intensity }: { id: string; intensity: number }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -41,7 +46,7 @@ export function AnimatedBg({ id, opacity }: { id: string; opacity: number }) {
       canvas.width = w;
       canvas.height = h;
       state = scene.init(w, h);
-      if (reduced) paintStaticGradient(ctx, scene.colors, w, h);
+      if (reduced) scene.draw(ctx, state, w, h, 3.7); // static real frame
     };
 
     const frame = (ts: number) => {
@@ -68,7 +73,7 @@ export function AnimatedBg({ id, opacity }: { id: string; opacity: number }) {
   const colors = getAnimatedBg(id)?.colors ?? ["#060810", "#0b0f1e", "#121830"];
   const gradient = `linear-gradient(135deg, ${colors[0]} 0%, ${colors[1]} 55%, ${colors[2]} 100%)`;
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none" style={{ opacity }}>
+    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none" style={{ opacity: intensity }}>
       <div className="absolute inset-0" style={{ background: gradient }} />
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
     </div>
@@ -76,9 +81,9 @@ export function AnimatedBg({ id, opacity }: { id: string; opacity: number }) {
 }
 
 /**
- * LIVE mini-preview for the picker (small canvas, shared 12fps ticker so 15
+ * LIVE mini-preview for the picker (small canvas, shared ~11fps ticker so 10
  * thumbnails cost almost nothing, and only while the dropdown is open — the
- * previews ARE the real scenes, not fakes).
+ * previews ARE the real scenes at the real composition, not placeholders).
  */
 const thumbSubs = new Set<() => void>();
 let thumbTimer: ReturnType<typeof setInterval> | null = null;
