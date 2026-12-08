@@ -187,7 +187,7 @@ async function audioOk(url) {
   };
   try {
     const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 5e3);
+    const t = setTimeout(() => c.abort(), 8e3);
     const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA }, signal: c.signal });
     clearTimeout(t);
     if (isAudio(r)) return true;
@@ -209,7 +209,7 @@ async function musicStream(id, hint) {
   }
   const tube = ["ANDROID", "IOS", "TV"].map(async (clientName) => {
     const c = new AbortController();
-    const timer = setTimeout(() => c.abort(), 5e3);
+    const timer = setTimeout(() => c.abort(), 8e3);
     try {
       const r = await fetch("https://www.youtube.com/youtubei/v1/player", {
         method: "POST",

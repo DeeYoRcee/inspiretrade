@@ -37,19 +37,33 @@ test("P128 §A5 — audio lifecycle: unmount pauses, blob cache safe", () => {
   assert.ok(s.includes("let activeAudioSrc: string | null = null;"), "active-src guard variable exists");
 });
 
-test("P128 §A6 — bounded search + faster resolution + YouTube preserved", () => {
+test("P128 §A6 — bounded search + resolution + REGRESSION FIX: HLS never memoized", () => {
   const s = mp();
   assert.ok(s.includes("setTimeout(() => c.abort(), 8000)"), "ytApiSearch has the 8s AbortController");
   assert.ok(s.includes("void import(\"hls.js\").catch(() => { /* prefetch only */ });"), "HLS loader prefetched on search intent");
-  assert.ok(s.includes("resolvedStreamCache.set(t.id, { url, at: Date.now() });"), "resolve memo now covers HLS too (SC signed playlists live ≫ TTL)");
-  assert.ok(!s.includes('if (!url.includes(".m3u8")) resolvedStreamCache.set'), "the m3u8 memo exclusion is gone");
+  // P128 REGRESSION FIX — the P127 unconditional memo served DEAD SoundCloud
+  // playlists on replay (per-resolve CloudFront URLs die within minutes,
+  // verified 403 after ~10 min) and the rescue chain silently degraded
+  // previously full-length songs to 30-second previews
+  assert.ok(s.includes('if (!url.includes(".m3u8")) resolvedStreamCache.set(t.id, { url, at: Date.now() });'), "m3u8 is NEVER memoized (re-resolved per play, P126-audit contract)");
+  assert.ok(s.includes("playback.media-streaming.soundcloud.cloud"), "the regression root cause is documented at the fix site");
   assert.ok(s.includes("[...yt, ...au, ...it]"), "catalog order preserved — YouTube stays first-class");
   assert.ok(s.includes("async function ytApiSearch"), "YouTube search untouched");
   const s2 = srv();
-  assert.ok(s2.includes('headers: { "user-agent": UA }, signal: c.signal });'), "server audioOk HEAD is now bounded");
+  assert.ok(s2.includes('headers: { "user-agent": UA }, signal: c.signal });'), "server audioOk HEAD is bounded (signal passed)");
+  assert.ok(s2.includes("const t = setTimeout(() => c.abort(), 8000);"), "audioOk HEAD budget 8s (tolerant of slow googlevideo HEADs, P123-documented)");
   assert.ok(s2.includes("const progUrl = prog ? await resolveScHint(String(prog)) : null;"), "SoundCloud resolves ONCE (double round-trip fixed)");
-  assert.ok(s2.includes("setTimeout(() => c.abort(), 5000);"), "InnerTube POSTs bounded at 5s");
+  assert.ok(s2.includes("const timer = setTimeout(() => c.abort(), 8000);"), "InnerTube POSTs bounded at 8s (headroom, still bounded)");
   assert.ok(s2.includes('return firstOk<string>(tube);'), "three-client race preserved");
+});
+
+test("P128 §A7b — previews are explicit and never impersonate full playback", () => {
+  const s = mp();
+  assert.ok(s.includes('setNote("Full stream unavailable — playing the 30-second preview");'), "a preview fallback is explicitly identified (never silent)");
+  assert.ok(s.includes("const fullCapable = (x.url && x.duration > 60) || (!x.url && (x.hint || x.id.startsWith(\"sc_\")));"), "rescue only rides full-capable rows (preview rows 0:30 are excluded)");
+  const pp = s.slice(s.indexOf("const playPreviewFor"), s.indexOf("const playIndex"));
+  assert.ok(pp && !pp.includes("cachePut") && !pp.includes("resolvedStreamCache.set"), "switching tracks never caches a preview under a full track's id");
+  assert.ok(pp.includes("previewTriedRef.current.has(t.id)"), "preview tried-state is per-track (no cross-track URL reuse)");
 });
 
 test("P128 §A7 — sanitized diagnostics: scalars only, throttled, no URLs/tokens", () => {

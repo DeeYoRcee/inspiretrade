@@ -80,9 +80,11 @@ test("P122 §4 — the music player recovers from stalls automatically (v2: nudg
   assert.ok(mp.includes("c.abort(), 10000"), "10s resolver timeout (healthy-but-slow resolves survive)");
 });
 
-test("P122 §4 — server resolver verdicts are reliable again (5s, not the regression 3.5s)", () => {
+test("P122 §4 — server resolver verdicts are reliable again (≥5s, never the regression 3.5s)", () => {
   const m = read("../api/_src/music/index.ts");
-  assert.ok(m.includes("c.abort(), 5000);") && m.includes("c2.abort(), 5000);"), "HEAD + ranged-GET audio checks use the original 5s budget");
+  // P128 — HEAD moved to an 8s budget (bounded but tolerant of the slow
+  // googlevideo HEADs the P123 audit documented); the ranged GET stays 5s
+  assert.ok(m.includes("c.abort(), 8000);") && m.includes("c2.abort(), 5000);"), "HEAD (8s) + ranged-GET (5s) audio checks stay bounded, never the 3.5s regression");
   assert.ok(!m.includes("c.abort(), 3500);") && !m.includes("c2.abort(), 3500);"), "the 3.5s verdicts are gone (they false-negatived googlevideo → previews)");
 });
 

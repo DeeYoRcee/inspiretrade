@@ -595,7 +595,9 @@ export function MusicPlayer() {
     activeAudioSrc = hit.url;
     el.src = hit.url;
     el.play().catch(() => { setPlaying(false); setLoading(false); });
-    setNote("Full version didn't load — playing a short preview");
+    // P128 §A7 — a preview fallback is NEVER silent: it is explicitly
+    // identified as a 30-second preview, never pretending to be the song
+    setNote("Full stream unavailable — playing the 30-second preview");
     return true;
   };
 
@@ -653,10 +655,17 @@ export function MusicPlayer() {
           if (idxRef.current !== i) return; // the user picked another song meanwhile
           diag("resolve", { ms: Date.now() - t0, ok: !!url });
           if (url) {
-            // P127 §A2 — memo HLS too: the live probe showed SC signed
-            // playlists carry ≈24h-class expiry, far above the 25-min TTL —
-            // replays skip the resolver round-trip and start immediately
-            resolvedStreamCache.set(t.id, { url, at: Date.now() });
+            // P128 REGRESSION FIX — memo DIRECT URLs only. The P127 attempt
+            // to memo HLS caused the production "songs play 30 seconds now"
+            // regression: SoundCloud's playback edge
+            // (playback.media-streaming.soundcloud.cloud) issues per-resolve
+            // CloudFront URLs that die within MINUTES (verified live: 200 on
+            // fetch, 403 Forbidden ~10 min later), so a memoized playlist
+            // replayed as 403 → HLS error → silent 30-second preview
+            // fallback. The P126 audit said it all along: the transcodings
+            // hint is UNSIGNED and must be "re-resolved per play". Direct
+            // googlevideo/sndcdn mp3 URLs stay memoized (P122-verified safe).
+            if (!url.includes(".m3u8")) resolvedStreamCache.set(t.id, { url, at: Date.now() });
             setNote(null);
             playUrl(url);
           } else {

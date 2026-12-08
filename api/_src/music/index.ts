@@ -233,7 +233,10 @@ async function audioOk(url: string): Promise<boolean> {
   };
   try {
     const c = new AbortController();
-    const t = setTimeout(() => c.abort(), 5000);
+    // P128 — 8s (was 5s since P127): the P123 audit documented SLOW
+    // googlevideo HEADs (its 3.5s tightening false-negatived healthy
+    // streams); 8s stays bounded yet never kills a slow-but-healthy HEAD
+    const t = setTimeout(() => c.abort(), 8000);
     // P127 §A6 — the HEAD check was the ONLY unbounded fetch (the abort
     // controller existed but its signal was never passed) — bound it
     const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA }, signal: c.signal });
@@ -263,12 +266,13 @@ export async function musicStream(id: string, hint?: string | null): Promise<str
   // Piped/Invidious stream extraction is REMOVED here: verified dead from
   // Vercel egress (13+10 hosts), they only added 9s of latency before the
   // honest failure. ANDROID URLs are historically non-IP-locked.
-  // P127 §A6 — every POST is bounded (5s): a hung request can no longer hold
-  // the function while the client sits through two 10s aborts (~21s worst
-  // case before the preview rescue — now ≤ ~7s).
+  // P127 §A6 — every POST is bounded: a hung request can no longer hold the
+  // function. P128 — 8s (was 5s): keeps the bound while leaving real
+  // headroom over the 1-2s responses measured in the P126 audit (raced, so
+  // wall-clock ≤ 8s, still inside the client's 10s per-attempt budget).
   const tube = ["ANDROID", "IOS", "TV"].map(async (clientName) => {
     const c = new AbortController();
-    const timer = setTimeout(() => c.abort(), 5000);
+    const timer = setTimeout(() => c.abort(), 8000);
     try {
       const r = await fetch("https://www.youtube.com/youtubei/v1/player", {
         method: "POST",
