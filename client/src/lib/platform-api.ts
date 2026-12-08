@@ -102,9 +102,8 @@ export interface PlatformSettingsShape {
   commissionPerLotUsd: number;
   spreadMultiplier: number;
   /** P113.3 — payment switches (Rampex ON by default; the flag is the
-   *  admin-only EMERGENCY OFF switch). P130 — the same semantics for the
-   *  HighRiskPay Visa/Mastercard rail. */
-  payments: { rampexEmergencyOff: boolean; highriskPayEmergencyOff: boolean };
+   *  admin-only EMERGENCY OFF switch). */
+  payments: { rampexEmergencyOff: boolean };
 }
 
 export interface PlatformRoles {

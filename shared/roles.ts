@@ -107,10 +107,6 @@ export interface PlatformSettings {
    *  so a stale `rampexEnabled=false` row can never keep the rail hidden. */
   payments: {
     rampexEmergencyOff: boolean;
-    /** PHASE 130 — HighRiskPay (Visa/Mastercard) emergency OFF switch, same
-     *  semantics as the Rampex one: ON by default, only an explicit admin
-     *  patch can stop the configured rail. */
-    highriskPayEmergencyOff: boolean;
   };
   updatedAt: number | null;
   updatedBy: string | null;
@@ -136,7 +132,7 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
   maxLotPerOrder: null,
   commissionPerLotUsd: 0,
   spreadMultiplier: 1,
-  payments: { rampexEmergencyOff: false, highriskPayEmergencyOff: false },
+  payments: { rampexEmergencyOff: false },
   updatedAt: null,
   updatedBy: null,
 };
@@ -203,7 +199,6 @@ export function sanitizePlatformSettings(raw: any, current?: PlatformSettings): 
       // emergency switch; a malformed patch can never disable a rail by
       // accident. (The retired `rampexEnabled` field is simply ignored.)
       rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === undefined ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true,
-      highriskPayEmergencyOff: raw?.payments?.highriskPayEmergencyOff === undefined ? base.payments.highriskPayEmergencyOff : raw.payments.highriskPayEmergencyOff === true,
     },
     updatedAt: Date.now(),
     updatedBy: null,

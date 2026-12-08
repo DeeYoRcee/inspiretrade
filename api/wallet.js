@@ -44,8 +44,7 @@ function sanitizePlatformSettings(raw, current) {
       // boolean, OFF by default — only an explicit admin patch can flip the
       // emergency switch; a malformed patch can never disable a rail by
       // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true,
-      highriskPayEmergencyOff: raw?.payments?.highriskPayEmergencyOff === void 0 ? base.payments.highriskPayEmergencyOff : raw.payments.highriskPayEmergencyOff === true
+      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -76,7 +75,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEmergencyOff: false, highriskPayEmergencyOff: false },
+      payments: { rampexEmergencyOff: false },
       updatedAt: null,
       updatedBy: null
     };
@@ -1172,7 +1171,7 @@ async function getMids(symbols) {
     else want.push(s);
   }
   if (want.length) {
-    const crypto5 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const crypto4 = want.filter((s) => getInstrument(s)?.feed === "binance");
     const spot = want.filter((s) => GOLD_CODES[s]);
     const yahoo = want.filter((s) => {
       const inst = getInstrument(s);
@@ -1180,13 +1179,13 @@ async function getMids(symbols) {
     });
     await Promise.all([
       (async () => {
-        if (!crypto5.length) return;
-        const binanceSyms = crypto5.map((s) => getInstrument(s).binance);
+        if (!crypto4.length) return;
+        const binanceSyms = crypto4.map((s) => getInstrument(s).binance);
         const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
         const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
         try {
           const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
-          for (const s of crypto5) {
+          for (const s of crypto4) {
             const p = byBinance[getInstrument(s).binance];
             if (Number.isFinite(p)) {
               out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
@@ -1194,7 +1193,7 @@ async function getMids(symbols) {
             }
           }
         } catch {
-          for (const s of crypto5) {
+          for (const s of crypto4) {
             if (out[s]) continue;
             const last = cache3.get(s);
             if (last) out[s] = { ...last, live: false, stale: true };
@@ -4091,186 +4090,6 @@ async function fetchRampexProviderStatus(fetchImpl = fetch) {
   }
 }
 
-// api/_src/wallet/highriskpay-core.ts
-import crypto4 from "crypto";
-var HIGHRISK_PAY_API_BASE = "https://highriskpay.top";
-function readHighRiskPayConfig(env = process.env) {
-  const apiKey = String(env.HIGHRISK_PAY_API_KEY || "");
-  const apiUrl = String(env.HIGHRISK_PAY_API_URL || HIGHRISK_PAY_API_BASE).replace(/\/+$/, "");
-  const webhookSecret = String(env.HIGHRISK_PAY_WEBHOOK_SECRET || "");
-  if (!apiKey || !webhookSecret) return null;
-  return { apiKey, apiUrl, webhookSecret };
-}
-function verifyWebhookSignature2(rawBody, signatureHeader, secret, toleranceSeconds = 300) {
-  if (!rawBody || !signatureHeader || !secret) return false;
-  const header = String(signatureHeader).trim();
-  if (!header) return false;
-  if (header.startsWith("t=")) {
-    const parts = {};
-    for (const p of header.split(",")) {
-      const eq = p.indexOf("=");
-      if (eq < 0) parts[p] = "";
-      else parts[p.slice(0, eq)] = p.slice(eq + 1);
-    }
-    const t = parts.t;
-    const v1 = parts.v1 ?? "";
-    if (!t || !v1) return false;
-    const now = Math.floor(Date.now() / 1e3);
-    if (Math.abs(now - Number(t)) > toleranceSeconds) return false;
-    const expected2 = crypto4.createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
-    if (v1.length !== expected2.length) return false;
-    const a2 = Buffer.from(v1, "hex");
-    const b2 = Buffer.from(expected2, "hex");
-    return a2.length === b2.length && crypto4.timingSafeEqual(a2, b2);
-  }
-  const expected = crypto4.createHmac("sha256", secret).update(rawBody).digest("hex");
-  if (header.length !== expected.length) return false;
-  const a = Buffer.from(header, "hex");
-  const b = Buffer.from(expected, "hex");
-  return a.length === b.length && crypto4.timingSafeEqual(a, b);
-}
-function buildInvoiceRequest(cfg, args) {
-  return {
-    url: `${cfg.apiUrl}/api/v1/invoices`,
-    headers: {
-      authorization: `Bearer ${cfg.apiKey}`,
-      "content-type": "application/json",
-      accept: "application/json"
-    },
-    body: {
-      amount: (Math.round(args.amountUsd * 100) / 100).toFixed(2),
-      priceCurrency: "USD",
-      description: String(args.description).slice(0, 300),
-      buyer: { externalId: String(args.uid).slice(0, 128) },
-      metadata: {
-        uid: String(args.uid).slice(0, 128),
-        paymentId: String(args.paymentId).slice(0, 128),
-        reference: String(args.reference).slice(0, 128)
-      },
-      successUrl: args.successUrl,
-      ...args.cancelUrl ? { cancelUrl: args.cancelUrl } : {}
-    }
-  };
-}
-var numOrNull3 = (v) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-};
-function parseInvoiceResponse(data) {
-  const d = data && typeof data === "object" ? data : {};
-  const mode = d.mode === "test" ? "test" : d.mode === "live" ? "live" : null;
-  return {
-    invoiceId: typeof d.id === "string" && d.id ? d.id : null,
-    checkoutUrl: typeof d.hostedUrl === "string" && /^https:\/\//i.test(d.hostedUrl) ? d.hostedUrl : null,
-    status: typeof d.status === "string" ? d.status.toLowerCase() : null,
-    mode,
-    amountUsd: numOrNull3(d.amount),
-    merchantAmountUsd: numOrNull3(d.merchantAmount),
-    expiresAt: typeof d.expiresAt === "string" ? d.expiresAt : null
-  };
-}
-var firstString2 = (...vals) => {
-  for (const v of vals) {
-    if (typeof v === "string" && v.trim()) return v.trim();
-  }
-  return null;
-};
-function hrpEventId(b, invoiceId, event) {
-  const id = firstString2(b.id);
-  if (id) return id.slice(0, 180);
-  try {
-    return `hash:${crypto4.createHash("sha256").update(JSON.stringify(b)).digest("hex").slice(0, 48)}`;
-  } catch {
-    return `hash:${invoiceId}:${event}:${Date.now()}`.slice(0, 180);
-  }
-}
-function normalizeWebhookEvent2(body) {
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-  const name = String(b.type || "").toLowerCase().trim();
-  const event = name === "invoice.paid" ? "invoice.paid" : name === "invoice.confirmed" ? "invoice.confirmed" : name === "invoice.settled" ? "invoice.settled" : "unknown";
-  const data = b.data && typeof b.data === "object" && !Array.isArray(b.data) ? b.data : {};
-  const meta = data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata) ? data.metadata : {};
-  const invoiceId = firstString2(data.id, data.invoiceId, data.invoice?.id) || "";
-  return {
-    event,
-    // ONLY the SDK README's documented credit event pays; everything else —
-    // including the audit-stage confirmed/settled events — stays pending.
-    status: event === "invoice.paid" ? "paid" : "pending",
-    invoiceId,
-    amountUsd: numOrNull3(data.amount),
-    currency: firstString2(data.priceCurrency, data.currency)?.toUpperCase() || null,
-    merchantAmountUsd: numOrNull3(data.merchantAmount),
-    providerStatus: typeof data.status === "string" ? data.status.toLowerCase() : null,
-    uid: firstString2(meta.uid, data.uid, data.buyer?.externalId),
-    paymentId: firstString2(meta.paymentId, data.paymentId),
-    reference: firstString2(meta.reference, data.reference),
-    eventId: hrpEventId(b, invoiceId, name),
-    raw: body
-  };
-}
-function decideHighRiskPaySettlement(event, payment) {
-  if (!payment) {
-    return { action: event.invoiceId || event.reference ? "ignored:unknown-invoice" : "ignored:no-reference", requiresExclusiveClaim: false, finalStatus: null };
-  }
-  if (payment.status === "paid") return { action: "already-settled", requiresExclusiveClaim: false, finalStatus: null };
-  if (event.status !== "paid") return { action: "ignored:pending", requiresExclusiveClaim: false, finalStatus: null };
-  if (event.currency != null && event.currency !== "USD") {
-    return { action: "currency-mismatch-parked", requiresExclusiveClaim: false, finalStatus: "mismatch" };
-  }
-  const expected = Number(payment.amountUsd);
-  if (event.amountUsd != null && !amountsMatchUsd(event.amountUsd, expected)) {
-    return { action: "mismatch-parked", requiresExclusiveClaim: false, finalStatus: "mismatch" };
-  }
-  if (!Number.isFinite(expected) || expected <= 0) {
-    return { action: "mismatch-parked", requiresExclusiveClaim: false, finalStatus: "mismatch" };
-  }
-  if (payment.kind === "deposit") {
-    return { action: "deposit-credited", requiresExclusiveClaim: true, finalStatus: "paid" };
-  }
-  return { action: "ignored:unknown-kind", requiresExclusiveClaim: false, finalStatus: null };
-}
-function sanitizeInvoiceKey(invoiceId) {
-  return String(invoiceId).replace(/[.$#[\]/]/g, "_").slice(0, 180);
-}
-
-// api/_src/wallet/highriskpay.ts
-init_firebase();
-var REQUEST_TIMEOUT_MS2 = 15e3;
-function highriskPayConfigured() {
-  return readHighRiskPayConfig() != null;
-}
-async function createHighRiskPayInvoice(args, fetchImpl = fetch) {
-  const cfg = readHighRiskPayConfig();
-  if (!cfg) throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the wallet balance or another payment method");
-  const req = buildInvoiceRequest(cfg, args);
-  let res;
-  try {
-    res = await fetchImpl(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2) });
-  } catch {
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider is unreachable, try again shortly");
-  }
-  let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    data = null;
-  }
-  if (!res.ok) {
-    const detail = providerErrorText(data) || `HTTP ${res.status}`;
-    try {
-      const { logLedger: logLedger2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
-      void logLedger2({ type: "payment_provider_rejected", provider: "highriskpay", status: res.status, detail, reference: String(args.reference) });
-    } catch {
-    }
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", friendlyProviderError("HighRiskPay", res.status, detail));
-  }
-  const parsed = parseInvoiceResponse(data);
-  if (!parsed.checkoutUrl || !parsed.invoiceId) {
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
-  }
-  return { checkoutUrl: parsed.checkoutUrl, invoiceId: parsed.invoiceId, mode: parsed.mode, merchantAmountUsd: parsed.merchantAmountUsd };
-}
-
 // api/_src/whop/webhook-core.ts
 var WHOP_CHECKOUT_URLS = {
   monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
@@ -5141,164 +4960,13 @@ async function settleRampexEvent(event) {
   }
   return { ok: true, action: "ignored:unknown-kind" };
 }
-async function highriskPayCheckoutEnabled() {
-  if (readHighRiskPayConfig() == null) return false;
-  const settings = await getPlatformSettings();
-  return settings.payments?.highriskPayEmergencyOff !== true;
-}
-async function createDepositHighRiskPayCheckout(uid, body) {
-  if (!await highriskPayCheckoutEnabled()) {
-    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "HighRiskPay payments are not available \u2014 use the wallet balance or another payment method");
-  }
-  const amount = Math.round(Number(body.amount) * 100) / 100;
-  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
-    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT_USD}`);
-  }
-  if (amount > MAX_DEPOSIT_USD) {
-    throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT_USD.toLocaleString("en-US")}`);
-  }
-  const paymentRef = rtdb().ref(`payments/${uid}`).push();
-  const paymentId = paymentRef.key;
-  const reference = makePaymentReference("DEP");
-  await paymentRef.set({
-    id: paymentId,
-    uid,
-    kind: "deposit",
-    amountUsd: amount,
-    provider: "highriskpay",
-    reference,
-    status: "pending",
-    createdAt: Date.now()
-  });
-  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "deposit", provider: "highriskpay", at: Date.now() });
-  await rtdb().ref(`paymentIndex/${paymentId}`).set({
-    uid,
-    kind: "deposit",
-    amountUsd: amount,
-    status: "pending",
-    payWith: "highriskpay",
-    reference,
-    createdAt: Date.now()
-  });
-  const checkout = await createHighRiskPayInvoice({
-    amountUsd: amount,
-    reference,
-    paymentId,
-    uid,
-    description: "InspireTrade wallet deposit",
-    successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
-    cancelUrl: `${APP_URL}/wallet?payment=cancelled`
-  });
-  const payRef = rtdb().ref(`payments/${uid}/${paymentId}`);
-  await payRef.child("checkoutUrl").set(checkout.checkoutUrl);
-  await payRef.child("invoiceId").set(checkout.invoiceId);
-  if (checkout.mode) await payRef.child("invoiceMode").set(checkout.mode);
-  if (checkout.merchantAmountUsd != null) await payRef.child("merchantAmountUsd").set(checkout.merchantAmountUsd);
-  await rtdb().ref(`hrpRefs/${sanitizeInvoiceKey(checkout.invoiceId)}`).set({ uid, paymentId, reference, at: Date.now() });
-  await rtdb().ref(`paymentIndex/${paymentId}/invoiceId`).set(checkout.invoiceId);
-  await supersedeOlderPending(uid, "deposit", paymentId);
-  if (checkout.mode === "test") {
-    await logLedger({ type: "highriskpay_test_mode_checkout", uid, paymentId, reference, invoiceId: checkout.invoiceId }).catch(() => {
-    });
-  }
-  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, provider: "highriskpay" };
-}
-async function settleHighRiskPayEvent(event) {
-  const db2 = rtdb();
-  let uid = "";
-  let paymentId = "";
-  if (event.uid && event.paymentId) {
-    const row = (await db2.ref(`payments/${event.uid}/${event.paymentId}`).get()).val();
-    if (row && row.provider === "highriskpay" && row.kind === "deposit") {
-      uid = String(event.uid);
-      paymentId = String(event.paymentId);
-    }
-  }
-  if (!paymentId && event.invoiceId) {
-    const refRow = (await db2.ref(`hrpRefs/${sanitizeInvoiceKey(event.invoiceId)}`).get()).val();
-    if (refRow?.uid && refRow?.paymentId) {
-      uid = String(refRow.uid);
-      paymentId = String(refRow.paymentId);
-    }
-  }
-  if (!paymentId) {
-    await db2.ref("highriskpayUnmatched").push({
-      event: event.event,
-      invoiceId: event.invoiceId || null,
-      reference: event.reference || null,
-      amountUsd: event.amountUsd,
-      currency: event.currency,
-      eventId: event.eventId,
-      at: Date.now()
-    }).catch(() => {
-    });
-    await logLedger({ type: "highriskpay_unmatched_event", event: event.event, invoiceId: event.invoiceId || null, reference: event.reference || null, amountUsd: event.amountUsd, eventId: event.eventId }).catch(() => {
-    });
-    return { ok: true, action: "ignored:unknown-invoice" };
-  }
-  const payRef = db2.ref(`payments/${uid}/${paymentId}`);
-  const payment = (await payRef.get()).val();
-  const decision = decideHighRiskPaySettlement(event, payment);
-  const setIndexStatus = async (status, extra = {}) => {
-    await db2.ref(`paymentIndex/${paymentId}/status`).set(status);
-    for (const [k, v] of Object.entries(extra)) await db2.ref(`paymentIndex/${paymentId}/${k}`).set(v);
-  };
-  if (event.event !== "invoice.paid") {
-    await payRef.child("auditEvents").push({ event: event.event, invoiceId: event.invoiceId || null, amountUsd: event.amountUsd, eventId: event.eventId, at: Date.now() }).catch(() => {
-    });
-  }
-  switch (decision.action) {
-    case "already-settled":
-      return { ok: true, action: "already-settled" };
-    // duplicate delivery — no-op
-    case "ignored:pending":
-    case "ignored:no-reference":
-    case "ignored:unknown-kind":
-    case "ignored:unknown-invoice":
-      return { ok: true, action: decision.action };
-    case "currency-mismatch-parked":
-    case "mismatch-parked": {
-      await payRef.child("status").set("mismatch");
-      await payRef.child("webhookAmountUsd").set(event.amountUsd);
-      await payRef.child("webhookCurrency").set(event.currency);
-      await payRef.child("webhookAt").set(Date.now());
-      await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
-      await logLedger({
-        type: decision.action === "currency-mismatch-parked" ? "payment_currency_mismatch" : "payment_mismatch",
-        uid,
-        reference: event.reference || payment?.reference,
-        expected: Number(payment?.amountUsd),
-        received: event.amountUsd,
-        provider: "highriskpay"
-      });
-      return { ok: true, action: decision.action };
-    }
-  }
-  const exclusive = await claimSettlement(payRef);
-  if (!exclusive) return { ok: true, action: "already-settled" };
-  if (decision.action === "deposit-credited") {
-    await db2.ref(`economy/${uid}/coins`).transaction((cur) => Math.round(((Number(cur) || 0) + Number(payment.amountUsd)) * 100) / 100);
-    await payRef.child("status").set("paid");
-    await payRef.child("settledAt").set(Date.now());
-    if (event.invoiceId) await payRef.child("providerPaymentId").set(event.invoiceId);
-    if (event.merchantAmountUsd != null) await payRef.child("merchantAmountUsd").set(event.merchantAmountUsd);
-    await setIndexStatus("paid", { providerPaymentId: event.invoiceId || null });
-    await logLedger({ type: "deposit_settled", uid, amountUsd: payment.amountUsd, reference: event.reference || payment.reference, provider: "highriskpay", providerPaymentId: event.invoiceId || null, merchantAmountUsd: event.merchantAmountUsd ?? void 0 });
-    return { ok: true, action: "deposit-credited" };
-  }
-  return { ok: true, action: "ignored:unknown-kind" };
-}
 async function paymentProvidersInfo() {
   const settings = await getPlatformSettings();
   const emergencyOff = settings.payments?.rampexEmergencyOff === true;
-  const hrpOff = settings.payments?.highriskPayEmergencyOff === true;
   return {
     pay402: pay402Configured(),
     rampex: readRampexConfig() != null && !emergencyOff,
-    rampexEmergencyOff: emergencyOff,
-    // PHASE 130 — HighRiskPay rail (card/crypto), same gate shape
-    highriskPay: highriskPayConfigured() && !hrpOff,
-    highriskPayEmergencyOff: hrpOff
+    rampexEmergencyOff: emergencyOff
   };
 }
 
@@ -5390,33 +5058,6 @@ async function handleRampexWebhook(req, res) {
   const result = await settleRampexEvent(event);
   return res.status(200).json({ ok: true, action: result.action });
 }
-async function handleHighRiskPayWebhook(req, res) {
-  const cfg = readHighRiskPayConfig();
-  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "HighRiskPay is not configured" });
-  const raw = await readRawBody(req);
-  const candidates = [];
-  if (raw) candidates.push(raw);
-  if (req.body && typeof req.body === "object") {
-    const s = JSON.stringify(req.body);
-    if (s && !candidates.includes(s)) candidates.push(s);
-  }
-  const sig = String(req.headers?.["90to-signature"] || "");
-  if (!sig) return res.status(401).json({ error: "BAD_SIGNATURE", message: "Missing HighRiskPay signature header" });
-  const verified = candidates.some((c) => verifyWebhookSignature2(c, sig, cfg.webhookSecret));
-  if (!verified) {
-    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
-  }
-  const event = normalizeWebhookEvent2(safeParse3(raw || JSON.stringify(req.body || {})));
-  if (event.eventId) {
-    const evRef = rtdb().ref(`highriskpayEvents/${event.eventId.replace(/[.$#[\]/]/g, "_").slice(0, 180)}`);
-    const seen = (await evRef.get()).val();
-    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
-    await evRef.set({ at: Date.now() }).catch(() => {
-    });
-  }
-  const result = await settleHighRiskPayEvent(event);
-  return res.status(200).json({ ok: true, action: result.action });
-}
 var rampexStatusCache = null;
 async function rampexProviderStatusAction(_uid, _body) {
   if (!rampexCheckoutEnabled()) return { ok: true, enabled: false, providers: [] };
@@ -5474,14 +5115,6 @@ async function handler(req, res) {
       return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
     }
   }
-  if (action === "highriskpay-webhook") {
-    try {
-      return await handleHighRiskPayWebhook(req, res);
-    } catch (e) {
-      const status = e?.status || e?.statusCode || 500;
-      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
-    }
-  }
   try {
     switch (action) {
       case "withdraw":
@@ -5510,10 +5143,6 @@ async function handler(req, res) {
         });
       case "rampex-provider-status":
         return await guardUser(req, res, rampexProviderStatusAction);
-      // P130 — HighRiskPay deposit rail (fails closed without
-      // its env secrets; the action re-checks the gate server-side)
-      case "highriskpay-checkout":
-        return await guardUser(req, res, createDepositHighRiskPayCheckout);
       default:
         return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
     }

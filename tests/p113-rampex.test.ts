@@ -299,28 +299,27 @@ import { sanitizePlatformSettings, PLATFORM_SETTINGS_DEFAULTS } from "../shared/
 // ===========================================================================
 
 // ---------------------------------- §26.1 visible options, 402pay default
-// P130 — a THIRD rail (HighRiskPay) joined the choice (P131: honestly
-// labelled — the checkout is crypto-primary, no fake card branding): the
-// 402pay chip stays unconditional, Rampex + HRP are the conditional ones,
-// and 402pay remains the initial selection. Assertions updated in place.
+// P132 — the retired P130 HighRiskPay rail is REMOVED end-to-end: the choice
+// is 402pay (unconditional default) vs Rampex (conditional), with zero
+// highriskpay references left anywhere in the wallet surface.
 test("P113.3 §26.1 — Wallet shows BOTH providers by default; 402pay stays the initial selection", () => {
   const wallet = read("../client/src/pages/WalletPage.tsx");
-  // the 402pay chip is unconditional; the Rampex and HRP chips are conditional
+  // the 402pay chip is unconditional; the Rampex chip is conditional
   assert.ok(wallet.includes('onClick={() => setPayProvider("pay402")}'), "402pay chip always rendered");
   assert.ok(wallet.includes("{rampexOn && ("), "Rampex chip is conditional");
-  assert.ok(wallet.includes("{hrpOn && ("), "P130 — the HighRiskPay chip is conditional (fail-closed UI)");
-  assert.ok(wallet.includes('useState<"pay402" | "rampex" | "hrp">("pay402")'), "402pay remains the INITIAL selected provider");
+  assert.ok(wallet.includes('useState<"pay402" | "rampex">("pay402")'), "402pay remains the INITIAL selected provider");
   // separate methods, never merged: distinct actions behind each choice
   assert.ok(wallet.includes('"/api/wallet?action=rampex-checkout"'), "Rampex selection → rampex-checkout action");
   assert.ok(wallet.includes('"/api/wallet?action=checkout"'), "402pay selection → the untouched checkout action");
-  assert.ok(wallet.includes('"/api/wallet?action=highriskpay-checkout"'), "P130 — HRP selection → highriskpay-checkout action");
+  // P132 — the removed rail is fully gone from the wallet surface
+  assert.ok(!wallet.includes("highriskpay") && !wallet.includes("hrp"), "no HighRiskPay references remain in WalletPage");
   // the provider labels are distinct SHORT strings (P113.4 — the long
   // descriptors were removed from the chips and the button by owner request)
   const lang = read("../client/src/lib/language-context.tsx");
   assert.ok(lang.includes('payWithCard: "402pay"'), "402pay option labelled as its own method");
   assert.ok(lang.includes('payWithRampex: "Rampex"'), "Rampex option labelled as its own method");
   assert.ok(lang.includes('payWithRampexBtn: "Continue to payment"'), "the deposit button uses a friendly action label (P116)");
-  assert.ok(lang.includes('payWithHrp: "HighRiskPay"'), "P131 — HRP honestly labelled (no fake Visa/Mastercard claim)");
+  assert.ok(!lang.includes("payWithHrp") && !lang.includes("hrpNote") && !lang.includes("adminHrpEmergencyOff"), "P132 — all HRP translations removed");
 });
 
 // --------------------------- §26.2 initial-load status fetch (P113.2 fix)
@@ -339,8 +338,6 @@ test("P113.3 §26.3 — the admin checkbox IS the emergency switch; OFF blocks s
   assert.ok(admin.includes("s.payments?.rampexEmergencyOff === true"), "checkbox binds to the emergency field");
   // P130 — the save spreads the existing switches so one toggle never wipes the other
   assert.ok(admin.includes("payments: { ...s.payments, rampexEmergencyOff: e.target.checked } }"), "unticking restores Rampex (persisted through admin-settings-save)");
-  // P130/P131 — the HighRiskPay rail has the same emergency switch shape
-  assert.ok(admin.includes("highriskPayEmergencyOff: e.target.checked } }"), "the HRP switch persists the same way (other switch preserved)");
   const lang = read("../client/src/lib/language-context.tsx");
   assert.ok(lang.includes("adminRampexEmergencyOff: \"Rampex EMERGENCY OFF (default: ON)\""), "the switch is documented as EMERGENCY OFF, default ON");
   assert.ok(!lang.includes("adminRampexToggle"), "the old enable-toggle label is fully retired");
@@ -354,7 +351,9 @@ test("P113.3 §26.4 — pay-status providers contract: boolean rail state, no st
   assert.ok(orders.includes("rampexEmergencyOff: emergencyOff,"), "providers rows expose the emergency state");
   assert.ok(!orders.includes("settings.payments?.rampexEnabled === true"), "the retired field no longer drives the server gate");
   const client = read("../client/src/lib/platform-api.ts");
-  assert.ok(client.includes("payments: { rampexEmergencyOff: boolean; highriskPayEmergencyOff: boolean }"), "client settings type matches the server (P130 added the HRP switch)");
+  assert.ok(client.includes("payments: { rampexEmergencyOff: boolean }"), "client settings type matches the server");
+  // P132 — the retired HighRiskPay switch is gone from both sides
+  assert.ok(!client.includes("highriskPayEmergencyOff") && !orders.includes("highriskPay"), "no HighRiskPay provider/switch references remain");
   // UI and server stay consistent: the checkout gate and the providers row are
   // derived from the SAME expression (config present AND not emergency-off)
   assert.ok(
