@@ -60,13 +60,13 @@ var require_ms = __commonJS({
         "val is not a non-empty string or a valid number. val=" + JSON.stringify(val)
       );
     };
-    function parse(str) {
-      str = String(str);
-      if (str.length > 100) {
+    function parse(str2) {
+      str2 = String(str2);
+      if (str2.length > 100) {
         return;
       }
       var match = /^(-?(?:\d+)?\.?\d+) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i.exec(
-        str
+        str2
       );
       if (!match) {
         return;
@@ -667,7 +667,7 @@ var require_node = __commonJS({
     var { formatters } = module.exports;
     formatters.o = function(v) {
       this.inspectOpts.colors = this.useColors;
-      return util.inspect(v, this.inspectOpts).split("\n").map((str) => str.trim()).join(" ");
+      return util.inspect(v, this.inspectOpts).split("\n").map((str2) => str2.trim()).join(" ");
     };
     formatters.O = function(v) {
       this.inspectOpts.colors = this.useColors;
@@ -896,11 +896,11 @@ var require_bn = __commonJS({
         }
         this.strip();
       };
-      function parseBase(str, start, end, mul) {
+      function parseBase(str2, start, end, mul) {
         var r = 0;
-        var len = Math.min(str.length, end);
+        var len = Math.min(str2.length, end);
         for (var i = start; i < len; i++) {
-          var c = str.charCodeAt(i) - 48;
+          var c = str2.charCodeAt(i) - 48;
           r *= mul;
           if (c >= 49) {
             r += c - 49 + 10;
@@ -4380,11 +4380,11 @@ var require_node2 = __commonJS({
       else
         throw new Error("Unsupported tag: " + tag);
     };
-    Node.prototype._isNumstr = function isNumstr(str) {
-      return /^[0-9 ]*$/.test(str);
+    Node.prototype._isNumstr = function isNumstr(str2) {
+      return /^[0-9 ]*$/.test(str2);
     };
-    Node.prototype._isPrintstr = function isPrintstr(str) {
-      return /^[A-Za-z0-9 '()+,-./:=?]*$/.test(str);
+    Node.prototype._isPrintstr = function isPrintstr(str2) {
+      return /^[A-Za-z0-9 '()+,-./:=?]*$/.test(str2);
     };
   }
 });
@@ -4486,29 +4486,29 @@ var require_der2 = __commonJS({
         header[i] = j & 255;
       return this._createEncoderBuffer([header, content]);
     };
-    DERNode.prototype._encodeStr = function encodeStr(str, tag) {
+    DERNode.prototype._encodeStr = function encodeStr(str2, tag) {
       if (tag === "bitstr") {
-        return this._createEncoderBuffer([str.unused | 0, str.data]);
+        return this._createEncoderBuffer([str2.unused | 0, str2.data]);
       } else if (tag === "bmpstr") {
-        const buf = Buffer2.alloc(str.length * 2);
-        for (let i = 0; i < str.length; i++) {
-          buf.writeUInt16BE(str.charCodeAt(i), i * 2);
+        const buf = Buffer2.alloc(str2.length * 2);
+        for (let i = 0; i < str2.length; i++) {
+          buf.writeUInt16BE(str2.charCodeAt(i), i * 2);
         }
         return this._createEncoderBuffer(buf);
       } else if (tag === "numstr") {
-        if (!this._isNumstr(str)) {
+        if (!this._isNumstr(str2)) {
           return this.reporter.error("Encoding of string type: numstr supports only digits and space");
         }
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else if (tag === "printstr") {
-        if (!this._isPrintstr(str)) {
+        if (!this._isPrintstr(str2)) {
           return this.reporter.error("Encoding of string type: printstr supports only latin upper and lower case letters, digits, space, apostrophe, left and rigth parenthesis, plus sign, comma, hyphen, dot, slash, colon, equal sign, question mark");
         }
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else if (/str$/.test(tag)) {
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else if (tag === "objDesc") {
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else {
         return this.reporter.error("Encoding of string type: " + tag + " unsupported");
       }
@@ -4558,10 +4558,10 @@ var require_der2 = __commonJS({
         return num2;
     }
     DERNode.prototype._encodeTime = function encodeTime(time, tag) {
-      let str;
+      let str2;
       const date = new Date(time);
       if (tag === "gentime") {
-        str = [
+        str2 = [
           two(date.getUTCFullYear()),
           two(date.getUTCMonth() + 1),
           two(date.getUTCDate()),
@@ -4571,7 +4571,7 @@ var require_der2 = __commonJS({
           "Z"
         ].join("");
       } else if (tag === "utctime") {
-        str = [
+        str2 = [
           two(date.getUTCFullYear() % 100),
           two(date.getUTCMonth() + 1),
           two(date.getUTCDate()),
@@ -4583,7 +4583,7 @@ var require_der2 = __commonJS({
       } else {
         this.reporter.error("Encoding " + tag + " time is not supported yet");
       }
-      return this._encodeStr(str, "octstr");
+      return this._encodeStr(str2, "octstr");
     };
     DERNode.prototype._encodeNull = function encodeNull() {
       return this._createEncoderBuffer("");
@@ -4819,11 +4819,11 @@ var require_der3 = __commonJS({
         const raw = buffer.raw();
         if (raw.length % 2 === 1)
           return buffer.error("Decoding of string type: bmpstr length mismatch");
-        let str = "";
+        let str2 = "";
         for (let i = 0; i < raw.length / 2; i++) {
-          str += String.fromCharCode(raw.readUInt16BE(i * 2));
+          str2 += String.fromCharCode(raw.readUInt16BE(i * 2));
         }
-        return str;
+        return str2;
       } else if (tag === "numstr") {
         const numstr = buffer.raw().toString("ascii");
         if (!this._isNumstr(numstr)) {
@@ -4878,7 +4878,7 @@ var require_der3 = __commonJS({
       return result;
     };
     DERNode.prototype._decodeTime = function decodeTime(buffer, tag) {
-      const str = buffer.raw().toString();
+      const str2 = buffer.raw().toString();
       let year;
       let mon;
       let day;
@@ -4886,19 +4886,19 @@ var require_der3 = __commonJS({
       let min;
       let sec;
       if (tag === "gentime") {
-        year = str.slice(0, 4) | 0;
-        mon = str.slice(4, 6) | 0;
-        day = str.slice(6, 8) | 0;
-        hour = str.slice(8, 10) | 0;
-        min = str.slice(10, 12) | 0;
-        sec = str.slice(12, 14) | 0;
+        year = str2.slice(0, 4) | 0;
+        mon = str2.slice(4, 6) | 0;
+        day = str2.slice(6, 8) | 0;
+        hour = str2.slice(8, 10) | 0;
+        min = str2.slice(10, 12) | 0;
+        sec = str2.slice(12, 14) | 0;
       } else if (tag === "utctime") {
-        year = str.slice(0, 2) | 0;
-        mon = str.slice(2, 4) | 0;
-        day = str.slice(4, 6) | 0;
-        hour = str.slice(6, 8) | 0;
-        min = str.slice(8, 10) | 0;
-        sec = str.slice(10, 12) | 0;
+        year = str2.slice(0, 2) | 0;
+        mon = str2.slice(2, 4) | 0;
+        day = str2.slice(4, 6) | 0;
+        hour = str2.slice(6, 8) | 0;
+        min = str2.slice(8, 10) | 0;
+        sec = str2.slice(10, 12) | 0;
         if (year < 70)
           year = 2e3 + year;
         else
@@ -6349,6 +6349,9 @@ var require_ece = __commonJS({
 });
 
 // shared/roles.ts
+function str(v, max) {
+  return String(typeof v === "string" ? v : "").trim().slice(0, max);
+}
 function sanitizePlatformSettings(raw, current) {
   const base = current || PLATFORM_SETTINGS_DEFAULTS;
   const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
@@ -6378,11 +6381,14 @@ function sanitizePlatformSettings(raw, current) {
     },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    payments: {
-      // boolean, OFF by default — only an explicit admin patch can flip the
-      // emergency switch; a malformed patch can never disable a rail by
-      // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
+    // P134 — display strings only, trimmed + length-capped; a malformed
+    // patch can never inject markup beyond the cap or break the shape
+    p2pDeposit: {
+      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
+      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
+      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
+      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
+      instructions: str(raw?.p2pDeposit?.instructions, 500)
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -6412,7 +6418,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEmergencyOff: false },
+      p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
       updatedAt: null,
       updatedBy: null
     };

@@ -26,6 +26,9 @@ function maskEmail(email) {
   const head = local.slice(0, 1);
   return `${head}${"*".repeat(Math.max(2, Math.min(8, local.length - 1)))}@${domain}`;
 }
+function str(v, max) {
+  return String(typeof v === "string" ? v : "").trim().slice(0, max);
+}
 function sanitizePlatformSettings(raw, current) {
   const base = current || PLATFORM_SETTINGS_DEFAULTS;
   const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
@@ -55,11 +58,14 @@ function sanitizePlatformSettings(raw, current) {
     },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    payments: {
-      // boolean, OFF by default — only an explicit admin patch can flip the
-      // emergency switch; a malformed patch can never disable a rail by
-      // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
+    // P134 — display strings only, trimmed + length-capped; a malformed
+    // patch can never inject markup beyond the cap or break the shape
+    p2pDeposit: {
+      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
+      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
+      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
+      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
+      instructions: str(raw?.p2pDeposit?.instructions, 500)
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -149,7 +155,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEmergencyOff: false },
+      p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
       updatedAt: null,
       updatedBy: null
     };
@@ -3509,19 +3515,40 @@ var deposits_default = handle(async (req, res) => {
       }
     }
     list.sort((a, b) => (b.at || 0) - (a.at || 0));
-    return res.status(200).json({ ok: true, deposits: list.slice(0, 100) });
+    const rows = list.slice(0, 200);
+    await Promise.all(rows.map(async (row) => {
+      if (row.username) return;
+      try {
+        const prof = (await db3.ref(`users/${row.uid}/profile`).get()).val();
+        row.username = String(prof?.username || prof?.usernameKey || prof?.displayName || "").slice(0, 60) || null;
+      } catch {
+        row.username = row.username ?? null;
+      }
+    }));
+    return res.status(200).json({ ok: true, deposits: rows });
   }
   const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
   const targetUid = String(body.uid || "");
   const id = String(body.id || "");
   const action = String(body.action || "");
+  const reason = String(body.reason || "").trim().slice(0, 300);
   if (!targetUid || !id || !["approve", "reject"].includes(action)) {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (approve|reject)");
+  }
+  if (action === "reject" && reason.length < 3) {
+    throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
   }
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
   const claim = await requestRef.transaction((cur) => {
     if (!cur || cur.status !== "pending") return void 0;
-    return { ...cur, status: action === "approve" ? "approved" : "rejected", processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
+    return {
+      ...cur,
+      status: action === "approve" ? "approved" : "rejected",
+      reason: action === "reject" ? reason : null,
+      processedAt: Date.now(),
+      processedBy: admin2.email || admin2.uid,
+      transactionRef: action === "approve" ? `deposit:${id}` : null
+    };
   });
   if (!claim.committed) {
     const cur = (await requestRef.once("value")).val();
@@ -3534,12 +3561,52 @@ var deposits_default = handle(async (req, res) => {
       coins: (eco?.coins || 0) + (current.amount || 0),
       updatedAt: Date.now()
     }));
+    await db3.ref(`notifications/${targetUid}/deposit_${id}`).set({
+      category: "system",
+      title: "Deposit approved",
+      body: `$${current.amount} has been credited to your balance.`,
+      url: "/wallet",
+      at: Date.now(),
+      readAt: null
+    }).catch(() => {
+    });
+    await db3.ref(`supportInbox/${targetUid}`).push({
+      uid: targetUid,
+      name: "InspireTrade Support",
+      from: "support",
+      requestId: id,
+      text: `\u2705 Deposit request ${current.reference || id} APPROVED \u2014 $${current.amount} has been credited to your balance.`,
+      at: Date.now()
+    }).catch(() => {
+    });
+  } else {
+    await db3.ref(`notifications/${targetUid}/deposit_${id}`).set({
+      category: "system",
+      title: "Deposit rejected",
+      body: reason,
+      url: "/wallet",
+      at: Date.now(),
+      readAt: null
+    }).catch(() => {
+    });
+    await db3.ref(`supportInbox/${targetUid}`).push({
+      uid: targetUid,
+      name: "InspireTrade Support",
+      from: "support",
+      requestId: id,
+      text: `\u274C Deposit request ${current.reference || id} REJECTED \u2014 reason: ${reason}. If you believe this is a mistake, reply here.`,
+      at: Date.now()
+    }).catch(() => {
+    });
   }
   await logLedger({
     type: action === "approve" ? "deposit_approved" : "deposit_rejected",
     target: targetUid,
     amount: current.amount,
-    by: admin2.email || admin2.uid
+    by: admin2.email || admin2.uid,
+    reference: current.reference || null,
+    reason: action === "reject" ? reason : void 0,
+    transactionRef: current.transactionRef || null
   });
   res.status(200).json({ ok: true, status: action });
 });
@@ -3550,6 +3617,28 @@ function safeParse4(raw) {
     return {};
   }
 }
+
+// api/_src/admin/deposit-receipt.ts
+init_firebase();
+init_platform();
+var deposit_receipt_default = handle(async (req, res) => {
+  const user = await requireUser(req);
+  if (!await getAdminRole(user)) throw new HttpError(403, "FORBIDDEN", "Admins only");
+  if (req.method !== "POST" && req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST or GET only");
+  const raw = typeof req.body === "string" ? (() => {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  })() : req.body || {};
+  const url = new URL(req.url || "/", "http://localhost");
+  const id = String(raw?.id || url.searchParams.get("id") || "");
+  if (!/^[a-f0-9]{8,64}$/.test(id)) throw new HttpError(400, "BAD_ID", "Invalid receipt id");
+  const row = (await rtdb().ref(`depositReceipts/${id}`).get()).val();
+  if (!row?.dataUrl) throw new HttpError(404, "NOT_FOUND", "Receipt not found");
+  return res.status(200).json({ ok: true, id, dataUrl: row.dataUrl, mime: String(row.mime || ""), bytes: Number(row.bytes) || 0 });
+});
 
 // api/_src/admin/payouts.ts
 init_firebase();
@@ -5595,25 +5684,7 @@ async function fetchAcceptedRails() {
   }
 }
 
-// api/_src/wallet/rampex.ts
-init_firebase();
-
-// api/_src/whop/webhook-core.ts
-var WHOP_CHECKOUT_URLS = {
-  monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
-  yearly: "https://whop.com/checkout/plan_NRZsRwd0VgKR4"
-};
-var PUBLIC_PLANS = [
-  { key: "monthly", id: "plan_52Mtr4TTs0xit", price: 4.99, label: "Monthly", period: "/ mo", checkoutUrl: WHOP_CHECKOUT_URLS.monthly },
-  { key: "yearly", id: "plan_NRZsRwd0VgKR4", price: 49.99, label: "Yearly", period: "/ yr", checkoutUrl: WHOP_CHECKOUT_URLS.yearly }
-];
-var TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
-
-// api/_src/whop/welcome.ts
-init_firebase();
-
 // api/_src/wallet/orders.ts
-init_platform();
 var APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 var HEALTH_NODE = "payHealth/cardPartner";
 async function readCardHealth() {
@@ -6182,6 +6253,8 @@ async function handler(req, res) {
       return withdrawals_default(req, res);
     case "deposits":
       return deposits_default(req, res);
+    case "deposit-receipt":
+      return deposit_receipt_default(req, res);
     case "payouts":
       return payouts_default(req, res);
     case "partners":

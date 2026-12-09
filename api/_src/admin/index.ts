@@ -26,6 +26,7 @@ import gift from "./gift";
 import grantVip from "./grant-vip";
 import withdrawals from "./withdrawals";
 import deposits from "./deposits";
+import depositReceipt from "./deposit-receipt";
 import payouts from "./payouts";
 import diag from "./diag";
 import chatDelete from "./chat-delete";
@@ -128,6 +129,9 @@ export default async function handler(req: any, res: any) {
     case "deposits":
       // GET lists requests, POST approves (credits coins) / rejects one.
       return deposits(req, res);
+    case "deposit-receipt":
+      // P134 — the owner panel opens a submitted P2P receipt (admins only).
+      return depositReceipt(req, res);
     case "payouts":
       // PHASE 96 — owner payout queue: GET lists open payout requests across
       // all users, POST approves (credits the site balance + burns/keeps per

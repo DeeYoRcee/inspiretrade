@@ -100,13 +100,21 @@ export interface PlatformSettings {
   };
   /** multiplies the base per-instrument spread (0.5–5) */
   spreadMultiplier: number;
-  /** PHASE 113.3 — payment provider switches (admin-controlled, server-side).
-   *  402pay has no switch here (env-config fail-closed, unchanged). Rampex is
-   *  ON by default: this field is the EMERGENCY OFF switch only. The retired
-   *  P113 `rampexEnabled` field (default OFF) is intentionally no longer read,
-   *  so a stale `rampexEnabled=false` row can never keep the rail hidden. */
-  payments: {
-    rampexEmergencyOff: boolean;
+  /** P134 — owner-managed P2P card DISPLAY config (Visa / Uzcard). Stored
+   *  server-side only: Firestore platformSettings/global is denied to every
+   *  client by firestore.rules, and the deposit page receives the display
+   *  fields exclusively through the authed /api/wallet?action=p2p-config.
+   *  Card numbers are never hardcoded in source and never ship in the bundle.
+   *  The owner enters the real values in the Owner Panel after deployment. */
+  p2pDeposit: {
+    /** display card number for international customers (Visa) */
+    visaCard: string;
+    visaHolder: string;
+    /** display card number for Uzbekistan customers (Uzcard) */
+    uzcardCard: string;
+    uzcardHolder: string;
+    /** optional payment instructions shown on the deposit page */
+    instructions: string;
   };
   updatedAt: number | null;
   updatedBy: string | null;
@@ -132,7 +140,7 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
   maxLotPerOrder: null,
   commissionPerLotUsd: 0,
   spreadMultiplier: 1,
-  payments: { rampexEmergencyOff: false },
+  p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
   updatedAt: null,
   updatedBy: null,
 };
@@ -144,6 +152,10 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
  *  /api/trading?action=create CHALLENGE path stays blocked. */
 export const CHALLENGES_ENABLED = true;
 
+/** string sanitizer for owner-entered display text (trim + hard length cap) */
+function str(v: unknown, max: number): string {
+  return String(typeof v === "string" ? v : "").trim().slice(0, max);
+}
 const num = (v: unknown, lo: number, hi: number, fallback: number): number => {
   const n = Number(v);
   if (v == null || v === "" || !Number.isFinite(n)) return fallback;
@@ -194,11 +206,14 @@ export function sanitizePlatformSettings(raw: any, current?: PlatformSettings): 
     },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    payments: {
-      // boolean, OFF by default — only an explicit admin patch can flip the
-      // emergency switch; a malformed patch can never disable a rail by
-      // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === undefined ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true,
+    // P134 — display strings only, trimmed + length-capped; a malformed
+    // patch can never inject markup beyond the cap or break the shape
+    p2pDeposit: {
+      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
+      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
+      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
+      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
+      instructions: str(raw?.p2pDeposit?.instructions, 500),
     },
     updatedAt: Date.now(),
     updatedBy: null,

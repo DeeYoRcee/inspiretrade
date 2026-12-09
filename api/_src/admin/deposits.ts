@@ -1,10 +1,16 @@
 /**
- * /api/admin?action=deposits   (owner only)
+ * /api/admin?action=deposits   (owner/admin only — requireAdmin)
  *
- * GET  — list in-app deposit requests (newest first, max 100).
- * POST — act on one request: { uid, id, action: "approve" | "reject" }.
- *        "approve" credits the requested INSP to the user's balance
- *        atomically; "reject" just marks the request rejected.
+ * GET  — list in-app deposit requests (newest first, max 200; rows carry
+ *        username/reference/receiptId/note for the P134 Deposit Requests
+ *        panel; missing usernames are resolved from the profile).
+ * POST — act on one request: { uid, id, action: "approve" | "reject",
+ *        reason? }. "approve" credits the requested amount to the user's
+ *        balance atomically (the status-claim transaction makes a double
+ *        approval / double credit impossible) and records owner id,
+ *        timestamp + transaction reference. "reject" REQUIRES a reason and
+ *        never credits. Both notify the user via notifications + the
+ *        EXISTING support thread (supportInbox/{uid}).
  */
 import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
 
@@ -22,15 +28,30 @@ export default handle(async (req, res) => {
       }
     }
     list.sort((a, b) => (b.at || 0) - (a.at || 0));
-    return res.status(200).json({ ok: true, deposits: list.slice(0, 100) });
+    const rows = list.slice(0, 200);
+    // older rows predate the username stamp — resolve them once for search
+    await Promise.all(rows.map(async (row) => {
+      if (row.username) return;
+      try {
+        const prof = (await db.ref(`users/${row.uid}/profile`).get()).val() as any;
+        row.username = String(prof?.username || prof?.usernameKey || prof?.displayName || "").slice(0, 60) || null;
+      } catch { row.username = row.username ?? null; }
+    }));
+    return res.status(200).json({ ok: true, deposits: rows });
   }
 
   const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
   const targetUid = String(body.uid || "");
   const id = String(body.id || "");
   const action = String(body.action || "");
+  const reason = String(body.reason || "").trim().slice(0, 300);
   if (!targetUid || !id || !["approve", "reject"].includes(action)) {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (approve|reject)");
+  }
+  // P134 — a rejection is HONEST: the owner states the reason and it reaches
+  // the user (request row + notification + support chat).
+  if (action === "reject" && reason.length < 3) {
+    throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
   }
 
   const requestRef = db.ref(`depositRequests/${targetUid}/${id}`);
@@ -38,7 +59,14 @@ export default handle(async (req, res) => {
   // two concurrent approvals can never double-credit the balance.
   const claim = await requestRef.transaction((cur: any) => {
     if (!cur || cur.status !== "pending") return undefined;
-    return { ...cur, status: action === "approve" ? "approved" : "rejected", processedAt: Date.now(), processedBy: admin.email || admin.uid };
+    return {
+      ...cur,
+      status: action === "approve" ? "approved" : "rejected",
+      reason: action === "reject" ? reason : null,
+      processedAt: Date.now(),
+      processedBy: admin.email || admin.uid,
+      transactionRef: action === "approve" ? `deposit:${id}` : null,
+    };
   });
   if (!claim.committed) {
     const cur = (await requestRef.once("value")).val();
@@ -55,6 +83,28 @@ export default handle(async (req, res) => {
         coins: (eco?.coins || 0) + (current.amount || 0),
         updatedAt: Date.now(),
       }));
+    // P134 — notify through BOTH existing channels: the notification center
+    // and the support thread the request was submitted from.
+    await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
+      category: "system", title: "Deposit approved",
+      body: `$${current.amount} has been credited to your balance.`,
+      url: "/wallet", at: Date.now(), readAt: null,
+    }).catch(() => {});
+    await db.ref(`supportInbox/${targetUid}`).push({
+      uid: targetUid, name: "InspireTrade Support", from: "support", requestId: id,
+      text: `✅ Deposit request ${current.reference || id} APPROVED — $${current.amount} has been credited to your balance.`,
+      at: Date.now(),
+    }).catch(() => {});
+  } else {
+    await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
+      category: "system", title: "Deposit rejected",
+      body: reason, url: "/wallet", at: Date.now(), readAt: null,
+    }).catch(() => {});
+    await db.ref(`supportInbox/${targetUid}`).push({
+      uid: targetUid, name: "InspireTrade Support", from: "support", requestId: id,
+      text: `❌ Deposit request ${current.reference || id} REJECTED — reason: ${reason}. If you believe this is a mistake, reply here.`,
+      at: Date.now(),
+    }).catch(() => {});
   }
 
   await logLedger({
@@ -62,6 +112,9 @@ export default handle(async (req, res) => {
     target: targetUid,
     amount: current.amount,
     by: admin.email || admin.uid,
+    reference: current.reference || null,
+    reason: action === "reject" ? reason : undefined,
+    transactionRef: current.transactionRef || null,
   });
 
   res.status(200).json({ ok: true, status: action });

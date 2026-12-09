@@ -822,6 +822,9 @@ var require_dist = __commonJS({
 });
 
 // shared/roles.ts
+function str(v, max) {
+  return String(typeof v === "string" ? v : "").trim().slice(0, max);
+}
 function sanitizePlatformSettings(raw, current) {
   const base = current || PLATFORM_SETTINGS_DEFAULTS;
   const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
@@ -851,11 +854,14 @@ function sanitizePlatformSettings(raw, current) {
     },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    payments: {
-      // boolean, OFF by default — only an explicit admin patch can flip the
-      // emergency switch; a malformed patch can never disable a rail by
-      // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
+    // P134 — display strings only, trimmed + length-capped; a malformed
+    // patch can never inject markup beyond the cap or break the shape
+    p2pDeposit: {
+      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
+      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
+      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
+      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
+      instructions: str(raw?.p2pDeposit?.instructions, 500)
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -886,7 +892,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEmergencyOff: false },
+      p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
       updatedAt: null,
       updatedBy: null
     };
@@ -4171,15 +4177,15 @@ var hex_table = /* @__PURE__ */ (() => {
   return array;
 })();
 var limit = 1024;
-var encode = (str, _defaultEncoder, charset, _kind, format) => {
-  if (str.length === 0) {
-    return str;
+var encode = (str2, _defaultEncoder, charset, _kind, format) => {
+  if (str2.length === 0) {
+    return str2;
   }
-  let string = str;
-  if (typeof str === "symbol") {
-    string = Symbol.prototype.toString.call(str);
-  } else if (typeof str !== "string") {
-    string = String(str);
+  let string = str2;
+  if (typeof str2 === "symbol") {
+    string = Symbol.prototype.toString.call(str2);
+  } else if (typeof str2 !== "string") {
+    string = String(str2);
   }
   if (charset === "iso-8859-1") {
     return escape(string).replace(/%u[0-9a-f]{4}/gi, function($0) {
@@ -4849,8 +4855,8 @@ var APIResource = class {
 };
 
 // node_modules/@whop/sdk/internal/utils/path.mjs
-function encodeURIPath(str) {
-  return str.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]+/g, encodeURIComponent);
+function encodeURIPath(str2) {
+  return str2.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]+/g, encodeURIComponent);
 }
 var EMPTY = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
 var createPathTagFunction = (pathEncoder = encodeURIPath) => function path2(statics, ...params) {
@@ -9551,9 +9557,9 @@ var checkFailed = "check_failed";
 function invalidDuration() {
   throw new TypeError("Invalid time period format");
 }
-function secs(str) {
-  typeof str != "string" && invalidDuration();
-  const matched = REGEX.exec(str);
+function secs(str2) {
+  typeof str2 != "string" && invalidDuration();
+  const matched = REGEX.exec(str2);
   (!matched || matched[4] && matched[1]) && invalidDuration();
   const value = parseFloat(matched[2]), durationSeconds = Math.round(value * multipliers[matched[3][0].toLowerCase()]);
   return Number.isFinite(durationSeconds) || invalidDuration(), matched[1] === "-" || matched[4] === "ago" ? -durationSeconds : durationSeconds;

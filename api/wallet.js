@@ -11,6 +11,9 @@ var __export = (target, all) => {
 };
 
 // shared/roles.ts
+function str(v, max) {
+  return String(typeof v === "string" ? v : "").trim().slice(0, max);
+}
 function sanitizePlatformSettings(raw, current) {
   const base = current || PLATFORM_SETTINGS_DEFAULTS;
   const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
@@ -40,11 +43,14 @@ function sanitizePlatformSettings(raw, current) {
     },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    payments: {
-      // boolean, OFF by default — only an explicit admin patch can flip the
-      // emergency switch; a malformed patch can never disable a rail by
-      // accident. (The retired `rampexEnabled` field is simply ignored.)
-      rampexEmergencyOff: raw?.payments?.rampexEmergencyOff === void 0 ? base.payments.rampexEmergencyOff : raw.payments.rampexEmergencyOff === true
+    // P134 — display strings only, trimmed + length-capped; a malformed
+    // patch can never inject markup beyond the cap or break the shape
+    p2pDeposit: {
+      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
+      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
+      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
+      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
+      instructions: str(raw?.p2pDeposit?.instructions, 500)
     },
     updatedAt: Date.now(),
     updatedBy: null
@@ -75,7 +81,7 @@ var init_roles = __esm({
       maxLotPerOrder: null,
       commissionPerLotUsd: 0,
       spreadMultiplier: 1,
-      payments: { rampexEmergencyOff: false },
+      p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
       updatedAt: null,
       updatedBy: null
     };
@@ -1171,7 +1177,7 @@ async function getMids(symbols) {
     else want.push(s);
   }
   if (want.length) {
-    const crypto4 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const crypto3 = want.filter((s) => getInstrument(s)?.feed === "binance");
     const spot = want.filter((s) => GOLD_CODES[s]);
     const yahoo = want.filter((s) => {
       const inst = getInstrument(s);
@@ -1179,13 +1185,13 @@ async function getMids(symbols) {
     });
     await Promise.all([
       (async () => {
-        if (!crypto4.length) return;
-        const binanceSyms = crypto4.map((s) => getInstrument(s).binance);
+        if (!crypto3.length) return;
+        const binanceSyms = crypto3.map((s) => getInstrument(s).binance);
         const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
         const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
         try {
           const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
-          for (const s of crypto4) {
+          for (const s of crypto3) {
             const p = byBinance[getInstrument(s).binance];
             if (Number.isFinite(p)) {
               out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
@@ -1193,7 +1199,7 @@ async function getMids(symbols) {
             }
           }
         } catch {
-          for (const s of crypto4) {
+          for (const s of crypto3) {
             if (out[s]) continue;
             const last = cache3.get(s);
             if (last) out[s] = { ...last, live: false, stale: true };
@@ -3028,12 +3034,95 @@ function safeParse(raw) {
 
 // api/_src/wallet/deposit.ts
 init_firebase();
+
+// api/_src/wallet/p2p.ts
+init_firebase();
+init_platform();
+import { createHash } from "node:crypto";
+var P2P_METHOD_LABEL = "P2P / Bank Card Transfer";
+var P2P_RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
+function sniffImageMime(b) {
+  if (b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255) return "image/jpeg";
+  if (b.length >= 8 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71) return "image/png";
+  if (b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+function parseDataUrl(data) {
+  const m = /^data:[^,;]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(data || ""));
+  if (!m) return null;
+  try {
+    return Buffer.from(m[1], "base64");
+  } catch {
+    return null;
+  }
+}
+async function readP2pConfig() {
+  const settings = await getPlatformSettings();
+  const cfg = settings?.p2pDeposit || {};
+  const visaCard = String(cfg.visaCard || "").trim();
+  const visaHolder = String(cfg.visaHolder || "").trim();
+  const uzcardCard = String(cfg.uzcardCard || "").trim();
+  const uzcardHolder = String(cfg.uzcardHolder || "").trim();
+  return {
+    visa: visaCard && visaHolder ? { card: visaCard, holder: visaHolder } : null,
+    uzcard: uzcardCard && uzcardHolder ? { card: uzcardCard, holder: uzcardHolder } : null,
+    instructions: String(cfg.instructions || "").trim().slice(0, 500)
+  };
+}
+async function p2pConfigAction(_uid, _body) {
+  const cfg = await readP2pConfig();
+  return {
+    ok: true,
+    configured: !!(cfg.visa || cfg.uzcard),
+    visa: cfg.visa,
+    uzcard: cfg.uzcard,
+    instructions: cfg.instructions
+  };
+}
+async function p2pUploadAction(uid, body) {
+  const buf = parseDataUrl(String(body?.data || ""));
+  if (!buf) throw new HttpError(400, "BAD_IMAGE", "Upload the receipt as a JPG, PNG or WEBP image");
+  if (buf.length < 1024) throw new HttpError(400, "IMAGE_TOO_SMALL", "That image looks empty \u2014 upload the real receipt");
+  if (buf.length > P2P_RECEIPT_MAX_BYTES) throw new HttpError(413, "IMAGE_TOO_LARGE", "Receipt is too large \u2014 keep it under 3 MB");
+  const mime = sniffImageMime(buf);
+  if (!mime) throw new HttpError(415, "UNSUPPORTED_TYPE", "Only JPG, JPEG, PNG and WEBP images are accepted");
+  const hash = createHash("sha256").update(buf).digest("hex");
+  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+  await rtdb().ref(`depositReceipts/${hash}`).set({
+    dataUrl,
+    mime,
+    bytes: buf.length,
+    uid,
+    at: Date.now()
+  });
+  await rtdb().ref(`depositReceiptsIndex/${hash}`).set({ mime, bytes: buf.length, uid, at: Date.now() });
+  return { ok: true, id: hash, mime, bytes: buf.length };
+}
+async function p2pReceiptAction(uid, body) {
+  const id = String(body?.id || "");
+  if (!/^[a-f0-9]{8,64}$/.test(id)) throw new HttpError(400, "BAD_ID", "Invalid receipt id");
+  const row = (await rtdb().ref(`depositReceipts/${id}`).get()).val();
+  if (!row?.dataUrl) throw new HttpError(404, "NOT_FOUND", "Receipt not found");
+  if (row.uid !== uid) throw new HttpError(403, "FORBIDDEN", "You can only view your own receipt");
+  return { ok: true, id, dataUrl: row.dataUrl, mime: String(row.mime || ""), bytes: Number(row.bytes) || 0 };
+}
+
+// api/_src/wallet/deposit.ts
 var METHODS2 = {
   crypto: "Crypto (USDT / USD)",
-  other: "Other (card / manual)"
+  other: "Other (card / manual)",
+  p2p: P2P_METHOD_LABEL
+};
+var P2P_PLANS = {
+  visa: "Visa (International)",
+  uzcard: "Uzcard (Uzbekistan)"
 };
 var MIN_DEPOSIT = 10;
 var MAX_DEPOSIT = 1e5;
+function makeP2pReference() {
+  const hex = (n) => Math.floor(Math.random() * 65535).toString(16).padStart(4, "0").slice(0, n);
+  return `P2P-${hex(4)}${hex(4)}`.toUpperCase();
+}
 function safeParse2(raw) {
   try {
     return JSON.parse(raw);
@@ -3048,13 +3137,15 @@ var deposit_default = handle(async (req, res) => {
   const amount = Math.floor(Number(body.amount) || 0);
   const method = String(body.method || "");
   const details = String(body.details || "").trim().slice(0, 300);
+  const plan = String(body.plan || "").trim();
+  const receiptId = String(body.receiptId || "").trim();
+  const note = String(body.note || "").trim().slice(0, 300);
   if (!METHODS2[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a deposit method");
   if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT} (USD)`);
   if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT} (USD)`);
-  if (details.length < 4) throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
-  const requestRef = rtdb().ref(`depositRequests/${user.uid}`).push();
+  let username = "";
   const request = {
-    id: requestRef.key,
+    id: "",
     uid: user.uid,
     amount,
     method,
@@ -3063,8 +3154,39 @@ var deposit_default = handle(async (req, res) => {
     status: "pending",
     at: Date.now()
   };
+  if (method === "p2p") {
+    if (!P2P_PLANS[plan]) throw new HttpError(400, "INVALID_PLAN", "Choose Visa (International) or Uzcard (Uzbekistan)");
+    if (!/^[a-f0-9]{8,64}$/.test(receiptId)) throw new HttpError(400, "RECEIPT_REQUIRED", "Upload your payment receipt screenshot first");
+    const receipt = (await rtdb().ref(`depositReceipts/${receiptId}`).get()).val();
+    if (!receipt?.dataUrl) throw new HttpError(400, "RECEIPT_NOT_FOUND", "Receipt not found \u2014 upload it again");
+    if (receipt.uid !== user.uid) throw new HttpError(403, "RECEIPT_OWNER", "Receipt does not belong to this account");
+    if (Number(receipt.bytes) > P2P_RECEIPT_MAX_BYTES) throw new HttpError(413, "RECEIPT_TOO_LARGE", "Receipt image too large");
+    const prof = (await rtdb().ref(`users/${user.uid}/profile`).get()).val();
+    username = String(prof?.username || prof?.usernameKey || prof?.displayName || user.email?.split("@")[0] || "trader").slice(0, 60);
+    request.username = username;
+    request.plan = plan;
+    request.details = P2P_PLANS[plan];
+    request.receiptId = receiptId;
+    request.note = note;
+    request.reference = makeP2pReference();
+  } else if (details.length < 4) {
+    throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
+  }
+  const requestRef = rtdb().ref(`depositRequests/${user.uid}`).push();
+  request.id = requestRef.key;
   await requestRef.set(request);
-  await logLedger({ type: "deposit_request", uid: user.uid, amount, method });
+  await logLedger({ type: "deposit_request", uid: user.uid, amount, method, reference: request.reference || null });
+  if (method === "p2p") {
+    await rtdb().ref(`supportInbox/${user.uid}`).push({
+      uid: user.uid,
+      name: "InspireTrade Support",
+      from: "support",
+      requestId: request.id,
+      receiptId,
+      text: `Payment request ${request.reference} received \u2014 $${amount} via ${P2P_PLANS[plan]}. Status: PENDING. We will verify your receipt and reply here shortly.`,
+      at: Date.now()
+    });
+  }
   res.status(200).json({ ok: true, request });
 });
 
@@ -3177,16 +3299,6 @@ function buildTiers() {
   return tiers;
 }
 var LEVEL_STYLES = buildTiers();
-var XP_RULES = {
-  dailyClaim: { xp: 10 },
-  // daily login claim — +10 XP once per calendar day
-  caseOpen: { inspire: 15, gold: 25, trading: 40 },
-  // per successful case opening
-  vipFirst: { xp: 500 },
-  // FIRST successful VIP purchase in the lifetime
-  referral: { xp: 20 }
-  // per valid completed referral (once per referred user)
-};
 var PROP_PURCHASE_XP = {
   5e3: 30,
   1e4: 50,
@@ -3892,240 +4004,7 @@ async function fetchAcceptedRails() {
   }
 }
 
-// api/_src/wallet/rampex-core.ts
-import crypto3 from "crypto";
-var RAMPEX_API_BASE = "https://api.rampex.io";
-function readRampexConfig(env = process.env) {
-  const apiKey = String(env.RAMPEX_API_KEY || "");
-  const apiUrl = String(env.RAMPEX_API_URL || RAMPEX_API_BASE).replace(/\/+$/, "");
-  const webhookSecret = String(env.RAMPEX_WEBHOOK_SECRET || "");
-  if (!apiKey || !webhookSecret) return null;
-  return { apiKey, apiUrl, webhookSecret };
-}
-function verifyRampexSignature(rawBody, signatureHeader, secret) {
-  if (!rawBody || !signatureHeader || !secret) return false;
-  const provided = String(signatureHeader).trim().replace(/^sha256=/i, "").toLowerCase();
-  if (!provided) return false;
-  const expected = crypto3.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  return a.length === b.length && crypto3.timingSafeEqual(a, b);
-}
-function buildCreateLinkRequest(cfg, args) {
-  return {
-    url: `${cfg.apiUrl}/api-create-payment-link`,
-    headers: { "X-API-Key": cfg.apiKey, "Content-Type": "application/json" },
-    body: {
-      // documented shape: NUMBER with two decimals; USD only in this system
-      amount: Math.round(args.amountUsd * 100) / 100,
-      currency: "USD",
-      customer_email: args.customerEmail,
-      // documented hosted-checkout provider value (multi-provider page)
-      provider: "hosted",
-      description: String(args.description).slice(0, 300),
-      // the documented order-matching key: echoed by webhooks + records
-      order_id: String(args.reference).slice(0, 64)
-    }
-  };
-}
-function parseCreateLinkResponse(data) {
-  const d = data && typeof data === "object" ? data : {};
-  const inner = d.data && typeof d.data === "object" ? d.data : {};
-  const url = inner.redirect_url || inner.payment_url || inner.redirectUrl || inner.paymentUrl || null;
-  return {
-    linkId: inner.link_id || inner.payment_link_id || null,
-    checkoutUrl: typeof url === "string" && /^https:\/\//i.test(url) ? url : null
-  };
-}
-function isValidCustomerEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim()) && String(email).length <= 320;
-}
-function parseProviderStatus(data) {
-  const d = data && typeof data === "object" ? data : {};
-  const inner = d.data && typeof d.data === "object" ? d.data : d;
-  const list = Array.isArray(inner.providers) ? inner.providers : [];
-  return {
-    providers: list.filter((p) => p && typeof p.id === "string").slice(0, 40).map((p) => ({
-      id: String(p.id),
-      name: String(p.provider_name || p.id),
-      status: String(p.status || "unknown"),
-      minimumAmount: Number.isFinite(Number(p.minimum_amount)) ? Number(p.minimum_amount) : null,
-      minimumCurrency: typeof p.minimum_currency === "string" ? p.minimum_currency : null
-    }))
-  };
-}
-var numOrNull2 = (v) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-};
-var firstString = (...vals) => {
-  for (const v of vals) {
-    if (typeof v === "string" && v.trim()) return v.trim();
-  }
-  return null;
-};
-function rampexEventId(b, linkId, event) {
-  const pair = firstString(b.txid_in, b.transaction_hash) || "";
-  const out = firstString(b.txid_out) || "";
-  if (pair && out) return `${linkId}:${event}:${pair}:${out}`.slice(0, 180);
-  const paidAt = firstString(b.paid_at) || "";
-  if (linkId && (pair || paidAt)) return `${linkId}:${event}:${pair}:${paidAt}`.slice(0, 180);
-  try {
-    return `hash:${crypto3.createHash("sha256").update(JSON.stringify(b)).digest("hex").slice(0, 48)}`;
-  } catch {
-    return `hash:${Date.now()}`;
-  }
-}
-function normalizeRampexEvent(body) {
-  const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-  const name = String(b.event || "").toLowerCase().trim();
-  const event = name === "payment.completed" ? "payment.completed" : name === "payment.expired" ? "payment.expired" : name === "payment.extra_deposit" ? "payment.extra_deposit" : "unknown";
-  const meta = b.metadata && typeof b.metadata === "object" && !Array.isArray(b.metadata) ? b.metadata : {};
-  const linkId = firstString(b.link_id, b.payment_link_id, meta.link_id) || "";
-  const reference = firstString(meta.order_id, b.order_id, b.woo_order_id, b.invoice_id);
-  return {
-    event,
-    linkId,
-    status: typeof b.status === "string" ? b.status.toLowerCase() : null,
-    amountUsd: numOrNull2(b.amount),
-    receivedAmountUsd: numOrNull2(b.received_amount),
-    currency: firstString(b.currency)?.toUpperCase() || null,
-    payoutAmount: numOrNull2(b.payout_amount),
-    payoutCurrency: firstString(b.payout_currency)?.toUpperCase() || null,
-    txidIn: firstString(b.txid_in),
-    txidOut: firstString(b.txid_out),
-    transactionHash: firstString(b.transaction_hash),
-    customerEmail: firstString(b.customer_email)?.toLowerCase() || null,
-    paidAt: firstString(b.paid_at),
-    reference,
-    eventId: rampexEventId(b, linkId, event),
-    raw: body
-  };
-}
-function decideRampexSettlement(event, payment) {
-  if (!payment) {
-    return { action: event.reference || event.linkId ? "ignored:unknown-link" : "ignored:no-reference", requiresExclusiveClaim: false, finalStatus: null };
-  }
-  if (event.event === "payment.extra_deposit") {
-    return { action: "extra-deposit-recorded", requiresExclusiveClaim: false, finalStatus: null };
-  }
-  if (payment.status === "paid") return { action: "already-settled", requiresExclusiveClaim: false, finalStatus: null };
-  if (event.event === "payment.expired") {
-    return { action: "marked-expired", requiresExclusiveClaim: false, finalStatus: "expired" };
-  }
-  if (event.event !== "payment.completed") {
-    return { action: "ignored:pending", requiresExclusiveClaim: false, finalStatus: null };
-  }
-  if (event.status != null && event.status !== "completed") {
-    return { action: "ignored:pending", requiresExclusiveClaim: false, finalStatus: null };
-  }
-  if (event.currency != null && event.currency !== "USD") {
-    return { action: "currency-mismatch-parked", requiresExclusiveClaim: false, finalStatus: "mismatch" };
-  }
-  const expected = Number(payment.amountUsd);
-  const got = event.receivedAmountUsd ?? event.amountUsd;
-  if (got != null && !amountsMatchUsd(got, expected)) {
-    return { action: "mismatch-parked", requiresExclusiveClaim: false, finalStatus: "mismatch" };
-  }
-  if (!Number.isFinite(expected) || expected <= 0) {
-    return { action: "mismatch-parked", requiresExclusiveClaim: false, finalStatus: "mismatch" };
-  }
-  if (payment.kind === "deposit") {
-    return { action: "deposit-credited", requiresExclusiveClaim: true, finalStatus: "paid" };
-  }
-  if (payment.kind === "prop") {
-    return { action: "prop-created", requiresExclusiveClaim: true, finalStatus: "paid" };
-  }
-  if (payment.kind === "vip") {
-    return { action: "vip-granted", requiresExclusiveClaim: true, finalStatus: "paid" };
-  }
-  return { action: "ignored:unknown-kind", requiresExclusiveClaim: false, finalStatus: null };
-}
-var VIP_PLAN_DAYS = { monthly: 30, yearly: 365 };
-function extendPremiumUntil(current, plan, now) {
-  const base = Math.max(Number(current) || 0, now);
-  return base + VIP_PLAN_DAYS[plan] * 864e5;
-}
-
-// api/_src/wallet/rampex.ts
-init_firebase();
-var REQUEST_TIMEOUT_MS = 15e3;
-async function createRampexLink(args, fetchImpl = fetch) {
-  const cfg = readRampexConfig();
-  if (!cfg) throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Rampex is not configured yet \u2014 use the wallet balance or another payment method");
-  const req = buildCreateLinkRequest(cfg, { ...args, customerEmail: args.email });
-  let res;
-  try {
-    res = await fetchImpl(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-  } catch {
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider is unreachable, try again shortly");
-  }
-  let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    data = null;
-  }
-  if (!res.ok) {
-    const detail = providerErrorText(data) || `HTTP ${res.status}`;
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", friendlyProviderError("Rampex", res.status, detail));
-  }
-  const parsed = parseCreateLinkResponse(data);
-  if (!parsed.checkoutUrl || !parsed.linkId) {
-    throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Payment provider returned no checkout URL");
-  }
-  return { checkoutUrl: parsed.checkoutUrl, linkId: parsed.linkId };
-}
-async function fetchRampexProviderStatus(fetchImpl = fetch) {
-  const cfg = readRampexConfig();
-  if (!cfg) return null;
-  try {
-    const res = await fetchImpl(`${cfg.apiUrl}/provider-status`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => null);
-    if (!data) return null;
-    return parseProviderStatus(data);
-  } catch {
-    return null;
-  }
-}
-
-// api/_src/whop/webhook-core.ts
-var WHOP_CHECKOUT_URLS = {
-  monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
-  yearly: "https://whop.com/checkout/plan_NRZsRwd0VgKR4"
-};
-var PUBLIC_PLANS = [
-  { key: "monthly", id: "plan_52Mtr4TTs0xit", price: 4.99, label: "Monthly", period: "/ mo", checkoutUrl: WHOP_CHECKOUT_URLS.monthly },
-  { key: "yearly", id: "plan_NRZsRwd0VgKR4", price: 49.99, label: "Yearly", period: "/ yr", checkoutUrl: WHOP_CHECKOUT_URLS.yearly }
-];
-var TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
-
-// api/_src/whop/welcome.ts
-init_firebase();
-async function grantVipWelcomeBundle(uid, membershipId) {
-  const db2 = rtdb();
-  const now = Date.now();
-  const token = `${uid}-${now}-${Math.floor(Math.random() * 1e9)}`;
-  const claimTx = await db2.ref(`users/${uid}/profile/vipWelcomeBundle`).transaction((current) => {
-    if (current?.granted === true) return;
-    return { granted: true, at: now, membershipId, token };
-  });
-  const claimed = claimTx?.committed && claimTx?.snapshot?.val?.()?.token === token;
-  if (!claimed) return false;
-  await db2.ref(`economy/${uid}`).transaction((eco) => ({
-    ...eco,
-    cases: (eco?.cases || 0) + 1,
-    goldCases: (eco?.goldCases || 0) + 1,
-    tradingCases: (eco?.tradingCases || 0) + 1,
-    updatedAt: now
-  }));
-  await logLedger({ type: "vip_welcome_bundle", uid, membershipId, cases: 3, at: now });
-  return true;
-}
-
 // api/_src/wallet/orders.ts
-init_platform();
 var APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 async function resolveChallenge(body) {
   const typeId = String(body.challengeTypeId || "").trim();
@@ -4463,14 +4342,13 @@ async function listUserPayments(uid) {
     createdAt: Number(p?.createdAt) || 0
   })).filter((r) => r.kind === "deposit" || r.kind === "prop").sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
   const health = await readCardHealth().catch(() => ({ health: null, rails: null, removedByUs: false }));
-  const providers = await paymentProvidersInfo().catch(() => ({ pay402: pay402Configured(), rampex: readRampexConfig() != null, rampexEmergencyOff: false }));
+  const providers = await paymentProvidersInfo().catch(() => ({ pay402: pay402Configured() }));
   return {
     ok: true,
     payments: rows,
     cardRouteOk: health.health ? health.health.ok : null,
     cardRouteDetail: health.health && !health.health.ok ? health.health.detail : null,
-    // P113 — which rails the client may offer (booleans only; P113.3 — Rampex
-    // is ON by default and hides only while the admin emergency switch is set)
+    // which rails the client may offer (booleans only; P134 — Rampex removed)
     providers
   };
 }
@@ -4611,363 +4489,8 @@ async function settle402Event(event) {
   }
   return { ok: true, action: "ignored:unknown-kind" };
 }
-async function rampexCheckoutEnabled() {
-  if (readRampexConfig() == null) return false;
-  const settings = await getPlatformSettings();
-  return settings.payments?.rampexEmergencyOff !== true;
-}
-async function resolveRampexEmail(uid, body) {
-  let email = "";
-  try {
-    const prof = (await rtdb().ref(`users/${uid}`).get()).val();
-    email = String(prof?.email || prof?.profile?.email || "");
-  } catch {
-  }
-  if (!isValidCustomerEmail(email)) email = String(body?.customerEmail || "");
-  if (!isValidCustomerEmail(email)) email = email.trim().toLowerCase();
-  if (!isValidCustomerEmail(email)) {
-    throw new HttpError(400, "PAYMENT_EMAIL_REQUIRED", "A valid email is required for the Rampex checkout");
-  }
-  return email.trim().toLowerCase();
-}
-async function createRampexPendingPayment(args) {
-  const db2 = rtdb();
-  const paymentRef = db2.ref(`payments/${args.uid}`).push();
-  const paymentId = paymentRef.key;
-  const reference = makePaymentReference(args.kind === "deposit" ? "DEP" : args.kind === "vip" ? "VIP" : "PROP");
-  await paymentRef.set({
-    id: paymentId,
-    uid: args.uid,
-    kind: args.kind,
-    label: args.label ?? null,
-    size: args.size ?? null,
-    amountUsd: Math.round(args.amountUsd * 100) / 100,
-    burnAfterPayout: args.burnAfterPayout ?? null,
-    challenge: args.challenge ?? null,
-    vipPlan: args.vipPlan ?? null,
-    customerEmail: args.email,
-    provider: "rampex",
-    reference,
-    status: "pending",
-    createdAt: Date.now()
-  });
-  await db2.ref(`payRefs/${reference}`).set({ uid: args.uid, paymentId, kind: args.kind, provider: "rampex", at: Date.now() });
-  await db2.ref(`paymentIndex/${paymentId}`).set({
-    uid: args.uid,
-    kind: args.kind,
-    label: args.label ?? null,
-    amountUsd: Math.round(args.amountUsd * 100) / 100,
-    status: "pending",
-    payWith: "rampex",
-    burnAfterPayout: args.burnAfterPayout ?? null,
-    reference,
-    createdAt: Date.now()
-  });
-  return { paymentId, reference };
-}
-async function createDepositRampexCheckout(uid, body) {
-  if (!await rampexCheckoutEnabled()) {
-    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Rampex is not enabled \u2014 use the wallet balance or another payment method");
-  }
-  const amount = Math.round(Number(body.amount) * 100) / 100;
-  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
-    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT_USD}`);
-  }
-  if (amount > MAX_DEPOSIT_USD) {
-    throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT_USD.toLocaleString("en-US")}`);
-  }
-  const email = await resolveRampexEmail(uid, body);
-  const { paymentId, reference } = await createRampexPendingPayment({
-    uid,
-    kind: "deposit",
-    amountUsd: amount,
-    email,
-    description: "InspireTrade wallet deposit"
-  });
-  const checkout = await createRampexLink({
-    amountUsd: amount,
-    reference,
-    description: "InspireTrade wallet deposit",
-    email
-  });
-  const payRef = rtdb().ref(`payments/${uid}/${paymentId}`);
-  await payRef.child("checkoutUrl").set(checkout.checkoutUrl);
-  await payRef.child("rampexLinkId").set(checkout.linkId);
-  await rtdb().ref(`rampexLinks/${sanitizeLinkKey(checkout.linkId)}`).set({ uid, paymentId, reference, at: Date.now() });
-  await rtdb().ref(`paymentIndex/${paymentId}/rampexLinkId`).set(checkout.linkId);
-  await supersedeOlderPending(uid, "deposit", paymentId);
-  return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, provider: "rampex" };
-}
-async function createPropRampexCheckout(uid, body) {
-  if (!await rampexCheckoutEnabled()) {
-    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Rampex is not enabled \u2014 use the wallet balance or another payment method");
-  }
-  const orderKey = String(body.orderKey || "").slice(0, 64);
-  await orderKeyGuard(uid, orderKey);
-  const challenge = await resolveChallenge(body);
-  const price = computePropPriceUsd(challenge.priceSpec);
-  if (!(price.priceUsd > 0)) {
-    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
-  }
-  const email = await resolveRampexEmail(uid, body);
-  const { paymentId, reference } = await createRampexPendingPayment({
-    uid,
-    kind: "prop",
-    amountUsd: price.priceUsd,
-    label: challenge.label,
-    size: challenge.size,
-    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
-    challenge: {
-      typeId: challenge.challengeTypeId,
-      name: challenge.challengeName,
-      rules: challenge.rules,
-      leverage: challenge.leverage,
-      kind: challenge.priceSpec.kind,
-      profitSplitPct: challenge.priceSpec.profitSplitPct ?? null
-    },
-    email,
-    description: `InspireTrade ${challenge.label} challenge`
-  });
-  const checkout = await createRampexLink({
-    amountUsd: price.priceUsd,
-    reference,
-    description: `InspireTrade ${challenge.label} challenge`,
-    email
-  });
-  const payRef = rtdb().ref(`payments/${uid}/${paymentId}`);
-  await payRef.child("checkoutUrl").set(checkout.checkoutUrl);
-  await payRef.child("rampexLinkId").set(checkout.linkId);
-  await rtdb().ref(`rampexLinks/${sanitizeLinkKey(checkout.linkId)}`).set({ uid, paymentId, reference, at: Date.now() });
-  await rtdb().ref(`paymentIndex/${paymentId}/rampexLinkId`).set(checkout.linkId);
-  await supersedeOlderPending(uid, "prop", paymentId);
-  const orderRef = rtdb().ref(`orders/${uid}`).push();
-  await orderRef.set({
-    id: orderRef.key,
-    uid,
-    orderKey: orderKey || null,
-    kind: "prop",
-    label: challenge.label,
-    challengeTypeId: challenge.challengeTypeId,
-    size: challenge.size,
-    priceUsd: price.priceUsd,
-    burnSurchargeUsd: price.burnSurchargeUsd,
-    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
-    payWith: "rampex",
-    status: "pending",
-    paymentId,
-    reference,
-    createdAt: Date.now()
-  });
-  return { ok: true, order: { id: orderRef.key }, checkoutUrl: checkout.checkoutUrl, reference, provider: "rampex" };
-}
-function sanitizeLinkKey(linkId) {
-  return String(linkId).replace(/[.$#[\]/]/g, "_").slice(0, 180);
-}
-async function recordRampexExtraDeposit(db2, event, owner) {
-  const row = {
-    linkId: event.linkId || null,
-    uid: owner?.uid ?? null,
-    paymentId: owner?.paymentId ?? null,
-    event: event.event,
-    amountUsd: event.amountUsd,
-    receivedAmountUsd: event.receivedAmountUsd,
-    currency: event.currency,
-    payoutAmount: event.payoutAmount,
-    payoutCurrency: event.payoutCurrency,
-    txidIn: event.txidIn,
-    txidOut: event.txidOut,
-    transactionHash: event.transactionHash,
-    paidAt: event.paidAt,
-    at: Date.now()
-  };
-  await db2.ref("rampexExtraDeposits").push(row).catch(() => {
-  });
-  if (owner) {
-    await db2.ref(`payments/${owner.uid}/${owner.paymentId}/extraDeposits`).push({ amountUsd: event.receivedAmountUsd ?? event.amountUsd, txidIn: event.txidIn ?? null, txidOut: event.txidOut ?? null, at: Date.now() }).catch(() => {
-    });
-  }
-  await logLedger({ type: "rampex_extra_deposit", ...row }).catch(() => {
-  });
-}
-async function grantVipFromRampex(db2, uid, payment, event) {
-  const plan = payment.vipPlan === "yearly" ? "yearly" : "monthly";
-  const profRef = db2.ref(`users/${uid}/profile`);
-  const prof = (await profRef.get()).val() || {};
-  const until = extendPremiumUntil(prof.premiumUntil, plan, Date.now());
-  const since = typeof prof.premiumSince === "number" ? prof.premiumSince : Date.now();
-  await profRef.update({
-    isPremium: true,
-    premiumPlan: plan,
-    premiumSince: since,
-    premiumSource: "rampex",
-    premiumUntil: until,
-    rampexPaymentId: String(payment.id || event.linkId || "")
-  });
-  await logLedger({
-    type: "vip_granted_rampex",
-    uid,
-    plan,
-    days: VIP_PLAN_DAYS[plan],
-    premiumUntil: until,
-    linkId: event.linkId || null,
-    paymentId: String(payment.id || "")
-  }).catch(() => {
-  });
-  await grantVipWelcomeBundle(uid, String(event.linkId || payment.id || "rampex")).catch(() => {
-  });
-  await grantXpOnce(db2, uid, "vip_first", "first", XP_RULES.vipFirst.xp, Date.now(), (e) => logLedger(e)).catch(() => {
-  });
-}
-async function settleRampexEvent(event) {
-  const db2 = rtdb();
-  let uid = "";
-  let paymentId = "";
-  if (event.reference) {
-    const refRow = (await db2.ref(`payRefs/${event.reference}`).get()).val();
-    if (refRow?.uid && refRow?.paymentId) {
-      uid = String(refRow.uid);
-      paymentId = String(refRow.paymentId);
-    }
-  }
-  if (!paymentId && event.linkId) {
-    const linkRow = (await db2.ref(`rampexLinks/${sanitizeLinkKey(event.linkId)}`).get()).val();
-    if (linkRow?.uid && linkRow?.paymentId) {
-      uid = String(linkRow.uid);
-      paymentId = String(linkRow.paymentId);
-    }
-  }
-  if (!paymentId) {
-    await db2.ref("rampexUnmatched").push({
-      event: event.event,
-      linkId: event.linkId || null,
-      reference: event.reference || null,
-      amountUsd: event.amountUsd,
-      currency: event.currency,
-      eventId: event.eventId,
-      at: Date.now()
-    }).catch(() => {
-    });
-    await logLedger({ type: "rampex_unmatched_event", event: event.event, linkId: event.linkId || null, reference: event.reference || null, amountUsd: event.amountUsd, eventId: event.eventId }).catch(() => {
-    });
-    return { ok: true, action: "ignored:unknown-link" };
-  }
-  const payRef = db2.ref(`payments/${uid}/${paymentId}`);
-  const payment = (await payRef.get()).val();
-  const decision = decideRampexSettlement(event, payment);
-  const setIndexStatus = async (status, extra = {}) => {
-    await db2.ref(`paymentIndex/${paymentId}/status`).set(status);
-    for (const [k, v] of Object.entries(extra)) await db2.ref(`paymentIndex/${paymentId}/${k}`).set(v);
-  };
-  switch (decision.action) {
-    case "already-settled":
-      return { ok: true, action: "already-settled" };
-    // duplicate delivery — no-op
-    case "marked-expired": {
-      await payRef.child("status").set("expired");
-      await payRef.child("expiredAt").set(Date.now());
-      await setIndexStatus("expired");
-      await logLedger({ type: "payment_expired", uid, reference: event.reference || payment?.reference, provider: "rampex", paymentId: event.linkId });
-      return { ok: true, action: "marked-expired" };
-    }
-    case "extra-deposit-recorded": {
-      await recordRampexExtraDeposit(db2, event, { uid, paymentId });
-      return { ok: true, action: "extra-deposit-recorded" };
-    }
-    case "currency-mismatch-parked":
-    case "mismatch-parked": {
-      await payRef.child("status").set("mismatch");
-      await payRef.child("webhookAmountUsd").set(event.receivedAmountUsd ?? event.amountUsd);
-      await payRef.child("webhookCurrency").set(event.currency);
-      await payRef.child("webhookAt").set(Date.now());
-      await setIndexStatus("mismatch", { webhookAmountUsd: event.receivedAmountUsd ?? event.amountUsd });
-      await logLedger({
-        type: decision.action === "currency-mismatch-parked" ? "payment_currency_mismatch" : "payment_mismatch",
-        uid,
-        reference: event.reference || payment?.reference,
-        expected: Number(payment?.amountUsd),
-        received: event.receivedAmountUsd ?? event.amountUsd,
-        provider: "rampex"
-      });
-      return { ok: true, action: decision.action };
-    }
-    case "ignored:pending":
-    case "ignored:no-reference":
-    case "ignored:unknown-kind":
-      return { ok: true, action: decision.action };
-    case "ignored:unknown-link":
-      return { ok: true, action: "ignored:unknown-payment" };
-  }
-  const exclusive = await claimSettlement(payRef);
-  if (!exclusive) return { ok: true, action: "already-settled" };
-  if (decision.action === "deposit-credited") {
-    await db2.ref(`economy/${uid}/coins`).transaction((cur) => Math.round(((Number(cur) || 0) + Number(payment.amountUsd)) * 100) / 100);
-    await payRef.child("status").set("paid");
-    await payRef.child("settledAt").set(Date.now());
-    if (event.linkId) await payRef.child("providerPaymentId").set(event.linkId);
-    await setIndexStatus("paid", { providerPaymentId: event.linkId || null });
-    await logLedger({ type: "deposit_settled", uid, amountUsd: payment.amountUsd, reference: event.reference || payment.reference, provider: "rampex", providerPaymentId: event.linkId || null });
-    return { ok: true, action: "deposit-credited" };
-  }
-  if (decision.action === "prop-created") {
-    const ch = payment.challenge || {};
-    const account = await createAccount(uid, payment.label || "CHALLENGE", payment.size, {
-      leverage: ch.leverage ?? null,
-      rules: ch.rules ?? null,
-      challengeTypeId: ch.typeId ?? null,
-      challengeName: ch.name ?? null,
-      burnAfterPayout: !!payment.burnAfterPayout,
-      kind: ch.kind ?? null,
-      profitSplitPct: ch.profitSplitPct ?? null
-    });
-    await payRef.child("status").set("paid");
-    await payRef.child("settledAt").set(Date.now());
-    await payRef.child("accountId").set(account.id);
-    if (event.linkId) await payRef.child("providerPaymentId").set(event.linkId);
-    const ordersSnap = await db2.ref(`orders/${uid}`).orderByChild("paymentId").equalTo(paymentId).once("value").catch(() => null);
-    for (const [id] of Object.entries(ordersSnap?.val() || {})) {
-      await db2.ref(`orders/${uid}/${id}/status`).set("paid");
-      await db2.ref(`orders/${uid}/${id}/accountId`).set(account.id);
-      await db2.ref(`orders/${uid}/${id}/paidAt`).set(Date.now());
-    }
-    await setIndexStatus("paid", { accountId: account.id, providerPaymentId: event.linkId || null });
-    await logLedger({ type: "prop_order", uid, priceUsd: payment.amountUsd, payWith: "rampex", accountId: account.id, size: payment.size, burnAfterPayout: !!payment.burnAfterPayout });
-    const settleXp = propXpForSize(payment.size);
-    if (settleXp > 0) {
-      await grantXpOnce(db2, uid, "prop_purchase", paymentId, settleXp, Date.now(), (e) => logLedger(e)).catch(() => {
-      });
-    }
-    await creditPartnerCommission({
-      source: "rampex",
-      artifactId: paymentId,
-      customerUid: uid,
-      priceUsd: Number(payment.amountUsd),
-      kind: ch.kind ?? null,
-      paymentId,
-      reference: event.reference || payment.reference || "",
-      providerPaymentId: event.linkId || null
-    }).catch((e) => {
-      void logLedger({ type: "partner_commission_error", source: "rampex", paymentId, detail: String(e?.message || e).slice(0, 200) });
-    });
-    return { ok: true, action: "prop-created" };
-  }
-  if (decision.action === "vip-granted") {
-    await grantVipFromRampex(db2, uid, { ...payment, id: paymentId }, event);
-    await payRef.child("status").set("paid");
-    await payRef.child("settledAt").set(Date.now());
-    if (event.linkId) await payRef.child("providerPaymentId").set(event.linkId);
-    await setIndexStatus("paid", { providerPaymentId: event.linkId || null });
-    return { ok: true, action: "vip-granted" };
-  }
-  return { ok: true, action: "ignored:unknown-kind" };
-}
 async function paymentProvidersInfo() {
-  const settings = await getPlatformSettings();
-  const emergencyOff = settings.payments?.rampexEmergencyOff === true;
-  return {
-    pay402: pay402Configured(),
-    rampex: readRampexConfig() != null && !emergencyOff,
-    rampexEmergencyOff: emergencyOff
-  };
+  return { pay402: pay402Configured() };
 }
 
 // api/_src/wallet/index.ts
@@ -5031,43 +4554,6 @@ async function handlePayWebhook(req, res) {
   const result = await settle402Event(event);
   return res.status(200).json({ ok: true, action: result.action });
 }
-async function handleRampexWebhook(req, res) {
-  const cfg = readRampexConfig();
-  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "Rampex is not configured" });
-  const raw = await readRawBody(req);
-  const candidates = [];
-  if (raw) candidates.push(raw);
-  if (req.body && typeof req.body === "object") {
-    const s = JSON.stringify(req.body);
-    if (s && !candidates.includes(s)) candidates.push(s);
-  }
-  const sig = String(req.headers?.["x-rampex-signature"] || req.headers?.["x-webhook-signature"] || "");
-  if (!sig) return res.status(401).json({ error: "BAD_SIGNATURE", message: "Missing Rampex signature header" });
-  const verified = candidates.some((c) => verifyRampexSignature(c, sig, cfg.webhookSecret));
-  if (!verified) {
-    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
-  }
-  const event = normalizeRampexEvent(safeParse3(raw || JSON.stringify(req.body || {})));
-  if (event.eventId) {
-    const evRef = rtdb().ref(`rampexEvents/${event.eventId.replace(/[.$#[\]/]/g, "_").slice(0, 180)}`);
-    const seen = (await evRef.get()).val();
-    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
-    await evRef.set({ at: Date.now() }).catch(() => {
-    });
-  }
-  const result = await settleRampexEvent(event);
-  return res.status(200).json({ ok: true, action: result.action });
-}
-var rampexStatusCache = null;
-async function rampexProviderStatusAction(_uid, _body) {
-  if (!rampexCheckoutEnabled()) return { ok: true, enabled: false, providers: [] };
-  if (rampexStatusCache && Date.now() - rampexStatusCache.at < 5 * 6e4) {
-    return { ok: true, enabled: true, providers: rampexStatusCache.data?.providers ?? [] };
-  }
-  const data = await fetchRampexProviderStatus();
-  rampexStatusCache = { at: Date.now(), data };
-  return { ok: true, enabled: true, providers: data?.providers ?? [] };
-}
 async function guardUser(req, res, run) {
   assertPost(req);
   const user = await requireUser(req);
@@ -5107,14 +4593,6 @@ async function handler(req, res) {
       return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
     }
   }
-  if (action === "rampex-webhook") {
-    try {
-      return await handleRampexWebhook(req, res);
-    } catch (e) {
-      const status = e?.status || e?.statusCode || 500;
-      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
-    }
-  }
   try {
     switch (action) {
       case "withdraw":
@@ -5131,18 +4609,14 @@ async function handler(req, res) {
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":
         return await paySettingsProbe(req, res);
-      // P113 — Rampex rail (OFF by default; every action re-checks the gate)
-      case "rampex-checkout":
-        return await guardUser(req, res, createDepositRampexCheckout);
-      case "rampex-order":
-        return await guardUser(req, res, createPropRampexCheckout);
-      case "rampex-vip":
-        return res.status(400).json({
-          error: "RAMPEX_VIP_DISABLED",
-          message: "VIP via Rampex is disabled \u2014 use the Whop checkout on the Premium page"
-        });
-      case "rampex-provider-status":
-        return await guardUser(req, res, rampexProviderStatusAction);
+      // P134 — P2P / Bank Card Transfer: public display config (owner-managed,
+      // served authed-only), private receipt upload, owner-only receipt read
+      case "p2p-config":
+        return await guardUser(req, res, p2pConfigAction);
+      case "p2p-upload":
+        return await guardUser(req, res, p2pUploadAction);
+      case "p2p-receipt":
+        return await guardUser(req, res, p2pReceiptAction);
       default:
         return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
     }

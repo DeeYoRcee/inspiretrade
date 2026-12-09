@@ -72,11 +72,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
     : status === "canceling" ? "whopStatusCanceling"
     : "whopStatusActive";
 
-  // P119 (owner) — the Rampex one-time VIP rail is REMOVED: premium/VIP is
-  // purchased through the Whop checkout only (the pre-P113.3 flow). The
-  // backend VIP action now refuses as well, so the rail is closed end-to-end.
-  // Prop purchases and wallet deposits still offer Rampex — this removal
-  // covers the VIP rail only.
+  // P119 (owner) + P134 — premium/VIP is purchased through the Whop checkout
+  // only. The retired Rampex rail (VIP, props, deposits) was removed entirely
+  // in P134; deposits now ride 402pay and the manual P2P bank-card transfer.
   const onSubscribe = (key: PlanKey) => {
     if (!user) {
       toast({ title: t("signInFirst"), variant: "destructive" });
@@ -253,7 +251,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                     {t("whopSubscribe")}
                   </a>
                 </Button>
-                {/* P119 (owner) — the Rampex VIP block is removed; Whop only */}
+                {/* P119 (owner) + P134 — the Rampex VIP block is removed; Whop only */}
               </CardContent>
             </Card>
           </motion.div>

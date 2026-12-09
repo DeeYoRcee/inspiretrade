@@ -160,12 +160,12 @@ export function shouldCreateCommission(args: {
  * therefore NEVER create two commission rows even under repeated webhook
  * deliveries or concurrent rails — the deterministic key is set-once.
  */
-export function commissionKey(source: "402pay" | "wallet" | "rampex", artifactId: string): string {
+export function commissionKey(source: "402pay" | "wallet", artifactId: string): string {
   return `${source}:${String(artifactId).slice(0, 120)}`;
 }
 
 /** Deterministic RTDB-safe commission row id (push keys can't be deterministic). */
-export function commissionRowId(source: "402pay" | "wallet" | "rampex", artifactId: string): string {
+export function commissionRowId(source: "402pay" | "wallet", artifactId: string): string {
   const raw = commissionKey(source, artifactId);
   return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
 }

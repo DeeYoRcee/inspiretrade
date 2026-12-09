@@ -19,8 +19,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
 import { auth } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
-import { isValidRampexEmail } from "@/lib/rampex-email";
 import { Input } from "@/components/ui/input";
 import { useEconomy } from "@/hooks/use-economy";
 import { computePropPriceUsd, formatUsdAmount, type PropKind } from "@shared/wallet";
@@ -53,27 +51,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   // Phase 78 — the choice is locked to what the buyer picked in Optional
   // Rules; the server independently re-prices the order either way.
   const burnAfterPayout = spec?.burnAfterPayout ?? true;
-  const [payWith, setPayWith] = useState<"wallet" | "card" | "rampex">("wallet");
-  // P113.3 — Rampex ships ON; the offer hides only while the admin EMERGENCY
-  // OFF switch is set (pay-status providers.rampex=false). A failed status
-  // lookup keeps the default-ON posture instead of hiding the rail.
-  const [rampexOn, setRampexOn] = useState(true);
-  // P113.4 — Rampex checkouts require a receipt email: prefilled from the
-  // authenticated account's verified email, validated before the request,
-  // kept across retries
-  const [rampexEmail, setRampexEmail] = useState("");
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => { if (u?.email) setRampexEmail((e) => e || u.email!); });
-    return () => unsub();
-  }, []);
-  useEffect(() => {
-    if (!spec) return;
-    let alive = true;
-    authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
-      .then((res) => { if (alive) setRampexOn(res?.providers?.rampex !== false); })
-      .catch(() => { /* keep the default-ON posture */ });
-    return () => { alive = false; };
-  }, [spec]);
+  const [payWith, setPayWith] = useState<"wallet" | "card">("wallet");
 
   // same math the server runs — the client price is DISPLAY ONLY
   // P79 — custom rules ride the spec and move the price (see shared/wallet)
@@ -104,15 +82,12 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
       if (payWith === "wallet") {
         return authedFetch("/api/wallet?action=order-prop", body) as Promise<{ ok?: boolean; account?: { id: string } }>;
       }
-      if (payWith === "rampex") {
-        return authedFetch("/api/wallet?action=rampex-order", { ...body, customerEmail: rampexEmail.trim() }) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
-      }
       return authedFetch("/api/wallet?action=order-checkout", body) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
     },
     onSuccess: async (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["economy"] });
-      if ((payWith === "card" || payWith === "rampex") && data?.checkoutUrl) {
+      if (payWith === "card" && data?.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
@@ -174,8 +149,8 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               </p>
             </div>
 
-            {/* PART 6 — payment method (P113: Rampex appears only when enabled) */}
-            <div className={cn("grid gap-2", rampexOn ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2")}>
+            {/* PART 6 — payment method (P134: wallet balance or the 402pay card rail) */}
+            <div className="grid gap-2 grid-cols-2">
               <button
                 onClick={() => setPayWith("wallet")}
                 className={cn(
@@ -196,40 +171,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-sky-400" />{t("payWithCard")}</span>
                 <span className="text-[11px] text-muted-foreground">402pay</span>
               </button>
-              {rampexOn && (
-                <button
-                  onClick={() => setPayWith("rampex")}
-                  className={cn(
-                    "flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all",
-                    payWith === "rampex" ? "border-primary/60 bg-primary/10" : "border-border/60 bg-card/40 hover:border-primary/40",
-                  )}
-                >
-                  <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-violet-400" />{t("payWithRampex")}</span>
-                  <span className="text-[11px] text-muted-foreground">Rampex</span>
-                </button>
-              )}
             </div>
-            {payWith === "rampex" && (
-              <>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
-                {/* P113.4 — required receipt email, validated before the request */}
-                <div className="space-y-1">
-                  <label htmlFor="rampex-order-email" className="text-[11px] font-medium text-muted-foreground">{t("rampexEmailLabel")}</label>
-                  <Input
-                    id="rampex-order-email"
-                    type="email"
-                    inputMode="email"
-                    autoComplete="email"
-                    value={rampexEmail}
-                    onChange={(e) => setRampexEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className={cn("h-10 rounded-xl", rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && "border-red-500/60 focus-visible:ring-red-500/40")}
-                  />
-                  {rampexEmail !== "" && !isValidRampexEmail(rampexEmail) && <p className="text-[11px] text-red-400">{t("rampexEmailInvalid")}</p>}
-                </div>
-              </>
-            )}
-
             {insufficient && (
               <p className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-300">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -240,7 +182,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
             <Button
               size="lg"
               className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
-              disabled={orderMutation.isPending || (payWith === "wallet" && insufficient) || (payWith === "rampex" && !isValidRampexEmail(rampexEmail))}
+              disabled={orderMutation.isPending || (payWith === "wallet" && insufficient)}
               onClick={() => orderMutation.mutate()}
             >
               {orderMutation.isPending ? t("processing") : `${t("payNow")} · ${formatUsdAmount(priceUsd)}`}
