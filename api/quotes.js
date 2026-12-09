@@ -159,17 +159,24 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        const msg = String(err?.message || err);
+        const quota = /RESOURCE_EXHAUSTED|Quota exceeded|resource-exhausted/i.test(msg) || err?.code === 8;
         try {
           await rtdb().ref("ledger").push({
-            type: "api_unexpected_error",
+            type: quota ? "quota_blocked" : "api_unexpected_error",
             path: String(req?.url || "").slice(0, 120),
-            message: String(err?.message || err).slice(0, 300),
-            stack: String(err?.stack || "").slice(0, 600),
+            message: msg.slice(0, 300),
+            stack: quota ? "" : String(err?.stack || "").slice(0, 600),
+            service: quota ? "firestore (gRPC code 8)" : null,
             at: Date.now()
           });
         } catch {
         }
-        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        if (quota) {
+          res.status(503).json({ error: "QUOTA_EXHAUSTED", message: "Firebase quota exceeded \u2014 operations will work again after the quota resets (or upgrade the Firebase plan)" });
+        } else {
+          res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        }
       }
     }
   };

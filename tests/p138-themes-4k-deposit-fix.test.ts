@@ -19,8 +19,9 @@ test("P138 §1 — deposit approve/reject works again (TDZ bug fixed)", () => {
   assert.ok(!s.includes("current?.kind"), "the TDZ reference to the not-yet-declared `current` is gone");
   assert.ok(s.includes("cur?.kind !== \"prop\""), "the transaction callback reads its own value (cur)");
   assert.ok(s.includes("P138 fix"), "the fix is documented at the site");
-  // the post-claim code still uses the committed snapshot (unchanged contract)
-  assert.ok(s.includes("const current = claim.snapshot.val();"), "post-claim snapshot unchanged");
+  // the post-claim code still uses the committed snapshot (unchanged contract);
+  // P141 added a resume branch that re-reads the row — both paths converge on it
+  assert.ok(s.includes("current = claim.snapshot.val();"), "post-claim snapshot unchanged");
   assert.ok(s.includes("cur.status !== \"pending\""), "the atomic pending-claim is intact");
 });
 

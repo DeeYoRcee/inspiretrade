@@ -303,17 +303,24 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        const msg = String(err?.message || err);
+        const quota = /RESOURCE_EXHAUSTED|Quota exceeded|resource-exhausted/i.test(msg) || err?.code === 8;
         try {
           await rtdb().ref("ledger").push({
-            type: "api_unexpected_error",
+            type: quota ? "quota_blocked" : "api_unexpected_error",
             path: String(req?.url || "").slice(0, 120),
-            message: String(err?.message || err).slice(0, 300),
-            stack: String(err?.stack || "").slice(0, 600),
+            message: msg.slice(0, 300),
+            stack: quota ? "" : String(err?.stack || "").slice(0, 600),
+            service: quota ? "firestore (gRPC code 8)" : null,
             at: Date.now()
           });
         } catch {
         }
-        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        if (quota) {
+          res.status(503).json({ error: "QUOTA_EXHAUSTED", message: "Firebase quota exceeded \u2014 operations will work again after the quota resets (or upgrade the Firebase plan)" });
+        } else {
+          res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        }
       }
     }
   };
@@ -3315,6 +3322,13 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   const started = Date.now();
   const dbx = firestore();
   const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
+  try {
+    const pre = (await monRef.get()).data();
+    if (pre?.nextHopAt && pre.nextHopAt > Date.now()) {
+      return { ok: true, skipped: "idle-backoff", targets: 0, processed: 0, failed: 0, remaining: 0, runMs: Date.now() - started, errors: [] };
+    }
+  } catch {
+  }
   const leased = await dbx.runTransaction(async (tx) => {
     const cur = (await tx.get(monRef)).data();
     if (cur?.runningUntil && cur.runningUntil > started) return false;
@@ -3327,6 +3341,8 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   let processed = 0;
   let failed = 0;
   const errors = [];
+  let quotaFatal = false;
+  let prev;
   let staleSkipped = 0;
   let delayedExec = 0;
   let fatal = null;
@@ -3334,7 +3350,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   let startCursors = { positions: null, orders: null, accounts: null };
   let nextCursors = { ...startCursors };
   try {
-    const prev = (await monRef.get()).data();
+    prev = (await monRef.get()).data();
     startCursors = {
       positions: prev?.cursors?.positions ?? null,
       orders: prev?.cursors?.orders ?? null,
@@ -3409,6 +3425,8 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
     }
     const complete = processed + failed >= ordered.length;
     const finalCursors = complete ? nextCursors : startCursors;
+    const idleStreak = quotaFatal || processed + failed === 0 ? Math.min((prev?.idleStreak || 0) + 1, 6) : 0;
+    const nextHopAt = idleStreak > 0 ? Date.now() + Math.min(6e5, 6e4 * 2 ** idleStreak) : 0;
     const prevRun = prev?.lastRunAt || 0;
     const runMs2 = Date.now() - started;
     const remaining = Math.max(0, ordered.length - processed - failed);
@@ -3425,6 +3443,8 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
       cursors: finalCursors,
       runningUntil: 0,
       // lease released — the next hop may start immediately
+      idleStreak,
+      nextHopAt,
       updatedAt: started
     }, { merge: true });
     if (prevRun && started - prevRun > 15 * 6e4) {
@@ -3437,13 +3457,17 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
     }
   } catch (e) {
     fatal = e instanceof Error ? e.message : String(e);
+    if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(fatal)) quotaFatal = true;
     try {
+      const idleStreak = quotaFatal ? Math.min((prev?.idleStreak || 0) + 1, 6) : prev?.idleStreak || 0;
       await monRef.set({
         lastError: `fatal: ${fatal}`,
         lastRunAt: started,
         cursors: startCursors,
         runningUntil: 0,
-        updatedAt: started
+        updatedAt: started,
+        idleStreak,
+        nextHopAt: quotaFatal ? Date.now() + Math.min(6e5, 12e4 * 2 ** idleStreak) : 0
       }, { merge: true });
     } catch {
     }

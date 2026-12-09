@@ -289,6 +289,7 @@ export default function AdminPage() {
       REASON_REQUIRED: t("errReasonRequired"),
       INVALID_REQUEST: t("errInvalidRequest"),
       INTERNAL: t("errInternal"),
+      QUOTA_EXHAUSTED: t("errQuotaExhausted"),
     };
     toast({ title: titles[String(error?.code || "")] || t("serverError"), description: String(error?.message || ""), variant: "destructive" });
   }
@@ -465,29 +466,51 @@ export default function AdminPage() {
         <p className="text-sm text-muted-foreground">{t("adminSubtitle")}</p>
       </div>
 
-              {/* P140 — the owner gate + recent server errors, always visible */}
-        {autoDiag && (autoDiag.you?.resolvedRole == null || (autoDiag.unexpected?.length || 0) > 0) && (
-          <div className="mb-3 space-y-2">
-            {autoDiag.you?.resolvedRole == null && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
-                <p className="font-bold">{t("ownerGateTitle")}</p>
-                <p className="mt-1 leading-relaxed">
-                  {t("ownerGateBody")} <span className="font-number">{String(autoDiag.you?.email || autoDiag.you?.uid || "")}</span>
-                  {" · "}ADMIN_EMAILS: {autoDiag.you?.adminEmailsConfigured ? "✓" : "✗"}
-                  {" · "}listed: {autoDiag.you?.emailListedInEnv ? "✓" : "✗"}
-                </p>
-              </div>
-            )}
-            {(autoDiag.unexpected?.length || 0) > 0 && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
-                <p className="font-bold">{t("ownerErrTitle")} ({autoDiag.unexpected.length})</p>
-                {autoDiag.unexpected.slice(0, 3).map((r: any, i: number) => (
-                  <p key={i} className="mt-1 truncate leading-relaxed">{String(r?.message || r?.path || "").slice(0, 140)}</p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+              {/* P140/P141 — the owner gate + recent server errors, always visible.
+            RESOURCE_EXHAUSTED entries get a DEDICATED card: service, count,
+            latest timestamp and affected operations, with the temporary vs
+            plan-limit explanation. */}
+        {autoDiag && (autoDiag.you?.resolvedRole == null || (autoDiag.unexpected?.length || 0) > 0) && (() => {
+          const all = autoDiag.unexpected || [];
+          const isQuota = (r: any) => /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(r?.message || ""));
+          const quotaErrs = all.filter(isQuota);
+          const otherErrs = all.filter((r: any) => !isQuota(r));
+          const latestQuotaAt = quotaErrs.length ? Math.max(...quotaErrs.map((r: any) => Number(r?.at) || 0)) : 0;
+          return (
+            <div className="mb-3 space-y-2">
+              {autoDiag.you?.resolvedRole == null && (
+                <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+                  <p className="font-bold">{t("ownerGateTitle")}</p>
+                  <p className="mt-1 leading-relaxed">
+                    {t("ownerGateBody")} <span className="font-number">{String(autoDiag.you?.email || autoDiag.you?.uid || "")}</span>
+                    {" · "}ADMIN_EMAILS: {autoDiag.you?.adminEmailsConfigured ? "✓" : "✗"}
+                    {" · "}listed: {autoDiag.you?.emailListedInEnv ? "✓" : "✗"}
+                  </p>
+                </div>
+              )}
+              {quotaErrs.length > 0 && (
+                <div className="rounded-xl border border-orange-500/50 bg-orange-500/10 px-4 py-3 text-xs text-orange-300">
+                  <p className="font-bold">{t("quotaTitle")} ({quotaErrs.length})</p>
+                  <p className="mt-1 leading-relaxed">{t("quotaBody")}</p>
+                  <p className="mt-1 leading-relaxed font-number">
+                    {latestQuotaAt ? new Date(latestQuotaAt).toLocaleTimeString() : ""} · firestore · gRPC 8
+                  </p>
+                  {quotaErrs.slice(0, 3).map((r: any, i: number) => (
+                    <p key={i} className="mt-0.5 truncate opacity-80">{String(r?.path || "").slice(0, 90)}</p>
+                  ))}
+                </div>
+              )}
+              {otherErrs.length > 0 && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
+                  <p className="font-bold">{t("ownerErrTitle")} ({otherErrs.length})</p>
+                  {otherErrs.slice(0, 3).map((r: any, i: number) => (
+                    <p key={i} className="mt-1 truncate leading-relaxed">{String(r?.message || r?.path || "").slice(0, 140)}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
         <Tabs value={adminTab} onValueChange={setAdminTab}>
         <TabsList className="rounded-full">
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>

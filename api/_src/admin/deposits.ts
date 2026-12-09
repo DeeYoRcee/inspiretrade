@@ -79,11 +79,23 @@ export default handle(async (req, res) => {
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null,
     };
   });
+  let current: any = null;
   if (!claim.committed) {
     const cur = (await requestRef.once("value")).val();
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
+    // P141 — an APPROVED prop row whose account was never settled (a quota
+    // or transient failure hit createAccount right after the claim committed
+    // its final status) is RESUMABLE: re-clicking Approve re-runs the
+    // settlement behind an atomic guard instead of a dead-end 409.
+    const resumable = !!cur && cur.status === "approved" && action === "approve"
+      && cur.kind === "prop" && !cur.transactionRef;
+    if (!resumable) {
+      throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
+    }
+    current = cur;
+    console.log("[admin.deposits] stage=resume", JSON.stringify({ action, id: id.slice(0, 40) }));
+  } else {
+    current = claim.snapshot.val();
   }
-  const current = claim.snapshot.val();
   console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
 
   const isProp = current.kind === "prop";
@@ -93,6 +105,17 @@ export default handle(async (req, res) => {
     // with the stored challenge snapshot + purchase XP + partner commission).
     // The wallet is NEVER credited for a prop purchase.
     const ch = current.prop || {};
+    // P141 — atomic settlement guard: only ONE concurrent retry may create
+    // the account (the loser exits via committed=false). A pass whose
+    // createAccount then fails leaves transactionRef null, so the row stays
+    // resumable; a pass that succeeded flips transactionRef immediately.
+    const settle = await requestRef.transaction((cur2: any) => {
+      if (!cur2 || cur2.transactionRef) return undefined;
+      return { ...cur2, settlementStartedAt: Date.now() };
+    });
+    if (!settle.committed) {
+      throw new HttpError(409, "ALREADY_PROCESSED", "Settlement already started — refresh to see the account");
+    }
     const account = await createAccount(targetUid, ch.label || "CHALLENGE", ch.size, {
       leverage: ch.leverage ?? null,
       rules: ch.rules ?? null,

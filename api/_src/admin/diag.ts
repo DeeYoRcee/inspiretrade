@@ -62,7 +62,7 @@ export default handle(async (req, res) => {
     for (const row of Object.values(all)) {
       const t = String(row?.type || "unknown");
       types[t] = (types[t] || 0) + 1;
-      if (t === "api_unexpected_error") {
+      if (t === "api_unexpected_error" || t === "quota_blocked") {
         unexpected.push({
           path: row?.path ?? null,
           message: row?.message ?? null,

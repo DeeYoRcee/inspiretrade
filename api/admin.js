@@ -335,17 +335,24 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
+        const msg = String(err?.message || err);
+        const quota = /RESOURCE_EXHAUSTED|Quota exceeded|resource-exhausted/i.test(msg) || err?.code === 8;
         try {
           await rtdb().ref("ledger").push({
-            type: "api_unexpected_error",
+            type: quota ? "quota_blocked" : "api_unexpected_error",
             path: String(req?.url || "").slice(0, 120),
-            message: String(err?.message || err).slice(0, 300),
-            stack: String(err?.stack || "").slice(0, 600),
+            message: msg.slice(0, 300),
+            stack: quota ? "" : String(err?.stack || "").slice(0, 600),
+            service: quota ? "firestore (gRPC code 8)" : null,
             at: Date.now()
           });
         } catch {
         }
-        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        if (quota) {
+          res.status(503).json({ error: "QUOTA_EXHAUSTED", message: "Firebase quota exceeded \u2014 operations will work again after the quota resets (or upgrade the Firebase plan)" });
+        } else {
+          res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        }
       }
     }
   };
@@ -3801,15 +3808,29 @@ var deposits_default = handle(async (req, res) => {
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null
     };
   });
+  let current = null;
   if (!claim.committed) {
     const cur = (await requestRef.once("value")).val();
-    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
+    const resumable = !!cur && cur.status === "approved" && action === "approve" && cur.kind === "prop" && !cur.transactionRef;
+    if (!resumable) {
+      throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
+    }
+    current = cur;
+    console.log("[admin.deposits] stage=resume", JSON.stringify({ action, id: id.slice(0, 40) }));
+  } else {
+    current = claim.snapshot.val();
   }
-  const current = claim.snapshot.val();
   console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
   const isProp = current.kind === "prop";
   if (action === "approve" && isProp) {
     const ch = current.prop || {};
+    const settle = await requestRef.transaction((cur2) => {
+      if (!cur2 || cur2.transactionRef) return void 0;
+      return { ...cur2, settlementStartedAt: Date.now() };
+    });
+    if (!settle.committed) {
+      throw new HttpError(409, "ALREADY_PROCESSED", "Settlement already started \u2014 refresh to see the account");
+    }
     const account = await createAccount(targetUid, ch.label || "CHALLENGE", ch.size, {
       leverage: ch.leverage ?? null,
       rules: ch.rules ?? null,
@@ -4130,7 +4151,7 @@ var diag_default = handle(async (req, res) => {
     for (const row of Object.values(all)) {
       const t = String(row?.type || "unknown");
       types[t] = (types[t] || 0) + 1;
-      if (t === "api_unexpected_error") {
+      if (t === "api_unexpected_error" || t === "quota_blocked") {
         unexpected.push({
           path: row?.path ?? null,
           message: row?.message ?? null,
