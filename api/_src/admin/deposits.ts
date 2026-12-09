@@ -58,6 +58,9 @@ export default handle(async (req, res) => {
     throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
   }
 
+  // P140 — stage logs: the Vercel log shows exactly how far a click got
+  // (no PII — uid prefix and request id only).
+  console.log("[admin.deposits] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db.ref(`depositRequests/${targetUid}/${id}`);
   // P84 §4 — atomic status claim (same race fix as the withdrawals handler):
   // two concurrent approvals can never double-credit the balance.
@@ -81,6 +84,7 @@ export default handle(async (req, res) => {
     throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
   const current = claim.snapshot.val();
+  console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
 
   const isProp = current.kind === "prop";
   if (action === "approve" && isProp) {
@@ -174,6 +178,7 @@ export default handle(async (req, res) => {
     transactionRef: current.transactionRef || null,
   });
 
+  console.log("[admin.deposits] stage=done", JSON.stringify({ action, id: id.slice(0, 40) }));
   res.status(200).json({ ok: true, status: action });
 });
 

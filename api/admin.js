@@ -3484,6 +3484,7 @@ var withdrawals_default = handle(async (req, res) => {
   if (action === "rejected" && reason.length < 3) {
     throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
   }
+  console.log("[admin.withdrawals] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db3.ref(`withdrawals/${targetUid}/${id}`);
   const claim = await requestRef.transaction((cur) => {
     if (!cur || !["pending", "processing"].includes(cur.status)) return void 0;
@@ -3501,6 +3502,7 @@ var withdrawals_default = handle(async (req, res) => {
     throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
   const current = claim.snapshot.val();
+  console.log("[admin.withdrawals] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), amount: Number(current.amount || 0), refund: action === "rejected" }));
   if (action === "rejected") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },
@@ -3535,6 +3537,7 @@ var withdrawals_default = handle(async (req, res) => {
     payoutRef: current.payoutRef || null,
     reason: action === "rejected" ? current.reason : void 0
   });
+  console.log("[admin.withdrawals] stage=done", JSON.stringify({ action, id: id.slice(0, 40) }));
   res.status(200).json({ ok: true, status: action });
 });
 function safeParse3(raw) {
@@ -3781,6 +3784,7 @@ var deposits_default = handle(async (req, res) => {
   if (action === "reject" && reason.length < 3) {
     throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
   }
+  console.log("[admin.deposits] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
   const claim = await requestRef.transaction((cur) => {
     if (!cur || cur.status !== "pending") return void 0;
@@ -3802,6 +3806,7 @@ var deposits_default = handle(async (req, res) => {
     throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
   const current = claim.snapshot.val();
+  console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
   const isProp = current.kind === "prop";
   if (action === "approve" && isProp) {
     const ch = current.prop || {};
@@ -3909,6 +3914,7 @@ var deposits_default = handle(async (req, res) => {
     reason: action === "reject" ? reason : void 0,
     transactionRef: current.transactionRef || null
   });
+  console.log("[admin.deposits] stage=done", JSON.stringify({ action, id: id.slice(0, 40) }));
   res.status(200).json({ ok: true, status: action });
 });
 function safeParse4(raw) {

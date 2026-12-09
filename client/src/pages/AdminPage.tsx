@@ -186,9 +186,7 @@ export default function AdminPage() {
       setGiftCoins("");
       setGiftCases("");
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   const loadWithdrawals = async () => {
@@ -218,9 +216,7 @@ export default function AdminPage() {
       setCaseQty({});
       invalidateEconomy();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   const deleteCaseMutation = useMutation({
@@ -229,9 +225,7 @@ export default function AdminPage() {
       toast({ title: t("adminCaseDeleted") });
       invalidateEconomy();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   const grantCaseMutation = useMutation({
@@ -248,9 +242,7 @@ export default function AdminPage() {
       setGrantCount("1");
       invalidateEconomy();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   const pickedFragments = Object.entries(caseWeights).filter(([, w]) => Number(w) > 0);
@@ -286,6 +278,21 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+    // P140 — owner actions surface their ERROR CODE (not a generic toast);
+  // the full error lands in devtools for the operator.
+  // (function declaration — hoists above the mutations defined earlier)
+  function ownerErrorToast(error: any) {
+    console.error("[owner-panel]", String(error?.code || "unknown"), error);
+    const titles: Record<string, string> = {
+      FORBIDDEN: t("errForbidden"),
+      ALREADY_PROCESSED: t("errAlreadyProcessed"),
+      REASON_REQUIRED: t("errReasonRequired"),
+      INVALID_REQUEST: t("errInvalidRequest"),
+      INTERNAL: t("errInternal"),
+    };
+    toast({ title: titles[String(error?.code || "")] || t("serverError"), description: String(error?.message || ""), variant: "destructive" });
+  }
+
   const actMutation = useMutation({
     mutationFn: async ({ uid, id, action, reason }: { uid: string; id: string; action: string; reason?: string }) =>
       authedFetch("/api/admin?action=withdrawals", { uid, id, action, reason }),
@@ -293,9 +300,7 @@ export default function AdminPage() {
       toast({ title: t("withdrawProcessed") });
       loadWithdrawals();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   const loadDeposits = async () => {
@@ -313,6 +318,16 @@ export default function AdminPage() {
   useEffect(() => {
     loadDeposits();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // P140 — the gate state and recent server errors are fetched automatically
+  // (the diag endpoint is any-auth by design) and rendered as a banner, so a
+  // broken owner gate or a failing action is SEEN where the owner works.
+  const [autoDiag, setAutoDiag] = useState<{ you: any; unexpected: Array<{ message: string | null; path: string | null }> } | null>(null);
+  useEffect(() => {
+    authedFetch("/api/admin?action=diag")
+      .then((r: any) => setAutoDiag({ you: r?.you || null, unexpected: r?.unexpected || [] }))
+      .catch(() => { /* diag is best-effort; never blocks the panel */ });
   }, []);
 
   // P134 — Deposit Requests panel state: filter, search, receipt inspector,
@@ -352,9 +367,7 @@ export default function AdminPage() {
       setRejectReason("");
       loadDeposits();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   // PHASE 96 — owner payout queue (pending payout requests across all users)
@@ -388,9 +401,7 @@ export default function AdminPage() {
       });
       loadPayouts();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   // Owner: unlimited self-spawn of any case type — sell them or give away.
@@ -411,9 +422,7 @@ export default function AdminPage() {
       setSpawnTrading("");
       setSpawnCoins("");
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   // Owner: claim ANY username (even taken / celebrity-style) + CEO badge.
@@ -424,9 +433,7 @@ export default function AdminPage() {
       setClaimName("");
       refetchOwnerProfile();
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   // Phase 34: the owner grants/revokes VIP membership to ANY user (username
@@ -445,9 +452,7 @@ export default function AdminPage() {
       toast({ title: vars.vip ? `${t("grantVipDone")} — ${label}` : t("grantVipRevokedDone") });
       setVipTarget("");
     },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
+    onError: ownerErrorToast,
   });
 
   return (
@@ -460,7 +465,30 @@ export default function AdminPage() {
         <p className="text-sm text-muted-foreground">{t("adminSubtitle")}</p>
       </div>
 
-      <Tabs value={adminTab} onValueChange={setAdminTab}>
+              {/* P140 — the owner gate + recent server errors, always visible */}
+        {autoDiag && (autoDiag.you?.resolvedRole == null || (autoDiag.unexpected?.length || 0) > 0) && (
+          <div className="mb-3 space-y-2">
+            {autoDiag.you?.resolvedRole == null && (
+              <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+                <p className="font-bold">{t("ownerGateTitle")}</p>
+                <p className="mt-1 leading-relaxed">
+                  {t("ownerGateBody")} <span className="font-number">{String(autoDiag.you?.email || autoDiag.you?.uid || "")}</span>
+                  {" · "}ADMIN_EMAILS: {autoDiag.you?.adminEmailsConfigured ? "✓" : "✗"}
+                  {" · "}listed: {autoDiag.you?.emailListedInEnv ? "✓" : "✗"}
+                </p>
+              </div>
+            )}
+            {(autoDiag.unexpected?.length || 0) > 0 && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
+                <p className="font-bold">{t("ownerErrTitle")} ({autoDiag.unexpected.length})</p>
+                {autoDiag.unexpected.slice(0, 3).map((r: any, i: number) => (
+                  <p key={i} className="mt-1 truncate leading-relaxed">{String(r?.message || r?.path || "").slice(0, 140)}</p>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <Tabs value={adminTab} onValueChange={setAdminTab}>
         <TabsList className="rounded-full">
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>
           <TabsTrigger value="deposits" className="gap-1.5 rounded-full"><ArrowDownToLine className="h-4 w-4" />{t("depositsTab")}</TabsTrigger>

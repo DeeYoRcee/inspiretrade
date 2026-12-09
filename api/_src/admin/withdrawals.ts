@@ -44,6 +44,8 @@ export default handle(async (req, res) => {
     throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
   }
 
+  // P140 — stage logs (no PII — uid prefix and request id only).
+  console.log("[admin.withdrawals] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db.ref(`withdrawals/${targetUid}/${id}`);
   // P84 §5 — atomic status claim: the pending→paid/rejected flip happens in a
   // single transaction, so two concurrent admin clicks can never BOTH refund
@@ -66,6 +68,7 @@ export default handle(async (req, res) => {
     throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
   const current = claim.snapshot.val();
+  console.log("[admin.withdrawals] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), amount: Number(current.amount || 0), refund: action === "rejected" }));
 
   if (action === "rejected") {
     // Refund the reserved coins exactly once (only the claim winner gets here).
@@ -106,6 +109,7 @@ export default handle(async (req, res) => {
     reason: action === "rejected" ? current.reason : undefined,
   });
 
+  console.log("[admin.withdrawals] stage=done", JSON.stringify({ action, id: id.slice(0, 40) }));
   res.status(200).json({ ok: true, status: action });
 });
 
