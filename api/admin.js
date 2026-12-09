@@ -3479,10 +3479,22 @@ var withdrawals_default = handle(async (req, res) => {
   if (!targetUid || !id || !["paid", "rejected"].includes(action)) {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (paid|rejected)");
   }
+  const reason = String(body.reason || "").trim().slice(0, 300);
+  const payoutRef = String(body.ref || "").trim().slice(0, 120);
+  if (action === "rejected" && reason.length < 3) {
+    throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
+  }
   const requestRef = db3.ref(`withdrawals/${targetUid}/${id}`);
   const claim = await requestRef.transaction((cur) => {
     if (!cur || !["pending", "processing"].includes(cur.status)) return void 0;
-    return { ...cur, status: action, processedAt: Date.now(), processedBy: admin2.email || admin2.uid };
+    return {
+      ...cur,
+      status: action,
+      reason: action === "rejected" ? reason : null,
+      payoutRef: action === "paid" && payoutRef ? payoutRef : null,
+      processedAt: Date.now(),
+      processedBy: admin2.email || admin2.uid
+    };
   });
   if (!claim.committed) {
     const cur = (await requestRef.once("value")).val();
@@ -3496,11 +3508,32 @@ var withdrawals_default = handle(async (req, res) => {
       updatedAt: Date.now()
     }));
   }
+  const rail = current.methodLabel || current.method || "crypto";
+  await db3.ref(`notifications/${targetUid}/withdraw_${id}`).set({
+    category: "system",
+    title: action === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
+    body: action === "paid" ? `$${current.amount} payout via ${rail} has been sent${current.payoutRef ? ` \u2014 reference: ${current.payoutRef}` : ""}.` : `Your $${current.amount} withdrawal request was rejected: ${current.reason}. The full amount has been returned to your balance.`,
+    url: "/wallet",
+    at: Date.now(),
+    readAt: null
+  }).catch(() => {
+  });
+  await db3.ref(`supportInbox/${targetUid}`).push({
+    uid: targetUid,
+    name: "InspireTrade Support",
+    from: "support",
+    requestId: id,
+    text: action === "paid" ? `\u2705 Withdrawal request ${id} APPROVED \u2014 $${current.amount} via ${rail}${current.payoutRef ? `, payout reference: ${current.payoutRef}` : ""}.` : `\u274C Withdrawal request ${id} REJECTED \u2014 reason: ${current.reason}. The full $${current.amount} has been refunded to your balance. If you believe this is a mistake, reply here.`,
+    at: Date.now()
+  }).catch(() => {
+  });
   await logLedger({
     type: action === "paid" ? "withdraw_paid" : "withdraw_rejected",
     target: targetUid,
     amount: current.amount,
-    by: admin2.email || admin2.uid
+    by: admin2.email || admin2.uid,
+    payoutRef: current.payoutRef || null,
+    reason: action === "rejected" ? current.reason : void 0
   });
   res.status(200).json({ ok: true, status: action });
 });

@@ -287,8 +287,8 @@ export default function AdminPage() {
   }, []);
 
   const actMutation = useMutation({
-    mutationFn: async ({ uid, id, action }: { uid: string; id: string; action: string }) =>
-      authedFetch("/api/admin?action=withdrawals", { uid, id, action }),
+    mutationFn: async ({ uid, id, action, reason }: { uid: string; id: string; action: string; reason?: string }) =>
+      authedFetch("/api/admin?action=withdrawals", { uid, id, action, reason }),
     onSuccess: () => {
       toast({ title: t("withdrawProcessed") });
       loadWithdrawals();
@@ -324,6 +324,9 @@ export default function AdminPage() {
   const [depReceipt, setDepReceipt] = useState<{ dataUrl: string; id: string } | null>(null);
   const [rejectRow, setRejectRow] = useState<{ uid: string; id: string; reference: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  // P139 — withdrawal rejects state their reason too (same dialog as deposits)
+  const [wdRejectRow, setWdRejectRow] = useState<{ uid: string; id: string; amount: number } | null>(null);
+  const [wdRejectReason, setWdRejectReason] = useState("");
 
   const openDepReceipt = async (id: string) => {
     try {
@@ -1180,6 +1183,35 @@ export default function AdminPage() {
           </DialogContent>
         </Dialog>
 
+        {/* P139 — withdrawal reject-reason dialog (same honesty rule as deposits) */}
+        <Dialog open={!!wdRejectRow} onOpenChange={(v) => { if (!v) setWdRejectRow(null); }}>
+          <DialogContent className="max-w-md rounded-2xl border-border/60 bg-card/95">
+            <DialogHeader>
+              <DialogTitle>{t("p2pRejectTitle")}{wdRejectRow?.amount ? ` — $${wdRejectRow.amount}` : ""}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3">
+              <Textarea
+                value={wdRejectReason}
+                onChange={(e) => setWdRejectReason(e.target.value.slice(0, 300))}
+                rows={3}
+                placeholder={t("p2pRejectPlaceholder")}
+                className="rounded-xl"
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" className="rounded-full" onClick={() => setWdRejectRow(null)}>{t("cancel")}</Button>
+                <Button
+                  size="sm"
+                  className="rounded-full border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                  disabled={wdRejectReason.trim().length < 3 || actMutation.isPending}
+                  onClick={() => wdRejectRow && actMutation.mutate({ uid: wdRejectRow.uid, id: wdRejectRow.id, action: "rejected", reason: wdRejectReason.trim() })}
+                >
+                  <XCircle className="mr-1 h-3.5 w-3.5" />{t("reject")}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
         {/* P134 — the submitted receipt inspector (admins only, private store) */}
         <Dialog open={!!depReceipt} onOpenChange={(v) => { if (!v) setDepReceipt(null); }}>
           <DialogContent className="max-w-xl rounded-2xl border-border/60 bg-card/95">
@@ -1300,7 +1332,7 @@ export default function AdminPage() {
                           variant="outline"
                           className="h-8 gap-1 rounded-full border-red-500/40 text-red-400 hover:bg-red-500/10"
                           disabled={actMutation.isPending}
-                          onClick={() => actMutation.mutate({ uid: w.uid, id: w.id, action: "rejected" })}
+                          onClick={() => { setWdRejectRow({ uid: w.uid, id: w.id, amount: w.amount }); setWdRejectReason(""); }}
                         >
                           <XCircle className="h-3.5 w-3.5" />{t("reject")}
                         </Button>

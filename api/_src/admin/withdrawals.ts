@@ -1,8 +1,13 @@
 /**
  * /api/admin?action=withdrawals   (owner only)
  * GET  — list every withdrawal request (newest first, max 100).
- * POST — act on one request: { uid, id, action: "paid" | "rejected" }.
- *        "rejected" refunds the coins back to the user's balance.
+ * POST — act on one request: { uid, id, action: "paid" | "rejected",
+ *        reason?, ref? }. "rejected" refunds the reserved amount back to the
+ *        user's balance EXACTLY ONCE (deduct-at-request model — see
+ *        api/_src/wallet/withdraw.ts) and REQUIRES a reason. Both actions
+ *        store owner id + timestamp, notify the user through the existing
+ *        channels (notification center + the supportInbox thread) and record
+ *        an optional payout reference on approval (P139).
  */
 import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
 
@@ -30,6 +35,14 @@ export default handle(async (req, res) => {
   if (!targetUid || !id || !["paid", "rejected"].includes(action)) {
     throw new HttpError(400, "INVALID_REQUEST", "Provide uid, id and action (paid|rejected)");
   }
+  const reason = String(body.reason || "").trim().slice(0, 300);
+  const payoutRef = String(body.ref || "").trim().slice(0, 120);
+  // P139 — a rejection is HONEST (the same rule the deposit flow already
+  // enforces): the owner states the reason and it reaches the user via the
+  // request row, the notification and the support thread.
+  if (action === "rejected" && reason.length < 3) {
+    throw new HttpError(400, "REASON_REQUIRED", "A rejection reason is required");
+  }
 
   const requestRef = db.ref(`withdrawals/${targetUid}/${id}`);
   // P84 §5 — atomic status claim: the pending→paid/rejected flip happens in a
@@ -39,7 +52,14 @@ export default handle(async (req, res) => {
   // for) are claimable too; the atomic claim makes the flip idempotent-safe
   const claim = await requestRef.transaction((cur: any) => {
     if (!cur || !["pending", "processing"].includes(cur.status)) return undefined; // gone / already processed
-    return { ...cur, status: action, processedAt: Date.now(), processedBy: admin.email || admin.uid };
+    return {
+      ...cur,
+      status: action,
+      reason: action === "rejected" ? reason : null,
+      payoutRef: action === "paid" && payoutRef ? payoutRef : null,
+      processedAt: Date.now(),
+      processedBy: admin.email || admin.uid,
+    };
   });
   if (!claim.committed) {
     const cur = (await requestRef.once("value")).val();
@@ -58,11 +78,32 @@ export default handle(async (req, res) => {
       }));
   }
 
+  // P139 — notify through BOTH existing channels (the deposit flow already
+  // does): the notification center and the user's own support thread.
+  const rail = current.methodLabel || current.method || "crypto";
+  await db.ref(`notifications/${targetUid}/withdraw_${id}`).set({
+    category: "system",
+    title: action === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
+    body: action === "paid"
+      ? `$${current.amount} payout via ${rail} has been sent${current.payoutRef ? ` — reference: ${current.payoutRef}` : ""}.`
+      : `Your $${current.amount} withdrawal request was rejected: ${current.reason}. The full amount has been returned to your balance.`,
+    url: "/wallet", at: Date.now(), readAt: null,
+  }).catch(() => {});
+  await db.ref(`supportInbox/${targetUid}`).push({
+    uid: targetUid, name: "InspireTrade Support", from: "support", requestId: id,
+    text: action === "paid"
+      ? `✅ Withdrawal request ${id} APPROVED — $${current.amount} via ${rail}${current.payoutRef ? `, payout reference: ${current.payoutRef}` : ""}.`
+      : `❌ Withdrawal request ${id} REJECTED — reason: ${current.reason}. The full $${current.amount} has been refunded to your balance. If you believe this is a mistake, reply here.`,
+    at: Date.now(),
+  }).catch(() => {});
+
   await logLedger({
     type: action === "paid" ? "withdraw_paid" : "withdraw_rejected",
     target: targetUid,
     amount: current.amount,
     by: admin.email || admin.uid,
+    payoutRef: current.payoutRef || null,
+    reason: action === "rejected" ? current.reason : undefined,
   });
 
   res.status(200).json({ ok: true, status: action });
