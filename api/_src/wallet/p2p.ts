@@ -21,6 +21,7 @@ import { requireUser, rtdb, HttpError } from "../lib/firebase";
 import { getPlatformSettings } from "../lib/platform";
 import { resolveChallenge, orderKeyGuard } from "./orders";
 import { computePropPriceUsd } from "../../../shared/wallet";
+import { getUsdUzsRate } from "../lib/fx";
 
 export const P2P_METHOD_LABEL = "P2P Credit Card Transfer";
 export const P2P_RECEIPT_MAX_BYTES = 3 * 1024 * 1024; // 3 MB decoded
@@ -60,14 +61,19 @@ async function readP2pConfig() {
 }
 
 /** authed: the deposit dialog's public payment details */
-export async function p2pConfigAction(_uid: string, _body: any) {
+export async function p2pConfigAction(_uid: string, _body: any, country?: string) {
   const cfg = await readP2pConfig();
+  // P136 — display-only USD→UZS rate for Uzbekistan users (+ the geo hint
+  // from Vercel's edge header). NEVER touches any USD amount.
+  const fx = await getUsdUzsRate().catch(() => null);
   return {
     ok: true,
     configured: !!(cfg.visa || cfg.uzcard),
     visa: cfg.visa,
     uzcard: cfg.uzcard,
     instructions: cfg.instructions,
+    fx,
+    country: country || null,
   };
 }
 

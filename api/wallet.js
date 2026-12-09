@@ -4343,6 +4343,72 @@ async function paymentProvidersInfo() {
   return { pay402: pay402Configured() };
 }
 
+// api/_src/lib/fx.ts
+init_firebase();
+var FX_RATE_TTL = 60 * 60 * 1e3;
+var FX_STALE_AFTER = 26 * 60 * 60 * 1e3;
+var FX_RATE_MIN = 1e3;
+var FX_RATE_MAX = 1e6;
+var FX_TIMEOUT_MS = 2500;
+var FX_SOURCES = [
+  {
+    name: "open.er-api.com",
+    url: "https://open.er-api.com/v6/latest/USD",
+    parse: (j) => Number(j?.rates?.UZS)
+  },
+  {
+    name: "fawazahmed0/currency-api",
+    url: "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json",
+    parse: (j) => Number(j?.usd?.uzs)
+  }
+];
+async function fetchFromSource(src) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FX_TIMEOUT_MS);
+  try {
+    const res = await fetch(src.url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const rate = src.parse(j);
+    if (!Number.isFinite(rate) || rate < FX_RATE_MIN || rate > FX_RATE_MAX) return null;
+    return rate;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+var memo = null;
+async function getUsdUzsRate() {
+  const now = Date.now();
+  if (memo && now - memo.at < FX_RATE_TTL && !memo.stale) return memo;
+  let cached = null;
+  try {
+    cached = (await rtdb().ref("fxCache/usdUzs").get()).val();
+  } catch {
+  }
+  if (cached?.rate && now - Number(cached.at) < FX_RATE_TTL) {
+    memo = { rate: Number(cached.rate), at: Number(cached.at), source: String(cached.source || ""), stale: now - Number(cached.at) > FX_STALE_AFTER };
+    return memo;
+  }
+  for (const src of FX_SOURCES) {
+    const rate = await fetchFromSource(src);
+    if (rate === null) continue;
+    const fresh = { rate, at: now, source: src.name, stale: false };
+    memo = fresh;
+    try {
+      await rtdb().ref("fxCache/usdUzs").set({ rate, at: now, source: src.name });
+    } catch {
+    }
+    return fresh;
+  }
+  if (cached?.rate) {
+    memo = { rate: Number(cached.rate), at: Number(cached.at), source: String(cached.source || ""), stale: true };
+    return memo;
+  }
+  return null;
+}
+
 // api/_src/wallet/p2p.ts
 var P2P_METHOD_LABEL = "P2P Credit Card Transfer";
 var P2P_RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
@@ -4378,14 +4444,17 @@ async function readP2pConfig() {
     instructions: String(cfg.instructions || "").trim().slice(0, 500)
   };
 }
-async function p2pConfigAction(_uid, _body) {
+async function p2pConfigAction(_uid, _body, country) {
   const cfg = await readP2pConfig();
+  const fx = await getUsdUzsRate().catch(() => null);
   return {
     ok: true,
     configured: !!(cfg.visa || cfg.uzcard),
     visa: cfg.visa,
     uzcard: cfg.uzcard,
-    instructions: cfg.instructions
+    instructions: cfg.instructions,
+    fx,
+    country: country || null
   };
 }
 async function p2pUploadAction(uid, body) {
@@ -4698,9 +4767,10 @@ async function handler(req, res) {
       case "pay-settings":
         return await paySettingsProbe(req, res);
       // P134 — P2P Credit Card Transfer: public display config (owner-managed,
-      // served authed-only), private receipt upload, owner-only receipt read
+      // served authed-only; P136 adds the display-only USD→UZS rate + geo),
+      // private receipt upload, owner-only receipt read
       case "p2p-config":
-        return await guardUser(req, res, p2pConfigAction);
+        return await guardUser(req, res, (uid, body) => p2pConfigAction(uid, body, String(req.headers["x-vercel-ip-country"] || "")));
       case "p2p-upload":
         return await guardUser(req, res, p2pUploadAction);
       case "p2p-receipt":

@@ -176,9 +176,13 @@ export default async function handler(req: any, res: any) {
       case "pay-settings":
         return await paySettingsProbe(req, res);
       // P134 — P2P Credit Card Transfer: public display config (owner-managed,
-      // served authed-only), private receipt upload, owner-only receipt read
+      // served authed-only; P136 adds the display-only USD→UZS rate + geo),
+      // private receipt upload, owner-only receipt read
       case "p2p-config":
-        return await guardUser(req, res, p2pConfigAction);
+        // P136 — forward Vercel's edge geo header so the client can show the
+        // UZS equivalent to Uzbekistan visitors (display-only, USD untouched)
+        return await guardUser(req, res, (uid: string, body: any) =>
+          p2pConfigAction(uid, body, String((req.headers as any)["x-vercel-ip-country"] || "")));
       case "p2p-upload":
         return await guardUser(req, res, p2pUploadAction);
       case "p2p-receipt":

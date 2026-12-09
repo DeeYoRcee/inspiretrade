@@ -29,6 +29,11 @@ interface P2pConfig {
   visa?: { card: string; holder: string } | null;
   uzcard?: { card: string; holder: string } | null;
   instructions?: string;
+  /** P136 — display-only live USD→UZS rate (server-fetched, RTDB-cached);
+      null when no rate could ever be retrieved — the UI then shows nothing */
+  fx?: { rate: number; at: number; source: string; stale: boolean } | null;
+  /** P136 — Vercel edge geo hint (x-vercel-ip-country), "UZ" for Uzbekistan */
+  country?: string | null;
 }
 
 const MIN_DEPOSIT = 10;
@@ -39,6 +44,27 @@ const RECEIPT_MIMES = ["image/jpeg", "image/png", "image/webp"];
 function formatCard(v: string): string {
   const digits = v.replace(/[^\w]/g, "");
   return digits.replace(/(.{4})/g, "$1 ").trim();
+}
+
+/**
+ * P136 — Uzbekistan visitors see the UZS equivalent next to USD amounts.
+ * Two independent signals (either is enough): Vercel's edge geo header
+ * reported by the server, or the device timezone — display-only, USD stays
+ * the currency of record for everyone.
+ */
+function isUzbekistanVisitor(country?: string | null): boolean {
+  if (String(country || "").toUpperCase() === "UZ") return true;
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz === "Asia/Tashkent" || tz === "Asia/Samarkand";
+  } catch {
+    return false;
+  }
+}
+
+/** whole-UZS display: rounded, grouped (120,000) — never a fractional so'm */
+function formatUzs(usd: number, rate: number): string {
+  return Math.round(usd * rate).toLocaleString("en-US");
 }
 
 /** read + (if needed) downscale a receipt image to a data URL ≤ ~3 MB */
@@ -66,6 +92,24 @@ async function readReceipt(file: File): Promise<string> {
   if (!ctx) throw new Error("canvas unavailable");
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+/** P136 — the UZS equivalent line: "$10.00 ≈ 120,000 UZS" + rate provenance */
+function UzsLine({ usd, fx, show }: { usd: number; fx: P2pConfig["fx"]; show: boolean }) {
+  const { t } = useLanguage();
+  if (!show || !fx || !(fx.rate > 0) || !(usd > 0)) return null;
+  return (
+    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2">
+      <p className="font-number text-sm font-black text-emerald-300">
+        ${usd.toFixed(2)} <span className="font-medium text-muted-foreground">≈</span> {formatUzs(usd, fx.rate)} UZS
+      </p>
+      <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
+        {t("fxUpdated")}{" "}
+        {new Date(fx.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {fx.source}
+        {fx.stale && <span className="font-semibold text-amber-400"> · {t("fxStale")}</span>}
+      </p>
+    </div>
+  );
 }
 
 export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "deposit", propSpec = null, propPriceUsd = 0, propLabel }: {
@@ -172,6 +216,9 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
 
   const card = plan === "visa" ? cfg?.visa ?? null : plan === "uzcard" ? cfg?.uzcard ?? null : null;
   const amountNum = Math.floor(Number(amount) || 0);
+  // P136 — UZS equivalent for Uzbekistan visitors only (display-only)
+  const showUzs = isUzbekistanVisitor(cfg?.country);
+  const uzsLine = (usd: number) => <UzsLine usd={usd} fx={cfg?.fx} show={showUzs} />;
   const canSubmit = !!plan && !!card && (mode === "prop" || amountNum >= MIN_DEPOSIT) && (!!receiptId || (!!file && !!preview)) && !uploading && !submitting;
 
   return (
@@ -196,6 +243,7 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
                 {t("p2pRequestRef")}: <span className="font-bold text-foreground">{done.reference}</span>
               </p>
             )}
+            {uzsLine(done.amount)}
             <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-300">
               {t("p2pTrackChat")}
             </p>
@@ -268,12 +316,15 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
                 )}
 
                 {mode === "prop" ? (
-                  <div className="flex items-center justify-between rounded-xl border border-border/50 bg-background/50 px-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold">{propLabel || t("buyChallengeTitle")}</p>
-                      <p className="text-[11px] text-muted-foreground">{t("p2pPropAmountLabel")}</p>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between rounded-xl border border-border/50 bg-background/50 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold">{propLabel || t("buyChallengeTitle")}</p>
+                        <p className="text-[11px] text-muted-foreground">{t("p2pPropAmountLabel")}</p>
+                      </div>
+                      <p className="font-number shrink-0 text-lg font-black text-amber-400">${propPriceUsd}</p>
                     </div>
-                    <p className="font-number shrink-0 text-lg font-black text-amber-400">${propPriceUsd}</p>
+                    {uzsLine(propPriceUsd)}
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -286,6 +337,7 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
                       placeholder={`${MIN_DEPOSIT}`}
                       className="h-11 rounded-xl"
                     />
+                    {uzsLine(amountNum)}
                   </div>
                 )}
 
