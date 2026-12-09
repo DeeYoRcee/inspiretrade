@@ -23,7 +23,7 @@ test("P128b §B1/B2 — waiting/stalled/rebuffer NEVER skip the song (watchdog l
   assert.ok(!/setNote\([^)]*skipped to the next song/.test(s), "no code path may auto-advance on a stall");
   // verdict ladder: nudge → hard same-track recovery ×2 → honest stop
   assert.ok(s.includes("if (!nudgedRef.current) { nudge(); return; }"), "verdict 1 = soft nudge");
-  assert.ok(s.includes("if (recoverRef.current < 2) { hardRecover(); return; }"), "verdicts 2-3 = same-track recovery");
+  assert.ok(s.includes("if (recoverRef.current < 3) { hardRecover(); return; }"), "verdicts 2-4 = same-track recovery");
   assert.ok(s.includes('setNote("This stream keeps stopping — press play to retry, or skip to another song");'), "final verdict = honest stop the user controls");
   // the hard recovery restores the position and re-resolves resolvable sources
   const hr = between(s, "const hardRecover = () => {", "};");

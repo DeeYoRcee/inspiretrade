@@ -69,9 +69,10 @@ test("P122 §4 — the music player recovers from stalls automatically (v2: nudg
   // P128b policy evolution — the verdict ladder is now SAME-TRACK ONLY:
   // nudge → hard recover (position restored) ×2 → honest stop. The P122
   // "source switch" (skip to next song) was removed by owner requirement B7.
-  assert.ok(mp.includes("if (!nudgedRef.current) { nudge(); return; }") && mp.includes("if (recoverRef.current < 2) { hardRecover(); return; }"), "first verdict = soft nudge, then same-track recovery, never a skip");
+  assert.ok(mp.includes("if (!nudgedRef.current) { nudge(); return; }") && mp.includes("if (recoverRef.current < 3) { hardRecover(); return; }"), "first verdict = soft nudge, then same-track recovery (now x3), never a skip");
   assert.ok(!/setNote\([^)]*skipped to the next song/.test(mp), "P128b: a stall must NEVER skip to the next song (honest stop instead)");
-  assert.ok(mp.includes("setTimeout(() => warmBlobCache(t.id, t.url), 15000)"), "the blob warm no longer competes with playback (15s buffer-first)");
+  assert.ok(mp.includes("void fetchTrackBlob(t.id, t.url)"), "P133 — the full-track blob fetch starts immediately (no 15s stall window)");
+  assert.ok(mp.includes("if (!stallSeenRef.current && ahead >= 90) return;"), "the blob swap never disturbs a healthy fast stream");
   assert.ok(mp.includes('preload="auto"'), "the audio element preloads aggressively");
   // Audius nodes race instead of a sequential 4×7s walk
   const before = mp.indexOf("const jobs = hosts.map");
