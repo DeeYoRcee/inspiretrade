@@ -216,8 +216,10 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
 
   const card = plan === "visa" ? cfg?.visa ?? null : plan === "uzcard" ? cfg?.uzcard ?? null : null;
   const amountNum = Math.floor(Number(amount) || 0);
-  // P136 — UZS equivalent for Uzbekistan visitors only (display-only)
-  const showUzs = isUzbekistanVisitor(cfg?.country);
+  // P136/P137 — UZS equivalent ONLY while the Uzbekistan rail (Uzcard) is the
+  // selected plan, and only for Uzbekistan visitors; Visa stays USD-only and
+  // nothing shows before a plan is picked (display-only, USD untouched)
+  const showUzs = isUzbekistanVisitor(cfg?.country) && plan === "uzcard";
   const uzsLine = (usd: number) => <UzsLine usd={usd} fx={cfg?.fx} show={showUzs} />;
   const canSubmit = !!plan && !!card && (mode === "prop" || amountNum >= MIN_DEPOSIT) && (!!receiptId || (!!file && !!preview)) && !uploading && !submitting;
 

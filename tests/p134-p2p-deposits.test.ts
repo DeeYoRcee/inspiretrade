@@ -187,9 +187,15 @@ test("P135 §11 — prop purchase via P2P: server-priced request, approval creat
   assert.ok(prop.includes('payWith === "p2p"') && prop.includes('"/api/wallet?action=p2p-prop"' ) || prop.includes("mode=\"prop\"") || prop.includes('mode="prop"'), "the purchase dialog offers the P2P method through the prop-mode dialog");
 });
 
-test("P135 §12 — the three new wallpapers are wired into all THREE surfaces", () => {
-  for (const f of ["../client/public/videos/fallen-knight.mp4", "../client/public/videos/warrior.mp4", "../client/public/backgrounds/rb22.jpg"]) {
+test("P135 §12 (P137-updated) — the three wallpapers are wired into all THREE surfaces", () => {
+  // P137 — the P135 video loops retire (rough in the terminal, edge-cropped);
+  // the SAME three slots + ids now carry the owner-supplied static wallpapers
+  // (cover-fit, centered — no gaps, no top/bottom cropping on any surface)
+  for (const f of ["../client/public/backgrounds/fallen-crown.jpg", "../client/public/backgrounds/crimson-moon.jpg", "../client/public/backgrounds/gt3-rs.jpg"]) {
     assert.ok(existsSync(new URL(f, import.meta.url)), `${f} exists`);
+  }
+  for (const gone of ["../client/public/videos/fallen-knight.mp4", "../client/public/videos/warrior.mp4", "../client/public/backgrounds/rb22.jpg"]) {
+    assert.ok(!existsSync(new URL(gone, import.meta.url)), `${gone} retired`);
   }
   const prof = read("../client/src/lib/profile-backgrounds.tsx");
   for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(prof.includes(`id: "${id}"`), "profile catalog has " + id);
@@ -197,10 +203,11 @@ test("P135 §12 — the three new wallpapers are wired into all THREE surfaces",
   for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(themes.includes(`"${id}"`), "THEMES has " + id);
   assert.ok(themes.includes('"fallen-knight", "warrior", "rb22"] as const'), "the three themes are premium (VIP set)");
   const backdrop = read("../client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(backdrop.includes('"/videos/fallen-knight.mp4"') && backdrop.includes('"/videos/warrior.mp4"'), "theme backdrops wired");
-  assert.ok(backdrop.includes("THEME_IMAGES") && backdrop.includes('"/backgrounds/rb22.jpg"'), "the RB22 image theme renders via THEME_IMAGES");
+  assert.ok(backdrop.includes('"/backgrounds/fallen-crown.jpg"') && backdrop.includes('"/backgrounds/crimson-moon.jpg"'), "theme backdrops wired to the owner images");
+  assert.ok(backdrop.includes("THEME_IMAGES") && backdrop.includes('"/backgrounds/gt3-rs.jpg"'), "the GT3 RS image theme renders via THEME_IMAGES");
   const chart = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(chart.includes('"video:fallen-knight"') && chart.includes('"video:warrior"') && chart.includes('"bg:rb22"'), "chart presets whitelisted");
+  assert.ok(chart.includes('"bg:fallen-crown"') && chart.includes('"bg:crimson-moon"') && chart.includes('"bg:gt3-rs"'), "chart presets whitelisted");
+  assert.ok(chart.includes('if (id === "video:fallen-knight") return "bg:fallen-crown";'), "legacy saved ids remap (never a blank layer)");
   const css = read("../client/src/index.css");
   for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(css.includes(`:root[data-theme="${id}"]`), "css theme block " + id);
 });

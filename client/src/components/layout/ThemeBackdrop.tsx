@@ -14,13 +14,15 @@ import { useTerminalSettings } from "@/lib/terminal-settings";
  */
 const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string }> = {
   f1: { src: "/videos/f1.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(18,4,4,0.62), rgba(60,8,8,0.30) 45%, rgba(18,4,4,0.66))" },
-  // P135 owner request — the new wallpaper loops (silent, dimmed by the veil)
-  "fallen-knight": { src: "/videos/fallen-knight.mp4", opacity: 0.5, veil: "linear-gradient(180deg, rgba(8,10,14,0.60), rgba(28,38,50,0.28) 45%, rgba(8,10,14,0.64))" },
-  warrior: { src: "/videos/warrior.mp4", opacity: 0.5, veil: "linear-gradient(180deg, rgba(5,10,18,0.58), rgba(16,34,56,0.26) 45%, rgba(5,10,18,0.62))" },
 };
-/** P135 — static-image themes (RB22): same contract as the video backdrops */
+/** P137 — the P135 loops retire (rough/cropped in the terminal pane); the SAME
+ *  three site themes are re-backed by the owner's static wallpapers. The <img>
+ *  branch renders them cover-fit + centered on every viewport — no gaps and
+ *  no cut edges at the top/bottom — under the same readability veil contract. */
 const THEME_IMAGES: Record<string, { src: string; opacity: number; veil: string }> = {
-  rb22: { src: "/backgrounds/rb22.jpg", opacity: 0.42, veil: "linear-gradient(180deg, rgba(10,13,18,0.58), rgba(24,30,40,0.26) 45%, rgba(10,13,18,0.62))" },
+  "fallen-knight": { src: "/backgrounds/fallen-crown.jpg", opacity: 0.45, veil: "linear-gradient(180deg, rgba(10,12,16,0.60), rgba(30,34,44,0.26) 45%, rgba(8,10,14,0.66))" },
+  warrior: { src: "/backgrounds/crimson-moon.jpg", opacity: 0.46, veil: "linear-gradient(180deg, rgba(12,6,8,0.58), rgba(60,12,24,0.24) 45%, rgba(10,4,6,0.64))" },
+  rb22: { src: "/backgrounds/gt3-rs.jpg", opacity: 0.42, veil: "linear-gradient(180deg, rgba(12,13,16,0.60), rgba(28,30,38,0.26) 45%, rgba(10,11,14,0.64))" },
 };
 const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 

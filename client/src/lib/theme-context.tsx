@@ -3,7 +3,7 @@ import { useToast } from "@/hooks/use-toast";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 
-export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "fallen-knight", "warrior", "rb22"] as const; // P96: storm removed (owner); P135: +3 wallpapers
+export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "fallen-knight", "warrior", "rb22"] as const; // P96: storm removed (owner); P135: +3 wallpapers (P137: re-backed by owner images)
 export type Theme = (typeof THEMES)[number];
 
 /** P64R user request — six themes became part of Premium: Formula 1, Money
@@ -32,9 +32,10 @@ export const THEME_LABELS: Record<Theme, string> = {
   money: "Money Rain",
   f1: "Formula 1",
   snow: "Snow",
-  "fallen-knight": "Fallen Knight",
-  warrior: "Warrior",
-  rb22: "RB22",
+  // P137 — labels follow the replacement artwork (ids stay stable)
+  "fallen-knight": "Fallen Crown",
+  warrior: "Crimson Moon",
+  rb22: "GT3 RS",
 };
 
 function isTheme(value: string | null): value is Theme {

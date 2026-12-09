@@ -207,22 +207,28 @@ const CHART_BG_VIDEO: Record<string, string> = {
   // P112 owner request — the storm-rider cinematic loop as "Knight" (the old
   // castle loop file is replaced; Veo watermark cropped off)
   "video:knight": "/videos/knight.mp4",
-  // P135 owner request — the new wallpaper loops
-  "video:fallen-knight": "/videos/fallen-knight.mp4",
-  "video:warrior": "/videos/warrior.mp4",
 };
 
-/** P135 — static image presets (rendered via the <img> branch below) */
+/** P137 — the owner's static wallpapers replace the retired P135 loops
+ *  (rendered via the <img> branch below: object-cover + centered, so the
+ *  chart area is always filled edge-to-edge — nothing cropped away at the
+ *  top or bottom and no empty bands on any pane size). */
 const CHART_BG_IMAGE: Record<string, string> = {
-  "bg:rb22": "/backgrounds/rb22.jpg",
+  "bg:fallen-crown": "/backgrounds/fallen-crown.jpg",
+  "bg:crimson-moon": "/backgrounds/crimson-moon.jpg",
+  "bg:gt3-rs": "/backgrounds/gt3-rs.jpg",
 };
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
   if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
-  if (id === "video:knight" || id === "video:fallen-knight" || id === "video:warrior") return id;
-  // P135 — the static wallpaper image preset survives normalization
-  if (id === "bg:rb22") return id;
+  if (id === "video:knight") return id;
+  // P137 — the P135 wallpaper ids remap onto their replacement images so a
+  // saved preference made before this phase still resolves (never a blank layer)
+  if (id === "video:fallen-knight") return "bg:fallen-crown";
+  if (id === "video:warrior") return "bg:crimson-moon";
+  if (id === "bg:rb22") return "bg:gt3-rs";
+  if (id === "bg:fallen-crown" || id === "bg:crimson-moon" || id === "bg:gt3-rs") return id;
   // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
   // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
   // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom

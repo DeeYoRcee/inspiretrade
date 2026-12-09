@@ -294,9 +294,9 @@ export function ChartToolbar({
                 { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
                 { id: "video:knight", label: "Knight ✦", video: "/videos/knight.mp4" },
                 // P135 owner request — the new wallpapers (videos + the RB22 image)
-                { id: "video:fallen-knight", label: "Fallen Knight ✦", video: "/videos/fallen-knight.mp4" },
-                { id: "video:warrior", label: "Warrior ✦", video: "/videos/warrior.mp4" },
-                { id: "bg:rb22", label: "RB22", img: "/backgrounds/rb22.jpg" },
+                { id: "bg:fallen-crown", label: "Fallen Crown ✦", img: "/backgrounds/fallen-crown.jpg" },
+                { id: "bg:crimson-moon", label: "Crimson Moon ✦", img: "/backgrounds/crimson-moon.jpg" },
+                { id: "bg:gt3-rs", label: "GT3 RS ✦", img: "/backgrounds/gt3-rs.jpg" },
               ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (
