@@ -205,6 +205,15 @@ export function GlobalChat() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [, navigate] = useLocation();
 
+  // P138 — app surfaces can summon the support tab programmatically (the P2P
+  // deposit dialog auto-opens the support thread right after a request is
+  // submitted): window.dispatchEvent(new CustomEvent("inspire:open-support"))
+  useEffect(() => {
+    const openSupport = () => { setOpen(true); setTab("support"); };
+    window.addEventListener("inspire:open-support", openSupport);
+    return () => window.removeEventListener("inspire:open-support", openSupport);
+  }, []);
+
   // Realtime subscription
   useEffect(() => {
     if (!user || !open) return;

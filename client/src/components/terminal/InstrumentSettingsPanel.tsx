@@ -437,14 +437,14 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                 <label className="mt-2 block text-[10px] text-muted-foreground">
                   <span className="mb-0.5 flex items-center justify-between">
                     <span>Background transparency</span>
-                    <span className="text-foreground">{Math.round((global.bgOpacity ?? 0.45) * 100)}%</span>
+                    <span className="text-foreground">{Math.round((global.bgOpacity ?? 0.55) * 100)}%</span>
                   </span>
                   <input
                     type="range"
                     min={0}
                     max={100}
                     disabled={!isVip}
-                    value={Math.round((global.bgOpacity ?? 0.45) * 100)}
+                    value={Math.round((global.bgOpacity ?? 0.55) * 100)}
                     onChange={(e) => {
                       if (!isVip) return;
                       setGlobalCfg({ bgOpacity: Number(e.target.value) / 100 });

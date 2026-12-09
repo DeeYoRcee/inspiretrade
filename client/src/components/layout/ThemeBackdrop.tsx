@@ -20,9 +20,12 @@ const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string 
  *  branch renders them cover-fit + centered on every viewport — no gaps and
  *  no cut edges at the top/bottom — under the same readability veil contract. */
 const THEME_IMAGES: Record<string, { src: string; opacity: number; veil: string }> = {
-  "fallen-knight": { src: "/backgrounds/fallen-crown.jpg", opacity: 0.45, veil: "linear-gradient(180deg, rgba(10,12,16,0.60), rgba(30,34,44,0.26) 45%, rgba(8,10,14,0.66))" },
-  warrior: { src: "/backgrounds/crimson-moon.jpg", opacity: 0.46, veil: "linear-gradient(180deg, rgba(12,6,8,0.58), rgba(60,12,24,0.24) 45%, rgba(10,4,6,0.64))" },
-  rb22: { src: "/backgrounds/gt3-rs.jpg", opacity: 0.42, veil: "linear-gradient(180deg, rgba(12,13,16,0.60), rgba(28,30,38,0.26) 45%, rgba(10,11,14,0.64))" },
+  // P138 — the owner found the wallpapers too faint behind the UI: the
+  // sources are re-rendered at 4K and each image sits brighter (opacity up)
+  // under a LIGHTER readability veil — clearly visible, text still crisp.
+  "fallen-knight": { src: "/backgrounds/fallen-crown.jpg", opacity: 0.62, veil: "linear-gradient(180deg, rgba(10,12,16,0.42), rgba(30,34,44,0.15) 45%, rgba(8,10,14,0.46))" },
+  warrior: { src: "/backgrounds/crimson-moon.jpg", opacity: 0.62, veil: "linear-gradient(180deg, rgba(12,6,8,0.40), rgba(60,12,24,0.13) 45%, rgba(10,4,6,0.44))" },
+  rb22: { src: "/backgrounds/gt3-rs.jpg", opacity: 0.58, veil: "linear-gradient(180deg, rgba(12,13,16,0.42), rgba(28,30,38,0.15) 45%, rgba(10,11,14,0.44))" },
 };
 const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 

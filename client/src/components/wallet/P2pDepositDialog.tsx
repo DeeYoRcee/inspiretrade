@@ -206,6 +206,10 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
             { amount: amt, method: "p2p", plan, receiptId: rid, note: note.trim() },
           );
       setDone({ reference: String(r?.request?.reference || ""), amount: mode === "prop" ? Math.round(propPriceUsd * 100) / 100 : amt });
+      // P138 — the support chat auto-opens on the request thread (the request
+      // and the receipt reference are already there), so the user lands right
+      // where the owner replies.
+      setTimeout(() => window.dispatchEvent(new CustomEvent("inspire:open-support")), 500);
       onSubmitted?.();
     } catch (e: any) {
       toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" });
@@ -249,9 +253,18 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
             <p className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-300">
               {t("p2pTrackChat")}
             </p>
-            <Button className="w-full rounded-xl bg-sky-600 font-semibold text-white hover:bg-sky-500" onClick={() => onOpenChange(false)}>
-              {t("close")}
-            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                className="rounded-xl font-semibold"
+                onClick={() => { window.dispatchEvent(new CustomEvent("inspire:open-support")); onOpenChange(false); }}
+              >
+                {t("p2pOpenSupport")}
+              </Button>
+              <Button className="rounded-xl bg-sky-600 font-semibold text-white hover:bg-sky-500" onClick={() => onOpenChange(false)}>
+                {t("close")}
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="space-y-3.5">

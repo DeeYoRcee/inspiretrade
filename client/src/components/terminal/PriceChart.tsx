@@ -3542,7 +3542,7 @@ export function PriceChart({
         {(() => {
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
-          const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
+          const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.55)); // P138 — brighter default
           // P84.1 — seamless VIDEO loops behind the candles (rain / knight
           // swords / aurora); muted + playsInline so mobile never blocks
           const videoSrc = CHART_BG_VIDEO[bg];

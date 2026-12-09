@@ -3757,7 +3757,11 @@ var deposits_default = handle(async (req, res) => {
       reason: action === "reject" ? reason : null,
       processedAt: Date.now(),
       processedBy: admin2.email || admin2.uid,
-      transactionRef: action === "approve" && current?.kind !== "prop" ? `deposit:${id}` : null
+      // P138 fix — read the callback's own value (cur): the old expression
+      // referenced `current`, which is declared only AFTER the transaction
+      // (TDZ ReferenceError), so EVERY approve/reject of a pending request
+      // threw a 500 and the owner could neither approve nor reject.
+      transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null
     };
   });
   if (!claim.committed) {

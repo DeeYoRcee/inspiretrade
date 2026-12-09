@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/@stablelib/base64/lib/base64.js
+// ../../home/z/my-project/node_modules/@stablelib/base64/lib/base64.js
 var require_base64 = __commonJS({
-  "node_modules/@stablelib/base64/lib/base64.js"(exports) {
+  "../../home/z/my-project/node_modules/@stablelib/base64/lib/base64.js"(exports) {
     "use strict";
     var __extends = exports && exports.__extends || /* @__PURE__ */ (function() {
       var extendStatics = function(d, b) {
@@ -246,9 +246,9 @@ var require_base64 = __commonJS({
   }
 });
 
-// node_modules/fast-sha256/sha256.js
+// ../../home/z/my-project/node_modules/fast-sha256/sha256.js
 var require_sha256 = __commonJS({
-  "node_modules/fast-sha256/sha256.js"(exports, module) {
+  "../../home/z/my-project/node_modules/fast-sha256/sha256.js"(exports, module) {
     (function(root, factory) {
       var exports2 = {};
       factory(exports2);
@@ -670,9 +670,9 @@ var require_sha256 = __commonJS({
   }
 });
 
-// node_modules/standardwebhooks/dist/timing_safe_equal.js
+// ../../home/z/my-project/node_modules/standardwebhooks/dist/timing_safe_equal.js
 var require_timing_safe_equal = __commonJS({
-  "node_modules/standardwebhooks/dist/timing_safe_equal.js"(exports) {
+  "../../home/z/my-project/node_modules/standardwebhooks/dist/timing_safe_equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.timingSafeEqual = timingSafeEqual2;
@@ -704,9 +704,9 @@ var require_timing_safe_equal = __commonJS({
   }
 });
 
-// node_modules/standardwebhooks/dist/index.js
+// ../../home/z/my-project/node_modules/standardwebhooks/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/standardwebhooks/dist/index.js"(exports) {
+  "../../home/z/my-project/node_modules/standardwebhooks/dist/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Webhook = exports.WebhookVerificationError = void 0;
@@ -3781,7 +3781,7 @@ var init_store = __esm({
   }
 });
 
-// node_modules/@whop/sdk/internal/tslib.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/tslib.mjs
 function __classPrivateFieldSet(receiver, state, value, kind, f) {
   if (kind === "m")
     throw new TypeError("Private method is not writable");
@@ -3799,7 +3799,7 @@ function __classPrivateFieldGet(receiver, state, kind, f) {
   return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 }
 
-// node_modules/@whop/sdk/internal/utils/uuid.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/uuid.mjs
 var uuid4 = function() {
   const { crypto: crypto3 } = globalThis;
   if (crypto3?.randomUUID) {
@@ -3811,7 +3811,7 @@ var uuid4 = function() {
   return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ randomByte() & 15 >> +c / 4).toString(16));
 };
 
-// node_modules/@whop/sdk/internal/errors.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/errors.mjs
 function isAbortError(err) {
   return typeof err === "object" && err !== null && // Spec-compliant fetch implementations
   ("name" in err && err.name === "AbortError" || // Expo fetch
@@ -3842,7 +3842,7 @@ var castToError = (err) => {
   return new Error(err);
 };
 
-// node_modules/@whop/sdk/core/error.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/core/error.mjs
 var WhopError = class extends Error {
 };
 var APIError = class _APIError extends WhopError {
@@ -3931,7 +3931,7 @@ var RateLimitError = class extends APIError {
 var InternalServerError = class extends APIError {
 };
 
-// node_modules/@whop/sdk/internal/utils/values.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/values.mjs
 var startsWithSchemeRegexp = /^[a-z][a-z0-9+.-]*:/i;
 var isAbsoluteURL = (url) => {
   return startsWithSchemeRegexp.test(url);
@@ -3971,13 +3971,13 @@ var safeJSON = (text) => {
   }
 };
 
-// node_modules/@whop/sdk/internal/utils/sleep.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/sleep.mjs
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// node_modules/@whop/sdk/version.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/version.mjs
 var VERSION = "0.0.40";
 
-// node_modules/@whop/sdk/internal/detect-platform.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/detect-platform.mjs
 function getDetectedPlatform() {
   if (typeof Deno !== "undefined" && Deno.build != null) {
     return "deno";
@@ -4103,7 +4103,7 @@ var getPlatformHeaders = () => {
   return _platformHeaders ?? (_platformHeaders = getPlatformProperties());
 };
 
-// node_modules/@whop/sdk/internal/shims.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/shims.mjs
 function getDefaultFetch() {
   if (typeof fetch !== "undefined") {
     return fetch;
@@ -4148,7 +4148,7 @@ async function CancelReadableStream(stream) {
   await cancelPromise;
 }
 
-// node_modules/@whop/sdk/internal/request-options.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/request-options.mjs
 var FallbackEncoder = ({ headers, body }) => {
   return {
     bodyHeaders: {
@@ -4158,7 +4158,7 @@ var FallbackEncoder = ({ headers, body }) => {
   };
 };
 
-// node_modules/@whop/sdk/internal/qs/formats.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/qs/formats.mjs
 var default_format = "RFC3986";
 var default_formatter = (v) => String(v);
 var formatters = {
@@ -4167,7 +4167,7 @@ var formatters = {
 };
 var RFC1738 = "RFC1738";
 
-// node_modules/@whop/sdk/internal/qs/utils.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/qs/utils.mjs
 var has = (obj, key) => (has = Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty), has(obj, key));
 var hex_table = /* @__PURE__ */ (() => {
   const array = [];
@@ -4246,7 +4246,7 @@ function maybe_map(val, fn) {
   return fn(val);
 }
 
-// node_modules/@whop/sdk/internal/qs/stringify.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/qs/stringify.mjs
 var array_prefix_generators = {
   brackets(prefix) {
     return String(prefix) + "[]";
@@ -4524,12 +4524,12 @@ function stringify(object, opts = {}) {
   return joined.length > 0 ? prefix + joined : "";
 }
 
-// node_modules/@whop/sdk/internal/utils/query.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/query.mjs
 function stringifyQuery(query) {
   return stringify(query, { arrayFormat: "brackets" });
 }
 
-// node_modules/@whop/sdk/internal/utils/log.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/log.mjs
 var levelNumbers = {
   off: 0,
   error: 200,
@@ -4602,7 +4602,7 @@ var formatRequestDetails = (details) => {
   return details;
 };
 
-// node_modules/@whop/sdk/internal/parse.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/parse.mjs
 async function defaultParseResponse(client, props) {
   const { response, requestLogID, retryOfRequestLogID, startTime } = props;
   const body = await (async () => {
@@ -4636,7 +4636,7 @@ async function defaultParseResponse(client, props) {
   return body;
 }
 
-// node_modules/@whop/sdk/core/api-promise.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/core/api-promise.mjs
 var _APIPromise_client;
 var APIPromise = class _APIPromise extends Promise {
   constructor(client, responsePromise, parseResponse = defaultParseResponse) {
@@ -4697,7 +4697,7 @@ var APIPromise = class _APIPromise extends Promise {
 };
 _APIPromise_client = /* @__PURE__ */ new WeakMap();
 
-// node_modules/@whop/sdk/core/pagination.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/core/pagination.mjs
 var _AbstractPage_client;
 var AbstractPage = class {
   constructor(client, response, body, options) {
@@ -4778,7 +4778,7 @@ var CursorPage = class extends AbstractPage {
   }
 };
 
-// node_modules/@whop/sdk/internal/uploads.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/uploads.mjs
 var checkFileSupport = () => {
   if (typeof File === "undefined") {
     const { process: process2 } = globalThis;
@@ -4795,7 +4795,7 @@ function getName(value) {
 }
 var isAsyncIterable = (value) => value != null && typeof value === "object" && typeof value[Symbol.asyncIterator] === "function";
 
-// node_modules/@whop/sdk/internal/to-file.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/to-file.mjs
 var isBlobLike = (value) => value != null && typeof value === "object" && typeof value.size === "number" && typeof value.type === "string" && typeof value.text === "function" && typeof value.slice === "function" && typeof value.arrayBuffer === "function";
 var isFileLike = (value) => value != null && typeof value === "object" && typeof value.name === "string" && typeof value.lastModified === "number" && isBlobLike(value);
 var isResponseLike = (value) => value != null && typeof value === "object" && typeof value.url === "string" && typeof value.blob === "function";
@@ -4847,14 +4847,14 @@ function propsForError(value) {
   return `; props: [${props.map((p) => `"${p}"`).join(", ")}]`;
 }
 
-// node_modules/@whop/sdk/core/resource.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/core/resource.mjs
 var APIResource = class {
   constructor(client) {
     this._client = client;
   }
 };
 
-// node_modules/@whop/sdk/internal/utils/path.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/path.mjs
 function encodeURIPath(str2) {
   return str2.replace(/[^A-Za-z0-9\-._~!$&'()*+,;=:@]+/g, encodeURIComponent);
 }
@@ -4909,7 +4909,7 @@ ${underline}`);
 };
 var path = /* @__PURE__ */ createPathTagFunction(encodeURIPath);
 
-// node_modules/@whop/sdk/resources/ai-chats.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/ai-chats.mjs
 var AIChats = class extends APIResource {
   /**
    * Returns a paginated list of AI chat threads for the current authenticated user.
@@ -4956,7 +4956,7 @@ var AIChats = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/access-tokens.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/access-tokens.mjs
 var AccessTokens = class extends APIResource {
   /**
    * Create a short-lived access token for authenticating API requests. When using
@@ -4974,7 +4974,7 @@ var AccessTokens = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/account-links.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/account-links.mjs
 var AccountLinks = class extends APIResource {
   /**
    * Generate a URL that directs a sub-merchant to their account portal, such as the
@@ -4995,7 +4995,7 @@ var AccountLinks = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/accounts.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/accounts.mjs
 var Accounts = class extends APIResource {
   /**
    * Lists accounts visible to the credential. User tokens return the user's business
@@ -5035,7 +5035,7 @@ var Accounts = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/ad-campaigns.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/ad-campaigns.mjs
 var AdCampaigns = class extends APIResource {
   /**
    * Returns a paginated list of ad campaigns for a company, with optional filtering
@@ -5129,7 +5129,7 @@ var AdCampaigns = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/ad-groups.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/ad-groups.mjs
 var AdGroups = class extends APIResource {
   /**
    * Returns a paginated list of ad groups scoped by campaign or company, with
@@ -5240,7 +5240,7 @@ var AdGroups = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/ad-reports.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/ad-reports.mjs
 var AdReports = class extends APIResource {
   /**
    * Performance report for a company, ad campaign, ad group, or ad. Always returns
@@ -5258,7 +5258,7 @@ var AdReports = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/ads.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/ads.mjs
 var Ads = class extends APIResource {
   /**
    * List ads scoped by ad group, campaign, or company.
@@ -5304,7 +5304,7 @@ var Ads = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/affiliates/overrides.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/affiliates/overrides.mjs
 var Overrides = class extends APIResource {
   /**
    * Returns a paginated list of overrides for an affiliate.
@@ -5411,7 +5411,7 @@ var Overrides = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/affiliates/affiliates.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/affiliates/affiliates.mjs
 var Affiliates = class extends APIResource {
   constructor() {
     super(...arguments);
@@ -5510,7 +5510,7 @@ var Affiliates = class extends APIResource {
 };
 Affiliates.Overrides = Overrides;
 
-// node_modules/@whop/sdk/resources/app-builds.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/app-builds.mjs
 var AppBuilds = class extends APIResource {
   /**
    * Returns a paginated list of build artifacts for a given app, with optional
@@ -5590,7 +5590,7 @@ var AppBuilds = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/apps.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/apps.mjs
 var Apps = class extends APIResource {
   /**
    * Returns a paginated list of apps on the Whop platform, with optional filtering
@@ -5663,7 +5663,7 @@ var Apps = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/authorized-users.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/authorized-users.mjs
 var AuthorizedUsers = class extends APIResource {
   /**
    * Returns a paginated list of authorized team members for a company, with optional
@@ -5747,7 +5747,7 @@ var AuthorizedUsers = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/bounties.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/bounties.mjs
 var Bounties = class extends APIResource {
   /**
    * Returns a paginated list of workforce bounties. When experienceId is provided,
@@ -5800,7 +5800,7 @@ var Bounties = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/chat-channels.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/chat-channels.mjs
 var ChatChannels = class extends APIResource {
   /**
    * Returns a paginated list of chat channels within a specific company, with
@@ -5861,7 +5861,7 @@ var ChatChannels = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/checkout-configurations.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/checkout-configurations.mjs
 var CheckoutConfigurations = class extends APIResource {
   /**
    * Returns a paginated list of checkout configurations for a company, with optional
@@ -5908,7 +5908,7 @@ var CheckoutConfigurations = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/companies.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/companies.mjs
 var Companies = class extends APIResource {
   /**
    * Retrieves the details of an existing company.
@@ -5964,7 +5964,7 @@ var Companies = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/company-token-transactions.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/company-token-transactions.mjs
 var CompanyTokenTransactions = class extends APIResource {
   /**
    * Returns a paginated list of token transactions for a user or company, depending
@@ -6019,7 +6019,7 @@ var CompanyTokenTransactions = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/conversions.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/conversions.mjs
 var Conversions = class extends APIResource {
   /**
    * Track a conversion or engagement event for a company.
@@ -6041,7 +6041,7 @@ var Conversions = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/course-chapters.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/course-chapters.mjs
 var CourseChapters = class extends APIResource {
   /**
    * Returns a paginated list of chapters within a course, ordered by position.
@@ -6137,7 +6137,7 @@ var CourseChapters = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/course-lesson-interactions.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/course-lesson-interactions.mjs
 var CourseLessonInteractions = class extends APIResource {
   /**
    * Returns a paginated list of lesson interactions, filtered by lesson, course,
@@ -6164,7 +6164,7 @@ var CourseLessonInteractions = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/course-lessons.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/course-lessons.mjs
 var CourseLessons = class extends APIResource {
   /**
    * Returns a paginated list of lessons within a course or chapter, ordered by
@@ -6302,7 +6302,7 @@ var CourseLessons = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/course-students.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/course-students.mjs
 var CourseStudents = class extends APIResource {
   /**
    * Returns a paginated list of students enrolled in a course, with optional name
@@ -6332,7 +6332,7 @@ var CourseStudents = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/courses.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/courses.mjs
 var Courses = class extends APIResource {
   /**
    * Returns a paginated list of courses, filtered by either an experience or a
@@ -6427,7 +6427,7 @@ var Courses = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/deposits.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/deposits.mjs
 var Deposits = class extends APIResource {
   /**
    * Resolves a deposit destination and returns the on-chain addresses that can fund
@@ -6438,7 +6438,7 @@ var Deposits = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/dispute-alerts.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/dispute-alerts.mjs
 var DisputeAlerts = class extends APIResource {
   /**
    * Returns a paginated list of dispute alerts for a company, with optional
@@ -6473,7 +6473,7 @@ var DisputeAlerts = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/disputes.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/disputes.mjs
 var Disputes = class extends APIResource {
   /**
    * Returns a paginated list of disputes for a company, with optional filtering by
@@ -6545,7 +6545,7 @@ var Disputes = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/dm-channels.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/dm-channels.mjs
 var DmChannels = class extends APIResource {
   /**
    * Returns a paginated list of DM channels for the currently authenticated user,
@@ -6629,7 +6629,7 @@ var DmChannels = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/dm-members.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/dm-members.mjs
 var DmMembers = class extends APIResource {
   /**
    * Returns a paginated list of members in a specific DM channel, sorted by the date
@@ -6720,7 +6720,7 @@ var DmMembers = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/entries.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/entries.mjs
 var Entries = class extends APIResource {
   /**
    * Returns a paginated list of waitlist entries for a company, with optional
@@ -6771,7 +6771,7 @@ var Entries = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/experiences.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/experiences.mjs
 var Experiences = class extends APIResource {
   /**
    * Returns a paginated list of experiences belonging to a company, with optional
@@ -6911,7 +6911,7 @@ var Experiences = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/fee-markups.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/fee-markups.mjs
 var FeeMarkups = class extends APIResource {
   /**
    * Returns a paginated list of fee markups configured for a company. If the company
@@ -6971,7 +6971,7 @@ var FeeMarkups = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/lib/upload-file.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/lib/upload-file.mjs
 function normalizeUploadHeaders(headers) {
   if (!headers)
     return void 0;
@@ -7025,7 +7025,7 @@ async function uploadFile(client, file, options) {
   }
 }
 
-// node_modules/@whop/sdk/resources/files.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/files.mjs
 var Files = class extends APIResource {
   /**
    * Create a new file record and receive a presigned URL for uploading content to
@@ -7054,7 +7054,7 @@ var Files = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/forum-posts.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/forum-posts.mjs
 var ForumPosts = class extends APIResource {
   /**
    * Returns a paginated list of forum posts within a specific experience, with
@@ -7125,7 +7125,7 @@ var ForumPosts = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/forums.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/forums.mjs
 var Forums = class extends APIResource {
   /**
    * Returns a paginated list of forums within a specific company, with optional
@@ -7161,7 +7161,7 @@ var Forums = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/invoices.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/invoices.mjs
 var Invoices = class extends APIResource {
   /**
    * Returns a paginated list of invoices for a company, with optional filtering by
@@ -7308,7 +7308,7 @@ var Invoices = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/leads.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/leads.mjs
 var Leads = class extends APIResource {
   /**
    * Returns a paginated list of leads for a company, with optional filtering by
@@ -7397,7 +7397,7 @@ var Leads = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/ledger-accounts.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/ledger-accounts.mjs
 var LedgerAccounts = class extends APIResource {
   /**
    * Retrieves the details of an existing ledger account.
@@ -7412,7 +7412,7 @@ var LedgerAccounts = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/members.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/members.mjs
 var Members = class extends APIResource {
   /**
    * Returns a paginated list of members for a company, with extensive filtering by
@@ -7441,7 +7441,7 @@ var Members = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/memberships.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/memberships.mjs
 var Memberships = class extends APIResource {
   /**
    * Returns a paginated list of memberships, with optional filtering by product,
@@ -7603,7 +7603,7 @@ var Memberships = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/messages.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/messages.mjs
 var Messages = class extends APIResource {
   /**
    * Returns a paginated list of messages within a specific experience chat, DM, or
@@ -7657,7 +7657,7 @@ var Messages = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/notifications.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/notifications.mjs
 var Notifications = class extends APIResource {
   /**
    * Send a push notification to users in an experience or company team. The
@@ -7681,7 +7681,7 @@ var Notifications = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/payment-methods.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/payment-methods.mjs
 var PaymentMethods = class extends APIResource {
   /**
    * Returns a paginated list of payment methods for a member or company, with
@@ -7711,7 +7711,7 @@ var PaymentMethods = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/payments.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/payments.mjs
 var Payments = class extends APIResource {
   /**
    * Returns a paginated list of payments for the actor in context, with optional
@@ -7902,7 +7902,7 @@ var Payments = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/payout-accounts.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/payout-accounts.mjs
 var PayoutAccounts = class extends APIResource {
   /**
    * Retrieves the details of an existing payout account.
@@ -7916,7 +7916,7 @@ var PayoutAccounts = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/payout-methods.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/payout-methods.mjs
 var PayoutMethods = class extends APIResource {
   /**
    * Returns a list of active payout methods configured for a company, ordered by
@@ -7944,7 +7944,7 @@ var PayoutMethods = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/plans.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/plans.mjs
 var Plans = class extends APIResource {
   /**
    * Returns a paginated list of plans belonging to a company, with optional
@@ -8045,7 +8045,7 @@ var Plans = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/products.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/products.mjs
 var Products = class extends APIResource {
   /**
    * Returns a paginated list of products belonging to a company, with optional
@@ -8142,7 +8142,7 @@ var Products = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/promo-codes.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/promo-codes.mjs
 var PromoCodes = class extends APIResource {
   /**
    * Returns a paginated list of promo codes belonging to a company, with optional
@@ -8229,7 +8229,7 @@ var PromoCodes = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/reactions.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/reactions.mjs
 var Reactions = class extends APIResource {
   /**
    * Returns a paginated list of emoji reactions on a specific message or forum post,
@@ -8277,7 +8277,7 @@ var Reactions = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/refunds.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/refunds.mjs
 var Refunds = class extends APIResource {
   /**
    * Returns a paginated list of refunds, with optional filtering by payment,
@@ -8307,7 +8307,7 @@ var Refunds = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/resolution-center-cases.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/resolution-center-cases.mjs
 var ResolutionCenterCases = class extends APIResource {
   /**
    * Returns a paginated list of resolution center cases, with optional filtering by
@@ -8335,7 +8335,7 @@ var ResolutionCenterCases = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/reviews.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/reviews.mjs
 var Reviews = class extends APIResource {
   /**
    * Returns a paginated list of customer reviews for a specific product, with
@@ -8352,7 +8352,7 @@ var Reviews = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/setup-intents.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/setup-intents.mjs
 var SetupIntents = class extends APIResource {
   /**
    * Returns a paginated list of setup intents for a company, with optional filtering
@@ -8385,7 +8385,7 @@ var SetupIntents = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/shipments.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/shipments.mjs
 var Shipments = class extends APIResource {
   /**
    * Returns a paginated list of shipments, with optional filtering by payment,
@@ -8448,7 +8448,7 @@ var Shipments = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/support-channels.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/support-channels.mjs
 var SupportChannels = class extends APIResource {
   /**
    * Returns a paginated list of support channels for a specific company, with
@@ -8509,7 +8509,7 @@ var SupportChannels = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/swaps.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/swaps.mjs
 var Swaps = class extends APIResource {
   /**
    * Returns a stateless swap price preview. No funds move and nothing is persisted.
@@ -8519,7 +8519,7 @@ var Swaps = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/topups.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/topups.mjs
 var Topups = class extends APIResource {
   /**
    * Add funds to a company's platform balance by charging a stored payment method.
@@ -8544,7 +8544,7 @@ var Topups = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/transfers.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/transfers.mjs
 var Transfers = class extends APIResource {
   /**
    * Returns a paginated list of fund transfers, filtered by origin or destination
@@ -8605,7 +8605,7 @@ var Transfers = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/users.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/users.mjs
 var Users = class extends APIResource {
   /**
    * Retrieves the details of an existing user.
@@ -8670,7 +8670,7 @@ var Users = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/verifications.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/verifications.mjs
 var Verifications = class extends APIResource {
   /**
    * Retrieves the details of an existing verification.
@@ -8698,7 +8698,7 @@ var Verifications = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/wallets.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/wallets.mjs
 var Wallets = class extends APIResource {
   /**
    * Lists every crypto wallet linked to the authenticated resource.
@@ -8720,7 +8720,7 @@ var Wallets = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/webhooks.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/webhooks.mjs
 var import_standardwebhooks = __toESM(require_dist(), 1);
 var Webhooks = class extends APIResource {
   unwrap(body, { headers, key }) {
@@ -8824,7 +8824,7 @@ var Webhooks = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/resources/withdrawals.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/resources/withdrawals.mjs
 var Withdrawals = class extends APIResource {
   /**
    * Returns a paginated list of withdrawals for a company, with optional sorting and
@@ -8887,7 +8887,7 @@ var Withdrawals = class extends APIResource {
   }
 };
 
-// node_modules/@whop/sdk/internal/headers.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/headers.mjs
 var brand_privateNullableHeaders = /* @__PURE__ */ Symbol("brand.privateNullableHeaders");
 function* iterateHeaders(headers) {
   if (!headers)
@@ -8950,7 +8950,7 @@ var buildHeaders = (newHeaders) => {
   return { [brand_privateNullableHeaders]: true, values: targetHeaders, nulls: nullHeaders };
 };
 
-// node_modules/@whop/sdk/internal/utils/env.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/internal/utils/env.mjs
 var readEnv = (env) => {
   if (typeof globalThis.process !== "undefined") {
     return globalThis.process.env?.[env]?.trim() || void 0;
@@ -8961,7 +8961,7 @@ var readEnv = (env) => {
   return void 0;
 };
 
-// node_modules/jose/dist/webapi/lib/buffer_utils.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/buffer_utils.js
 var encoder = new TextEncoder();
 var decoder = new TextDecoder();
 var strictDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -9003,7 +9003,7 @@ function decodeBase64(encoded, url = false) {
   return bytes;
 }
 
-// node_modules/jose/dist/webapi/util/errors.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/util/errors.js
 var JOSEError = class extends Error {
   static code = "ERR_JOSE_GENERIC";
   code = "ERR_JOSE_GENERIC";
@@ -9082,7 +9082,7 @@ var JWSSignatureVerificationFailed = class extends JOSEError {
   }
 };
 
-// node_modules/jose/dist/webapi/util/base64url.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/util/base64url.js
 var invalid = "The input to be decoded is not correctly encoded.";
 function decode(input) {
   try {
@@ -9092,7 +9092,7 @@ function decode(input) {
   }
 }
 
-// node_modules/jose/dist/webapi/lib/validate.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/validate.js
 function isObject(input) {
   if (typeof input != "object" || input === null || Object.prototype.toString.call(input) !== "[object Object]")
     return false;
@@ -9172,7 +9172,7 @@ function validateB64(protectedHeader, extensions) {
   return true;
 }
 
-// node_modules/jose/dist/webapi/lib/key.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/key.js
 var tag = (key) => key[Symbol.toStringTag];
 var jwkMatchesOp = (entry, key, usage) => {
   const { alg } = entry;
@@ -9308,7 +9308,7 @@ async function rawKey(key, expected, usage, extractable = false) {
   return key instanceof Uint8Array && (key = await crypto.subtle.importKey("raw", key, expected, extractable, [usage])), checkCryptoKey(key, expected, usage), key;
 }
 
-// node_modules/jose/dist/webapi/lib/key_descriptor.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/key_descriptor.js
 function table(entries) {
   const out = { __proto__: null };
   for (const alg in entries)
@@ -9316,7 +9316,7 @@ function table(entries) {
   return out;
 }
 
-// node_modules/jose/dist/webapi/lib/jwe_algorithms.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/jwe_algorithms.js
 var wrap = [
   ["encrypt", "wrapKey"],
   ["decrypt", "unwrapKey"]
@@ -9417,7 +9417,7 @@ var ENC = table({
   "A256CBC-HS512": contentEncryption(512, true)
 });
 
-// node_modules/jose/dist/webapi/lib/jws_algorithms.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/jws_algorithms.js
 var sig = [["verify"], ["sign"]];
 function hmac(bits) {
   const subtle = { name: "HMAC", hash: `SHA-${bits}` };
@@ -9487,7 +9487,7 @@ function jwsAlgorithm(alg) {
   return entry;
 }
 
-// node_modules/jose/dist/webapi/lib/jws_verify.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/jws_verify.js
 function prepareVerify(options) {
   return [options && validateAlgorithms("algorithms", options.algorithms), options?.crit];
 }
@@ -9542,7 +9542,7 @@ async function verifyCompact(jws, shared, key) {
   return verifySignature({ payload, protected: protectedHeader, signature }, shared, key, encodeCompactUnencodedPayload);
 }
 
-// node_modules/jose/dist/webapi/lib/jwt_claims_set.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/jwt_claims_set.js
 var epoch = (date) => Math.floor(date.getTime() / 1e3);
 var multipliers = {
   s: 1,
@@ -9629,7 +9629,7 @@ function validateClaimsSet(protectedHeader, claimsSetBytes, options = {}) {
   return claimsSet;
 }
 
-// node_modules/jose/dist/webapi/jwt/verify.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/jwt/verify.js
 async function jwtVerify(jwt, key, options) {
   const [verified, b64] = await verifyCompact(jwt, prepareVerify(options), key);
   if (!b64)
@@ -9638,7 +9638,7 @@ async function jwtVerify(jwt, key, options) {
   return { ...verified, payload };
 }
 
-// node_modules/jose/dist/webapi/lib/key_algorithm.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/lib/key_algorithm.js
 function unsupportedAlg(source = 'JWK "alg" (Algorithm) Parameter') {
   throw new JOSENotSupported(`Invalid or unsupported ${source} value`);
 }
@@ -9646,7 +9646,7 @@ function keyAlgorithm(alg, source) {
   return (typeof alg == "string" ? JWS[alg] ?? JWE[alg] : void 0) ?? unsupportedAlg(source);
 }
 
-// node_modules/jose/dist/webapi/jwks/local.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/jwks/local.js
 function isUsableJWK(jwk, entry, alg, kid) {
   const { kty, key_ops: keyOps, ext, kid: jwkKid, alg: jwkAlg, use, crv } = jwk;
   return (ext === void 0 || typeof ext == "boolean") && (keyOps === void 0 || Array.isArray(keyOps) && keyOps.every((operation, index) => typeof operation == "string" && keyOps.indexOf(operation) === index) && keyOps.includes("verify")) && entry.kty.includes(kty) && (kid === void 0 || typeof kid == "string" && kid === jwkKid) && (jwkAlg === void 0 ? kty !== "AKP" : alg === jwkAlg) && (use === void 0 || use === "sig") && (!entry.crv || crv === entry.crv);
@@ -9701,7 +9701,7 @@ function createLocalJWKSet(jwks) {
   });
 }
 
-// node_modules/jose/dist/webapi/jwks/remote.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/jwks/remote.js
 function isCloudflareWorkers() {
   return typeof WebSocketPair < "u" || typeof navigator < "u" && navigator.userAgent === "Cloudflare-Workers" || typeof EdgeRuntime < "u" && EdgeRuntime === "vercel";
 }
@@ -9796,7 +9796,7 @@ function createRemoteJWKSet(url, options) {
   });
 }
 
-// node_modules/jose/dist/webapi/key/import.js
+// ../../home/z/my-project/node_modules/jose/dist/webapi/key/import.js
 async function importJWK(jwk, alg, options) {
   if (!isObject(jwk))
     throw new TypeError("JWK must be an object");
@@ -9824,7 +9824,7 @@ async function importJWK(jwk, alg, options) {
   }
 }
 
-// node_modules/@whop/sdk/lib/verify-user-token.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/lib/verify-user-token.mjs
 var USER_TOKEN_HEADER_NAME = "x-whop-user-token";
 var DEFAULT_JWKS_URL = "https://api.whop.com/.well-known/jwks.json";
 var jwksCache2 = /* @__PURE__ */ new Map();
@@ -9905,7 +9905,7 @@ async function internalVerifyUserToken(tokenOrHeadersOrRequest, options) {
   }
 }
 
-// node_modules/@whop/sdk/client.mjs
+// ../../home/z/my-project/node_modules/@whop/sdk/client.mjs
 var _Whop_instances;
 var _a;
 var _Whop_encoder;
