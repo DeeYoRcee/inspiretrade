@@ -16,6 +16,13 @@ import * as store from "./store";
 
 const challengeTypesCol = () => firestore().collection("challengeTypes");
 const auditCol = () => firestore().collection("propAudit");
+
+// P142 — audit-read TTL cache (30s): the audit VIEWER is read-only display
+// data; one bounded query (≤300, default 100) per window instead of one per
+// mount / window-focus / retry storm. writeAudit invalidates on append, so
+// the log stays truthful after every audited action.
+const AUDIT_TTL_MS = 30_000;
+let auditCache: { key: string; at: number; rows: any[] } | null = null;
 const payoutCol = (uid: string, aid: string) => firestore().collection("users").doc(uid).collection("accounts").doc(aid).collection("payouts");
 const payoutMirror = (pid: string) => rtdb().ref(`propPayoutIndex/${pid}`);
 /** keep the admin mirror row in sync with the authoritative payout doc */
@@ -378,19 +385,26 @@ export async function writeAudit(admin: { uid: string; email?: string }, action:
       action,
       ...details,
     });
+    auditCache = null; // P142 — appended rows are visible on the next read
   } catch (e) {
     console.error("[admin] audit write failed", e);
   }
 }
 
 export async function listAudit(filter: { uid?: string; aid?: string } = {}, limit = 100) {
+  const cacheKey = JSON.stringify(filter) + "|" + limit;
+  if (auditCache && auditCache.key === cacheKey && Date.now() - auditCache.at < AUDIT_TTL_MS) {
+    return auditCache.rows;
+  }
   let q: any = auditCol();
   if (filter.uid) q = q.where("uid", "==", filter.uid);
   if (filter.aid) q = q.where("aid", "==", filter.aid);
   const snap = await q.limit(Math.min(300, Math.max(1, limit))).get();
   const rows = snap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
   rows.sort((a: any, b: any) => (b.at || 0) - (a.at || 0));
-  return rows.slice(0, limit);
+  const page = rows.slice(0, limit);
+  auditCache = { key: cacheKey, at: Date.now(), rows: page };
+  return page;
 }
 
 // ---------------------------------------------------------------------------

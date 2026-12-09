@@ -3485,6 +3485,8 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
 init_firebase();
 var challengeTypesCol = () => firestore().collection("challengeTypes");
 var auditCol = () => firestore().collection("propAudit");
+var AUDIT_TTL_MS = 3e4;
+var auditCache = null;
 var payoutCol2 = (uid, aid) => firestore().collection("users").doc(uid).collection("accounts").doc(aid).collection("payouts");
 var payoutMirror2 = (pid) => rtdb().ref(`propPayoutIndex/${pid}`);
 async function mirrorPayout2(payout) {
@@ -3758,18 +3760,25 @@ async function writeAudit(admin2, action, details = {}) {
       action,
       ...details
     });
+    auditCache = null;
   } catch (e) {
     console.error("[admin] audit write failed", e);
   }
 }
 async function listAudit(filter = {}, limit = 100) {
+  const cacheKey = JSON.stringify(filter) + "|" + limit;
+  if (auditCache && auditCache.key === cacheKey && Date.now() - auditCache.at < AUDIT_TTL_MS) {
+    return auditCache.rows;
+  }
   let q = auditCol();
   if (filter.uid) q = q.where("uid", "==", filter.uid);
   if (filter.aid) q = q.where("aid", "==", filter.aid);
   const snap = await q.limit(Math.min(300, Math.max(1, limit))).get();
   const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   rows.sort((a, b) => (b.at || 0) - (a.at || 0));
-  return rows.slice(0, limit);
+  const page = rows.slice(0, limit);
+  auditCache = { key: cacheKey, at: Date.now(), rows: page };
+  return page;
 }
 async function setLeaderboardEnabled(enabled, admin2) {
   await settingsDoc().set({ enabled: !!enabled, updatedAt: Date.now(), updatedBy: admin2.email || admin2.uid });

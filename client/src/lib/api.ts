@@ -59,6 +59,10 @@ export async function authedFetch<T = any>(path: string, body?: unknown, opts?: 
         error.code = data?.error;
         error.status = res.status;
         lastErr = error;
+        // P142 — an exhausted Firebase quota is NOT transient: retrying
+        // (even the single bounded GET retry) doubles the burn on a
+        // guaranteed-failing call. Fail fast; callers back off instead.
+        if (res.status === 503 && error.code === "QUOTA_EXHAUSTED") throw error;
         // 4xx = the server decided — never retried; 5xx may be a transient
         // instance recycle, one bounded retry is safe for idempotent GETs
         if (!shouldRetryFetch(attempt, maxRetries, res.status, false)) throw error;

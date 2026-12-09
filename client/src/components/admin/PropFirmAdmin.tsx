@@ -193,13 +193,19 @@ export function PropFirmAdmin() {
     queryClient.invalidateQueries({ queryKey: ["admin-pf-settings"] });
   };
 
-  const typesQ = useQuery({ queryKey: ["admin-pf-types"], queryFn: propApi.adminListChallengeTypes });
+  // P142 — quota discipline for the admin Firestore reads: no focus
+  // refetches, no automatic retries against an exhausted quota, bounded
+  // staleness (challenge types are quasi-static).
+  const typesQ = useQuery({ queryKey: ["admin-pf-types"], queryFn: propApi.adminListChallengeTypes, staleTime: 300_000, refetchOnWindowFocus: false, retry: false });
   const accountsQ = useQuery({
     queryKey: ["admin-pf-accounts", statusFilter],
     queryFn: () => propApi.adminListAccounts(statusFilter),
     refetchInterval: 30_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false,
   });
-  const auditQ = useQuery({ queryKey: ["admin-pf-audit"], queryFn: () => propApi.adminAudit() });
+  const auditQ = useQuery({ queryKey: ["admin-pf-audit"], queryFn: () => propApi.adminAudit(), staleTime: 60_000, refetchOnWindowFocus: false, retry: false });
   const settingsQ = useQuery({
     queryKey: ["admin-pf-settings"],
     queryFn: async () => {
@@ -208,6 +214,9 @@ export function PropFirmAdmin() {
       const res = await propApi.getLeaderboard("all");
       return res.enabled;
     },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
   });
   const detailQ = useQuery({
     queryKey: ["admin-pf-detail", detail?.uid, detail?.aid],

@@ -372,24 +372,51 @@ export default function AdminPage() {
   });
 
   // PHASE 96 — owner payout queue (pending payout requests across all users)
+  // P142 — quota discipline: the queue used to load on EVERY panel mount
+  // (~102 Firestore reads even with the Payouts tab never opened). Now:
+  // lazy-load on first Payouts-tab open, 45s client freshness, in-flight
+  // dedup, a 120s quota backoff that skips AUTO loads (manual refresh is
+  // always allowed and forces ?fresh=1) — never a retry storm.
   const [payouts, setPayouts] = useState<any[]>([]);
   const [loadingPayouts, setLoadingPayouts] = useState(false);
-  const loadPayouts = async () => {
-    setLoadingPayouts(true);
-    try {
-      const res = await authedFetch("/api/admin?action=payouts");
-      setPayouts(res.payouts || []);
-    } catch (error: any) {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    } finally {
-      setLoadingPayouts(false);
+  const payoutsCacheRef = useRef<{ at: number; data: any[] } | null>(null);
+  const payoutsInflightRef = useRef<Promise<void> | null>(null);
+  const payoutsQuotaUntilRef = useRef(0);
+  const loadPayouts = async (force = false) => {
+    const now = Date.now();
+    const cached = payoutsCacheRef.current;
+    if (!force && cached && now - cached.at < 45_000) {
+      setPayouts(cached.data);
+      return;
     }
+    if (!force && now < payoutsQuotaUntilRef.current) {
+      if (cached) setPayouts(cached.data);
+      return;
+    }
+    if (payoutsInflightRef.current) return payoutsInflightRef.current;
+    const run = (async () => {
+      setLoadingPayouts(true);
+      try {
+        const res = await authedFetch(`/api/admin?action=payouts${force ? "&fresh=1" : ""}`);
+        const data = res.payouts || [];
+        payoutsCacheRef.current = { at: Date.now(), data };
+        setPayouts(data);
+      } catch (error: any) {
+        if (error?.code === "QUOTA_EXHAUSTED") payoutsQuotaUntilRef.current = Date.now() + 120_000;
+        ownerErrorToast(error);
+      } finally {
+        setLoadingPayouts(false);
+        payoutsInflightRef.current = null;
+      }
+    })();
+    payoutsInflightRef.current = run;
+    return run;
   };
 
   useEffect(() => {
-    loadPayouts();
+    if (adminTab === "payouts") void loadPayouts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [adminTab]);
 
   const payoutMutation = useMutation({
     mutationFn: async ({ uid, aid, payoutId, action, amountUsd }: { uid: string; aid: string; payoutId: string; action: string; amountUsd?: number }) =>
@@ -400,7 +427,7 @@ export default function AdminPage() {
           ? `Payout approved — $${vars.amountUsd?.toFixed ? vars.amountUsd.toFixed(2) : ""} credited to the trader's balance`
           : "Payout request rejected",
       });
-      loadPayouts();
+      loadPayouts(true); // P142 — after an action, bypass the cache
     },
     onError: ownerErrorToast,
   });
@@ -1284,7 +1311,7 @@ export default function AdminPage() {
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-lg">Prop payout requests — approve credits the trader&apos;s site balance</CardTitle>
-                <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={loadPayouts} disabled={loadingPayouts}>
+                <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={() => loadPayouts(true)} disabled={loadingPayouts}>
                   <RefreshCw className={cn("h-3.5 w-3.5", loadingPayouts && "animate-spin")} />
                   {t("refresh")}
                 </Button>

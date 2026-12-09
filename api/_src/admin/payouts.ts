@@ -25,6 +25,14 @@ import { firestore } from "../lib/firebase";
 import { transitionPayout, canTransition, payoutCertRecord, type PayoutDoc, type PayoutAccount } from "../../../shared/prop-payout-core";
 import { sendPayoutEmail } from "../lib/mail";
 
+// P142 — payouts GET TTL cache: the owner panel used to re-run BOTH
+// collection-group queries (≤200 docs) plus ≤100 profile reads on EVERY
+// panel mount — a large slice of the daily Firestore quota. A 45s cache
+// collapses repeat loads; ?fresh=1 (manual refresh) bypasses it; every
+// POST action invalidates it, so the operator always sees the true queue.
+const PAYOUTS_TTL_MS = 45_000;
+let payoutsCache: { at: number; payload: any } | null = null;
+
 const kindLabel = (k: string | null | undefined) =>
   k === "instant" ? "Instant" : k === "1step" ? "1-Step" : k === "2step" ? "2-Step" : "Custom";
 
@@ -34,6 +42,10 @@ export default handle(async (req, res) => {
   const fdb = firestore();
 
   if (req.method === "GET") {
+    const fresh = new URL(req.url || "/", "http://localhost").searchParams.get("fresh") === "1";
+    if (!fresh && payoutsCache && Date.now() - payoutsCache.at < PAYOUTS_TTL_MS) {
+      return res.status(200).json(payoutsCache.payload);
+    }
     // two automatic single-field indexes — no composite index needed
     // (P98.6: a missing/building COLLECTION_GROUP index is a clean 503, not a ledgered 500)
     const [pend, appr] = await Promise.all([
@@ -58,7 +70,9 @@ export default handle(async (req, res) => {
       } catch { profiles[uid] = { email: null, name: null }; }
     }));
     rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    return res.status(200).json({ ok: true, payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) });
+    const payload = { ok: true, asOf: Date.now(), payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) };
+    payoutsCache = { at: Date.now(), payload };
+    return res.status(200).json(payload);
   }
 
   const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
@@ -180,6 +194,7 @@ export default handle(async (req, res) => {
     by: admin.email || admin.uid,
   });
 
+  payoutsCache = null; // P142 — the queue just changed; next GET recomputes
   res.status(200).json({ ok: true, status: next.status, amountUsd });
 });
 

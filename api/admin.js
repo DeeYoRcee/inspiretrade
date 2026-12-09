@@ -3973,12 +3973,18 @@ init_firebase();
 init_firebase();
 init_prop_payout_core();
 init_mail();
+var PAYOUTS_TTL_MS = 45e3;
+var payoutsCache = null;
 var kindLabel = (k) => k === "instant" ? "Instant" : k === "1step" ? "1-Step" : k === "2step" ? "2-Step" : "Custom";
 var payouts_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
   const fdb = firestore();
   if (req.method === "GET") {
+    const fresh = new URL(req.url || "/", "http://localhost").searchParams.get("fresh") === "1";
+    if (!fresh && payoutsCache && Date.now() - payoutsCache.at < PAYOUTS_TTL_MS) {
+      return res.status(200).json(payoutsCache.payload);
+    }
     const [pend, appr] = await Promise.all([
       fdb.collectionGroup("payouts").where("status", "==", "pending").limit(100).get(),
       fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get()
@@ -4003,7 +4009,9 @@ var payouts_default = handle(async (req, res) => {
       }
     }));
     rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    return res.status(200).json({ ok: true, payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) });
+    const payload = { ok: true, asOf: Date.now(), payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) };
+    payoutsCache = { at: Date.now(), payload };
+    return res.status(200).json(payload);
   }
   const body = typeof req.body === "string" ? safeParse5(req.body) : req.body || {};
   const uid = String(body.uid || "");
@@ -4108,6 +4116,7 @@ var payouts_default = handle(async (req, res) => {
     amount: amountUsd,
     by: admin2.email || admin2.uid
   });
+  payoutsCache = null;
   res.status(200).json({ ok: true, status: next.status, amountUsd });
 });
 function safeParse5(raw) {

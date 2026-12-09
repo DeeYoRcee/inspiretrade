@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
+import { useLocation } from "wouter";
 
 /**
  * Steam-style animated theme backdrop. Two kinds of scene:
@@ -277,6 +278,7 @@ function SnowCanvas() {
 
 export function ThemeBackdrop() {
   const { theme } = useTheme();
+  const [loc] = useLocation();
   const { themeBackdrop } = useTerminalSettings().appearance;
   if (theme === "money") {
     return themeBackdrop ? <MoneyRainCanvas /> : null;
@@ -287,6 +289,12 @@ export function ThemeBackdrop() {
   const conf = THEME_VIDEOS[theme];
   const imgConf = THEME_IMAGES[theme];
   if ((!conf && !imgConf) || !themeBackdrop) return null;
+  // P142 — the owner scoped the three scenic wallpapers: they no longer sit
+  // behind the Dashboard ("/") or the Terminal ("/terminal") — those panes
+  // stay on the plain panel background. Profile and every other page keep
+  // them. Video/canvas themes are untouched.
+  const scenicHidden = loc === "/" || loc.startsWith("/terminal");
+  if (imgConf && scenicHidden) return null;
   if (imgConf) {
     return (
       <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
