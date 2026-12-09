@@ -5,7 +5,7 @@
  * threads directly, by design).
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Headset, Send, ShieldCheck } from "lucide-react";
 import { authedFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,29 @@ interface SupportMsg {
   text?: string;
   at?: number;
   from?: "user" | "support";
+  /** P134 — a P2P deposit receipt attached to this message */
+  receiptId?: string;
+  /** P134 — the deposit request this message refers to */
+  requestId?: string;
+}
+
+/** P134 — the owner's view of a private receipt (admin endpoint only). */
+function AdminReceiptThumb({ receiptId }: { receiptId: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    authedFetch<{ ok?: boolean; dataUrl?: string }>("/api/admin?action=deposit-receipt", { id: receiptId })
+      .then((r) => { if (alive && r?.dataUrl) setSrc(r.dataUrl); })
+      .catch(() => { /* leave hidden */ });
+    return () => { alive = false; };
+  }, [receiptId]);
+  if (!src) return null;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="mt-1.5 block">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="Payment receipt" className="max-h-32 w-auto max-w-full rounded-lg border border-border/50" />
+    </a>
+  );
 }
 
 async function api<T>(body: Record<string, unknown>): Promise<T> {
@@ -38,12 +61,14 @@ async function api<T>(body: Record<string, unknown>): Promise<T> {
   return res as T;
 }
 
-export function SupportInbox() {
+export function SupportInbox({ initialUid }: { initialUid?: string | null }) {
   const { t } = useLanguage();
   const { toast } = useToast();
   const qc = useQueryClient();
   const [openUid, setOpenUid] = useState<string | null>(null);
   const [reply, setReply] = useState("");
+  // P134 — the Deposit Requests panel deep-links into a user's thread
+  useEffect(() => { if (initialUid) setOpenUid(initialUid); }, [initialUid]);
 
   const threads = useQuery({
     queryKey: ["support-threads"],
@@ -105,6 +130,7 @@ export function SupportInbox() {
                         {mine ? "Support" : (m.name || "User")} · {m.at ? new Date(m.at).toLocaleString() : ""}
                       </div>
                       {m.text}
+                      {m.receiptId && <AdminReceiptThumb receiptId={m.receiptId} />}
                     </div>
                   </div>
                 );

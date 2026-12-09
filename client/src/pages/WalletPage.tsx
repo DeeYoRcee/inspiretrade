@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert, Award, FileDown, AlertTriangle } from "lucide-react";
+  Wallet, DollarSign, ArrowDownToLine, ArrowUpFromLine, ShieldCheck, Clock, TriangleAlert, Award, FileDown, AlertTriangle, Landmark } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,10 +17,9 @@ import { useEconomy } from "@/hooks/use-economy";
 import { useUserProfile } from "@/hooks/use-premium";
 import { ReferralCard } from "@/components/wallet/ReferralCard";
 import { ReferralMilestones } from "@/components/wallet/ReferralMilestones";
+import { P2pDepositDialog } from "@/components/wallet/P2pDepositDialog";
 import { ref, get } from "firebase/database";
-import { onAuthStateChanged } from "firebase/auth";
 import { db } from "@/lib/firebase";
-import { isValidRampexEmail } from "@/lib/rampex-email";
 import { cn } from "@/lib/utils";
 
 const MIN_WITHDRAW = 10; // P81 §3 — the owner raised the withdrawal floor
@@ -121,9 +120,8 @@ export default function WalletPage() {
         tries += 1;
         await new Promise((r) => setTimeout(r, 4000));
         try {
-          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[]; cardRouteOk?: CardRouteOk; providers?: { pay402?: boolean; rampex?: boolean } }>("/api/wallet?action=pay-status", {});
+          const res = await authedFetch<{ ok?: boolean; payments?: DepositPayment[]; cardRouteOk?: CardRouteOk; providers?: { pay402?: boolean } }>("/api/wallet?action=pay-status", {});
           if (typeof res?.cardRouteOk === "boolean") setCardRouteOk(res.cardRouteOk);
-          if (res?.providers) setRampexOn(res.providers.rampex !== false);
           const row = res?.payments?.find((p) => p.reference === refId);
           if (row && row.status !== "pending") {
             if (!cancelled) {
@@ -200,38 +198,11 @@ export default function WalletPage() {
   // server probes it (cached 10 min) and the wallet shows an honest notice
   // instead of letting customers reach the broken page. Crypto stays usable.
   const [cardRouteOk, setCardRouteOk] = useState<CardRouteOk>(null);
-  // P113.3 — Rampex ships ON: the rail is hidden only while the admin
-  // EMERGENCY OFF switch is set (pay-status reports providers.rampex=false);
-  // a failed status lookup must never hide the default-enabled provider
-  const [rampexOn, setRampexOn] = useState(true);
-  const [payProvider, setPayProvider] = useState<"pay402" | "rampex">("pay402");
-  // P113.4 — the Rampex checkout REQUIRES a receipt email: the field is shown
-  // whenever Rampex is the selected provider, prefilled from the authenticated
-  // account's verified email when one exists (kept across retries — the value
-  // only ever changes when the user edits it)
-  const [depEmail, setDepEmail] = useState("");
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => { if (u?.email) setDepEmail((e) => e || u.email!); });
-    return () => unsub();
-  }, []);
-  const rampexEmailOk = isValidRampexEmail(depEmail);
-  // P115 — Rampex's own live provider availability (informational only, see
-  // the render site): active method count + the lowest per-provider minimum
-  const [rampexProviders, setRampexProviders] = useState<{ n: number; min: number } | null>(null);
-  useEffect(() => {
-    if (payProvider !== "rampex" || !rampexOn) return;
-    let alive = true;
-    authedFetch<{ ok?: boolean; enabled?: boolean; providers?: Array<{ status?: string; minimum_amount?: number }> }>("/api/wallet?action=rampex-provider-status", {})
-      .then((r) => {
-        if (!alive) return;
-        const list = Array.isArray(r?.providers) ? r.providers : [];
-        const active = list.filter((p) => p?.status === "active");
-        const mins = active.map((p) => Number(p?.minimum_amount)).filter((v) => Number.isFinite(v) && v > 0);
-        if (active.length) setRampexProviders({ n: active.length, min: mins.length ? Math.min(...mins) : 0 });
-      })
-      .catch(() => { /* informational only — never a gate */ });
-    return () => { alive = false; };
-  }, [payProvider, rampexOn]);
+  const [payProvider, setPayProvider] = useState<"pay402" | "p2p">("pay402");
+  // P134 — P2P / Bank Card Transfer: choosing the rail opens the dedicated
+  // deposit dialog (owner-configured Visa/Uzcard details, PRIVATE receipt
+  // upload, submit-for-review). Submitting NEVER credits the balance.
+  const [p2pOpen, setP2pOpen] = useState(false);
 
   const openPurchaseHistory = async () => {
     if (!auth.currentUser) {
@@ -259,13 +230,9 @@ export default function WalletPage() {
 
   // P75 — instant deposit via the hosted checkout (server-created, unique
   // reference; settlement happens exclusively through the verified webhook).
-  // P113 — the provider (402pay card / Rampex) is a user choice; the server
-  // re-checks every gate and never trusts a client price.
   const checkoutMutation = useMutation({
     mutationFn: async () =>
-      payProvider === "rampex"
-        ? authedFetch("/api/wallet?action=rampex-checkout", { amount: Number(depAmount), customerEmail: depEmail.trim() }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>
-        : authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
+      authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
     onSuccess: (data) => {
       setCardRouteOk(typeof data?.cardRouteOk === "boolean" ? data.cardRouteOk : null);
       if (data?.checkoutUrl) {
@@ -294,22 +261,10 @@ export default function WalletPage() {
     }
   };
 
-  // load the deposit request history once on mount. P113.3 — the deposit
-  // surface also learns the emergency-switch Rampex state on first load
-  // (skipped when the return-from-checkout poll is about to run, so the
-  // endpoint is not queried twice); a failed lookup keeps the default-ON
-  // posture instead of permanently hiding the rail.
+  // load the deposit request history once on mount
   useEffect(() => {
     openDepositHistory();
     openPurchaseHistory();
-    const returningFromCheckout = new URLSearchParams(window.location.search).get("payment") === "success";
-    if (!returningFromCheckout) {
-      authedFetch<{ providers?: { rampex?: boolean } }>("/api/wallet?action=pay-status", {})
-        .then((res) => {
-          if (res?.providers) setRampexOn(res.providers.rampex !== false);
-        })
-        .catch(() => { /* keep the default-ON posture for Rampex */ });
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -412,7 +367,7 @@ export default function WalletPage() {
                     cards: short names only (the long descriptors are gone),
                     an icon per rail and a visible selected state so the
                     choice reads at a glance */}
-                <div className={cn("grid gap-2", rampexOn ? "grid-cols-2" : "grid-cols-1")}>
+                <div className="grid gap-2 grid-cols-2">
                   <button
                     type="button"
                     onClick={() => setPayProvider("pay402")}
@@ -427,42 +382,21 @@ export default function WalletPage() {
                     <span className="flex-1 text-xs font-bold">{t("payWithCard")}</span>
                     {payProvider === "pay402" && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />}
                   </button>
-                  {rampexOn && (
-                    <button
-                      type="button"
-                      onClick={() => setPayProvider("rampex")}
-                      className={cn(
-                        "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
-                        payProvider === "rampex"
-                          ? "border-sky-400/60 bg-sky-500/15 text-sky-100 shadow-[0_0_18px_-6px] shadow-sky-500/50"
-                          : "border-border/60 bg-card/50 text-muted-foreground hover:border-sky-400/40",
-                      )}
-                    >
-                      <Zap className={cn("h-4 w-4 shrink-0", payProvider === "rampex" && "text-sky-300")} />
-                      <span className="flex-1 text-xs font-bold">{t("payWithRampex")}</span>
-                      {payProvider === "rampex" && <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-300" />}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPayProvider("p2p")}
+                    className={cn(
+                      "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
+                      payProvider === "p2p"
+                        ? "border-sky-400/60 bg-sky-500/15 text-sky-100 shadow-[0_0_18px_-6px] shadow-sky-500/50"
+                        : "border-border/60 bg-card/50 text-muted-foreground hover:border-sky-400/40",
+                    )}
+                  >
+                    <Landmark className={cn("h-4 w-4 shrink-0", payProvider === "p2p" && "text-sky-300")} />
+                    <span className="flex-1 text-xs font-bold">{t("payWithP2p")}</span>
+                    {payProvider === "p2p" && <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-300" />}
+                  </button>
                 </div>
-                {/* P113.4 — Rampex requires a receipt email: shown ONLY while
-                    Rampex is the selected provider, prefilled from the
-                    account's verified email, validated before the request */}
-                {payProvider === "rampex" && (
-                  <div className="space-y-1">
-                    <label htmlFor="rampex-email" className="text-[11px] font-medium text-muted-foreground">{t("rampexEmailLabel")}</label>
-                    <Input
-                      id="rampex-email"
-                      type="email"
-                      inputMode="email"
-                      autoComplete="email"
-                      value={depEmail}
-                      onChange={(e) => setDepEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className={cn("h-11 rounded-xl", depEmail !== "" && !rampexEmailOk && "border-red-500/60 focus-visible:ring-red-500/40")}
-                    />
-                    {depEmail !== "" && !rampexEmailOk && <p className="text-[11px] text-red-400">{t("rampexEmailInvalid")}</p>}
-                  </div>
-                )}
                 <div className="flex gap-2">
                   <Input
                     type="number"
@@ -474,28 +408,12 @@ export default function WalletPage() {
                   />
                   <Button
                     className="h-11 shrink-0 rounded-xl bg-emerald-600 font-semibold text-white hover:bg-emerald-500"
-                    disabled={checkoutMutation.isPending || !Number(depAmount) || Number(depAmount) < MIN_DEPOSIT || (payProvider === "rampex" && !rampexEmailOk)}
-                    onClick={() => checkoutMutation.mutate()}
+                    disabled={checkoutMutation.isPending || !Number(depAmount) || Number(depAmount) < MIN_DEPOSIT}
+                    onClick={() => (payProvider === "p2p" ? setP2pOpen(true) : checkoutMutation.mutate())}
                   >
-                    {checkoutMutation.isPending ? t("depositing") : payProvider === "rampex" ? t("payWithRampexBtn") : t("depositPayCard")}
+                    {payProvider === "p2p" ? t("payWithP2pBtn") : checkoutMutation.isPending ? t("depositing") : t("depositPayCard")}
                   </Button>
                 </div>
-                {payProvider === "rampex" && (
-                  <>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">{t("rampexNote")}</p>
-                    {/* P115 — live availability from Rampex's own public
-                        provider-status (authed proxy, informational ONLY):
-                        how many methods are active and the lowest minimum.
-                        A lookup failure renders nothing and never gates the
-                        checkout attempt; amounts/minimums stay accurate. */}
-                    {rampexProviders && (
-                      <p className="text-[11px] text-muted-foreground">{t("rampexProviderHint").replace("{n}", String(rampexProviders.n)).replace("{min}", String(rampexProviders.min))}</p>
-                    )}
-                  </>
-                )}
-                {/* P120 (owner) — the "Card payment via 402pay" note belongs to
-                    the 402pay rail ONLY: with Rampex selected it must not
-                    appear (Rampex already shows its own rampexNote above) */}
                 {payProvider === "pay402" && (
                   <p className="text-[11px] text-muted-foreground">{t("depositInstantNote")}</p>
                 )}
@@ -541,6 +459,15 @@ export default function WalletPage() {
             </CardContent>
           </Card>
         </motion.div>
+
+        {/* P134 — the P2P / Bank Card Transfer deposit dialog (owner-managed
+            Visa/Uzcard details, private receipt upload, submit-for-review;
+            never auto-credits — the owner approves from the admin panel) */}
+        <P2pDepositDialog
+          open={p2pOpen}
+          onOpenChange={setP2pOpen}
+          onSubmitted={() => openDepositHistory()}
+        />
 
         {/* Withdraw — request flow with THREE payout rails (P81 §3): the
             amount is reserved atomically, the owner approves from the admin

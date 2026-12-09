@@ -101,9 +101,11 @@ export interface PlatformSettingsShape {
   maxLotPerOrder: number | null;
   commissionPerLotUsd: number;
   spreadMultiplier: number;
-  /** P113.3 — payment switches (Rampex ON by default; the flag is the
-   *  admin-only EMERGENCY OFF switch). */
-  payments: { rampexEmergencyOff: boolean };
+  /** P134 — owner-managed P2P card display config (Visa/Uzcard). Stored
+   *  server-side only (Firestore platformSettings/global, denied to clients
+   *  by rules) and served to the deposit page via the authed p2p-config
+   *  endpoint. The owner enters the real card values in the Owner Panel. */
+  p2pDeposit: { visaCard: string; visaHolder: string; uzcardCard: string; uzcardHolder: string; instructions: string };
 }
 
 export interface PlatformRoles {

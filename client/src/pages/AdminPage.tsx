@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check, ImageUp, Headphones } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { invalidateHistRangeCache } from "@/lib/market-data";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
@@ -11,6 +11,8 @@ import { formatUsdAmount } from "@shared/wallet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 // PHASE 101 — partner program management (applications/partners/withdrawals)
 import { PartnersAdmin } from "@/components/admin/PartnersAdmin";
@@ -44,6 +46,16 @@ interface DepositReq {
   details: string;
   status: string;
   at: number;
+  /** P134 — P2P request enrichment (username/receipt/plan/note/reference) */
+  username?: string | null;
+  reference?: string | null;
+  plan?: "visa" | "uzcard" | null;
+  receiptId?: string | null;
+  note?: string | null;
+  reason?: string | null;
+  processedAt?: number | null;
+  processedBy?: string | null;
+  transactionRef?: string | null;
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -299,11 +311,38 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // P134 — Deposit Requests panel state: filter, search, receipt inspector,
+  // reject-reason dialog, and the support-thread deep link
+  const [adminTab, setAdminTab] = useState("gift");
+  const [supportUid, setSupportUid] = useState<string | null>(null);
+  const [depFilter, setDepFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
+  const [depQuery, setDepQuery] = useState("");
+  const [depReceipt, setDepReceipt] = useState<{ dataUrl: string; id: string } | null>(null);
+  const [rejectRow, setRejectRow] = useState<{ uid: string; id: string; reference: string } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const openDepReceipt = async (id: string) => {
+    try {
+      const r = await authedFetch<{ ok?: boolean; dataUrl?: string }>("/api/admin?action=deposit-receipt", { id });
+      if (r?.dataUrl) setDepReceipt({ dataUrl: r.dataUrl, id });
+      else toast({ title: t("serverError"), description: "Receipt not found", variant: "destructive" });
+    } catch (e: any) {
+      toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" });
+    }
+  };
+
+  const openDepChat = (uid: string) => {
+    setSupportUid(uid);
+    setAdminTab("support");
+  };
+
   const depMutation = useMutation({
-    mutationFn: async ({ uid, id, action }: { uid: string; id: string; action: string }) =>
-      authedFetch("/api/admin?action=deposits", { uid, id, action }),
+    mutationFn: async ({ uid, id, action, reason }: { uid: string; id: string; action: string; reason?: string }) =>
+      authedFetch("/api/admin?action=deposits", { uid, id, action, reason }),
     onSuccess: (_data, vars) => {
       toast({ title: vars.action === "approve" ? t("depositApproved") : t("depositRejectedToast") });
+      setRejectRow(null);
+      setRejectReason("");
       loadDeposits();
     },
     onError: (error: any) => {
@@ -414,7 +453,7 @@ export default function AdminPage() {
         <p className="text-sm text-muted-foreground">{t("adminSubtitle")}</p>
       </div>
 
-      <Tabs defaultValue="gift">
+      <Tabs value={adminTab} onValueChange={setAdminTab}>
         <TabsList className="rounded-full">
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>
           <TabsTrigger value="deposits" className="gap-1.5 rounded-full"><ArrowDownToLine className="h-4 w-4" />{t("depositsTab")}</TabsTrigger>
@@ -944,7 +983,7 @@ export default function AdminPage() {
 
         {/* Phase 60 Task 4 — per-user private support inbox (owner view) */}
         <TabsContent value="support">
-          <SupportInbox />
+          <SupportInbox initialUid={supportUid} />
         </TabsContent>
 
         {/* Gift */}
@@ -1004,37 +1043,82 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
 
-        {/* Deposits */}
+        {/* P134 — Deposit Requests (manual P2P / bank card transfer queue) */}
         <TabsContent value="deposits">
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-lg">{t("depositsTitle")}</CardTitle>
-                <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={loadDeposits} disabled={loadingDeposits}>
-                  <RefreshCw className={cn("h-3.5 w-3.5", loadingDeposits && "animate-spin")} />
-                  {t("refresh")}
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={depQuery}
+                    onChange={(e) => setDepQuery(e.target.value)}
+                    placeholder={t("p2pSearchPlaceholder")}
+                    className="h-8 w-44 rounded-full text-xs sm:w-56"
+                  />
+                  <Button variant="outline" size="sm" className="gap-1.5 rounded-full" onClick={loadDeposits} disabled={loadingDeposits}>
+                    <RefreshCw className={cn("h-3.5 w-3.5", loadingDeposits && "animate-spin")} />
+                    {t("refresh")}
+                  </Button>
+                </div>
+              </div>
+              <div className="flex gap-1.5 pt-1">
+                {(["all", "pending", "approved", "rejected"] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setDepFilter(f)}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide transition-colors",
+                      depFilter === f ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {f}
+                  </button>
+                ))}
               </div>
             </CardHeader>
             <CardContent className="space-y-2">
               {!deposits.length && !loadingDeposits && (
                 <p className="py-6 text-center text-sm text-muted-foreground">{t("noDeposits")}</p>
               )}
-              {deposits.map((d) => (
+              {deposits
+                .filter((d) => depFilter === "all" || d.status === depFilter)
+                .filter((d) => {
+                  const q = depQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    String(d.username || "").toLowerCase().includes(q) ||
+                    String(d.uid || "").toLowerCase().includes(q) ||
+                    String(d.id || "").toLowerCase().includes(q) ||
+                    String(d.reference || "").toLowerCase().includes(q)
+                  );
+                })
+                .map((d) => (
                 <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
                   <div className="min-w-0">
                     <p className="font-number text-sm font-bold text-amber-400">
                       {d.amount} USD
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                        {d.methodLabel} · uid {d.uid.slice(0, 8)}…
+                        {d.methodLabel}{d.plan ? ` · ${d.plan === "visa" ? "Visa" : "Uzcard"}` : ""} · {d.username ? `@${d.username}` : `uid ${d.uid.slice(0, 8)}…`}
                       </span>
                     </p>
-                    <p className="truncate text-[11px] text-muted-foreground">{d.details}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {d.reference ? `${d.reference} · ` : ""}{d.details}{d.note ? ` · note: ${d.note}` : ""}
+                      {d.at ? ` · ${new Date(d.at).toLocaleString()}` : ""}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[d.status])}>
                       {d.status}
                     </Badge>
+                    {d.receiptId && (
+                      <Button size="sm" variant="outline" className="h-8 gap-1 rounded-full" onClick={() => d.receiptId && void openDepReceipt(d.receiptId)}>
+                        <ImageUp className="h-3.5 w-3.5" />{t("p2pViewReceipt")}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" className="h-8 gap-1 rounded-full" onClick={() => openDepChat(d.uid)}>
+                      <Headphones className="h-3.5 w-3.5" />{t("p2pOpenChat")}
+                    </Button>
                     {d.status === "pending" && (
                       <>
                         <Button
@@ -1050,7 +1134,7 @@ export default function AdminPage() {
                           variant="outline"
                           className="h-8 gap-1 rounded-full border-red-500/40 text-red-400 hover:bg-red-500/10"
                           disabled={depMutation.isPending}
-                          onClick={() => depMutation.mutate({ uid: d.uid, id: d.id, action: "reject" })}
+                          onClick={() => { setRejectRow({ uid: d.uid, id: d.id, reference: d.reference || d.id }); setRejectReason(""); }}
                         >
                           <XCircle className="h-3.5 w-3.5" />{t("reject")}
                         </Button>
@@ -1062,6 +1146,50 @@ export default function AdminPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* P134 — reject-reason dialog (a rejection ALWAYS states why) */}
+        <Dialog open={!!rejectRow} onOpenChange={(v) => { if (!v) setRejectRow(null); }}>
+          <DialogContent className="max-w-md rounded-2xl border-border/60 bg-card/95">
+            <DialogHeader>
+              <DialogTitle>{t("p2pRejectTitle")}{rejectRow?.reference ? ` — ${rejectRow.reference}` : ""}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3">
+              <Textarea
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value.slice(0, 300))}
+                rows={3}
+                placeholder={t("p2pRejectPlaceholder")}
+                className="rounded-xl"
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" className="rounded-full" onClick={() => setRejectRow(null)}>{t("cancel")}</Button>
+                <Button
+                  size="sm"
+                  className="rounded-full border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                  disabled={rejectReason.trim().length < 3 || depMutation.isPending}
+                  onClick={() => rejectRow && depMutation.mutate({ uid: rejectRow.uid, id: rejectRow.id, action: "reject", reason: rejectReason.trim() })}
+                >
+                  <XCircle className="mr-1 h-3.5 w-3.5" />{t("reject")}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* P134 — the submitted receipt inspector (admins only, private store) */}
+        <Dialog open={!!depReceipt} onOpenChange={(v) => { if (!v) setDepReceipt(null); }}>
+          <DialogContent className="max-w-xl rounded-2xl border-border/60 bg-card/95">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base"><ImageUp className="h-4 w-4 text-sky-400" />{t("p2pViewReceipt")}</DialogTitle>
+            </DialogHeader>
+            {depReceipt && (
+              <a href={depReceipt.dataUrl} target="_blank" rel="noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={depReceipt.dataUrl} alt="Deposit receipt" className="max-h-[70vh] w-full rounded-xl object-contain" />
+              </a>
+            )}
+          </DialogContent>
+        </Dialog>
 
         {/* Withdrawals */}
         <TabsContent value="payouts">

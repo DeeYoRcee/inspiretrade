@@ -11,7 +11,6 @@
  *       insufficient balance / cold-instance commit / direct-API bypass
  *       (the backend gate is the same code the UI talks to).
  *   §2  7% commission — math ($20/$40/$100/$350), all four account kinds,
- *       402pay + Rampex + wallet settlement credits, duplicate webhooks,
  *       suspended/pending referrer earns nothing, refund reversal.
  *   §3  normal referral (1 Inspire Case to the INVITED user, P90.4 owner
  *       decision) vs partner referral (7%) — ONE shared code space, both
@@ -170,19 +169,6 @@ test("P120 §2b — a settled 402pay purchase pays 7% to an APPROVED partner (fu
   assert.equal(tree.partners[PARTNER].balances.available, 100, "available untouched");
 });
 
-test("P120 §2c — Rampex settlement pays the SAME 7% (all rails covered)", async () => {
-  const { creditPartnerCommission } = await import("../api/_src/lib/partner-ledger.ts");
-  const tree0 = seededTree();
-  tree0.referrals.buyerUid = { referredBy: PARTNER, referredAt: NOW - DAY };
-  const { db, tree } = makeAdminSdkRtdb(tree0);
-  const r = await creditPartnerCommission({ source: "rampex", artifactId: "rmp_77", customerUid: "buyerUid", priceUsd: 350, kind: "custom", paymentId: "rmp_77" } as any, db);
-  assert.deepEqual(r, { created: true });
-  const rows = Object.values(tree.partnerCommissions || {}) as any[];
-  assert.equal(rows[0].amountUsd, 24.5, "$350 → $24.50");
-  assert.equal(rows[0].source, "rampex");
-  assert.equal(tree.partners[PARTNER].balances.pending, 24.5);
-});
-
 test("P120 §2d — DUPLICATE webhook can never double-pay (deterministic set-once row id)", async () => {
   const { creditPartnerCommission } = await import("../api/_src/lib/partner-ledger.ts");
   const tree0 = seededTree();
@@ -235,16 +221,13 @@ test("P120 §2f — refund/chargeback: owner reversal flips pending→reversed e
   assert.equal(tree.partners[PARTNER].balances.reversed, 7, "still reversed exactly once");
 });
 
-test("P120 §2g — all three settlement rails carry the commission hook (static pins)", async () => {
+test("P120 §2g — both settlement rails carry the commission hook (static pins, P134: rampex gone)", async () => {
   const { readFileSync } = await import("node:fs");
   const orders = readFileSync(new URL("../api/_src/wallet/orders.ts", import.meta.url), "utf8");
   const at = (needle: string) => orders.indexOf(needle);
   const walletIdx = orders.indexOf("source: \"wallet\"");
   const pay402Idx = orders.indexOf("source: \"402pay\"");
-  const rampexIdx = orders.indexOf("source: \"rampex\"");
-  assert.ok(walletIdx > 0 && pay402Idx > 0 && rampexIdx > 0, "three credit sites");
   assert.ok(orders.slice(at("export async function settle402Event")).includes("creditPartnerCommission"), "402pay settle credits");
-  assert.ok(orders.slice(at("export async function settleRampexEvent")).includes("creditPartnerCommission"), "rampex settle credits");
   assert.ok(orders.slice(at("export async function createPropOrderWallet")).includes("creditPartnerCommission"), "wallet rail credits");
   assert.ok(orders.includes("priceUsd: price.priceUsd") && orders.includes("priceUsd: Number(payment.amountUsd)"), "commission uses the SERVER-authoritative price only");
 });

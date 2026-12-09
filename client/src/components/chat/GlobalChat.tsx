@@ -28,6 +28,10 @@ interface ChatMessage {
     replyTo?: { id: string; author: string; text: string };
     /** Phase 60: support-thread direction — "support" = a team reply */
     from?: "user" | "support";
+    /** P134 — a P2P deposit receipt attached to this support message */
+    receiptId?: string;
+    /** P134 — the deposit request this message refers to */
+    requestId?: string;
   }
 
 const MAX_LEN = 300;
@@ -143,6 +147,35 @@ function uidColor(uid: string): string {
  * bottom-right corner opens a realtime panel backed by RTDB `chat/global`.
  * Messages are written by clients (validated by rules); owners can delete.
  */
+/** P134 — a privately stored P2P deposit receipt, fetched through the authed
+ *  p2p-receipt endpoint (owner-of-receipt only) and shown inside the support
+ *  thread. Click opens the full-size image. A failed/forbidden fetch simply
+ *  hides the attachment instead of erroring the chat. */
+function SupportReceiptThumb({ receiptId }: { receiptId: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    authedFetch<{ ok?: boolean; dataUrl?: string }>("/api/wallet?action=p2p-receipt", { id: receiptId })
+      .then((r) => { if (alive && r?.dataUrl) setSrc(r.dataUrl); })
+      .catch(() => { /* leave hidden */ });
+    return () => { alive = false; };
+  }, [receiptId]);
+  if (!src) return null;
+  return (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="Payment receipt" onClick={() => setBig(true)} className="mt-1.5 block max-h-36 w-auto max-w-full cursor-zoom-in rounded-lg border border-black/10" />
+      {big && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-6" onClick={() => setBig(false)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="Payment receipt" className="max-h-[88vh] max-w-full rounded-xl" />
+        </div>
+      )}
+    </>
+  );
+}
+
 export function GlobalChat() {
   const { user } = useAuth();
   const { t } = useLanguage();
@@ -435,6 +468,7 @@ export function GlobalChat() {
                       )}
                     >
                       {m.text}
+                      {m.receiptId && <SupportReceiptThumb receiptId={m.receiptId} />}
                     </div>
                   </div>
                 </div>

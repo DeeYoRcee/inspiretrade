@@ -56,17 +56,9 @@ test("P117 §2a — 5xx provider answers read as a temporary outage with a retry
   const m530 = friendlyProviderError("402pay", 530, "HTTP 530");
   assert.ok(/temporarily unreachable/.test(m530) && /530/.test(m530) && /try again/i.test(m530), "530 → outage + retry hint, not 'rejected'");
   assert.ok(!/rejected/.test(m530), "a 5xx is never framed as the customer's request being rejected");
-  const m503 = friendlyProviderError("Rampex", 503, null);
+  const m503 = friendlyProviderError("402pay", 503, "HTTP 503");
   assert.ok(/temporarily unreachable/.test(m503) && /503/.test(m503), "503 → same framing");
   const m400 = friendlyProviderError("402pay", 400, "amount is below the provider minimum");
   assert.ok(m400.includes("amount is below the provider minimum"), "4xx keeps the provider's own reason");
   assert.equal(providerErrorText({ error: { code: "unauthenticated", message: "Sign in required." } }), "Sign in required.", "the live 402pay error shape parses");
-});
-
-test("P117 §2b — both adapters use the friendly mapping (and keep ledgering rejections)", () => {
-  const pay402 = read("../api/_src/wallet/pay402.ts");
-  const rampex = read("../api/_src/wallet/rampex.ts");
-  assert.ok(pay402.includes("friendlyProviderError("), "402pay uses the friendly mapping");
-  assert.ok(rampex.includes("friendlyProviderError("), "Rampex uses the friendly mapping");
-  assert.ok(pay402.includes("payment_provider_rejected"), "the 402pay rejection ledger stays");
 });

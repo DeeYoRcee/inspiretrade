@@ -329,6 +329,14 @@
     ".write": false
    }
   },
+  "depositReceipts": {
+   ".read": false,
+   ".write": false
+  },
+  "depositReceiptsIndex": {
+   ".read": false,
+   ".write": false
+  },
   "withdrawals": {
    "$uid": {
     ".read": "$uid === auth.uid",

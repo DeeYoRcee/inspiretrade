@@ -429,15 +429,46 @@ function PlatformSection() {
                   <input type="checkbox" checked={s.registrationOpen} onChange={(e) => setForm({ ...s, registrationOpen: e.target.checked })} className="h-4 w-4" />
                   {t("adminRegistrationOpen")}
                 </label>
-                {/* P113.3 — payment provider control: Rampex ships ON; this
-                    checkbox is the admin-only EMERGENCY OFF switch. 402pay has
-                    no switch here (env fail-closed) and is unaffected */}
-                <label className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={s.payments?.rampexEmergencyOff === true} onChange={(e) => setForm({ ...s, payments: { ...s.payments, rampexEmergencyOff: e.target.checked } })} className="h-4 w-4" />
-                  <span className={s.payments?.rampexEmergencyOff ? "font-semibold text-amber-400" : "text-muted-foreground"}>{t("adminRampexEmergencyOff")}</span>
-                </label>
               </div>
-              <p className="text-[10px] leading-relaxed text-muted-foreground">{t("adminRampexHint")}</p>
+              {/* P134 — owner-managed P2P card details (Visa / Uzcard). Saved
+                  with the platform settings into the SERVER-ONLY Firestore
+                  doc; the deposit page reads the display fields through the
+                  authed p2p-config endpoint only. Nothing here ships in the
+                  public bundle, and clients can never read the doc. */}
+              <div className="space-y-2.5 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-sky-300">P2P / Bank Card Transfer — customer card details</p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Visa card number (International customers)</label>
+                    <Input value={s.p2pDeposit?.visaCard ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, visaCard: e.target.value } })} placeholder="8600 1234 5678 9012" className="h-9 rounded-lg" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Visa cardholder name</label>
+                    <Input value={s.p2pDeposit?.visaHolder ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, visaHolder: e.target.value } })} placeholder="JOHN DOE" className="h-9 rounded-lg" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Uzcard card number (Uzbekistan customers)</label>
+                    <Input value={s.p2pDeposit?.uzcardCard ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, uzcardCard: e.target.value } })} placeholder="8600 9876 5432 1098" className="h-9 rounded-lg" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Uzcard cardholder name</label>
+                    <Input value={s.p2pDeposit?.uzcardHolder ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, uzcardHolder: e.target.value } })} placeholder="JOHN DOE" className="h-9 rounded-lg" />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Payment instructions (optional)</label>
+                  <textarea
+                    value={s.p2pDeposit?.instructions ?? ""}
+                    onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, instructions: e.target.value } })}
+                    rows={2}
+                    placeholder="Transfer to the card above in the cardholder's name, then upload the receipt screenshot here."
+                    className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  Saved with the platform settings (server-side only). The P2P deposit page receives these display fields through the authed p2p-config endpoint — card details are never hardcoded or bundled.
+                </p>
+              </div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-muted-foreground">{t("adminSymbolsMode")}</label>
