@@ -56,10 +56,6 @@ export interface ChartSettings {
   // P78 user request — background transparency is user-settable (0..1);
   // undefined = the 0.45 default. Applies to fx backgrounds AND images.
   bgOpacity?: number;
-  // P125 — animated-scene intensity (0..1); undefined = the 100% default.
-  // DEDICATED to "anim:*" scenes (bgOpacity keeps governing videos/images):
-  // the vivid scenes must never ship dimmed by the old 0.45 transparency.
-  animIntensity?: number;
   // Phase 34: per-instrument override shadows merged from instrument settings
   precision?: number;
   lastPrice?: boolean;
@@ -95,7 +91,6 @@ export const DEFAULT_SETTINGS: ChartSettings = {
   drawColor: "#2962ff", drawWidth: 2, drawDash: "solid", drawFontSize: 12,
   bgImage: "",
   bgOpacity: 0.45,
-  animIntensity: 1, // P125 — scenes render at 100% by default
 };
 
 const GRID_OFF_MIGRATION_KEY = "it_grid_default_off";

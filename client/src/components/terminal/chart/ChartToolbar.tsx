@@ -14,8 +14,6 @@ import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/
 import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/chart/dialogs";
-import { ANIMATED_BGS, normalizeAnimatedBgId } from "@/lib/animated-backgrounds";
-import { AnimatedBgThumb } from "@/components/terminal/chart/AnimatedBg";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { SYMBOLS } from "@/lib/news-api";
@@ -84,7 +82,6 @@ export function ChartToolbar({
   const bgIsVip = bgIsPremium || bgIsAdmin
     || !!(bgProfileQ.data?.isPremium || (bgProfileQ.data as unknown as { ceo?: boolean } | null)?.ceo);
   // P125 — animated-scene intensity slider draft (null = follow the persisted value)
-  const [animIntensityDraft, setAnimIntensityDraft] = useState<number | null>(null);
   useEffect(() => {
     if (!typeOpen && !themeOpen && !bgOpen) return;
     const close = (e: MouseEvent) => {
@@ -99,7 +96,9 @@ export function ChartToolbar({
   const readBgImage = (): string => {
     // P125 — retired anim ids normalize onto Cosmic Nebula so the active
     // marker can never point at a removed scene
-    try { return normalizeAnimatedBgId(String(JSON.parse(localStorage.getItem("it_chart_settings") || "{}").bgImage ?? "")); }
+    // P133 — the retired anim: canvas library maps onto Rain so a saved
+    // preference can never point at a removed scene (no blank background)
+    try { const id = String(JSON.parse(localStorage.getItem("it_chart_settings") || "{}").bgImage ?? ""); return id.startsWith("anim:") ? "video:rain" : id; }
     catch { return ""; }
   };
   // P78 — user-settable background transparency rides the same blob
@@ -116,22 +115,6 @@ export function ChartToolbar({
       next = { ...prev, bgImage: id, bgOpacity: opacity ?? (typeof prev.bgOpacity === "number" ? prev.bgOpacity : 0.45) } as ChartSettings;
     } catch { next = { bgImage: id, bgOpacity: opacity ?? 0.45 } as ChartSettings; }
     applyChartSettings(user?.uid, next); // P64R4 — cloud-save included
-  };
-
-  // P125 — animated-scene intensity (0..1, DEFAULT 100%): a dedicated control
-  // so the vivid scenes never inherit bgOpacity's 0.45 dim; rides the same
-  // settings blob (localStorage + cloud) as every other chart setting
-  const readAnimIntensity = (): number => {
-    try {
-      const v = JSON.parse(localStorage.getItem("it_chart_settings") || "{}").animIntensity;
-      return typeof v === "number" ? Math.min(1, Math.max(0, v)) : 1;
-    } catch { return 1; }
-  };
-  const applyAnimIntensity = (v: number) => {
-    let prev: Partial<ChartSettings> = {};
-    try { prev = JSON.parse(localStorage.getItem("it_chart_settings") || "{}") as Partial<ChartSettings>; } catch { /* fresh blob */ }
-    const next = { ...prev, animIntensity: Math.min(1, Math.max(0, v)) } as ChartSettings;
-    applyChartSettings(user?.uid, next); // cloud-save included, live layer update included
   };
 
   // P84 — VIP custom chart background image: resized to ≤1280px JPEG and
@@ -337,54 +320,6 @@ export function ChartToolbar({
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
                     {o.label}
-                  </button>
-                );
-              })}
-              {/* P124 — the ORIGINAL animated scene library: 15 live-previewed
-                  canvas scenes (no videos, no downloads — code-drawn art).
-                  The thumbnails run the REAL scene draw at ~11fps via a shared
-                  ticker, only while this dropdown is open. Same VIP gate. */}
-              <p className="mt-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-400">
-                Animated {!bgIsVip && <Lock className="inline h-3 w-3" />}
-              </p>
-              {/* P125 — intensity slider (default 100%): applies LIVE to the
-                  layer via the shared settings blob; label follows the draft */}
-              <div className="px-2 pb-1.5">
-                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400">
-                  <span>Intensity</span>
-                  <span className="font-number">{Math.round((animIntensityDraft ?? readAnimIntensity()) * 100)}%</span>
-                </div>
-                <input
-                  type="range" min={0} max={100} step={5} title="Animated background intensity"
-                  value={Math.round((animIntensityDraft ?? readAnimIntensity()) * 100)}
-                  onChange={(e) => { const v = Number(e.target.value) / 100; setAnimIntensityDraft(v); applyAnimIntensity(v); }}
-                  className="mt-0.5 w-full accent-sky-400"
-                />
-              </div>
-              {ANIMATED_BGS.map((o) => {
-                const active = readBgImage() === o.id;
-                return (
-                  <button
-                    key={o.id}
-                    onClick={() => {
-                      setBgOpen(false);
-                      if (!bgIsVip) {
-                        toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
-                        navigate("/premium");
-                        return;
-                      }
-                      applyBgImage(o.id);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
-                      active ? "bg-slate-800 text-primary" : "text-slate-300",
-                    )}
-                  >
-                    <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
-                      <AnimatedBgThumb id={o.id} className="h-full w-full" />
-                    </span>
-                    <span className="flex-1 truncate">{o.label} ✦</span>
-                    {active && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" title="Active background" />}
                   </button>
                 );
               })}

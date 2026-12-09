@@ -1,109 +1,63 @@
 /**
- * P125 — COMPLETE ANIMATED BACKGROUND VISUAL OVERHAUL: the P124 library (15
- * subtle scenes) is REPLACED by 10 dramatically more visible premium scenes.
- * These pins keep the overhaul honest: the composition is vivid by design
- * (additive glow layers, halos, vignette-managed readability), intensity
- * defaults to 100% with a real user control, retired ids remap to Cosmic
- * Nebula, previews run the real renderer, and the performance contract
- * (selected-scene-only, 30fps cap, hidden-tab pause, reduced-motion,
- * static fallback) survives.
+ * P133 (owner-corrected) — the ENTIRE anim: background library is REMOVED.
+ * The owner pointed at the picker's "Animated" category (the 10 canvas
+ * scenes with the Intensity slider — Cosmic Nebula, Electric Aurora, Cyber
+ * Grid, Liquid Chrome, Deep Ocean, Golden Storm, Plasma Flow, Solar Flare,
+ * Holographic Wave, Dark Matter) and asked for all 10 to be removed. The
+ * never-shipped P128 3D library was removed earlier in this phase (see
+ * p128-backgrounds3d.test.ts). The stable background experience is and
+ * stays the P84.1 video loops (Rain / Snow / Knight), custom uploads
+ * (media:) and bgOpacity — all untouched. These pins keep the removal
+ * permanent and the migration honest: any stale saved anim: id remaps
+ * onto Rain, never a blank background.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 
 const read = (p: string): string => readFileSync(new URL(p, import.meta.url), "utf8");
+const gone = (p: string): boolean => !existsSync(new URL(p, import.meta.url));
 
-test("P125 §2 — exactly 10 new scenes with unique anim: ids (old 15 removed)", () => {
-  const src = read("../client/src/lib/animated-backgrounds.ts");
-  const ids = [...src.matchAll(/id: "anim:([a-z0-9-]+)"/g)].map((m) => m[1]);
-  assert.equal(ids.length, 10, `expected 10 scenes, found ${ids.length}`);
-  assert.equal(new Set(ids).size, 10, "all scene ids are unique");
-  for (const theme of ["cosmic-nebula", "electric-aurora", "cyber-grid", "liquid-chrome", "deep-ocean",
-    "golden-storm", "plasma-flow", "solar-flare", "holographic-wave", "dark-matter"]) {
-    assert.ok(ids.includes(theme), `theme missing: ${theme}`);
+const CONSUMERS = [
+  "../client/src/components/terminal/chart/ChartToolbar.tsx",
+  "../client/src/components/terminal/PriceChart.tsx",
+  "../client/src/components/terminal/chart/dialogs.tsx",
+] as const;
+
+test("P133 §1 — the anim library and renderer are deleted; zero references remain", () => {
+  assert.ok(gone("../client/src/lib/animated-backgrounds.ts"), "animated-backgrounds.ts removed");
+  assert.ok(gone("../client/src/components/terminal/chart/AnimatedBg.tsx"), "AnimatedBg.tsx (renderer + thumbnails) removed");
+  assert.ok(gone("../client/src/lib/bg3d-scenes.ts") && gone("../client/src/lib/bg3d-kit.ts"), "the P128 3D library stays removed");
+  for (const f of CONSUMERS) {
+    const s = read(f);
+    assert.ok(!s.includes("animated-backgrounds"), `${f} must not import the removed library`);
+    assert.ok(!s.includes("ANIMATED_BGS") && !s.includes("AnimatedBgThumb"), `${f} must not reference the scene list/thumbnails`);
+    assert.ok(!s.includes("normalizeAnimatedBgId") && !s.includes("animIntensity"), `${f} must not reference the normalizer/intensity setting`);
   }
-  // the retired P124 library is GONE (no stale definitions, no dead exports)
-  for (const retired of ["deep-space", "blue-nebula", "purple-galaxy", "dark-aurora", "digital-waves",
-    "neon-grid", "cyber-particles", "liquid-flow", "purple-energy", "dark-ocean",
-    "golden-particles", "matrix-rain", "soft-gradient", "circuit-lines", "cosmic-dust"]) {
-    assert.ok(!ids.includes(retired), `retired scene still present: ${retired}`);
-  }
+  const mp = read("../client/src/components/music/MusicPlayer.tsx");
+  assert.ok(!mp.includes("animated-backgrounds") && !mp.includes("animIntensity"), "MusicPlayer untouched by the background removal");
 });
 
-test("P125 §3 — vivid composition: additive layers, glow halos, vignette readability", () => {
-  const src = read("../client/src/lib/animated-backgrounds.ts");
-  assert.ok(!src.includes("http"), "no network URLs — zero-download original art");
-  assert.ok(!src.includes(".mp4") && !src.includes(".webm") && !src.includes(".gif"), "no video/GIF assets");
-  assert.equal([...src.matchAll(/globalCompositeOperation = "lighter"/g)].length, 10, "every scene uses additive luminous layers");
-  assert.equal([...src.matchAll(/vignette\(ctx, w, h, /g)].length, 10, "every scene closes with the readability vignette");
-  assert.ok([...src.matchAll(/glow\(ctx/g)].length >= 10, "bright halo primitives power the highlights");
-  // motion must be unmistakable: drift/travel speeds tuned up (no 0.05-era crawls)
-  assert.ok(!/t \* 0\.0[3-5]\)/.test(src), "no near-static rotation speeds left");
-  // bases stay near-black so candles keep contrast, art carries the color
-  const bases = [...src.matchAll(/colors: \["(#[0-9a-fA-F]{6})"/g)].map((m) => m[1]);
-  assert.equal(bases.length, 10, "every scene declares [base, mid, accent]");
-  for (const hex of bases) {
-    const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
-    assert.ok(r < 64 && g < 64 && b < 96, `base ${hex} stays dark (chart readability)`);
-  }
-  assert.ok(src.includes("export function normalizeAnimatedBgId"), "retired-id normalizer exported");
-  assert.ok(src.includes("ANIMATED_BG_IDS.has(id) ? id : DEFAULT_ANIMATED_BG"), "unknown/retired anim ids map onto the default scene");
-  assert.ok(src.includes('DEFAULT_ANIMATED_BG = "anim:cosmic-nebula"'), "the sensible default is Cosmic Nebula");
+test("P133 §2 — the picker keeps the stable set: videos, custom upload, VIP gate", () => {
+  const s = read("../client/src/components/terminal/chart/ChartToolbar.tsx");
+  assert.ok(s.includes('label: "None"') && s.includes('"video:rain"') && s.includes('"video:snow"') && s.includes('"video:knight"'), "None + the three P84.1 video loops stay listed");
+  assert.ok(s.includes("Custom image…"), "the VIP custom upload stays");
+  assert.ok(s.includes("Chart backgrounds are part of Premium"), "the VIP gate on every option stays");
+  assert.ok(!s.includes("Animated background intensity") && !s.includes("Intensity"), "the Animated section (header + Intensity slider) is gone");
+  // saved-preference migration: the toolbar-side read remaps anim → Rain
+  assert.ok(s.includes('id.startsWith("anim:") ? "video:rain" : id'), "stale saved anim ids read back as Rain (the only anim: occurrence left in the file)");
 });
 
-test("P125 §3 — intensity: default 100% + a control that actually affects rendering", () => {
-  const dialogs = read("../client/src/components/terminal/chart/dialogs.tsx");
-  assert.ok(dialogs.includes("animIntensity?: number"), "animIntensity is a persisted chart setting");
-  assert.ok(dialogs.includes("animIntensity: 1"), "DEFAULT is 100%");
-  const pc = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes("mergedSettings.animIntensity ?? 1"), "the layer opacity comes from animIntensity (default 100%)");
-  assert.ok(pc.includes("intensity={intensity}"), "the renderer receives the user's intensity");
-  const tb = read("../client/src/components/terminal/chart/ChartToolbar.tsx");
-  assert.ok(tb.includes("applyAnimIntensity"), "the picker exposes the intensity control");
-  assert.ok(tb.includes('<span>Intensity</span>'), "the slider is labeled");
-  assert.ok(tb.includes('type="range" min={0} max={100}'), "0–100% slider");
-  const comp = read("../client/src/components/terminal/chart/AnimatedBg.tsx");
-  assert.ok(comp.includes("style={{ opacity: intensity }}"), "intensity really drives the rendered layer");
-  assert.ok(!comp.includes("bgOpacity"), "anim scenes no longer inherit the video/image 0.45 dim");
+test("P133 §3 — the chart render path: anim remap, videos + weather untouched", () => {
+  const s = read("../client/src/components/terminal/PriceChart.tsx");
+  assert.ok(s.includes('if (id.startsWith("anim:")) return "video:rain";'), "normalizeChartBg remaps every anim: id onto Rain (never blank, never lost)");
+  assert.ok(!s.includes("<AnimatedBg") && !s.includes('bg.startsWith("anim:")'), "the canvas renderer branch is gone");
+  assert.ok(s.includes("CHART_BG_VIDEO[bg]"), "the video loop layer stays");
+  assert.ok(s.includes('"storm" : bg === "video:rain" ? "rain"'), "the P92 weather layer stays");
 });
 
-test("P125 §5 — renderer keeps the performance contract", () => {
-  const c = read("../client/src/components/terminal/chart/AnimatedBg.tsx");
-  assert.ok(c.includes("1000 / 30"), "frame rate capped at 30fps");
-  assert.ok(c.includes("document.hidden"), "rAF pauses when the tab is hidden");
-  assert.ok(c.includes("prefers-reduced-motion"), "reduced-motion honored");
-  assert.ok(c.includes("scene.draw(ctx, state, w, h, 3.7)"), "reduced-motion renders one REAL frame (not a blank)");
-  assert.ok(c.includes("linear-gradient"), "a CSS gradient div always sits behind the canvas");
-  assert.ok(c.includes("getBoundingClientRect"), "canvas resizes with the chart area");
-  assert.ok(c.includes("subscribeThumb"), "thumbs share one ticker while the dropdown is open");
-  assert.ok(c.includes("scene.init(w, h)") && c.includes("scene.draw("), "thumbs run the REAL scene code (real previews)");
-});
-
-test("P125 §1/§5 — chart compatibility + old-id safety", () => {
-  const pc = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes('if (id.startsWith("anim:")) return normalizeAnimatedBgId(id);'), "normalizeChartBg routes anim ids through the safe mapping");
-  assert.ok(pc.indexOf('bg.startsWith("anim:")') < pc.indexOf("const videoSrc = CHART_BG_VIDEO[bg]"), "anim renders before the video/image fallbacks");
-  assert.ok(pc.includes('import { normalizeAnimatedBgId } from "@/lib/animated-backgrounds";'), "the normalizer is imported");
-  const tb = read("../client/src/components/terminal/chart/ChartToolbar.tsx");
-  assert.ok(tb.includes("normalizeAnimatedBgId(String(JSON.parse"), "the active marker normalizes too (no stale highlights)");
-  const comp = read("../client/src/components/terminal/chart/AnimatedBg.tsx");
-  assert.ok(comp.includes("pointer-events-none"), "the layer never intercepts chart input");
-  assert.ok(comp.includes("z-0"), "the layer sits behind the z-10 panes");
-});
-
-test("P125 §4 — picker UX: 10 live previews, active mark, persistence, VIP gate", () => {
-  const tb = read("../client/src/components/terminal/chart/ChartToolbar.tsx");
-  assert.ok(tb.includes("ANIMATED_BGS.map"), "the options render from the single registry source");
-  assert.ok(tb.includes("AnimatedBgThumb"), "each option carries a live preview");
-  assert.ok(tb.includes('title="Active background"'), "the active background is clearly marked");
-  assert.ok(tb.includes("applyBgImage(o.id)"), "selection rides the existing bgImage persistence (cloud-save included)");
-  assert.ok(tb.includes("Chart backgrounds are part of Premium"), "the existing VIP gate is preserved");
-  assert.ok(tb.includes('{ id: "", label: "None"'), "the Default (off) option remains");
-  assert.ok(tb.includes("video:rain"), "the video loops remain");
-  assert.ok(tb.includes("custom-upload"), "the custom upload remains");
-  const pc = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes('mergedSettings.bgImage ? "rgba(0,0,0,0)"'), "the chart canvas stays transparent when a background is set");
-  const dialogs = read("../client/src/components/terminal/chart/dialogs.tsx");
-  assert.ok(dialogs.includes("bgImage?: string") && dialogs.includes("bgOpacity?: number"), "the shared setting architecture is untouched");
+test("P133 §4 — ChartSettings no longer carries the intensity field", () => {
+  const s = read("../client/src/components/terminal/chart/dialogs.tsx");
+  assert.ok(!s.includes("animIntensity"), "animIntensity removed from the settings type/default");
+  assert.ok(s.includes("bgOpacity"), "bgOpacity stays the video/image transparency control");
 });
