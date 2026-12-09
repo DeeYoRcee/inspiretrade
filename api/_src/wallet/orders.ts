@@ -55,7 +55,8 @@ interface ResolvedChallenge {
  * API cannot bypass the Custom-only restriction. Existing purchased accounts
  * and their admin management are untouched.
  */
-async function resolveChallenge(body: any): Promise<ResolvedChallenge> {
+/** P135 — shared with the P2P prop-purchase flow (same validation/pricing). */
+export async function resolveChallenge(body: any): Promise<ResolvedChallenge> {
   const typeId = String(body.challengeTypeId || "").trim();
   if (typeId) {
     throw new HttpError(403, "CUSTOM_ONLY", "Standard challenges are not purchasable — build your challenge in the Custom builder");
@@ -85,7 +86,8 @@ async function resolveChallenge(body: any): Promise<ResolvedChallenge> {
   };
 }
 
-async function orderKeyGuard(uid: string, orderKey: string): Promise<void> {
+/** P135 — shared with the P2P prop-purchase flow (duplicate-submission guard). */
+export async function orderKeyGuard(uid: string, orderKey: string): Promise<void> {
   if (!orderKey) return;
   const ref = rtdb().ref(`orderKeys/${uid}/${orderKey}`);
   const existing = (await ref.get()).val();

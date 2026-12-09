@@ -25,13 +25,16 @@
  * p2p-upload      — P134 private receipt upload (magic-byte validated,
  *                   ≤3 MB, sha256 id; clients can never read the node).
  * p2p-receipt     — P134 a receipt's data URL for its OWNER only.
+ * p2p-prop        — P135 prop challenge purchase request via P2P credit
+ *                   card transfer (server-priced, receipt required, PENDING
+ *                   until the owner approves; the account is created then).
  */
 import withdraw from "./withdraw";
 import deposit from "./deposit";
 import {
   createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments,
 } from "./orders";
-import { p2pConfigAction, p2pUploadAction, p2pReceiptAction } from "./p2p";
+import { p2pConfigAction, p2pUploadAction, p2pReceiptAction, p2pPropSubmitAction } from "./p2p";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
@@ -172,7 +175,7 @@ export default async function handler(req: any, res: any) {
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":
         return await paySettingsProbe(req, res);
-      // P134 — P2P / Bank Card Transfer: public display config (owner-managed,
+      // P134 — P2P Credit Card Transfer: public display config (owner-managed,
       // served authed-only), private receipt upload, owner-only receipt read
       case "p2p-config":
         return await guardUser(req, res, p2pConfigAction);
@@ -180,6 +183,9 @@ export default async function handler(req: any, res: any) {
         return await guardUser(req, res, p2pUploadAction);
       case "p2p-receipt":
         return await guardUser(req, res, p2pReceiptAction);
+      case "p2p-prop":
+        // P135 — prop challenge purchase via P2P credit card transfer
+        return await guardUser(req, res, p2pPropSubmitAction);
       default:
         return res
           .status(400)

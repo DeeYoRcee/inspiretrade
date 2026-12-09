@@ -13,6 +13,10 @@
  *        EXISTING support thread (supportInbox/{uid}).
  */
 import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { createAccount } from "../trading/store";
+import { grantXpOnce } from "../lib/xp-server";
+import { propXpForSize } from "../../../shared/xp";
+import { creditPartnerCommission } from "../lib/partner-ledger";
 
 export default handle(async (req, res) => {
   const admin = await requireAdmin(req);
@@ -65,7 +69,7 @@ export default handle(async (req, res) => {
       reason: action === "reject" ? reason : null,
       processedAt: Date.now(),
       processedBy: admin.email || admin.uid,
-      transactionRef: action === "approve" ? `deposit:${id}` : null,
+      transactionRef: action === "approve" && current?.kind !== "prop" ? `deposit:${id}` : null,
     };
   });
   if (!claim.committed) {
@@ -74,8 +78,57 @@ export default handle(async (req, res) => {
   }
   const current = claim.snapshot.val();
 
-  if (action === "approve") {
-    // Credit the coins atomically, exactly once (claim winner only).
+  const isProp = current.kind === "prop";
+  if (action === "approve" && isProp) {
+    // P135 — prop purchase approval: create the CHALLENGE ACCOUNT with the
+    // SAME settlement semantics as the 402pay webhook branch (createAccount
+    // with the stored challenge snapshot + purchase XP + partner commission).
+    // The wallet is NEVER credited for a prop purchase.
+    const ch = current.prop || {};
+    const account = await createAccount(targetUid, ch.label || "CHALLENGE", ch.size, {
+      leverage: ch.leverage ?? null,
+      rules: ch.rules ?? null,
+      challengeTypeId: ch.challengeTypeId ?? null,
+      challengeName: ch.challengeName ?? null,
+      burnAfterPayout: !!ch.burnAfterPayout,
+      kind: ch.kind ?? null,
+      profitSplitPct: ch.profitSplitPct ?? null,
+    });
+    await requestRef.child("transactionRef").set(`prop:${account.id}`);
+    if (current.orderId) {
+      await db.ref(`orders/${targetUid}/${current.orderId}/status`).set("paid");
+      await db.ref(`orders/${targetUid}/${current.orderId}/accountId`).set(account.id);
+      await db.ref(`orders/${targetUid}/${current.orderId}/paidAt`).set(Date.now());
+    }
+    await logLedger({ type: "prop_order", uid: targetUid, priceUsd: current.amount, payWith: "p2p", accountId: account.id, size: ch.size, burnAfterPayout: !!ch.burnAfterPayout });
+    const settleXp = propXpForSize(ch.size);
+    if (settleXp > 0) {
+      await grantXpOnce(db, targetUid, "prop_purchase", id, settleXp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
+    }
+    await creditPartnerCommission({
+      source: "p2p",
+      artifactId: id,
+      customerUid: targetUid,
+      priceUsd: Number(current.amount),
+      kind: ch.kind ?? null,
+      paymentId: current.orderId || null,
+      reference: current.reference || null,
+      orderRowId: current.orderId || null,
+    }).catch((e) => {
+      void logLedger({ type: "partner_commission_error", source: "p2p", paymentId: id, detail: String(e?.message || e).slice(0, 200) });
+    });
+    await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
+      category: "system", title: "Purchase approved",
+      body: `Your ${ch.label || "challenge"} account is ready — it is now visible in your dashboard.`,
+      url: "/dashboard", at: Date.now(), readAt: null,
+    }).catch(() => {});
+    await db.ref(`supportInbox/${targetUid}`).push({
+      uid: targetUid, name: "InspireTrade Support", from: "support", requestId: id,
+      text: `✅ Purchase request ${current.reference || id} APPROVED — your ${ch.label || "challenge"} account has been created and is ready to trade.`,
+      at: Date.now(),
+    }).catch(() => {});
+  } else if (action === "approve") {
+    // Deposit approval — credit the coins atomically, exactly once (claim winner only).
     await db
       .ref(`economy/${targetUid}`)
       .transaction((eco: any) => ({
@@ -97,12 +150,12 @@ export default handle(async (req, res) => {
     }).catch(() => {});
   } else {
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
-      category: "system", title: "Deposit rejected",
-      body: reason, url: "/wallet", at: Date.now(), readAt: null,
+      category: "system", title: isProp ? "Purchase rejected" : "Deposit rejected",
+      body: reason, url: isProp ? "/dashboard" : "/wallet", at: Date.now(), readAt: null,
     }).catch(() => {});
     await db.ref(`supportInbox/${targetUid}`).push({
       uid: targetUid, name: "InspireTrade Support", from: "support", requestId: id,
-      text: `❌ Deposit request ${current.reference || id} REJECTED — reason: ${reason}. If you believe this is a mistake, reply here.`,
+      text: `❌ ${isProp ? "Purchase" : "Deposit"} request ${current.reference || id} REJECTED — reason: ${reason}. If you believe this is a mistake, reply here.`,
       at: Date.now(),
     }).catch(() => {});
   }

@@ -293,7 +293,11 @@ export function ChartToolbar({
                 { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
                 { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
                 { id: "video:knight", label: "Knight ✦", video: "/videos/knight.mp4" },
-              ].map((o) => {
+                // P135 owner request — the new wallpapers (videos + the RB22 image)
+                { id: "video:fallen-knight", label: "Fallen Knight ✦", video: "/videos/fallen-knight.mp4" },
+                { id: "video:warrior", label: "Warrior ✦", video: "/videos/warrior.mp4" },
+                { id: "bg:rb22", label: "RB22", img: "/backgrounds/rb22.jpg" },
+              ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (
                   <button
@@ -316,6 +320,13 @@ export function ChartToolbar({
                       ? (
                         <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
                           <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                        </span>
+                      )
+                      : o.img
+                      ? (
+                        <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={o.img} aria-hidden className="h-full w-full object-cover" />
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}

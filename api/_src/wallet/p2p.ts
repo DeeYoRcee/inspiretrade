@@ -1,5 +1,5 @@
 /**
- * P134 — P2P / Bank Card Transfer deposit support (server side).
+ * P134 — P2P Credit Card Transfer deposit support (server side).
  *
  *   p2p-config  — authed action returning ONLY the public display fields
  *                 (card number + cardholder the owner explicitly intends
@@ -19,9 +19,16 @@
 import { createHash } from "node:crypto";
 import { requireUser, rtdb, HttpError } from "../lib/firebase";
 import { getPlatformSettings } from "../lib/platform";
+import { resolveChallenge, orderKeyGuard } from "./orders";
+import { computePropPriceUsd } from "../../../shared/wallet";
 
-export const P2P_METHOD_LABEL = "P2P / Bank Card Transfer";
+export const P2P_METHOD_LABEL = "P2P Credit Card Transfer";
 export const P2P_RECEIPT_MAX_BYTES = 3 * 1024 * 1024; // 3 MB decoded
+/** mirror of deposit.ts P2P_PLANS (kept in sync by the p134 test pins) */
+export const P2P_PLANS: Record<string, string> = {
+  visa: "Visa (International)",
+  uzcard: "Uzcard (Uzbekistan)",
+};
 
 /** magic-byte sniffing — the declared data-URL mime is NEVER trusted */
 function sniffImageMime(b: Buffer): string | null {
@@ -79,6 +86,92 @@ export async function p2pUploadAction(uid: string, body: any) {
   });
   await rtdb().ref(`depositReceiptsIndex/${hash}`).set({ mime, bytes: buf.length, uid, at: Date.now() });
   return { ok: true, id: hash, mime, bytes: buf.length };
+}
+
+/** P135 — authed: submit a PROP CHALLENGE purchase via P2P credit card
+ *  transfer. The spec is validated + priced SERVER-SIDE (resolveChallenge +
+ *  computePropPriceUsd — the client price is never trusted), the receipt is
+ *  required and must belong to the caller, and a PENDING request lands in
+ *  depositRequests/{uid} with kind:"prop" + the full challenge snapshot.
+ *  The account is created ONLY by the owner's approval (deposits POST) —
+ *  exactly once, via the same atomic status claim as deposits. */
+export async function p2pPropSubmitAction(uid: string, body: any) {
+  const plan = String(body?.plan || "").trim();
+  const receiptId = String(body?.receiptId || "").trim();
+  const note = String(body?.note || "").trim().slice(0, 300);
+  if (!P2P_PLANS[plan]) throw new HttpError(400, "INVALID_PLAN", "Choose Visa (International) or Uzcard (Uzbekistan)");
+  if (!/^[a-f0-9]{8,64}$/.test(receiptId)) throw new HttpError(400, "RECEIPT_REQUIRED", "Upload your payment receipt screenshot first");
+  const receipt = (await rtdb().ref(`depositReceipts/${receiptId}`).get()).val() as any;
+  if (!receipt?.dataUrl) throw new HttpError(400, "RECEIPT_NOT_FOUND", "Receipt not found — upload it again");
+  if (receipt.uid !== uid) throw new HttpError(403, "RECEIPT_OWNER", "Receipt does not belong to this account");
+
+  const orderKey = String(body?.orderKey || "").slice(0, 64);
+  await orderKeyGuard(uid, orderKey);
+  // the SAME server-side validation/pricing the wallet + 402pay rails use
+  const challenge = await resolveChallenge(body || {});
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet — choose another size or contact support");
+  }
+
+  const prof = (await rtdb().ref(`users/${uid}/profile`).get()).val() as any;
+  const username = String(prof?.username || prof?.usernameKey || prof?.displayName || "").slice(0, 60);
+
+  const requestRef = rtdb().ref(`depositRequests/${uid}`).push();
+  const id = requestRef.key as string;
+  const hex = (n: number) => Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0").slice(0, n);
+  const reference = `P2P-${hex(4)}${hex(4)}`.toUpperCase();
+
+  const orderRef = rtdb().ref(`orders/${uid}`).push();
+  const orderId = orderRef.key as string;
+  const request = {
+    id,
+    uid,
+    username,
+    kind: "prop",
+    amount: price.priceUsd,
+    method: "p2p",
+    methodLabel: P2P_METHOD_LABEL,
+    details: challenge.label,
+    plan,
+    receiptId,
+    note,
+    reference,
+    status: "pending",
+    at: Date.now(),
+    orderId,
+    prop: {
+      label: challenge.label,
+      size: challenge.size,
+      leverage: challenge.leverage,
+      rules: challenge.rules,
+      challengeTypeId: challenge.challengeTypeId,
+      challengeName: challenge.challengeName,
+      kind: challenge.priceSpec.kind,
+      profitSplitPct: challenge.priceSpec.profitSplitPct ?? null,
+      burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+      burnSurchargeUsd: price.burnSurchargeUsd,
+      orderKey: orderKey || null,
+    },
+  };
+  await requestRef.set(request);
+  // the pending order row mirrors the 402pay rail (status flips to paid ONLY
+  // on the owner's approval — reaching any URL never activates anything)
+  await orderRef.set({
+    id: orderId, uid, orderKey: orderKey || null, kind: "prop",
+    label: challenge.label, size: challenge.size,
+    priceUsd: price.priceUsd, burnSurchargeUsd: price.burnSurchargeUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    payWith: "p2p", status: "pending", requestId: id, reference,
+    createdAt: Date.now(),
+  });
+  await rtdb().ref(`supportInbox/${uid}`).push({
+    uid, name: "InspireTrade Support", from: "support",
+    requestId: id, receiptId,
+    text: `Purchase request ${reference} received — ${challenge.label} ($${price.priceUsd}) via ${P2P_PLANS[plan]}. Status: PENDING. We will verify your receipt and set up your account here shortly.`,
+    at: Date.now(),
+  });
+  return { ok: true, request, orderId };
 }
 
 /** authed: a receipt is visible to its OWNER only. Admins (and the owner

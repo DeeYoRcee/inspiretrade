@@ -1,5 +1,5 @@
 /**
- * P134 — P2P / Bank Card Transfer deposit dialog.
+ * P134 — P2P Credit Card Transfer deposit dialog.
  *
  * Opened from the wallet's deposit method picker. Shows the owner-configured
  * card details (Visa — international, Uzcard — Uzbekistan) fetched from the
@@ -68,10 +68,17 @@ async function readReceipt(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
-export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
+export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "deposit", propSpec = null, propPriceUsd = 0, propLabel }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onSubmitted?: () => void;
+  /** P135 — "prop" turns the dialog into the challenge-purchase flow */
+  mode?: "deposit" | "prop";
+  /** the validated spec sent to p2p-prop (built by PropPurchaseDialog) */
+  propSpec?: Record<string, unknown> | null;
+  /** display-only: the SERVER price (PropPurchaseDialog's computed value) */
+  propPriceUsd?: number;
+  propLabel?: string;
 }) {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -136,19 +143,25 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
   const submit = async () => {
     if (!plan || !cfg) return;
     const amt = Math.floor(Number(amount) || 0);
-    if (!Number.isFinite(amt) || amt < MIN_DEPOSIT) {
+    if (mode === "deposit" && (!Number.isFinite(amt) || amt < MIN_DEPOSIT)) {
       toast({ title: t("error"), description: t("depositAmountTooSmall") || `Minimum deposit is $${MIN_DEPOSIT}`, variant: "destructive" });
       return;
     }
+    if (mode === "prop" && !propSpec) return;
     setSubmitting(true);
     try {
       const rid = await uploadReceipt();
       if (!rid) { setSubmitting(false); return; }
-      const r = await authedFetch<{ ok?: boolean; request?: { reference?: string; amount?: number } }>(
-        "/api/wallet?action=deposit",
-        { amount: amt, method: "p2p", plan, receiptId: rid, note: note.trim() },
-      );
-      setDone({ reference: String(r?.request?.reference || ""), amount: amt });
+      const r = mode === "prop"
+        ? await authedFetch<{ ok?: boolean; request?: { reference?: string; amount?: number } }>(
+            "/api/wallet?action=p2p-prop",
+            { spec: propSpec, plan, receiptId: rid, note: note.trim() },
+          )
+        : await authedFetch<{ ok?: boolean; request?: { reference?: string; amount?: number } }>(
+            "/api/wallet?action=deposit",
+            { amount: amt, method: "p2p", plan, receiptId: rid, note: note.trim() },
+          );
+      setDone({ reference: String(r?.request?.reference || ""), amount: mode === "prop" ? Math.round(propPriceUsd * 100) / 100 : amt });
       onSubmitted?.();
     } catch (e: any) {
       toast({ title: t("serverError"), description: String(e?.message || ""), variant: "destructive" });
@@ -159,7 +172,7 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
 
   const card = plan === "visa" ? cfg?.visa ?? null : plan === "uzcard" ? cfg?.uzcard ?? null : null;
   const amountNum = Math.floor(Number(amount) || 0);
-  const canSubmit = !!plan && !!card && amountNum >= MIN_DEPOSIT && (!!receiptId || (!!file && !!preview)) && !uploading && !submitting;
+  const canSubmit = !!plan && !!card && (mode === "prop" || amountNum >= MIN_DEPOSIT) && (!!receiptId || (!!file && !!preview)) && !uploading && !submitting;
 
   return (
     <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) reset(); }}>
@@ -167,7 +180,7 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
         <DialogHeader className="pb-1">
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Landmark className="h-5 w-5 text-sky-400" />
-            {t("p2pTitle")}
+            {mode === "prop" ? t("p2pPropTitle") : t("p2pTitle")}
           </DialogTitle>
         </DialogHeader>
 
@@ -175,7 +188,9 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
           <div className="space-y-3 py-4 text-center">
             <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-400" />
             <p className="text-base font-bold text-foreground">{t("p2pSubmittedTitle")}</p>
-            <p className="text-sm leading-relaxed text-muted-foreground">{t("p2pSubmittedBody")}</p>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {mode === "prop" ? t("p2pPropSubmittedBody") : t("p2pSubmittedBody")}
+            </p>
             {done.reference && (
               <p className="font-number text-xs text-muted-foreground">
                 {t("p2pRequestRef")}: <span className="font-bold text-foreground">{done.reference}</span>
@@ -252,17 +267,27 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
                   </div>
                 )}
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">{t("p2pAmount")}</label>
-                  <Input
-                    type="number"
-                    min={MIN_DEPOSIT}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder={`${MIN_DEPOSIT}`}
-                    className="h-11 rounded-xl"
-                  />
-                </div>
+                {mode === "prop" ? (
+                  <div className="flex items-center justify-between rounded-xl border border-border/50 bg-background/50 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{propLabel || t("buyChallengeTitle")}</p>
+                      <p className="text-[11px] text-muted-foreground">{t("p2pPropAmountLabel")}</p>
+                    </div>
+                    <p className="font-number shrink-0 text-lg font-black text-amber-400">${propPriceUsd}</p>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">{t("p2pAmount")}</label>
+                    <Input
+                      type="number"
+                      min={MIN_DEPOSIT}
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder={`${MIN_DEPOSIT}`}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-medium text-muted-foreground">{t("p2pReceiptLabel")}</label>
@@ -308,7 +333,7 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted }: {
                   disabled={!canSubmit}
                   onClick={() => void submit()}
                 >
-                  {uploading ? t("p2pUploading") : submitting ? t("depositing") : t("p2pSubmit")}
+                  {uploading ? t("p2pUploading") : submitting ? t("depositing") : mode === "prop" ? t("p2pPropSubmit") : t("p2pSubmit")}
                 </Button>
               </>
             )}

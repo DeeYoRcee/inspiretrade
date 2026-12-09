@@ -199,7 +199,7 @@ export default function WalletPage() {
   // instead of letting customers reach the broken page. Crypto stays usable.
   const [cardRouteOk, setCardRouteOk] = useState<CardRouteOk>(null);
   const [payProvider, setPayProvider] = useState<"pay402" | "p2p">("pay402");
-  // P134 — P2P / Bank Card Transfer: choosing the rail opens the dedicated
+  // P134 — P2P Credit Card Transfer: choosing the rail opens the dedicated
   // deposit dialog (owner-configured Visa/Uzcard details, PRIVATE receipt
   // upload, submit-for-review). Submitting NEVER credits the balance.
   const [p2pOpen, setP2pOpen] = useState(false);
@@ -460,7 +460,7 @@ export default function WalletPage() {
           </Card>
         </motion.div>
 
-        {/* P134 — the P2P / Bank Card Transfer deposit dialog (owner-managed
+        {/* P134 — the P2P Credit Card Transfer deposit dialog (owner-managed
             Visa/Uzcard details, private receipt upload, submit-for-review;
             never auto-credits — the owner approves from the admin panel) */}
         <P2pDepositDialog

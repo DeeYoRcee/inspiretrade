@@ -94,7 +94,7 @@ test("P134 §3 — p2p server actions: config from server-only settings, PRIVATE
 
 test("P134 §4 — deposit request flow: PENDING, never auto-credits, opens the support thread", () => {
   const dep = read("../api/_src/wallet/deposit.ts");
-  assert.ok(dep.includes('p2p: P2P_METHOD_LABEL') && dep.includes("P2P / Bank Card Transfer"), "the p2p method label");
+  assert.ok(dep.includes('p2p: P2P_METHOD_LABEL') && dep.includes("P2P Credit Card Transfer"), "the p2p method label");
   assert.ok(dep.includes('"Visa (International)"'), "visa plan");
   assert.ok(dep.includes('"Uzcard (Uzbekistan)"'), "uzcard plan");
   assert.ok(dep.includes("RECEIPT_REQUIRED"), "a receipt is mandatory");
@@ -167,6 +167,42 @@ test("P134 §9 — owner panel: filter + search + receipt + approve/reject + cha
   assert.ok(admin.includes("rejectReason.trim().length < 3"), "reject requires a typed reason");
   assert.ok(admin.includes("openDepChat") && admin.includes('setAdminTab("support")') , "jump into the support conversation");
   assert.ok(admin.includes('action: "reject", reason: rejectReason.trim()'), "the reason travels with the rejection");
+});
+
+test("P135 §11 — prop purchase via P2P: server-priced request, approval creates the account ONCE", () => {
+  const p2p = read("../api/_src/wallet/p2p.ts");
+  assert.ok(p2p.includes("p2pPropSubmitAction") && p2p.includes("resolveChallenge(body || {})"), "the prop request reuses the SAME server-side validation/pricing");
+  assert.ok(p2p.includes("computePropPriceUsd(challenge.priceSpec)") && p2p.includes("PRICE_UNSET"), "the client price is never trusted");
+  assert.ok(p2p.includes('kind: "prop"') && p2p.includes("orderId"), "a PENDING prop request + a pending order row are created");
+  assert.ok(p2p.includes("orderKeyGuard(uid, orderKey)"), "duplicate submissions are guarded");
+  const idx = read("../api/_src/wallet/index.ts");
+  assert.ok(idx.includes('case "p2p-prop":'), "the dispatcher wires p2p-prop");
+  const adm = read("../api/_src/admin/deposits.ts");
+  assert.ok(adm.includes("current.kind === \"prop\"") || adm.includes('current.kind === "prop"'), "approval branches on the request kind");
+  assert.ok(adm.includes("createAccount(targetUid, ch.label || \"CHALLENGE\"") || adm.includes('createAccount(targetUid, ch.label || "CHALLENGE"'), "approval creates the challenge account (same settlement semantics as the 402pay webhook)");
+  assert.ok(adm.includes('source: "p2p"'), "partner commission rides the p2p source");
+  assert.ok(adm.includes("propXpForSize(ch.size)"), "purchase XP is granted");
+  assert.ok(!adm.includes("coins: (eco?.coins || 0) + (current.amount || 0)" ) || adm.indexOf("isProp") < adm.indexOf("coins: (eco?.coins"), "the prop branch NEVER touches the coin balance");
+  const prop = read("../client/src/components/prop/PropPurchaseDialog.tsx");
+  assert.ok(prop.includes('payWith === "p2p"') && prop.includes('"/api/wallet?action=p2p-prop"' ) || prop.includes("mode=\"prop\"") || prop.includes('mode="prop"'), "the purchase dialog offers the P2P method through the prop-mode dialog");
+});
+
+test("P135 §12 — the three new wallpapers are wired into all THREE surfaces", () => {
+  for (const f of ["../client/public/videos/fallen-knight.mp4", "../client/public/videos/warrior.mp4", "../client/public/backgrounds/rb22.jpg"]) {
+    assert.ok(existsSync(new URL(f, import.meta.url)), `${f} exists`);
+  }
+  const prof = read("../client/src/lib/profile-backgrounds.tsx");
+  for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(prof.includes(`id: "${id}"`), "profile catalog has " + id);
+  const themes = read("../client/src/lib/theme-context.tsx");
+  for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(themes.includes(`"${id}"`), "THEMES has " + id);
+  assert.ok(themes.includes('"fallen-knight", "warrior", "rb22"] as const'), "the three themes are premium (VIP set)");
+  const backdrop = read("../client/src/components/layout/ThemeBackdrop.tsx");
+  assert.ok(backdrop.includes('"/videos/fallen-knight.mp4"') && backdrop.includes('"/videos/warrior.mp4"'), "theme backdrops wired");
+  assert.ok(backdrop.includes("THEME_IMAGES") && backdrop.includes('"/backgrounds/rb22.jpg"'), "the RB22 image theme renders via THEME_IMAGES");
+  const chart = read("../client/src/components/terminal/PriceChart.tsx");
+  assert.ok(chart.includes('"video:fallen-knight"') && chart.includes('"video:warrior"') && chart.includes('"bg:rb22"'), "chart presets whitelisted");
+  const css = read("../client/src/index.css");
+  for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(css.includes(`:root[data-theme="${id}"]`), "css theme block " + id);
 });
 
 test("P134 §10 — Firebase security rules: receipts fully denied; requests read-own only", () => {

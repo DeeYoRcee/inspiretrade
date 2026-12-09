@@ -72,6 +72,21 @@
     color-scheme: dark;
     --background: 0 45% 5%; --foreground: 0 15% 95%; --card: 0 35% 9%; --card-foreground: 0 15% 95%; --popover: 0 35% 10%; --popover-foreground: 0 15% 95%; --primary: 0 78% 55%; --primary-foreground: 0 40% 6%; --secondary: 0 20% 15%; --secondary-foreground: 0 15% 95%; --muted: 0 18% 13%; --muted-foreground: 0 10% 66%; --accent: 0 24% 18%; --accent-foreground: 0 15% 95%; --destructive: 348 83% 58%; --destructive-foreground: 0 0% 100%; --success: 142 71% 50%; --success-foreground: 0 0% 100%; --border: 0 22% 20%; --input: 0 22% 20%; --ring: 0 78% 55%;
   }
+  :root[data-theme="fallen-knight"] {
+    color-scheme: dark;
+    /* P135 owner request — Fallen Knight: storm-steel on near-black */
+    --background: 220 22% 4%; --foreground: 214 25% 93%; --card: 218 18% 8%; --card-foreground: 214 25% 93%; --popover: 218 18% 9%; --popover-foreground: 214 25% 93%; --primary: 213 26% 66%; --primary-foreground: 220 30% 6%; --secondary: 216 14% 15%; --secondary-foreground: 214 25% 93%; --muted: 216 14% 13%; --muted-foreground: 214 12% 62%; --accent: 214 20% 18%; --accent-foreground: 214 25% 93%; --destructive: 348 83% 58%; --destructive-foreground: 0 0% 100%; --success: 152 55% 46%; --success-foreground: 0 0% 100%; --border: 216 14% 20%; --input: 216 14% 20%; --ring: 213 26% 66%;
+  }
+  :root[data-theme="warrior"] {
+    color-scheme: dark;
+    /* P135 owner request — Warrior: frozen indigo wastes */
+    --background: 224 38% 4%; --foreground: 212 30% 94%; --card: 223 30% 8%; --card-foreground: 212 30% 94%; --popover: 223 30% 9%; --popover-foreground: 212 30% 94%; --primary: 214 62% 56%; --primary-foreground: 224 40% 5%; --secondary: 222 22% 15%; --secondary-foreground: 212 30% 94%; --muted: 222 22% 13%; --muted-foreground: 212 14% 64%; --accent: 221 26% 20%; --accent-foreground: 212 30% 94%; --destructive: 348 83% 58%; --destructive-foreground: 0 0% 100%; --success: 152 55% 46%; --success-foreground: 0 0% 100%; --border: 222 20% 20%; --input: 222 20% 20%; --ring: 214 62% 56%;
+  }
+  :root[data-theme="rb22"] {
+    color-scheme: dark;
+    /* P135 owner request — RB22: paddock charcoal with racing red */
+    --background: 222 14% 4%; --foreground: 210 18% 94%; --card: 221 13% 8%; --card-foreground: 210 18% 94%; --popover: 221 13% 9%; --popover-foreground: 210 18% 94%; --primary: 0 74% 50%; --primary-foreground: 0 0% 98%; --secondary: 220 12% 15%; --secondary-foreground: 210 18% 94%; --muted: 220 12% 13%; --muted-foreground: 214 10% 62%; --accent: 220 14% 18%; --accent-foreground: 210 18% 94%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 152 55% 46%; --success-foreground: 0 0% 100%; --border: 220 12% 20%; --input: 220 12% 20%; --ring: 0 74% 50%;
+  }
   :root[data-theme="snow"] {
     color-scheme: dark;
     /* Snow — P77 user request: the Christmas theme becomes Snow. Deep frozen
@@ -106,6 +121,9 @@
   :root[data-theme="vader"]  { --term-bg: #070404; --term-pane: #050303; --term-solid: #140a0a; --term-panel: rgb(20 10 10 / 0.92); --term-panel-95: rgb(20 10 10 / 0.96); --term-border: rgb(153 27 27 / 0.45); --term-border2: rgb(64 20 20 / 0.6); }
   :root[data-theme="cr7"]    { --term-bg: #080808; --term-pane: #060606; --term-solid: #141414; --term-panel: rgb(20 20 20 / 0.92); --term-panel-95: rgb(20 20 20 / 0.96); --term-border: rgb(90 90 90 / 0.4); --term-border2: rgb(48 48 48 / 0.55); }
   :root[data-theme="snow"] { --term-bg: #060b14; --term-pane: #050910; --term-solid: #0b1220; --term-panel: rgb(11 18 32 / 0.92); --term-panel-95: rgb(11 18 32 / 0.96); --term-border: rgb(125 170 210 / 0.4); --term-border2: rgb(56 90 130 / 0.6); }
+  :root[data-theme="fallen-knight"] { --term-bg: #08090d; --term-pane: #07080b; --term-solid: #12151c; --term-panel: rgb(18 21 28 / 0.92); --term-panel-95: rgb(18 21 28 / 0.96); --term-border: rgb(148 163 184 / 0.4); --term-border2: rgb(56 66 84 / 0.6); }
+  :root[data-theme="warrior"] { --term-bg: #050a12; --term-pane: #040810; --term-solid: #0b1524; --term-panel: rgb(11 21 36 / 0.92); --term-panel-95: rgb(11 21 36 / 0.96); --term-border: rgb(96 150 210 / 0.4); --term-border2: rgb(40 66 100 / 0.6); }
+  :root[data-theme="rb22"]    { --term-bg: #0a0d12; --term-pane: #080b0f; --term-solid: #141924; --term-panel: rgb(20 25 36 / 0.92); --term-panel-95: rgb(20 25 36 / 0.96); --term-border: rgb(220 38 38 / 0.4); --term-border2: rgb(60 40 46 / 0.6); }
   :root[data-theme="knight"] { --term-bg: #07080c; --term-pane: #060709; --term-solid: #10131c; --term-panel: rgb(16 19 28 / 0.92); --term-panel-95: rgb(16 19 28 / 0.96); --term-border: rgb(148 163 184 / 0.4); --term-border2: rgb(56 66 84 / 0.6); }
   :root[data-theme="neon"]    { --term-bg: #0d0618; --term-pane: #0b0515; --term-solid: #180c2b; --term-panel: rgb(24 12 43 / 0.92); --term-panel-95: rgb(24 12 43 / 0.96); --term-border: rgb(232 121 249 / 0.35); --term-border2: rgb(50 26 84 / 0.6); }
   :root[data-theme="cosmos"]  { --term-bg: #05060f; --term-pane: #04050d; --term-solid: #0b0d1e; --term-panel: rgb(11 13 30 / 0.92); --term-panel-95: rgb(11 13 30 / 0.96); --term-border: rgb(234 179 8 / 0.35); --term-border2: rgb(30 33 66 / 0.6); }
@@ -1037,6 +1055,9 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
 .theme-dot-knight { background: linear-gradient(135deg, #07080c 40%, #64748b 72%, #cbd5e1); }
 .theme-dot-neon { background: linear-gradient(135deg, #1b0a2e, #e879f9); }
 .theme-dot-cosmos { background: linear-gradient(135deg, #05060f, #eab308); }
+.theme-dot-fallen-knight { background: linear-gradient(135deg, #08090d 38%, #64748b 72%, #cbd5e1); }
+.theme-dot-warrior { background: linear-gradient(135deg, #050a12 38%, #2563eb 72%, #93c5fd); }
+.theme-dot-rb22 { background: linear-gradient(135deg, #0a0d12 38%, #dc2626 70%, #1e3a8a); }
 
 @media (prefers-reduced-motion: reduce) {  :root[data-theme="neon"] body::before,
   :root[data-theme="neon"] body::after,

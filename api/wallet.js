@@ -3039,156 +3039,6 @@ init_firebase();
 init_firebase();
 init_platform();
 import { createHash } from "node:crypto";
-var P2P_METHOD_LABEL = "P2P / Bank Card Transfer";
-var P2P_RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
-function sniffImageMime(b) {
-  if (b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255) return "image/jpeg";
-  if (b.length >= 8 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71) return "image/png";
-  if (b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
-  return null;
-}
-function parseDataUrl(data) {
-  const m = /^data:[^,;]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(data || ""));
-  if (!m) return null;
-  try {
-    return Buffer.from(m[1], "base64");
-  } catch {
-    return null;
-  }
-}
-async function readP2pConfig() {
-  const settings = await getPlatformSettings();
-  const cfg = settings?.p2pDeposit || {};
-  const visaCard = String(cfg.visaCard || "").trim();
-  const visaHolder = String(cfg.visaHolder || "").trim();
-  const uzcardCard = String(cfg.uzcardCard || "").trim();
-  const uzcardHolder = String(cfg.uzcardHolder || "").trim();
-  return {
-    visa: visaCard && visaHolder ? { card: visaCard, holder: visaHolder } : null,
-    uzcard: uzcardCard && uzcardHolder ? { card: uzcardCard, holder: uzcardHolder } : null,
-    instructions: String(cfg.instructions || "").trim().slice(0, 500)
-  };
-}
-async function p2pConfigAction(_uid, _body) {
-  const cfg = await readP2pConfig();
-  return {
-    ok: true,
-    configured: !!(cfg.visa || cfg.uzcard),
-    visa: cfg.visa,
-    uzcard: cfg.uzcard,
-    instructions: cfg.instructions
-  };
-}
-async function p2pUploadAction(uid, body) {
-  const buf = parseDataUrl(String(body?.data || ""));
-  if (!buf) throw new HttpError(400, "BAD_IMAGE", "Upload the receipt as a JPG, PNG or WEBP image");
-  if (buf.length < 1024) throw new HttpError(400, "IMAGE_TOO_SMALL", "That image looks empty \u2014 upload the real receipt");
-  if (buf.length > P2P_RECEIPT_MAX_BYTES) throw new HttpError(413, "IMAGE_TOO_LARGE", "Receipt is too large \u2014 keep it under 3 MB");
-  const mime = sniffImageMime(buf);
-  if (!mime) throw new HttpError(415, "UNSUPPORTED_TYPE", "Only JPG, JPEG, PNG and WEBP images are accepted");
-  const hash = createHash("sha256").update(buf).digest("hex");
-  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
-  await rtdb().ref(`depositReceipts/${hash}`).set({
-    dataUrl,
-    mime,
-    bytes: buf.length,
-    uid,
-    at: Date.now()
-  });
-  await rtdb().ref(`depositReceiptsIndex/${hash}`).set({ mime, bytes: buf.length, uid, at: Date.now() });
-  return { ok: true, id: hash, mime, bytes: buf.length };
-}
-async function p2pReceiptAction(uid, body) {
-  const id = String(body?.id || "");
-  if (!/^[a-f0-9]{8,64}$/.test(id)) throw new HttpError(400, "BAD_ID", "Invalid receipt id");
-  const row = (await rtdb().ref(`depositReceipts/${id}`).get()).val();
-  if (!row?.dataUrl) throw new HttpError(404, "NOT_FOUND", "Receipt not found");
-  if (row.uid !== uid) throw new HttpError(403, "FORBIDDEN", "You can only view your own receipt");
-  return { ok: true, id, dataUrl: row.dataUrl, mime: String(row.mime || ""), bytes: Number(row.bytes) || 0 };
-}
-
-// api/_src/wallet/deposit.ts
-var METHODS2 = {
-  crypto: "Crypto (USDT / USD)",
-  other: "Other (card / manual)",
-  p2p: P2P_METHOD_LABEL
-};
-var P2P_PLANS = {
-  visa: "Visa (International)",
-  uzcard: "Uzcard (Uzbekistan)"
-};
-var MIN_DEPOSIT = 10;
-var MAX_DEPOSIT = 1e5;
-function makeP2pReference() {
-  const hex = (n) => Math.floor(Math.random() * 65535).toString(16).padStart(4, "0").slice(0, n);
-  return `P2P-${hex(4)}${hex(4)}`.toUpperCase();
-}
-function safeParse2(raw) {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-var deposit_default = handle(async (req, res) => {
-  const user = await requireUser(req);
-  if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
-  const body = typeof req.body === "string" ? safeParse2(req.body) : req.body || {};
-  const amount = Math.floor(Number(body.amount) || 0);
-  const method = String(body.method || "");
-  const details = String(body.details || "").trim().slice(0, 300);
-  const plan = String(body.plan || "").trim();
-  const receiptId = String(body.receiptId || "").trim();
-  const note = String(body.note || "").trim().slice(0, 300);
-  if (!METHODS2[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a deposit method");
-  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT} (USD)`);
-  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT} (USD)`);
-  let username = "";
-  const request = {
-    id: "",
-    uid: user.uid,
-    amount,
-    method,
-    methodLabel: METHODS2[method],
-    details,
-    status: "pending",
-    at: Date.now()
-  };
-  if (method === "p2p") {
-    if (!P2P_PLANS[plan]) throw new HttpError(400, "INVALID_PLAN", "Choose Visa (International) or Uzcard (Uzbekistan)");
-    if (!/^[a-f0-9]{8,64}$/.test(receiptId)) throw new HttpError(400, "RECEIPT_REQUIRED", "Upload your payment receipt screenshot first");
-    const receipt = (await rtdb().ref(`depositReceipts/${receiptId}`).get()).val();
-    if (!receipt?.dataUrl) throw new HttpError(400, "RECEIPT_NOT_FOUND", "Receipt not found \u2014 upload it again");
-    if (receipt.uid !== user.uid) throw new HttpError(403, "RECEIPT_OWNER", "Receipt does not belong to this account");
-    if (Number(receipt.bytes) > P2P_RECEIPT_MAX_BYTES) throw new HttpError(413, "RECEIPT_TOO_LARGE", "Receipt image too large");
-    const prof = (await rtdb().ref(`users/${user.uid}/profile`).get()).val();
-    username = String(prof?.username || prof?.usernameKey || prof?.displayName || user.email?.split("@")[0] || "trader").slice(0, 60);
-    request.username = username;
-    request.plan = plan;
-    request.details = P2P_PLANS[plan];
-    request.receiptId = receiptId;
-    request.note = note;
-    request.reference = makeP2pReference();
-  } else if (details.length < 4) {
-    throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
-  }
-  const requestRef = rtdb().ref(`depositRequests/${user.uid}`).push();
-  request.id = requestRef.key;
-  await requestRef.set(request);
-  await logLedger({ type: "deposit_request", uid: user.uid, amount, method, reference: request.reference || null });
-  if (method === "p2p") {
-    await rtdb().ref(`supportInbox/${user.uid}`).push({
-      uid: user.uid,
-      name: "InspireTrade Support",
-      from: "support",
-      requestId: request.id,
-      receiptId,
-      text: `Payment request ${request.reference} received \u2014 $${amount} via ${P2P_PLANS[plan]}. Status: PENDING. We will verify your receipt and reply here shortly.`,
-      at: Date.now()
-    });
-  }
-  res.status(200).json({ ok: true, request });
-});
 
 // api/_src/wallet/orders.ts
 init_firebase();
@@ -4493,6 +4343,244 @@ async function paymentProvidersInfo() {
   return { pay402: pay402Configured() };
 }
 
+// api/_src/wallet/p2p.ts
+var P2P_METHOD_LABEL = "P2P Credit Card Transfer";
+var P2P_RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
+var P2P_PLANS = {
+  visa: "Visa (International)",
+  uzcard: "Uzcard (Uzbekistan)"
+};
+function sniffImageMime(b) {
+  if (b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255) return "image/jpeg";
+  if (b.length >= 8 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71) return "image/png";
+  if (b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+function parseDataUrl(data) {
+  const m = /^data:[^,;]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(data || ""));
+  if (!m) return null;
+  try {
+    return Buffer.from(m[1], "base64");
+  } catch {
+    return null;
+  }
+}
+async function readP2pConfig() {
+  const settings = await getPlatformSettings();
+  const cfg = settings?.p2pDeposit || {};
+  const visaCard = String(cfg.visaCard || "").trim();
+  const visaHolder = String(cfg.visaHolder || "").trim();
+  const uzcardCard = String(cfg.uzcardCard || "").trim();
+  const uzcardHolder = String(cfg.uzcardHolder || "").trim();
+  return {
+    visa: visaCard && visaHolder ? { card: visaCard, holder: visaHolder } : null,
+    uzcard: uzcardCard && uzcardHolder ? { card: uzcardCard, holder: uzcardHolder } : null,
+    instructions: String(cfg.instructions || "").trim().slice(0, 500)
+  };
+}
+async function p2pConfigAction(_uid, _body) {
+  const cfg = await readP2pConfig();
+  return {
+    ok: true,
+    configured: !!(cfg.visa || cfg.uzcard),
+    visa: cfg.visa,
+    uzcard: cfg.uzcard,
+    instructions: cfg.instructions
+  };
+}
+async function p2pUploadAction(uid, body) {
+  const buf = parseDataUrl(String(body?.data || ""));
+  if (!buf) throw new HttpError(400, "BAD_IMAGE", "Upload the receipt as a JPG, PNG or WEBP image");
+  if (buf.length < 1024) throw new HttpError(400, "IMAGE_TOO_SMALL", "That image looks empty \u2014 upload the real receipt");
+  if (buf.length > P2P_RECEIPT_MAX_BYTES) throw new HttpError(413, "IMAGE_TOO_LARGE", "Receipt is too large \u2014 keep it under 3 MB");
+  const mime = sniffImageMime(buf);
+  if (!mime) throw new HttpError(415, "UNSUPPORTED_TYPE", "Only JPG, JPEG, PNG and WEBP images are accepted");
+  const hash = createHash("sha256").update(buf).digest("hex");
+  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+  await rtdb().ref(`depositReceipts/${hash}`).set({
+    dataUrl,
+    mime,
+    bytes: buf.length,
+    uid,
+    at: Date.now()
+  });
+  await rtdb().ref(`depositReceiptsIndex/${hash}`).set({ mime, bytes: buf.length, uid, at: Date.now() });
+  return { ok: true, id: hash, mime, bytes: buf.length };
+}
+async function p2pPropSubmitAction(uid, body) {
+  const plan = String(body?.plan || "").trim();
+  const receiptId = String(body?.receiptId || "").trim();
+  const note = String(body?.note || "").trim().slice(0, 300);
+  if (!P2P_PLANS[plan]) throw new HttpError(400, "INVALID_PLAN", "Choose Visa (International) or Uzcard (Uzbekistan)");
+  if (!/^[a-f0-9]{8,64}$/.test(receiptId)) throw new HttpError(400, "RECEIPT_REQUIRED", "Upload your payment receipt screenshot first");
+  const receipt = (await rtdb().ref(`depositReceipts/${receiptId}`).get()).val();
+  if (!receipt?.dataUrl) throw new HttpError(400, "RECEIPT_NOT_FOUND", "Receipt not found \u2014 upload it again");
+  if (receipt.uid !== uid) throw new HttpError(403, "RECEIPT_OWNER", "Receipt does not belong to this account");
+  const orderKey = String(body?.orderKey || "").slice(0, 64);
+  await orderKeyGuard(uid, orderKey);
+  const challenge = await resolveChallenge(body || {});
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
+  const prof = (await rtdb().ref(`users/${uid}/profile`).get()).val();
+  const username = String(prof?.username || prof?.usernameKey || prof?.displayName || "").slice(0, 60);
+  const requestRef = rtdb().ref(`depositRequests/${uid}`).push();
+  const id = requestRef.key;
+  const hex = (n) => Math.floor(Math.random() * 65535).toString(16).padStart(4, "0").slice(0, n);
+  const reference = `P2P-${hex(4)}${hex(4)}`.toUpperCase();
+  const orderRef = rtdb().ref(`orders/${uid}`).push();
+  const orderId = orderRef.key;
+  const request = {
+    id,
+    uid,
+    username,
+    kind: "prop",
+    amount: price.priceUsd,
+    method: "p2p",
+    methodLabel: P2P_METHOD_LABEL,
+    details: challenge.label,
+    plan,
+    receiptId,
+    note,
+    reference,
+    status: "pending",
+    at: Date.now(),
+    orderId,
+    prop: {
+      label: challenge.label,
+      size: challenge.size,
+      leverage: challenge.leverage,
+      rules: challenge.rules,
+      challengeTypeId: challenge.challengeTypeId,
+      challengeName: challenge.challengeName,
+      kind: challenge.priceSpec.kind,
+      profitSplitPct: challenge.priceSpec.profitSplitPct ?? null,
+      burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+      burnSurchargeUsd: price.burnSurchargeUsd,
+      orderKey: orderKey || null
+    }
+  };
+  await requestRef.set(request);
+  await orderRef.set({
+    id: orderId,
+    uid,
+    orderKey: orderKey || null,
+    kind: "prop",
+    label: challenge.label,
+    size: challenge.size,
+    priceUsd: price.priceUsd,
+    burnSurchargeUsd: price.burnSurchargeUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    payWith: "p2p",
+    status: "pending",
+    requestId: id,
+    reference,
+    createdAt: Date.now()
+  });
+  await rtdb().ref(`supportInbox/${uid}`).push({
+    uid,
+    name: "InspireTrade Support",
+    from: "support",
+    requestId: id,
+    receiptId,
+    text: `Purchase request ${reference} received \u2014 ${challenge.label} ($${price.priceUsd}) via ${P2P_PLANS[plan]}. Status: PENDING. We will verify your receipt and set up your account here shortly.`,
+    at: Date.now()
+  });
+  return { ok: true, request, orderId };
+}
+async function p2pReceiptAction(uid, body) {
+  const id = String(body?.id || "");
+  if (!/^[a-f0-9]{8,64}$/.test(id)) throw new HttpError(400, "BAD_ID", "Invalid receipt id");
+  const row = (await rtdb().ref(`depositReceipts/${id}`).get()).val();
+  if (!row?.dataUrl) throw new HttpError(404, "NOT_FOUND", "Receipt not found");
+  if (row.uid !== uid) throw new HttpError(403, "FORBIDDEN", "You can only view your own receipt");
+  return { ok: true, id, dataUrl: row.dataUrl, mime: String(row.mime || ""), bytes: Number(row.bytes) || 0 };
+}
+
+// api/_src/wallet/deposit.ts
+var METHODS2 = {
+  crypto: "Crypto (USDT / USD)",
+  other: "Other (card / manual)",
+  p2p: P2P_METHOD_LABEL
+};
+var P2P_PLANS2 = {
+  visa: "Visa (International)",
+  uzcard: "Uzcard (Uzbekistan)"
+};
+var MIN_DEPOSIT = 10;
+var MAX_DEPOSIT = 1e5;
+function makeP2pReference() {
+  const hex = (n) => Math.floor(Math.random() * 65535).toString(16).padStart(4, "0").slice(0, n);
+  return `P2P-${hex(4)}${hex(4)}`.toUpperCase();
+}
+function safeParse2(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+var deposit_default = handle(async (req, res) => {
+  const user = await requireUser(req);
+  if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+  const body = typeof req.body === "string" ? safeParse2(req.body) : req.body || {};
+  const amount = Math.floor(Number(body.amount) || 0);
+  const method = String(body.method || "");
+  const details = String(body.details || "").trim().slice(0, 300);
+  const plan = String(body.plan || "").trim();
+  const receiptId = String(body.receiptId || "").trim();
+  const note = String(body.note || "").trim().slice(0, 300);
+  if (!METHODS2[method]) throw new HttpError(400, "INVALID_METHOD", "Choose a deposit method");
+  if (amount < MIN_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT} (USD)`);
+  if (amount > MAX_DEPOSIT) throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT} (USD)`);
+  let username = "";
+  const request = {
+    id: "",
+    uid: user.uid,
+    amount,
+    method,
+    methodLabel: METHODS2[method],
+    details,
+    status: "pending",
+    at: Date.now()
+  };
+  if (method === "p2p") {
+    if (!P2P_PLANS2[plan]) throw new HttpError(400, "INVALID_PLAN", "Choose Visa (International) or Uzcard (Uzbekistan)");
+    if (!/^[a-f0-9]{8,64}$/.test(receiptId)) throw new HttpError(400, "RECEIPT_REQUIRED", "Upload your payment receipt screenshot first");
+    const receipt = (await rtdb().ref(`depositReceipts/${receiptId}`).get()).val();
+    if (!receipt?.dataUrl) throw new HttpError(400, "RECEIPT_NOT_FOUND", "Receipt not found \u2014 upload it again");
+    if (receipt.uid !== user.uid) throw new HttpError(403, "RECEIPT_OWNER", "Receipt does not belong to this account");
+    if (Number(receipt.bytes) > P2P_RECEIPT_MAX_BYTES) throw new HttpError(413, "RECEIPT_TOO_LARGE", "Receipt image too large");
+    const prof = (await rtdb().ref(`users/${user.uid}/profile`).get()).val();
+    username = String(prof?.username || prof?.usernameKey || prof?.displayName || user.email?.split("@")[0] || "trader").slice(0, 60);
+    request.username = username;
+    request.plan = plan;
+    request.details = P2P_PLANS2[plan];
+    request.receiptId = receiptId;
+    request.note = note;
+    request.reference = makeP2pReference();
+  } else if (details.length < 4) {
+    throw new HttpError(400, "MISSING_DETAILS", "Provide payment details (txid / contact)");
+  }
+  const requestRef = rtdb().ref(`depositRequests/${user.uid}`).push();
+  request.id = requestRef.key;
+  await requestRef.set(request);
+  await logLedger({ type: "deposit_request", uid: user.uid, amount, method, reference: request.reference || null });
+  if (method === "p2p") {
+    await rtdb().ref(`supportInbox/${user.uid}`).push({
+      uid: user.uid,
+      name: "InspireTrade Support",
+      from: "support",
+      requestId: request.id,
+      receiptId,
+      text: `Payment request ${request.reference} received \u2014 $${amount} via ${P2P_PLANS2[plan]}. Status: PENDING. We will verify your receipt and reply here shortly.`,
+      at: Date.now()
+    });
+  }
+  res.status(200).json({ ok: true, request });
+});
+
 // api/_src/wallet/index.ts
 init_firebase();
 function safeParse3(raw) {
@@ -4609,7 +4697,7 @@ async function handler(req, res) {
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":
         return await paySettingsProbe(req, res);
-      // P134 — P2P / Bank Card Transfer: public display config (owner-managed,
+      // P134 — P2P Credit Card Transfer: public display config (owner-managed,
       // served authed-only), private receipt upload, owner-only receipt read
       case "p2p-config":
         return await guardUser(req, res, p2pConfigAction);
@@ -4617,6 +4705,8 @@ async function handler(req, res) {
         return await guardUser(req, res, p2pUploadAction);
       case "p2p-receipt":
         return await guardUser(req, res, p2pReceiptAction);
+      case "p2p-prop":
+        return await guardUser(req, res, p2pPropSubmitAction);
       default:
         return res.status(400).json({ error: "BAD_ACTION", message: "Unknown wallet action (use ?action=withdraw|deposit|checkout|order-prop|order-checkout)" });
     }

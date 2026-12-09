@@ -36,6 +36,11 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },
   { id: "f1", name: "Formula 1", src: "/videos/f1.mp4", tint: "linear-gradient(140deg, #120404, #7a1414 55%, #b3270f)" },
+  // P135 owner request — three new wallpapers (2 silent loops + 1 image).
+  // GT3 RS and Force await their files — only entries with delivered assets ship.
+  { id: "fallen-knight", name: "Fallen Knight", src: "/videos/fallen-knight.mp4", tint: "linear-gradient(140deg, #0a0d12, #2c3844 55%, #4c5a6b)" },
+  { id: "warrior", name: "Warrior", src: "/videos/warrior.mp4", tint: "linear-gradient(140deg, #04070d, #12253d 55%, #1f3d5c)" },
+  { id: "rb22", name: "RB22", src: "/backgrounds/rb22.jpg", tint: "linear-gradient(140deg, #0a0a0c, #1d2530 55%, #3d1418)" },
 ];
 
 export function getProfileBackground(id: string | null | undefined): ProfileBackground | null {

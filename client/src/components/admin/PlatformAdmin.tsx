@@ -436,7 +436,7 @@ function PlatformSection() {
                   authed p2p-config endpoint only. Nothing here ships in the
                   public bundle, and clients can never read the doc. */}
               <div className="space-y-2.5 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
-                <p className="text-xs font-bold uppercase tracking-wide text-sky-300">P2P / Bank Card Transfer — customer card details</p>
+                <p className="text-xs font-bold uppercase tracking-wide text-sky-300">P2P Credit Card Transfer — customer card details</p>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <div className="space-y-1">
                     <label className="text-[11px] font-medium text-muted-foreground">Visa card number (International customers)</label>

@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Flame, CreditCard, Wallet as WalletIcon, AlertTriangle } from "lucide-react";
+import { Flame, CreditCard, Landmark, Wallet as WalletIcon, AlertTriangle } from "lucide-react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -22,6 +22,7 @@ import { auth } from "@/lib/firebase";
 import { Input } from "@/components/ui/input";
 import { useEconomy } from "@/hooks/use-economy";
 import { computePropPriceUsd, formatUsdAmount, type PropKind } from "@shared/wallet";
+import { P2pDepositDialog } from "@/components/wallet/P2pDepositDialog";
 import { cn } from "@/lib/utils";
 
 export interface PropPurchaseSpec {
@@ -51,7 +52,11 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   // Phase 78 — the choice is locked to what the buyer picked in Optional
   // Rules; the server independently re-prices the order either way.
   const burnAfterPayout = spec?.burnAfterPayout ?? true;
-  const [payWith, setPayWith] = useState<"wallet" | "card">("wallet");
+  const [payWith, setPayWith] = useState<"wallet" | "card" | "p2p">("wallet");
+  // P135 — the P2P Credit Card Transfer purchase dialog (receipt → owner
+  // approval creates the account; nothing activates on submission)
+  const [p2pOpen, setP2pOpen] = useState(false);
+  const [p2pSpec, setP2pSpec] = useState<Record<string, unknown> | null>(null);
 
   // same math the server runs — the client price is DISPLAY ONLY
   // P79 — custom rules ride the spec and move the price (see shared/wallet)
@@ -149,8 +154,9 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               </p>
             </div>
 
-            {/* PART 6 — payment method (P134: wallet balance or the 402pay card rail) */}
-            <div className="grid gap-2 grid-cols-2">
+            {/* PART 6 — payment method (P135: wallet balance, the 402pay card
+                rail, or a manual P2P Credit Card Transfer with receipt) */}
+            <div className="grid gap-2 grid-cols-3">
               <button
                 onClick={() => setPayWith("wallet")}
                 className={cn(
@@ -171,6 +177,16 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-sky-400" />{t("payWithCard")}</span>
                 <span className="text-[11px] text-muted-foreground">402pay</span>
               </button>
+              <button
+                onClick={() => setPayWith("p2p")}
+                className={cn(
+                  "flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all",
+                  payWith === "p2p" ? "border-primary/60 bg-primary/10" : "border-border/60 bg-card/40 hover:border-primary/40",
+                )}
+              >
+                <span className="flex items-center gap-1.5 text-xs font-bold"><Landmark className="h-4 w-4 text-emerald-400" />P2P</span>
+                <span className="text-[11px] text-muted-foreground">{t("payWithP2pShort")}</span>
+              </button>
             </div>
             {insufficient && (
               <p className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-300">
@@ -183,14 +199,32 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               size="lg"
               className="w-full rounded-xl bg-emerald-500 font-semibold text-black hover:bg-emerald-400"
               disabled={orderMutation.isPending || (payWith === "wallet" && insufficient)}
-              onClick={() => orderMutation.mutate()}
+              onClick={() => {
+                if (payWith === "p2p") {
+                  setP2pSpec({ ...spec, burnAfterPayout, orderKey: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2, 12)}` });
+                  setP2pOpen(true);
+                  return;
+                }
+                orderMutation.mutate();
+              }}
             >
-              {orderMutation.isPending ? t("processing") : `${t("payNow")} · ${formatUsdAmount(priceUsd)}`}
+              {orderMutation.isPending ? t("processing") : payWith === "p2p" ? t("payWithP2pBtn") : `${t("payNow")} · ${formatUsdAmount(priceUsd)}`}
             </Button>
             <p className="text-center text-[10px] leading-4 text-muted-foreground">{t("purchaseTermsNote")}</p>
           </div>
         )}
       </DialogContent>
+      {/* P135 — the manual P2P Credit Card Transfer purchase dialog (reuses
+          the deposit dialog in prop mode: card details, private receipt
+          upload, submit-for-review; the account is created ONLY on approval) */}
+      <P2pDepositDialog
+        mode="prop"
+        open={p2pOpen}
+        onOpenChange={setP2pOpen}
+        propSpec={p2pSpec}
+        propPriceUsd={priceUsd}
+        propLabel={spec?.label}
+      />
     </Dialog>
   );
 }

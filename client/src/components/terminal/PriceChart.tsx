@@ -207,12 +207,22 @@ const CHART_BG_VIDEO: Record<string, string> = {
   // P112 owner request — the storm-rider cinematic loop as "Knight" (the old
   // castle loop file is replaced; Veo watermark cropped off)
   "video:knight": "/videos/knight.mp4",
+  // P135 owner request — the new wallpaper loops
+  "video:fallen-knight": "/videos/fallen-knight.mp4",
+  "video:warrior": "/videos/warrior.mp4",
+};
+
+/** P135 — static image presets (rendered via the <img> branch below) */
+const CHART_BG_IMAGE: Record<string, string> = {
+  "bg:rb22": "/backgrounds/rb22.jpg",
 };
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
   if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
-  if (id === "video:knight") return id;
+  if (id === "video:knight" || id === "video:fallen-knight" || id === "video:warrior") return id;
+  // P135 — the static wallpaper image preset survives normalization
+  if (id === "bg:rb22") return id;
   // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
   // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
   // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom
@@ -3568,7 +3578,7 @@ export function PriceChart({
               // P84 — VIP custom uploads persist as `media:{hash}` ids; resolve
               // them to the public streaming URL (direct https/data URLs pass
               // through unchanged).
-              src={resolveProfileMediaSrc(bg) || undefined}
+              src={CHART_BG_IMAGE[bg] || resolveProfileMediaSrc(bg) || undefined}
               alt=""
               aria-hidden
               draggable={false}

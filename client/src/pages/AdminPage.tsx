@@ -47,6 +47,10 @@ interface DepositReq {
   status: string;
   at: number;
   /** P134 — P2P request enrichment (username/receipt/plan/note/reference) */
+  kind?: "deposit" | "prop" | null;
+  /** P135 — the challenge snapshot when kind === "prop" */
+  prop?: { label?: string; size?: number } | null;
+  orderId?: string | null;
   username?: string | null;
   reference?: string | null;
   plan?: "visa" | "uzcard" | null;
@@ -1099,7 +1103,7 @@ export default function AdminPage() {
                     <p className="font-number text-sm font-bold text-amber-400">
                       {d.amount} USD
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                        {d.methodLabel}{d.plan ? ` · ${d.plan === "visa" ? "Visa" : "Uzcard"}` : ""} · {d.username ? `@${d.username}` : `uid ${d.uid.slice(0, 8)}…`}
+                        {d.methodLabel}{d.plan ? ` · ${d.plan === "visa" ? "Visa" : "Uzcard"}` : ""}{d.kind === "prop" ? ` · ${t("p2pPropBadge")}${d.prop?.label ? ` (${d.prop.label})` : ""}` : ""} · {d.username ? `@${d.username}` : `uid ${d.uid.slice(0, 8)}…`}
                       </span>
                     </p>
                     <p className="truncate text-[11px] text-muted-foreground">

@@ -12,7 +12,7 @@
  * methodLabel, details, plan?, receiptId?, note?, reference?, status, at,
  * processedAt?, processedBy?, transactionRef?, reason? }
  *
- * P134 — the "p2p" method (P2P / Bank Card Transfer): the user transfers to
+ * P134 — the "p2p" method (P2P Credit Card Transfer): the user transfers to
  * the owner-configured Visa/Uzcard card, uploads a receipt image (stored
  * PRIVATELY by p2p-upload) and submits. The request is created as PENDING
  * and the wallet is NEVER credited here — only the owner's approval via

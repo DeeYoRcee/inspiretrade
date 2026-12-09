@@ -1251,7 +1251,7 @@ async function getMids(symbols) {
     else want.push(s);
   }
   if (want.length) {
-    const crypto = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const crypto2 = want.filter((s) => getInstrument(s)?.feed === "binance");
     const spot = want.filter((s) => GOLD_CODES[s]);
     const yahoo = want.filter((s) => {
       const inst = getInstrument(s);
@@ -1259,13 +1259,13 @@ async function getMids(symbols) {
     });
     await Promise.all([
       (async () => {
-        if (!crypto.length) return;
-        const binanceSyms = crypto.map((s) => getInstrument(s).binance);
+        if (!crypto2.length) return;
+        const binanceSyms = crypto2.map((s) => getInstrument(s).binance);
         const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
         const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
         try {
           const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
-          for (const s of crypto) {
+          for (const s of crypto2) {
             const p = byBinance[getInstrument(s).binance];
             if (Number.isFinite(p)) {
               out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
@@ -1273,7 +1273,7 @@ async function getMids(symbols) {
             }
           }
         } catch {
-          for (const s of crypto) {
+          for (const s of crypto2) {
             if (out[s]) continue;
             const last = cache3.get(s);
             if (last) out[s] = { ...last, live: false, stale: true };
@@ -3240,6 +3240,18 @@ var XP_RULES = {
   referral: { xp: 20 }
   // per valid completed referral (once per referred user)
 };
+var PROP_PURCHASE_XP = {
+  5e3: 30,
+  1e4: 50,
+  25e3: 80,
+  5e4: 150,
+  1e5: 250,
+  2e5: 400
+};
+function propXpForSize(size) {
+  const xp = PROP_PURCHASE_XP[Math.round(Number(size) || 0)];
+  return Number.isFinite(xp) ? xp : 0;
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -3502,6 +3514,204 @@ function safeParse3(raw) {
 
 // api/_src/admin/deposits.ts
 init_firebase();
+init_store();
+
+// api/_src/lib/partner-ledger.ts
+init_firebase();
+
+// api/_src/lib/partner-core.ts
+import crypto from "crypto";
+var COMMISSION_PCT = 7;
+var PARTNER_PENDING_MS = 72 * 60 * 60 * 1e3;
+var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
+var ELIGIBLE_KINDS = /* @__PURE__ */ new Set(["1step", "2step", "instant", "custom"]);
+function computeCommission(priceUsd) {
+  const p = Number(priceUsd);
+  if (!Number.isFinite(p) || p <= 0) return { pct: COMMISSION_PCT, amountUsd: 0 };
+  return { pct: COMMISSION_PCT, amountUsd: Math.round(p * COMMISSION_PCT) / 100 };
+}
+function isEligiblePurchase(kind, priceUsd) {
+  const p = Number(priceUsd);
+  if (!Number.isFinite(p) || p <= 0) return false;
+  if (kind == null || kind === "") return true;
+  return ELIGIBLE_KINDS.has(String(kind).toLowerCase());
+}
+var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function newPartnerCode() {
+  let s = "";
+  for (let i = 0; i < 7; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  return s;
+}
+function shouldCreateCommission(args) {
+  const { referrerUid, referrerStatus, customerUid, priceUsd, kind } = args;
+  if (!referrerUid || typeof referrerUid !== "string") return { create: false, reason: "no-referrer" };
+  if (referrerUid === customerUid) return { create: false, reason: "self-referral" };
+  if (referrerStatus !== "approved") return { create: false, reason: referrerStatus ? `partner-${referrerStatus}` : "no-partner" };
+  if (!isEligiblePurchase(kind, priceUsd)) return { create: false, reason: "ineligible-purchase" };
+  const { amountUsd } = computeCommission(priceUsd);
+  if (!(amountUsd > 0)) return { create: false, reason: "zero-commission" };
+  return { create: true, pct: COMMISSION_PCT, amountUsd };
+}
+function commissionKey(source, artifactId) {
+  return `${source}:${String(artifactId).slice(0, 120)}`;
+}
+function commissionRowId(source, artifactId) {
+  const raw = commissionKey(source, artifactId);
+  return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+function applyCommissionTransition(balances, from, to, amountUsd) {
+  const b = { ...balances };
+  const amt = Math.round(Number(amountUsd) * 100) / 100;
+  if (!(amt > 0)) return null;
+  const take = (k) => {
+    if (b[k] + 1e-9 < amt) return false;
+    b[k] = Math.round((b[k] - amt) * 100) / 100;
+    return true;
+  };
+  const give = (k) => {
+    b[k] = Math.round((b[k] + amt) * 100) / 100;
+  };
+  if (from === "pending" && to === "available") {
+    if (!take("pending")) return null;
+    give("available");
+    return b;
+  }
+  if (from === "pending" && to === "reversed") {
+    if (!take("pending")) return null;
+    give("reversed");
+    return b;
+  }
+  if (from === "available" && to === "reversed") {
+    if (!take("available")) return null;
+    give("reversed");
+    return b;
+  }
+  if (from === "available" && to === "paid") {
+    if (!take("available")) return null;
+    give("paid");
+    return b;
+  }
+  return null;
+}
+
+// api/_src/lib/partner-ledger.ts
+async function creditPartnerCommission(args, dbOverride) {
+  const db3 = dbOverride ?? rtdb();
+  const refNode = (await db3.ref(`referrals/${args.customerUid}`).get()).val();
+  const referrerUid = refNode?.referredBy ? String(refNode.referredBy) : null;
+  const partner = referrerUid ? (await db3.ref(`partners/${referrerUid}`).get()).val() : null;
+  const decision = shouldCreateCommission({
+    referrerUid,
+    referrerStatus: partner?.status ?? null,
+    customerUid: args.customerUid,
+    priceUsd: args.priceUsd,
+    kind: args.kind
+  });
+  if (!decision.create) return { created: false, reason: decision.reason };
+  const rowId = commissionRowId(args.source, args.artifactId);
+  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
+  const now = Date.now();
+  const { pct, amountUsd } = decision;
+  const token = `${now}-${Math.floor(Math.random() * 1e9)}`;
+  const createTx = await rowRef.transaction((cur) => {
+    if (cur) return cur;
+    return {
+      key: `${args.source}:${args.artifactId}`,
+      partnerUid: referrerUid,
+      customerUid: args.customerUid,
+      source: args.source,
+      artifactId: String(args.artifactId),
+      paymentId: args.paymentId ?? null,
+      reference: args.reference ?? null,
+      providerPaymentId: args.providerPaymentId ?? null,
+      orderRowId: args.orderRowId ?? null,
+      kind: args.kind ?? null,
+      priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
+      pct,
+      amountUsd,
+      currency: "USD",
+      status: "pending",
+      createdAt: now,
+      settledAt: now,
+      token
+    };
+  });
+  const after = createTx?.snapshot?.val?.() || null;
+  if (!createTx.committed || after?.token !== token) {
+    return { created: false, reason: "duplicate-commission" };
+  }
+  const balTx = await db3.ref(`partners/${referrerUid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    const next = Math.round((b.pending + amountUsd) * 100) / 100;
+    if (!(next >= amountUsd - 1e-9)) return cur ?? b;
+    return { ...b, pending: next };
+  });
+  await db3.ref(`partners/${referrerUid}/counters/purchases`).transaction((cur) => (Number(cur) || 0) + 1);
+  await logLedger({
+    type: "partner_commission",
+    partnerUid: referrerUid,
+    customerUid: args.customerUid,
+    source: args.source,
+    artifactId: String(args.artifactId),
+    priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
+    pct,
+    amountUsd,
+    rowId,
+    status: balTx.committed ? "pending" : "balance-missing"
+  });
+  return { created: true };
+}
+async function reversePartnerCommission(rowId, reason, dbOverride) {
+  const db3 = dbOverride ?? rtdb();
+  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await rowRef.transaction((cur) => {
+    if (!cur) return cur;
+    if (cur.status === "paid" || cur.status === "reversed") return;
+    return { ...cur, status: "reversed", reversedAt: Date.now(), reverseReason: String(reason || "").slice(0, 300), reverseToken: token };
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  if (!tx.committed || after?.reverseToken !== token) {
+    return { ok: false, error: after?.status === "paid" ? "ALREADY_PAID" : "NOT_REVERSIBLE" };
+  }
+  const row = after;
+  const from = row.createdAt && row.promotedAt ? "available" : "pending";
+  const balTx = await db3.ref(`partners/${row.partnerUid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    const moved = applyCommissionTransition(b, from, "reversed", Number(row.amountUsd));
+    return moved ?? cur ?? b;
+  });
+  await logLedger({
+    type: "partner_commission_reversed",
+    partnerUid: row.partnerUid,
+    rowId,
+    amountUsd: row.amountUsd,
+    from,
+    reason: String(reason || "").slice(0, 300),
+    balanceCommitted: balTx.committed
+  });
+  return { ok: true };
+}
+async function releasePartnerCommission(rowId) {
+  const db3 = rtdb();
+  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
+  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const tx = await rowRef.transaction((cur) => {
+    if (!cur || cur.status !== "pending") return cur;
+    return { ...cur, status: "available", promotedAt: Date.now(), promoteToken: token, releasedByOwner: true };
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  if (!tx.committed || after?.promoteToken !== token) return { ok: false, error: "NOT_PENDING" };
+  const balTx = await db3.ref(`partners/${after.partnerUid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
+    const moved = applyCommissionTransition(b, "pending", "available", Number(after.amountUsd));
+    return moved ?? cur ?? b;
+  });
+  await logLedger({ type: "partner_commission_released", partnerUid: after.partnerUid, rowId, amountUsd: after.amountUsd, balanceCommitted: balTx.committed });
+  return { ok: true };
+}
+
+// api/_src/admin/deposits.ts
 var deposits_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -3547,7 +3757,7 @@ var deposits_default = handle(async (req, res) => {
       reason: action === "reject" ? reason : null,
       processedAt: Date.now(),
       processedBy: admin2.email || admin2.uid,
-      transactionRef: action === "approve" ? `deposit:${id}` : null
+      transactionRef: action === "approve" && current?.kind !== "prop" ? `deposit:${id}` : null
     };
   });
   if (!claim.committed) {
@@ -3555,7 +3765,61 @@ var deposits_default = handle(async (req, res) => {
     throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
   }
   const current = claim.snapshot.val();
-  if (action === "approve") {
+  const isProp = current.kind === "prop";
+  if (action === "approve" && isProp) {
+    const ch = current.prop || {};
+    const account = await createAccount(targetUid, ch.label || "CHALLENGE", ch.size, {
+      leverage: ch.leverage ?? null,
+      rules: ch.rules ?? null,
+      challengeTypeId: ch.challengeTypeId ?? null,
+      challengeName: ch.challengeName ?? null,
+      burnAfterPayout: !!ch.burnAfterPayout,
+      kind: ch.kind ?? null,
+      profitSplitPct: ch.profitSplitPct ?? null
+    });
+    await requestRef.child("transactionRef").set(`prop:${account.id}`);
+    if (current.orderId) {
+      await db3.ref(`orders/${targetUid}/${current.orderId}/status`).set("paid");
+      await db3.ref(`orders/${targetUid}/${current.orderId}/accountId`).set(account.id);
+      await db3.ref(`orders/${targetUid}/${current.orderId}/paidAt`).set(Date.now());
+    }
+    await logLedger({ type: "prop_order", uid: targetUid, priceUsd: current.amount, payWith: "p2p", accountId: account.id, size: ch.size, burnAfterPayout: !!ch.burnAfterPayout });
+    const settleXp = propXpForSize(ch.size);
+    if (settleXp > 0) {
+      await grantXpOnce(db3, targetUid, "prop_purchase", id, settleXp, Date.now(), (e) => logLedger(e)).catch(() => {
+      });
+    }
+    await creditPartnerCommission({
+      source: "p2p",
+      artifactId: id,
+      customerUid: targetUid,
+      priceUsd: Number(current.amount),
+      kind: ch.kind ?? null,
+      paymentId: current.orderId || null,
+      reference: current.reference || null,
+      orderRowId: current.orderId || null
+    }).catch((e) => {
+      void logLedger({ type: "partner_commission_error", source: "p2p", paymentId: id, detail: String(e?.message || e).slice(0, 200) });
+    });
+    await db3.ref(`notifications/${targetUid}/deposit_${id}`).set({
+      category: "system",
+      title: "Purchase approved",
+      body: `Your ${ch.label || "challenge"} account is ready \u2014 it is now visible in your dashboard.`,
+      url: "/dashboard",
+      at: Date.now(),
+      readAt: null
+    }).catch(() => {
+    });
+    await db3.ref(`supportInbox/${targetUid}`).push({
+      uid: targetUid,
+      name: "InspireTrade Support",
+      from: "support",
+      requestId: id,
+      text: `\u2705 Purchase request ${current.reference || id} APPROVED \u2014 your ${ch.label || "challenge"} account has been created and is ready to trade.`,
+      at: Date.now()
+    }).catch(() => {
+    });
+  } else if (action === "approve") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },
       coins: (eco?.coins || 0) + (current.amount || 0),
@@ -3582,9 +3846,9 @@ var deposits_default = handle(async (req, res) => {
   } else {
     await db3.ref(`notifications/${targetUid}/deposit_${id}`).set({
       category: "system",
-      title: "Deposit rejected",
+      title: isProp ? "Purchase rejected" : "Deposit rejected",
       body: reason,
-      url: "/wallet",
+      url: isProp ? "/dashboard" : "/wallet",
       at: Date.now(),
       readAt: null
     }).catch(() => {
@@ -3594,7 +3858,7 @@ var deposits_default = handle(async (req, res) => {
       name: "InspireTrade Support",
       from: "support",
       requestId: id,
-      text: `\u274C Deposit request ${current.reference || id} REJECTED \u2014 reason: ${reason}. If you believe this is a mistake, reply here.`,
+      text: `\u274C ${isProp ? "Purchase" : "Deposit"} request ${current.reference || id} REJECTED \u2014 reason: ${reason}. If you believe this is a mistake, reply here.`,
       at: Date.now()
     }).catch(() => {
     });
@@ -5475,104 +5739,6 @@ function railsGuardDecision(rails, cachedRails, removedByUs, ownerOverride, verd
 // api/_src/wallet/orders.ts
 init_firebase();
 init_store();
-
-// api/_src/lib/partner-ledger.ts
-init_firebase();
-
-// api/_src/lib/partner-core.ts
-var PARTNER_PENDING_MS = 72 * 60 * 60 * 1e3;
-var ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1e3;
-var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-function newPartnerCode() {
-  let s = "";
-  for (let i = 0; i < 7; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
-  return s;
-}
-function applyCommissionTransition(balances, from, to, amountUsd) {
-  const b = { ...balances };
-  const amt = Math.round(Number(amountUsd) * 100) / 100;
-  if (!(amt > 0)) return null;
-  const take = (k) => {
-    if (b[k] + 1e-9 < amt) return false;
-    b[k] = Math.round((b[k] - amt) * 100) / 100;
-    return true;
-  };
-  const give = (k) => {
-    b[k] = Math.round((b[k] + amt) * 100) / 100;
-  };
-  if (from === "pending" && to === "available") {
-    if (!take("pending")) return null;
-    give("available");
-    return b;
-  }
-  if (from === "pending" && to === "reversed") {
-    if (!take("pending")) return null;
-    give("reversed");
-    return b;
-  }
-  if (from === "available" && to === "reversed") {
-    if (!take("available")) return null;
-    give("reversed");
-    return b;
-  }
-  if (from === "available" && to === "paid") {
-    if (!take("available")) return null;
-    give("paid");
-    return b;
-  }
-  return null;
-}
-
-// api/_src/lib/partner-ledger.ts
-async function reversePartnerCommission(rowId, reason, dbOverride) {
-  const db3 = dbOverride ?? rtdb();
-  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
-  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-  const tx = await rowRef.transaction((cur) => {
-    if (!cur) return cur;
-    if (cur.status === "paid" || cur.status === "reversed") return;
-    return { ...cur, status: "reversed", reversedAt: Date.now(), reverseReason: String(reason || "").slice(0, 300), reverseToken: token };
-  });
-  const after = tx?.snapshot?.val?.() || null;
-  if (!tx.committed || after?.reverseToken !== token) {
-    return { ok: false, error: after?.status === "paid" ? "ALREADY_PAID" : "NOT_REVERSIBLE" };
-  }
-  const row = after;
-  const from = row.createdAt && row.promotedAt ? "available" : "pending";
-  const balTx = await db3.ref(`partners/${row.partnerUid}/balances`).transaction((cur) => {
-    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
-    const moved = applyCommissionTransition(b, from, "reversed", Number(row.amountUsd));
-    return moved ?? cur ?? b;
-  });
-  await logLedger({
-    type: "partner_commission_reversed",
-    partnerUid: row.partnerUid,
-    rowId,
-    amountUsd: row.amountUsd,
-    from,
-    reason: String(reason || "").slice(0, 300),
-    balanceCommitted: balTx.committed
-  });
-  return { ok: true };
-}
-async function releasePartnerCommission(rowId) {
-  const db3 = rtdb();
-  const rowRef = db3.ref(`partnerCommissions/${rowId}`);
-  const token = `${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-  const tx = await rowRef.transaction((cur) => {
-    if (!cur || cur.status !== "pending") return cur;
-    return { ...cur, status: "available", promotedAt: Date.now(), promoteToken: token, releasedByOwner: true };
-  });
-  const after = tx?.snapshot?.val?.() || null;
-  if (!tx.committed || after?.promoteToken !== token) return { ok: false, error: "NOT_PENDING" };
-  const balTx = await db3.ref(`partners/${after.partnerUid}/balances`).transaction((cur) => {
-    const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
-    const moved = applyCommissionTransition(b, "pending", "available", Number(after.amountUsd));
-    return moved ?? cur ?? b;
-  });
-  await logLedger({ type: "partner_commission_released", partnerUid: after.partnerUid, rowId, amountUsd: after.amountUsd, balanceCommitted: balTx.committed });
-  return { ok: true };
-}
 
 // api/_src/wallet/pay402.ts
 init_firebase();

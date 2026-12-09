@@ -358,7 +358,11 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   // legacy persisted ids remap onto these in PriceChart)
 { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
                   { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
-                ].map((o) => {
+                  // P135 owner request — the new wallpapers (videos + RB22 image)
+                  { id: "video:fallen-knight", label: "Fallen Knight ✦", video: "/videos/fallen-knight.mp4" },
+                  { id: "video:warrior", label: "Warrior ✦", video: "/videos/warrior.mp4" },
+                  { id: "bg:rb22", label: "RB22", img: "/backgrounds/rb22.jpg" },
+                ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (
                     <button
@@ -381,6 +385,9 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                     >
                       {o.video ? (
                         <video src={o.video} aria-hidden autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover" />
+                      ) : o.img ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={o.img} aria-hidden className="absolute inset-0 h-full w-full object-cover" />
                       ) : (
                         <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">None</span>
                       )}

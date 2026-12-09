@@ -33,7 +33,7 @@ test("P118 §2a — normalizeChartBg lets custom + static ids SURVIVE (the rain 
   const s = read("../client/src/components/terminal/PriceChart.tsx");
   assert.ok(s.includes('id.startsWith("media:")'), "media: (uploads) passes through");
   assert.ok(s.includes("data:image\\/)"), "legacy raw data URLs pass through");
-  assert.ok(s.includes("src={resolveProfileMediaSrc(bg) || undefined}"), "the <img> branch resolves media");
+  assert.ok(s.includes("resolveProfileMediaSrc(bg) || undefined"), "the <img> branch resolves media (P135: static presets take precedence via CHART_BG_IMAGE)");
 });
 
 test("P118 §2b → P119 (owner) — the four car picks are REMOVED from both pickers and PriceChart", () => {

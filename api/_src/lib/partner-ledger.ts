@@ -28,8 +28,8 @@ import {
  *  P120 — accepts an injected db handle so the behavioral tests can drive the
  *  REAL credit logic (the production call passes nothing and uses rtdb()). */
 export async function creditPartnerCommission(args: {
-  source: "402pay" | "wallet";
-  artifactId: string; // 402pay: our paymentId; wallet: order id (unique per purchase)
+  source: "402pay" | "wallet" | "p2p";
+  artifactId: string; // 402pay: our paymentId; wallet/p2p: order/request id (unique per purchase)
   customerUid: string;
   priceUsd: number;
   kind: string | null | undefined;
