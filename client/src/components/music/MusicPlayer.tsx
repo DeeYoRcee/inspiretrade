@@ -45,6 +45,9 @@ interface Track {
   /** SoundCloud media transcodings URL from the search row — resolved
    *  server-side at play time (the track endpoint is datacenter-blocked) */
   hint?: string;
+  /** P133 — the SAME track's stream URL on the other Audius discovery
+   *  hosts: recovery rotates hosts instead of re-requesting a stuck node */
+  altUrls?: string[];
 }
 
 type View = "bar" | "mini" | "dot";
@@ -193,13 +196,25 @@ async function audiusSearch(q: string): Promise<Track[]> {
         duration: Number(t.duration) || 0,
       })) as Track[];
   });
+  // P133 — the winning job's host index rides along so every row also
+  // carries the SAME track's stream URL on the other discovery hosts
+  // (recovery rotates hosts instead of re-requesting a stuck node)
+  const jobsWithHost = jobs.map((job, hi) => job.then((list) => ({ hi, list })));
   return new Promise<Track[]>((resolve) => {
     let pending = jobs.length;
     let done = false;
     if (!pending) { resolve([]); return; }
-    for (const job of jobs) {
+    for (const job of jobsWithHost) {
       job.then(
-        (list) => { if (!done && list.length) { done = true; resolve(list); } else if (--pending === 0 && !done) resolve([]); },
+        ({ hi, list }) => {
+          if (!done && list.length) {
+            done = true;
+            resolve(list.map((t) => ({
+              ...t,
+              altUrls: hosts.filter((h) => h !== hosts[hi]).map((h) => `${h}/v1/tracks/${t.id.slice(2)}/stream?app_name=InspireTrade`),
+            })));
+          } else if (--pending === 0 && !done) resolve([]);
+        },
         () => { if (--pending === 0 && !done) resolve([]); },
       );
     }
@@ -280,12 +295,18 @@ function cachePut(key: string, objectUrl: string): void {
     }
 }
 
-function warmBlobCache(key: string, url: string): void {
-  if (cacheGet(key) || url.includes(".m3u8")) return;
-  void fetch(url, { mode: "cors" })
+/** P133 — full-track blob fetch. The old 15s-delayed warm let slow sources
+ *  stutter for the whole first play; the fetch now starts IMMEDIATELY and its
+ *  result hot-swaps playback to memory once the source struggles (see
+ *  playIndex). Returns the object URL, or null on failure. */
+function fetchTrackBlob(key: string, url: string): Promise<string | null> {
+  const hit = cacheGet(key);
+  if (hit) return Promise.resolve(hit);
+  if (url.includes(".m3u8")) return Promise.resolve(null);
+  return fetch(url, { mode: "cors" })
     .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
-    .then((b) => cachePut(key, URL.createObjectURL(b)))
-    .catch(() => { /* CORS or size — replays just stay on the network URL */ });
+    .then((b) => { const o = URL.createObjectURL(b); cachePut(key, o); return o; })
+    .catch(() => null); // CORS or size — playback stays on the network URL
 }
 
 const resolvedStreamCache = new Map<string, { url: string; at: number }>();
@@ -405,6 +426,8 @@ export function MusicPlayer() {
   const nudgedRef = useRef(false);
   /** last seek timestamp — a seek causes legitimate buffering, never rescue */
   const lastSeekAtRef = useRef(0);
+  /** P133 — this episode rebuffered at least once after real playback */
+  const stallSeenRef = useRef(false);
   // P127 §A3 — true only when the USER (not the watchdog) paused: an
   // intentionally paused track must never be nudged/rescued into playing
   const userPausedRef = useRef(false);
@@ -421,7 +444,6 @@ export function MusicPlayer() {
   const recoverRef = useRef(0);
   // `hlsFatalRef` — fatal HLS errors already recovered this episode
   const hlsFatalRef = useRef(0);
-  const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // track ids already retried as a 30s preview (avoid loops)
   const previewTriedRef = useRef<Set<string>>(new Set());
   // track ids whose FULL version already failed once — the same-song retry
@@ -673,6 +695,7 @@ export function MusicPlayer() {
     progressSeenRef.current = false;
     nudgedRef.current = false;
     stallTicksRef.current = 0;
+    stallSeenRef.current = false;
     loadingRef.current = true;
     loadStartRef.current = Date.now();
     // P128b — full-track protection state resets with the new episode
@@ -693,11 +716,30 @@ export function MusicPlayer() {
         return;
       }
       playUrl(t.url); // first play streams exactly as before…
-      // P122 — the background warm used to start INSTANTLY, competing with
-      // the actual playback for bandwidth (the "keeps stopping" stutter):
-      // give the player ~15s to fill its buffer before pre-warming replays
-      if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
-      warmTimerRef.current = setTimeout(() => warmBlobCache(t.id, t.url), 15000);
+      // P133 — progressive safety net: the FULL track downloads to the blob
+      // cache immediately. When the download completes while this track is
+      // still on its NETWORK source and the stream has struggled (a real
+      // rebuffer) or the buffered headroom is thin, playback hot-swaps to
+      // the blob at the current position — the rest of the song plays from
+      // memory with ZERO network stalls ("to'xtab-to'xtab" fixed at the
+      // source, without degrading a healthy fast stream).
+      const episodeIdx = i;
+      void fetchTrackBlob(t.id, t.url).then((blobUrl) => {
+        if (!blobUrl || idxRef.current !== episodeIdx) return; // user moved on
+        const el2 = audioRef.current;
+        if (!el2 || activeAudioSrc !== t.url) return; // already swapped / recovered / another track
+        let ahead = 0;
+        try { const b = el2.buffered; if (b.length) ahead = b.end(b.length - 1) - el2.currentTime; } catch { /* ignore */ }
+        if (!stallSeenRef.current && ahead >= 90) return; // healthy fast stream — no swap
+        const pos = el2.currentTime;
+        const wasPlaying = !el2.paused;
+        resumeAtRef.current = pos > 1 ? pos : null; // onCan restores the position
+        activeAudioSrc = blobUrl;
+        el2.src = blobUrl;
+        try { el2.load(); } catch { /* ignore */ }
+        if (wasPlaying) setTimeout(() => { el2.play().catch(() => { setPlaying(false); setLoading(false); }); }, 100);
+        diag("swap", { kind: "blob" }, true);
+      });
     } else {
       // full-length YouTube/SoundCloud track — resolve the stream first
       const memo = resolvedStreamCache.get(t.id);
@@ -822,6 +864,7 @@ export function MusicPlayer() {
       setLoading(true);
       loadingRef.current = true;
       if (!loadStartRef.current) loadStartRef.current = Date.now();
+      if (progressSeenRef.current) stallSeenRef.current = true; // P133 — real rebuffer
     };
     const onCan = () => {
       // P128b — same-track recovery: restore the interrupted position once
@@ -932,7 +975,24 @@ export function MusicPlayer() {
             playUrl(url || el.currentSrc || el.src);
           });
         } else {
-          try { el.load(); } catch { /* ignore */ }
+          // P133 — recovery upgrades: (1) a completed blob plays the rest of
+          // the song from memory instantly; (2) a direct Audius track rotates
+          // to the NEXT discovery host for the same track id — a stuck/slow
+          // node is bypassed instead of re-requesting the same failing URL.
+          const cached = cacheGet(t.id);
+          if (cached) {
+            activeAudioSrc = cached;
+            el.src = cached;
+          } else {
+            const alts = t.altUrls ?? [];
+            const u = alts.length ? alts[(recoverRef.current - 1) % alts.length] : "";
+            if (u) {
+              activeAudioSrc = u;
+              el.src = u;
+            } else {
+              try { el.load(); } catch { /* ignore */ }
+            }
+          }
           setTimeout(() => { el.play().catch(() => { setPlaying(false); setLoading(false); }); }, 250);
         }
       };
@@ -945,7 +1005,7 @@ export function MusicPlayer() {
         // HONEST STOP the user controls. No verdict may force the next track.
         diag("watchdog", { action: recoverRef.current > 0 ? "recover" : "nudge" });
         if (!nudgedRef.current) { nudge(); return; }
-        if (recoverRef.current < 2) { hardRecover(); return; }
+        if (recoverRef.current < 3) { hardRecover(); return; }
         stallTicksRef.current = 0;
         recoverRef.current = 0;
         nudgedRef.current = false;
@@ -998,7 +1058,6 @@ export function MusicPlayer() {
       // element mounted — "Hide (keep playing)" behavior is unchanged).
       try { el.pause(); } catch { /* ignore */ }
       clearInterval(watchdog);
-      if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
       hlsRef.current?.destroy();
       hlsRef.current = null;
       el.removeEventListener("timeupdate", onTime);
