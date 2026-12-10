@@ -11,5 +11,6 @@
     "allowImportingTsExtensions": true,
     "paths": { "@/*": ["client/src/*"], "@shared/*": ["shared/*"] }
   },
-  "include": ["client/src", "shared", "api"]
+  "include": ["client/src", "shared", "api"],
+  "exclude": ["client/src/lib/bg3d-kit.ts", "client/src/lib/bg3d-scenes.ts"]
 }

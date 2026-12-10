@@ -32,13 +32,16 @@ test("P141 §1 — quota errors classified: clean 503 QUOTA_EXHAUSTED + quota_bl
 
 test("P141 §2 — approved-but-unsettled prop rows are resumable (exactly-once kept)", () => {
   const d = read("api/_src/admin/deposits.ts");
-  assert.ok(d.includes("const resumable"), "resume branch exists");
-  assert.ok(d.includes("cur.status === \"approved\" && action === \"approve\""), "resume only for approved approve-prop rows");
-  assert.ok(d.includes("&& !cur.transactionRef"), "resume only when settlement never completed");
+  // P144 — the resume DECISION lives in the pure deposit-state module now
+  const ds = read("api/_src/admin/deposit-state.ts");
+  assert.ok(ds.includes("row.status === \"approved\""), "resume only for approved approve rows");
+  assert.ok(ds.includes("row.kind !== \"prop\" || !row.transactionRef"), "prop resume only when settlement never completed; deposit resume is stamp-guarded");
+  assert.ok(d.includes("interpretClaim"), "the handler routes through the pure state machine");
   assert.ok(d.includes("settlementStartedAt"), "atomic settlement guard against concurrent double-create");
   assert.ok(d.includes("ALREADY_PROCESSED"), "hard 409 preserved for genuinely processed rows");
   const b = read("api/admin.js");
   assert.ok(b.includes("settlementStartedAt"), "resume logic IS in the deployed bundle");
+  assert.ok(b.includes("CLAIM_RETRY_EXHAUSTED"), "P144 — the retryable 503 IS in the deployed bundle");
   const w = read("api/_src/wallet/withdraw.ts");
   assert.ok(w.includes('status: "pending"'), "withdraw creation untouched");
 });

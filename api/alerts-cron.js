@@ -6933,13 +6933,13 @@ var init_spot_recorder = __esm({
 // ../../home/z/my-project/node_modules/web-push/src/web-push-lib.js
 import https from "node:https";
 
-// ../../home/z/my-project/node_modules/https-proxy-agent/dist/index.js
+// ../../home/z/my-project/node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
 
-// ../../home/z/my-project/node_modules/agent-base/dist/index.js
+// ../../home/z/my-project/node_modules/web-push/node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
@@ -7056,10 +7056,10 @@ var Agent2 = class extends http.Agent {
   }
 };
 
-// ../../home/z/my-project/node_modules/https-proxy-agent/dist/index.js
+// ../../home/z/my-project/node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 import { URL as URL2 } from "url";
 
-// ../../home/z/my-project/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// ../../home/z/my-project/node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var import_debug = __toESM(require_src(), 1);
 var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
 function parseProxyResponse(socket) {
@@ -7174,7 +7174,7 @@ function createNegotiateAuth() {
   };
 }
 
-// ../../home/z/my-project/node_modules/https-proxy-agent/dist/index.js
+// ../../home/z/my-project/node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
   if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {

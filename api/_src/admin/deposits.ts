@@ -11,12 +11,37 @@
  *        timestamp + transaction reference. "reject" REQUIRES a reason and
  *        never credits. Both notify the user via notifications + the
  *        EXISTING support thread (supportInbox/{uid}).
+ *
+ * P144 — the PENDING → APPROVED / PENDING → REJECTED state machine is
+ * interpreted by ./deposit-state (pure, unit-tested). The claim has THREE
+ * outcomes the pre-P144 code collapsed into one misleading 409:
+ *   a) committed — this pass won; it settles the row (double credit
+ *      impossible);
+ *   b) aborted WITHOUT error — a genuine state conflict (already approved /
+ *      rejected / row missing) → accurate 409 ALREADY_PROCESSED;
+ *   c) aborted WITH error — the RTDB transaction could not converge
+ *      (throttle / quota / latency): the row is STILL PENDING. The old code
+ *      re-read it and answered 409 "Request is already pending" — the exact
+ *      production failure the owner reported. It now retries once inline and
+ *      otherwise answers 503 CLAIM_RETRY_EXHAUSTED (retryable, honest).
+ *
+ * Exactly-once credit (P144): the economy transaction stamps
+ * credits["dep:{id}"] INSIDE the same write that adds the coins — the credit
+ * and its marker commit atomically, so a repeated or resumed approval
+ * aborts on the stamp and can never double-credit. A credit that fails to
+ * converge throws a retryable 503; the row stays approved-but-uncredited
+ * and RESUMABLE (re-clicking Approve re-runs the guarded credit — the
+ * stamp makes that safe), so a failed operation never silently becomes a
+ * completed one.
  */
 import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { createAccount } from "../trading/store";
 import { grantXpOnce } from "../lib/xp-server";
 import { propXpForSize } from "../../../shared/xp";
 import { creditPartnerCommission } from "../lib/partner-ledger";
+import { interpretClaim, creditStampKey } from "./deposit-state";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default handle(async (req, res) => {
   const admin = await requireAdmin(req);
@@ -64,7 +89,7 @@ export default handle(async (req, res) => {
   const requestRef = db.ref(`depositRequests/${targetUid}/${id}`);
   // P84 §4 — atomic status claim (same race fix as the withdrawals handler):
   // two concurrent approvals can never double-credit the balance.
-  const claim = await requestRef.transaction((cur: any) => {
+  const runClaim = () => requestRef.transaction((cur: any) => {
     if (!cur || cur.status !== "pending") return undefined;
     return {
       ...cur,
@@ -79,24 +104,43 @@ export default handle(async (req, res) => {
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null,
     };
   });
-  let current: any = null;
-  if (!claim.committed) {
-    const cur = (await requestRef.once("value")).val();
-    // P141 — an APPROVED prop row whose account was never settled (a quota
-    // or transient failure hit createAccount right after the claim committed
-    // its final status) is RESUMABLE: re-clicking Approve re-runs the
-    // settlement behind an atomic guard instead of a dead-end 409.
-    const resumable = !!cur && cur.status === "approved" && action === "approve"
-      && cur.kind === "prop" && !cur.transactionRef;
-    if (!resumable) {
-      throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
-    }
-    current = cur;
-    console.log("[admin.deposits] stage=resume", JSON.stringify({ action, id: id.slice(0, 40) }));
-  } else {
-    current = claim.snapshot.val();
+  // P144 — the claim must CONVERGE before any state interpretation: a
+  // non-convergence (claim.error) is retried once inline, then surfaced as
+  // a retryable 503 — never as "already processed".
+  let claim = await runClaim();
+  if (!claim.committed && claim.error) {
+    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ action, id: id.slice(0, 40), detail: String(claim.error?.code || claim.error?.message || claim.error).slice(0, 120) }));
+    await sleep(600);
+    claim = await runClaim();
   }
-  console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
+  let current: any = null;
+  if (claim.committed) {
+    current = claim.snapshot.val();
+    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
+  } else {
+    // the claim aborted — re-read the row ONCE and let the state machine
+    // decide between conflict / resume / retry (P144, see deposit-state.ts)
+    current = (await requestRef.once("value")).val();
+  }
+  const verdict = interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action: action as "approve" | "reject" });
+  if (verdict.kind === "retry") {
+    // the row is STILL PENDING — the claim could not be confirmed right now
+    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ action, id: id.slice(0, 40) }));
+    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", "The database did not confirm the status claim — the request is still pending. Try again in a few seconds.");
+  }
+  if (verdict.kind === "missing") {
+    throw new HttpError(409, "ALREADY_PROCESSED", "Request not found — refresh the panel and retry");
+  }
+  if (verdict.kind === "processed") {
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${verdict.status}`);
+  }
+  const resumed = verdict.kind === "resume";
+  if (resumed) {
+    // P141/P144 — an APPROVED row whose settlement/credit never landed is
+    // RESUMABLE (prop: transactionRef null; deposit: the credit stamp makes
+    // the re-run safe). A failed operation never becomes a silent dead end.
+    console.log("[admin.deposits] stage=resume", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit") }));
+  }
 
   const isProp = current.kind === "prop";
   if (action === "approve" && isProp) {
@@ -159,14 +203,34 @@ export default handle(async (req, res) => {
       at: Date.now(),
     }).catch(() => {});
   } else if (action === "approve") {
-    // Deposit approval — credit the coins atomically, exactly once (claim winner only).
-    await db
+    // Deposit approval — credit the coins atomically, EXACTLY ONCE (P144):
+    // the idempotency stamp lives INSIDE the economy transaction, so the
+    // credit and its marker commit atomically — a repeated or resumed
+    // approval aborts on the stamp and can never double-credit.
+    const stampKey = creditStampKey(id);
+    const credit = await db
       .ref(`economy/${targetUid}`)
-      .transaction((eco: any) => ({
-        ...(eco || { coins: 0, cases: 0 }),
-        coins: (eco?.coins || 0) + (current.amount || 0),
-        updatedAt: Date.now(),
-      }));
+      .transaction((eco: any) => {
+        if (eco?.credits?.[stampKey]) return undefined; // already credited — safe no-op
+        return {
+          ...(eco || { coins: 0, cases: 0 }),
+          coins: (eco?.coins || 0) + (current.amount || 0),
+          credits: { ...(eco?.credits || {}), [stampKey]: { amount: current.amount || 0, at: Date.now(), by: admin.email || admin.uid } },
+          updatedAt: Date.now(),
+        };
+      });
+    // A non-converged credit (credit.error — quota/throttle) is NOT a
+    // success: the row stays approved-but-uncredited and RESUMABLE, and the
+    // owner gets a retryable 503 instead of a fake "approved" toast.
+    if (credit.error) {
+      console.log("[admin.deposits] stage=credit-error", JSON.stringify({ id: id.slice(0, 40), detail: String(credit.error?.code || credit.error?.message || credit.error).slice(0, 120) }));
+      throw new HttpError(503, "CREDIT_RETRY_EXHAUSTED", "The credit could not be confirmed — it will complete on the next Approve. Try again in a few seconds.");
+    }
+    if (!credit.committed) {
+      // the stamp aborted = the credit had ALREADY landed (a resumed pass
+      // reached a credited row) — success, no second credit
+      console.log("[admin.deposits] stage=credit-idempotent", JSON.stringify({ id: id.slice(0, 40) }));
+    }
     // P134 — notify through BOTH existing channels: the notification center
     // and the support thread the request was submitted from.
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
@@ -180,6 +244,7 @@ export default handle(async (req, res) => {
       at: Date.now(),
     }).catch(() => {});
   } else {
+    // Reject — the claim winner only; the wallet is NEVER touched here.
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
       category: "system", title: isProp ? "Purchase rejected" : "Deposit rejected",
       body: reason, url: isProp ? "/dashboard" : "/wallet", at: Date.now(), readAt: null,

@@ -3754,7 +3754,19 @@ async function releasePartnerCommission(rowId) {
   return { ok: true };
 }
 
+// api/_src/admin/deposit-state.ts
+function interpretClaim({ committed, hadError, row, action }) {
+  if (committed) return { kind: "proceed" };
+  if (hadError) return { kind: "retry" };
+  if (!row) return { kind: "missing" };
+  if (row.status === "pending") return { kind: "retry" };
+  const resumable = action === "approve" && row.status === "approved" && (row.kind !== "prop" || !row.transactionRef);
+  return resumable ? { kind: "resume" } : { kind: "processed", status: String(row.status) };
+}
+var creditStampKey = (id) => `dep:${id}`;
+
 // api/_src/admin/deposits.ts
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var deposits_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -3793,7 +3805,7 @@ var deposits_default = handle(async (req, res) => {
   }
   console.log("[admin.deposits] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
-  const claim = await requestRef.transaction((cur) => {
+  const runClaim = () => requestRef.transaction((cur) => {
     if (!cur || cur.status !== "pending") return void 0;
     return {
       ...cur,
@@ -3808,19 +3820,34 @@ var deposits_default = handle(async (req, res) => {
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null
     };
   });
-  let current = null;
-  if (!claim.committed) {
-    const cur = (await requestRef.once("value")).val();
-    const resumable = !!cur && cur.status === "approved" && action === "approve" && cur.kind === "prop" && !cur.transactionRef;
-    if (!resumable) {
-      throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${cur?.status || "processed"}`);
-    }
-    current = cur;
-    console.log("[admin.deposits] stage=resume", JSON.stringify({ action, id: id.slice(0, 40) }));
-  } else {
-    current = claim.snapshot.val();
+  let claim = await runClaim();
+  if (!claim.committed && claim.error) {
+    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ action, id: id.slice(0, 40), detail: String(claim.error?.code || claim.error?.message || claim.error).slice(0, 120) }));
+    await sleep(600);
+    claim = await runClaim();
   }
-  console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
+  let current = null;
+  if (claim.committed) {
+    current = claim.snapshot.val();
+    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
+  } else {
+    current = (await requestRef.once("value")).val();
+  }
+  const verdict = interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action });
+  if (verdict.kind === "retry") {
+    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ action, id: id.slice(0, 40) }));
+    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", "The database did not confirm the status claim \u2014 the request is still pending. Try again in a few seconds.");
+  }
+  if (verdict.kind === "missing") {
+    throw new HttpError(409, "ALREADY_PROCESSED", "Request not found \u2014 refresh the panel and retry");
+  }
+  if (verdict.kind === "processed") {
+    throw new HttpError(409, "ALREADY_PROCESSED", `Request is already ${verdict.status}`);
+  }
+  const resumed = verdict.kind === "resume";
+  if (resumed) {
+    console.log("[admin.deposits] stage=resume", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit") }));
+  }
   const isProp = current.kind === "prop";
   if (action === "approve" && isProp) {
     const ch = current.prop || {};
@@ -3883,11 +3910,23 @@ var deposits_default = handle(async (req, res) => {
     }).catch(() => {
     });
   } else if (action === "approve") {
-    await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
-      ...eco || { coins: 0, cases: 0 },
-      coins: (eco?.coins || 0) + (current.amount || 0),
-      updatedAt: Date.now()
-    }));
+    const stampKey = creditStampKey(id);
+    const credit = await db3.ref(`economy/${targetUid}`).transaction((eco) => {
+      if (eco?.credits?.[stampKey]) return void 0;
+      return {
+        ...eco || { coins: 0, cases: 0 },
+        coins: (eco?.coins || 0) + (current.amount || 0),
+        credits: { ...eco?.credits || {}, [stampKey]: { amount: current.amount || 0, at: Date.now(), by: admin2.email || admin2.uid } },
+        updatedAt: Date.now()
+      };
+    });
+    if (credit.error) {
+      console.log("[admin.deposits] stage=credit-error", JSON.stringify({ id: id.slice(0, 40), detail: String(credit.error?.code || credit.error?.message || credit.error).slice(0, 120) }));
+      throw new HttpError(503, "CREDIT_RETRY_EXHAUSTED", "The credit could not be confirmed \u2014 it will complete on the next Approve. Try again in a few seconds.");
+    }
+    if (!credit.committed) {
+      console.log("[admin.deposits] stage=credit-idempotent", JSON.stringify({ id: id.slice(0, 40) }));
+    }
     await db3.ref(`notifications/${targetUid}/deposit_${id}`).set({
       category: "system",
       title: "Deposit approved",

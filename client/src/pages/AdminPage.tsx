@@ -290,6 +290,9 @@ export default function AdminPage() {
       INVALID_REQUEST: t("errInvalidRequest"),
       INTERNAL: t("errInternal"),
       QUOTA_EXHAUSTED: t("errQuotaExhausted"),
+      // P144 — claim/credit non-convergence is RETRYABLE, not a state conflict
+      CLAIM_RETRY_EXHAUSTED: t("errRetryShortly"),
+      CREDIT_RETRY_EXHAUSTED: t("errRetryShortly"),
     };
     toast({ title: titles[String(error?.code || "")] || t("serverError"), description: String(error?.message || ""), variant: "destructive" });
   }
