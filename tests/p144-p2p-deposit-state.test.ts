@@ -137,7 +137,7 @@ test("P144 §10 — rejection NEVER credits: no economy write outside the approv
 test("P144 §11 — handler wiring: state machine, retryable codes, honest conflict messages", () => {
   const s = read("../api/_src/admin/deposits.ts");
   assert.ok(s.includes("interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action"), "the verdict comes from the pure module");
-  assert.ok(s.includes("CLAIM_RETRY_EXHAUSTED") && s.includes("the request is still pending"), "non-convergence → retryable 503");
+  assert.ok(s.includes("CLAIM_RETRY_EXHAUSTED") && s.includes("untouched and still pending"), "non-convergence → retryable 503 (row untouched, still pending)");
   assert.ok(!s.includes('cur?.status || "processed"'), "the lying re-read fallback (which produced 'already pending') is GONE");
   assert.ok(s.includes("`Request is already ${verdict.status}`"), "conflicts state the REAL status (approved/rejected)");
   assert.ok(s.includes("Request not found"), "missing rows say so");

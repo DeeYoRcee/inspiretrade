@@ -3805,6 +3805,17 @@ var deposits_default = handle(async (req, res) => {
   }
   console.log("[admin.deposits] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
+  const claimPath = `depositRequests/${targetUid}/${id}`;
+  const preRead = await requestRef.get().catch((preErr) => ({ preError: preErr }));
+  if (preRead.preError) {
+    const detail = dbErrDetail(preRead.preError);
+    console.log("[admin.deposits] stage=pre-read-error", JSON.stringify({ action, path: claimPath, ...detail }));
+    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The database pre-read failed \u2014 the request is untouched and still pending. Original database error: ${detail.code}: ${detail.message}`);
+  }
+  const rowBefore = preRead.val();
+  const rowFound = !!rowBefore;
+  const statusBefore = rowBefore?.status ?? null;
+  console.log("[admin.deposits] stage=pre-read", JSON.stringify({ action, path: claimPath, rowFound, statusBefore }));
   const runClaim = () => requestRef.transaction((cur) => {
     if (!cur || cur.status !== "pending") return void 0;
     return {
@@ -3819,24 +3830,27 @@ var deposits_default = handle(async (req, res) => {
       // threw a 500 and the owner could neither approve nor reject.
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null
     };
-  });
+  }, false);
   let claim = await runClaim();
-  if (!claim.committed && claim.error) {
-    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ action, id: id.slice(0, 40), detail: String(claim.error?.code || claim.error?.message || claim.error).slice(0, 120) }));
-    await sleep(600);
+  let attempts = 1;
+  while (!claim.committed && claim.error && attempts < 3) {
+    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ attempt: attempts, path: claimPath, ...dbErrDetail(claim.error) }));
+    await sleep(900 * attempts);
     claim = await runClaim();
+    attempts++;
   }
   let current = null;
   if (claim.committed) {
     current = claim.snapshot.val();
-    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
+    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0), attempt: attempts, statusBefore }));
   } else {
     current = (await requestRef.once("value")).val();
   }
   const verdict = interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action });
   if (verdict.kind === "retry") {
-    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ action, id: id.slice(0, 40) }));
-    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", "The database did not confirm the status claim \u2014 the request is still pending. Try again in a few seconds.");
+    const detail = claim.error ? dbErrDetail(claim.error) : null;
+    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ attempt: attempts, path: claimPath, committed: claim.committed, rowFound, statusBefore, statusAfter: current?.status ?? null, error: detail }));
+    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The status claim did not commit after ${attempts} attempt(s) \u2014 the request is untouched and still pending.${detail ? ` Original database error: ${detail.code}: ${detail.message}.` : ""} Try again in a few seconds.`);
   }
   if (verdict.kind === "missing") {
     throw new HttpError(409, "ALREADY_PROCESSED", "Request not found \u2014 refresh the panel and retry");
@@ -3974,7 +3988,7 @@ var deposits_default = handle(async (req, res) => {
     reason: action === "reject" ? reason : void 0,
     transactionRef: current.transactionRef || null
   });
-  console.log("[admin.deposits] stage=done", JSON.stringify({ action, id: id.slice(0, 40) }));
+  console.log("[admin.deposits] stage=done", JSON.stringify({ action, id: id.slice(0, 40), attempt: attempts, credited: action === "approve" && !isProp, ledgerLogged: true, statusBefore }));
   res.status(200).json({ ok: true, status: action });
 });
 function safeParse4(raw) {
@@ -3983,6 +3997,13 @@ function safeParse4(raw) {
   } catch {
     return {};
   }
+}
+function dbErrDetail(e) {
+  return {
+    code: String(e?.code || e?.name || "unknown").slice(0, 60),
+    message: String(e?.message || e).slice(0, 240),
+    stack: String(e?.stack || "").split("\n").slice(0, 4).join(" | ").slice(0, 400)
+  };
 }
 
 // api/_src/admin/deposit-receipt.ts

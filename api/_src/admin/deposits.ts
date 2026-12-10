@@ -89,6 +89,28 @@ export default handle(async (req, res) => {
   const requestRef = db.ref(`depositRequests/${targetUid}/${id}`);
   // P84 §4 — atomic status claim (same race fix as the withdrawals handler):
   // two concurrent approvals can never double-credit the balance.
+  // P145 — serverless-hardened claim with FULL forensic capture:
+  //  (1) an authoritative PRE-READ confirms the path resolves and captures
+  //      statusBefore — and warms/reconnects the realtime socket (a Vercel
+  //      instance that sat idle holds a dead websocket; issuing a read first
+  //      forces the SDK to reconnect BEFORE the transaction needs it);
+  //  (2) the transaction runs with applyLocally:false so its callback only
+  //      ever sees the TRUE server value (no stale local-estimate aborts);
+  //  (3) up to 3 attempts with backoff on genuine claim errors;
+  //  (4) on final failure the 503 carries the ORIGINAL database error
+  //      (code + message) verbatim — never a generic "throttled" substitute —
+  //      and the stage logs record the full code/message/stack-head.
+  const claimPath = `depositRequests/${targetUid}/${id}`;
+  const preRead: any = await requestRef.get().catch((preErr: any) => ({ preError: preErr }));
+  if (preRead.preError) {
+    const detail = dbErrDetail(preRead.preError);
+    console.log("[admin.deposits] stage=pre-read-error", JSON.stringify({ action, path: claimPath, ...detail }));
+    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The database pre-read failed — the request is untouched and still pending. Original database error: ${detail.code}: ${detail.message}`);
+  }
+  const rowBefore = preRead.val();
+  const rowFound = !!rowBefore;
+  const statusBefore = rowBefore?.status ?? null;
+  console.log("[admin.deposits] stage=pre-read", JSON.stringify({ action, path: claimPath, rowFound, statusBefore }));
   const runClaim = () => requestRef.transaction((cur: any) => {
     if (!cur || cur.status !== "pending") return undefined;
     return {
@@ -103,20 +125,19 @@ export default handle(async (req, res) => {
       // threw a 500 and the owner could neither approve nor reject.
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null,
     };
-  });
-  // P144 — the claim must CONVERGE before any state interpretation: a
-  // non-convergence (claim.error) is retried once inline, then surfaced as
-  // a retryable 503 — never as "already processed".
+  }, false); // P145 — applyLocally:false (see above)
   let claim = await runClaim();
-  if (!claim.committed && claim.error) {
-    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ action, id: id.slice(0, 40), detail: String(claim.error?.code || claim.error?.message || claim.error).slice(0, 120) }));
-    await sleep(600);
+  let attempts = 1;
+  while (!claim.committed && claim.error && attempts < 3) {
+    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ attempt: attempts, path: claimPath, ...dbErrDetail(claim.error) }));
+    await sleep(900 * attempts);
     claim = await runClaim();
+    attempts++;
   }
   let current: any = null;
   if (claim.committed) {
     current = claim.snapshot.val();
-    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0) }));
+    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0), attempt: attempts, statusBefore }));
   } else {
     // the claim aborted — re-read the row ONCE and let the state machine
     // decide between conflict / resume / retry (P144, see deposit-state.ts)
@@ -124,9 +145,12 @@ export default handle(async (req, res) => {
   }
   const verdict = interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action: action as "approve" | "reject" });
   if (verdict.kind === "retry") {
-    // the row is STILL PENDING — the claim could not be confirmed right now
-    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ action, id: id.slice(0, 40) }));
-    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", "The database did not confirm the status claim — the request is still pending. Try again in a few seconds.");
+    // the row is STILL PENDING — the claim could not be confirmed right now;
+    // P145 — surface the ORIGINAL database error verbatim (code + message in
+    // the response, stack-head in the logs) instead of a generic note
+    const detail = claim.error ? dbErrDetail(claim.error) : null;
+    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ attempt: attempts, path: claimPath, committed: claim.committed, rowFound, statusBefore, statusAfter: current?.status ?? null, error: detail }));
+    throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The status claim did not commit after ${attempts} attempt(s) — the request is untouched and still pending.${detail ? ` Original database error: ${detail.code}: ${detail.message}.` : ""} Try again in a few seconds.`);
   }
   if (verdict.kind === "missing") {
     throw new HttpError(409, "ALREADY_PROCESSED", "Request not found — refresh the panel and retry");
@@ -266,7 +290,7 @@ export default handle(async (req, res) => {
     transactionRef: current.transactionRef || null,
   });
 
-  console.log("[admin.deposits] stage=done", JSON.stringify({ action, id: id.slice(0, 40) }));
+  console.log("[admin.deposits] stage=done", JSON.stringify({ action, id: id.slice(0, 40), attempt: attempts, credited: action === "approve" && !isProp, ledgerLogged: true, statusBefore }));
   res.status(200).json({ ok: true, status: action });
 });
 
@@ -276,4 +300,15 @@ function safeParse(raw: string): any {
   } catch {
     return {};
   }
+}
+
+// P145 — the ORIGINAL database error, verbatim: code + message + stack-head.
+// Stage logs and the 503 body must carry the REAL failure, not a generic
+// "database throttled" substitute (the owner reviews these verbatim).
+function dbErrDetail(e: any): { code: string; message: string; stack: string } {
+  return {
+    code: String(e?.code || e?.name || "unknown").slice(0, 60),
+    message: String(e?.message || e).slice(0, 240),
+    stack: String(e?.stack || "").split("\n").slice(0, 4).join(" | ").slice(0, 400),
+  };
 }
