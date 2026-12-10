@@ -36,12 +36,17 @@ import { interpretClaim } from "../api/_src/admin/deposit-state.ts";
 
 const read = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
 
-test("P145 §1 — authoritative pre-read: path evidence + socket warm-up before the claim", () => {
+test("P145 §1 (P147-refreshed) — authoritative pre-read: listen-first path evidence", () => {
   const s = read("../api/_src/admin/deposits.ts");
   assert.ok(s.includes('const claimPath = `depositRequests/${targetUid}/${id}`;'), "the exact RTDB path is built once and logged");
-  assert.ok(s.includes('await requestRef.get().catch((preErr: any) => ({ preError: preErr }))'), "the pre-read is issued and its failure captured");
   assert.ok(s.includes('stage=pre-read') && s.includes("rowFound") && s.includes("statusBefore"), "pre-read logs rowFound + statusBefore (path + status evidence)");
   assert.ok(s.includes('stage=pre-read-error'), "a failed pre-read surfaces its own verbatim 503");
+  // P147 — the one-shot .get() pre-read did NOT populate the SDK's
+  // transaction cache (the proven clean-abort cause); it became a
+  // LISTEN-FIRST sync — see tests/p147-claim-listen-first.test.ts
+  assert.ok(s.includes('requestRef.on("value", onValue, onCancel)'), "the pre-read is a value LISTEN (cache-populating, P147)");
+  assert.ok(s.includes('via: "listen"'), "the listen pre-read is logged as such");
+  assert.ok(s.includes('requestRef.off("value")'), "the listener is torn down (no socket leak on warm lambdas)");
 });
 
 test("P145 §2 — applyLocally:false: the claim callback only sees the true server value", () => {

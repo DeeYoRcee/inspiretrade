@@ -3806,17 +3806,35 @@ var deposits_default = handle(async (req, res) => {
   console.log("[admin.deposits] stage=received", JSON.stringify({ action, id: id.slice(0, 40), uid: targetUid.slice(0, 8) }));
   const requestRef = db3.ref(`depositRequests/${targetUid}/${id}`);
   const claimPath = `depositRequests/${targetUid}/${id}`;
-  const preRead = await requestRef.get().catch((preErr) => ({ preError: preErr }));
-  if (preRead.preError) {
-    const detail = dbErrDetail(preRead.preError);
-    console.log("[admin.deposits] stage=pre-read-error", JSON.stringify({ action, path: claimPath, ...detail }));
+  let statusBefore = null;
+  let rowFound = false;
+  let listenErr = null;
+  await new Promise((resolve) => {
+    const onValue = (snap) => {
+      const v = snap.val();
+      rowFound = !!v;
+      statusBefore = v?.status ?? null;
+      console.log("[admin.deposits] stage=pre-read", JSON.stringify({ action, path: claimPath, rowFound, statusBefore, via: "listen" }));
+      resolve();
+    };
+    const onCancel = (e) => {
+      listenErr = e;
+      console.log("[admin.deposits] stage=pre-read-error", JSON.stringify({ action, path: claimPath, ...dbErrDetail(e) }));
+      resolve();
+    };
+    requestRef.on("value", onValue, onCancel);
+  });
+  if (listenErr) {
+    const detail = dbErrDetail(listenErr);
+    requestRef.off("value");
     throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The database pre-read failed \u2014 the request is untouched and still pending. Original database error: ${detail.code}: ${detail.message}`);
   }
-  const rowBefore = preRead.val();
-  const rowFound = !!rowBefore;
-  const statusBefore = rowBefore?.status ?? null;
-  console.log("[admin.deposits] stage=pre-read", JSON.stringify({ action, path: claimPath, rowFound, statusBefore }));
+  const rowFoundCaptured = rowFound;
+  const statusBeforeCaptured = statusBefore;
+  let cbRuns = 0;
   const runClaim = () => requestRef.transaction((cur) => {
+    cbRuns++;
+    console.log("[admin.deposits] stage=claim-cb", JSON.stringify({ run: cbRuns, curNull: cur == null, curStatus: cur == null ? null : String(cur?.status ?? null) }));
     if (!cur || cur.status !== "pending") return void 0;
     return {
       ...cur,
@@ -3833,23 +3851,31 @@ var deposits_default = handle(async (req, res) => {
   }, false);
   let claim = await runClaim();
   let attempts = 1;
-  while (!claim.committed && claim.error && attempts < 3) {
-    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ attempt: attempts, path: claimPath, ...dbErrDetail(claim.error) }));
+  let current = null;
+  while (!claim.committed && attempts < 3) {
+    current = (await requestRef.once("value")).val();
+    const midVerdict = interpretClaim({ committed: false, hadError: false, row: current, action });
+    if (claim.error) {
+      console.log("[admin.deposits] stage=claim-error", JSON.stringify({ attempt: attempts, path: claimPath, ...dbErrDetail(claim.error) }));
+    } else {
+      console.log("[admin.deposits] stage=claim-abort", JSON.stringify({ attempt: attempts, path: claimPath, midStatus: current?.status ?? null, cbRuns }));
+    }
+    if (midVerdict.kind !== "retry") break;
     await sleep(900 * attempts);
     claim = await runClaim();
     attempts++;
   }
-  let current = null;
   if (claim.committed) {
     current = claim.snapshot.val();
-    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0), attempt: attempts, statusBefore }));
-  } else {
+    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0), attempt: attempts, cbRuns, statusBefore: statusBeforeCaptured }));
+  } else if (!current) {
     current = (await requestRef.once("value")).val();
   }
+  requestRef.off("value");
   const verdict = interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action });
   if (verdict.kind === "retry") {
     const detail = claim.error ? dbErrDetail(claim.error) : null;
-    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ attempt: attempts, path: claimPath, committed: claim.committed, rowFound, statusBefore, statusAfter: current?.status ?? null, error: detail }));
+    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ attempt: attempts, path: claimPath, committed: claim.committed, cbRuns, rowFound: rowFoundCaptured, statusBefore: statusBeforeCaptured, statusAfter: current?.status ?? null, error: detail }));
     throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The status claim did not commit after ${attempts} attempt(s) \u2014 the request is untouched and still pending.${detail ? ` Original database error: ${detail.code}: ${detail.message}.` : ""} Try again in a few seconds.`);
   }
   if (verdict.kind === "missing") {

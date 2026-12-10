@@ -89,29 +89,57 @@ export default handle(async (req, res) => {
   const requestRef = db.ref(`depositRequests/${targetUid}/${id}`);
   // P84 §4 — atomic status claim (same race fix as the withdrawals handler):
   // two concurrent approvals can never double-credit the balance.
-  // P145 — serverless-hardened claim with FULL forensic capture:
-  //  (1) an authoritative PRE-READ confirms the path resolves and captures
-  //      statusBefore — and warms/reconnects the realtime socket (a Vercel
-  //      instance that sat idle holds a dead websocket; issuing a read first
-  //      forces the SDK to reconnect BEFORE the transaction needs it);
-  //  (2) the transaction runs with applyLocally:false so its callback only
-  //      ever sees the TRUE server value (no stale local-estimate aborts);
-  //  (3) up to 3 attempts with backoff on genuine claim errors;
-  //  (4) on final failure the 503 carries the ORIGINAL database error
-  //      (code + message) verbatim — never a generic "throttled" substitute —
-  //      and the stage logs record the full code/message/stack-head.
+  // P147 — PROVEN ROOT CAUSE (read from the bundled SDK source:
+  // @firebase/database 1.0.8, repoStartTransaction ~L11633):
+  //   var currentState = repoGetLatestState(repo, path, undefined); // LOCAL sync-tree cache ONLY
+  //   var newVal = transaction.update(currentState.val());          // callback FIRST runs on the cache
+  //   if (newVal === undefined) { transaction.onComplete(null, false, ...); }
+  // On a cold/idle Vercel instance the path's cache is EMPTY_NODE → the
+  // callback sees null → returns undefined → onComplete(null,false,...) →
+  // committed:false with NO error and NO server contact — exactly the
+  // production "did not commit after 1 attempt(s)" screenshot (P145's loop
+  // only retried on claim.error, so a clean abort never retried).
+  // applyLocally:false does NOT change this: it only suppresses local event
+  // raising; the first evaluation still runs against the cache.
+  // THE CANONICAL SERVERLESS REPAIR — LISTEN-FIRST: register a short-lived
+  // value listener on the EXACT path and wait for its first server event,
+  // so the local cache holds the REAL row before the transaction's first
+  // evaluation (the same SDK lines then send a real conditional write and
+  // converge via repoRerunTransactions). The listener is created and torn
+  // down INSIDE this request — nothing leaks across invocations.
   const claimPath = `depositRequests/${targetUid}/${id}`;
-  const preRead: any = await requestRef.get().catch((preErr: any) => ({ preError: preErr }));
-  if (preRead.preError) {
-    const detail = dbErrDetail(preRead.preError);
-    console.log("[admin.deposits] stage=pre-read-error", JSON.stringify({ action, path: claimPath, ...detail }));
+  let statusBefore: string | null = null;
+  let rowFound = false;
+  let listenErr: any = null;
+  await new Promise<void>((resolve) => {
+    const onValue = (snap: any) => {
+      const v = snap.val();
+      rowFound = !!v;
+      statusBefore = v?.status ?? null;
+      console.log("[admin.deposits] stage=pre-read", JSON.stringify({ action, path: claimPath, rowFound, statusBefore, via: "listen" }));
+      resolve();
+    };
+    const onCancel = (e: any) => {
+      listenErr = e;
+      console.log("[admin.deposits] stage=pre-read-error", JSON.stringify({ action, path: claimPath, ...dbErrDetail(e) }));
+      resolve();
+    };
+    requestRef.on("value", onValue, onCancel);
+  });
+  if (listenErr) {
+    const detail = dbErrDetail(listenErr);
+    requestRef.off("value"); // P147 — nothing leaks on the error path either
     throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The database pre-read failed — the request is untouched and still pending. Original database error: ${detail.code}: ${detail.message}`);
   }
-  const rowBefore = preRead.val();
-  const rowFound = !!rowBefore;
-  const statusBefore = rowBefore?.status ?? null;
-  console.log("[admin.deposits] stage=pre-read", JSON.stringify({ action, path: claimPath, rowFound, statusBefore }));
+  const rowFoundCaptured = rowFound;
+  const statusBeforeCaptured = statusBefore;
+  let cbRuns = 0;
   const runClaim = () => requestRef.transaction((cur: any) => {
+    // P147 — callback-input forensics (owner §4): what the SDK actually
+    // handed the callback, on EVERY evaluation (the SDK may re-run it on
+    // server mismatches — repoRerunTransactions).
+    cbRuns++;
+    console.log("[admin.deposits] stage=claim-cb", JSON.stringify({ run: cbRuns, curNull: cur == null, curStatus: cur == null ? null : String(cur?.status ?? null) }));
     if (!cur || cur.status !== "pending") return undefined;
     return {
       ...cur,
@@ -125,31 +153,47 @@ export default handle(async (req, res) => {
       // threw a 500 and the owner could neither approve nor reject.
       transactionRef: action === "approve" && cur?.kind !== "prop" ? `deposit:${id}` : null,
     };
-  }, false); // P145 — applyLocally:false (see above)
+  }, false); // P145 — applyLocally:false (keeps local events quiet; the listen above owns the cache)
   let claim = await runClaim();
   let attempts = 1;
-  while (!claim.committed && claim.error && attempts < 3) {
-    console.log("[admin.deposits] stage=claim-error", JSON.stringify({ attempt: attempts, path: claimPath, ...dbErrDetail(claim.error) }));
+  let current: any = null;
+  while (!claim.committed && attempts < 3) {
+    // P147 — UNIFIED retry: a CLEAN abort (committed:false, error undefined)
+    // is the proven cold-cache signature and MUST retry exactly like an
+    // errored attempt — but only while a fresh read still shows the row
+    // PENDING (someone else having processed it exits honestly below).
+    current = (await requestRef.once("value")).val();
+    const midVerdict = interpretClaim({ committed: false, hadError: false, row: current, action: action as "approve" | "reject" });
+    if (claim.error) {
+      console.log("[admin.deposits] stage=claim-error", JSON.stringify({ attempt: attempts, path: claimPath, ...dbErrDetail(claim.error) }));
+    } else {
+      console.log("[admin.deposits] stage=claim-abort", JSON.stringify({ attempt: attempts, path: claimPath, midStatus: current?.status ?? null, cbRuns }));
+    }
+    if (midVerdict.kind !== "retry") break;
     await sleep(900 * attempts);
     claim = await runClaim();
     attempts++;
   }
-  let current: any = null;
   if (claim.committed) {
     current = claim.snapshot.val();
-    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0), attempt: attempts, statusBefore }));
-  } else {
-    // the claim aborted — re-read the row ONCE and let the state machine
-    // decide between conflict / resume / retry (P144, see deposit-state.ts)
+    console.log("[admin.deposits] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), kind: String(current.kind || "deposit"), amount: Number(current.amount || 0), attempt: attempts, cbRuns, statusBefore: statusBeforeCaptured }));
+  } else if (!current) {
+    // the claim aborted on the LAST attempt — re-read the row ONCE and let
+    // the state machine decide between conflict / resume / retry (P144,
+    // see deposit-state.ts)
     current = (await requestRef.once("value")).val();
   }
+  // P147 — the listen-first cache has served its purpose (the claim landed
+  // or the honest exit is decided); ALWAYS tear the listener down so a warm
+  // lambda never accumulates realtime sockets across requests.
+  requestRef.off("value");
   const verdict = interpretClaim({ committed: claim.committed, hadError: !!claim.error, row: current, action: action as "approve" | "reject" });
   if (verdict.kind === "retry") {
     // the row is STILL PENDING — the claim could not be confirmed right now;
-    // P145 — surface the ORIGINAL database error verbatim (code + message in
-    // the response, stack-head in the logs) instead of a generic note
+    // surface the ORIGINAL database error verbatim (code + message in the
+    // response, stack-head in the logs) instead of a generic note
     const detail = claim.error ? dbErrDetail(claim.error) : null;
-    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ attempt: attempts, path: claimPath, committed: claim.committed, rowFound, statusBefore, statusAfter: current?.status ?? null, error: detail }));
+    console.log("[admin.deposits] stage=claim-unconfirmed", JSON.stringify({ attempt: attempts, path: claimPath, committed: claim.committed, cbRuns, rowFound: rowFoundCaptured, statusBefore: statusBeforeCaptured, statusAfter: current?.status ?? null, error: detail }));
     throw new HttpError(503, "CLAIM_RETRY_EXHAUSTED", `The status claim did not commit after ${attempts} attempt(s) — the request is untouched and still pending.${detail ? ` Original database error: ${detail.code}: ${detail.message}.` : ""} Try again in a few seconds.`);
   }
   if (verdict.kind === "missing") {

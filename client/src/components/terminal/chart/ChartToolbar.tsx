@@ -299,6 +299,11 @@ export function ChartToolbar({
                 { id: "video:rain-traffic", label: "Rainy Traffic ✦", video: "/videos/rain-traffic.mp4" },
                 { id: "video:silver-surfer", label: "Silver Surfer ✦", video: "/videos/silver-surfer.mp4" },
                 { id: "video:porsche", label: "Porsche ✦", video: "/videos/porsche-rs.mp4" },
+                // P147 — the owner's three NEW clips join the TERMINAL picker
+                // too (P146 had wired them into the settings panel only)
+                { id: "video:blindfold", label: "Blindfold ✦", video: "/videos/blindfold.mp4" },
+                { id: "video:cs2-nuke", label: "CS2 Nuke ✦", video: "/videos/cs2-nuke.mp4" },
+                { id: "video:liquid", label: "Liquid ✦", video: "/videos/liquid.mp4" },
               ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (
