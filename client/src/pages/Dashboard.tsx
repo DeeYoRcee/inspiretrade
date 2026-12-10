@@ -192,9 +192,10 @@ export default function Dashboard() {
 
       {/* Community stats — P101.3 user request: full width (Top Currencies
           was removed in P101, leaving an empty right half in the old 2-col row).
-          P148 — the LIVE PAYOUT COUNTER sits directly next to it (right column
-          on xl, stacked below on smaller screens; the stats card is untouched). */}
-      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_330px] items-stretch">
+          P148/P149 — the LIVE PAYOUT TICKER (mechanical digit-cell odometer)
+          sits directly next to it (wide right column on xl, stacked below on
+          smaller screens; the stats card is untouched). */}
+      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] items-stretch">
       <div className="min-w-0">
       {(() => {
         const PERIODS: { key: StatsPeriod; label: string }[] = [

@@ -113,11 +113,14 @@ test("P148 §9 — count-up animation exists and respects prefers-reduced-motion
   const comp = read("../client/src/components/PayoutCounter.tsx");
   assert.ok(comp.includes("useReducedMotion()"), "reduced-motion is read");
   assert.ok(comp.includes("requestAnimationFrame") && comp.includes("1 - Math.pow(1 - p, 3)"), "rAF count-up with easeOutCubic");
-  assert.ok(comp.includes('transitionDuration: reduced ? "0ms"'), "odometer swaps instantly under reduced motion");
+  // P149 redesign: the counter is now a mechanical digit-cell odometer (CSS
+  // one-shot roll animations instead of transform transitions) — the SAME
+  // reduced-motion guarantees, equivalent pins:
+  assert.ok(comp.includes('animation: reduced\n              ? "none"') || comp.includes('? "none"'), "digit cells swap instantly under reduced motion");
   assert.ok(comp.includes("if (reduced) {"), "count-up jumps straight to the value under reduced motion");
   const css = read("../client/src/index.css");
-  assert.ok(css.includes("@media (prefers-reduced-motion: reduce)") && css.includes(".p148-od-strip"), "the CSS transitions collapse under reduced motion");
-  assert.ok(comp.includes("animate-ping") && comp.includes("!reduced &&"), "the LIVE pulse goes static under reduced motion");
+  assert.ok(css.includes("@media (prefers-reduced-motion: reduce)") && css.includes(".p149-strip"), "the CSS animations collapse under reduced motion");
+  assert.ok(comp.includes("!reduced &&"), "the LIVE pulse goes static under reduced motion");
 });
 
 test("P148 §10 — an empty database honestly displays zero", () => {

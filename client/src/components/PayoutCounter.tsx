@@ -1,24 +1,35 @@
 /**
- * P148 — LIVE PAYOUT COUNTER (real data, zero fake numbers).
+ * P148/P149 — LIVE PAYOUT COUNTER, redesigned into a premium MECHANICAL
+ * PAYOUT TICKER (real data, zero fake numbers — the P148 accounting is
+ * untouched).
  *
- * Data source: GET /api/payout-stats — a public aggregate endpoint backed by
- * the authoritative completed payout records (withdrawals with status
- * "paid"; pending/rejected/failed rows never count). The fetch is SHARED
- * module-scope (one request per 45s across every mounted instance), polled
- * every 60s only while the tab is visible, and re-checked when the tab
- * becomes visible again — the ANIMATIONS never trigger network requests.
+ * Data source: GET /api/payout-stats — the public aggregate endpoint backed
+ * by the authoritative completed payout records (withdrawals with status
+ * "paid"; pending/rejected/failed never count). The fetch is SHARED
+ * module-scope (one request per 45s TTL across every mounted instance),
+ * polled every 60s only while the tab is visible, and re-checked when the
+ * tab becomes visible again. The ANIMATIONS never trigger network requests.
  *
- * Animation: count-up on first appear (rAF easeOutCubic), odometer-style
- * rolling digit columns for the total (CSS transform transitions), a subtle
- * electric glow behind the total, a pulsing LIVE dot and a brief upward
- * chip when a genuinely new payout arrives (detected as a real delta
- * between fetches — never simulated). prefers-reduced-motion: every
- * transition collapses to instant swaps and the pulse goes static.
+ * Visuals (P149): every digit is an individual dark-metallic rolling cell —
+ * only CHANGED digits roll, each through a forward sequence (correct 9→0
+ * carry, like a mechanical odometer) driven by a one-shot CSS animation on
+ * a remounted strip. The count-up is a FINITE rAF sequence (easeOutCubic)
+ * committed in ~90ms mechanical ticks; once settled, the JS loop stops and
+ * idle cost is zero. Decorative layers (LED pulse, light sweep) are pure
+ * CSS and pause when the tab is hidden. prefers-reduced-motion: instant
+ * swaps, no roll/sweep/pulse. When a REAL new payout arrives (delta between
+ * fetches), the digits roll and a temporary "+$X · Paid Out" note floats up.
+ *
+ * Per the owner's P149 corrections, the "Successful Payouts" counter and the
+ * "Realtime aggregate…" subtitle were REMOVED from both placements — the
+ * total ticker is the sole centerpiece (the count is still served by the
+ * API and used internally to detect real deltas).
  */
-import { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { BadgeDollarSign, CheckCheck } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useReducedMotion } from "framer-motion";
+import { BadgeDollarSign } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
+import { rollSequence, tickerDigits, buildTickerCells, alignDigits } from "@/lib/payout-ticker-core";
 
 interface PayoutStats {
   totalPaidUsd: number;
@@ -51,96 +62,33 @@ function loadStats(): Promise<PayoutStats> {
   return statsInflight;
 }
 
-/** smooth count-up (rAF, easeOutCubic) — instant under prefers-reduced-motion */
-function useCountUp(target: number, reduced: boolean): number {
-  const [value, setValue] = useState(() => (reduced ? target : 0));
-  const rafRef = useRef(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    if (reduced) {
-      fromRef.current = target;
-      setValue(target);
-      return;
-    }
-    const from = fromRef.current;
-    const start = performance.now();
-    const dur = from === 0 ? 1600 : 900;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / dur);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setValue(from + (target - from) * eased);
-      if (p < 1) rafRef.current = requestAnimationFrame(tick);
-      else fromRef.current = target;
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [target, reduced]);
-  return value;
-}
-
 const fmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-/** odometer: per-digit rolling columns; static for "$", "," and "." */
-function Odometer({ text, reduced, glow }: { text: string; reduced: boolean; glow?: boolean }) {
-  return (
-    <span
-      className="inline-flex items-baseline tabular-nums"
-      aria-label={text}
-      style={glow ? { textShadow: "0 0 22px hsl(213 94% 60% / 0.35), 0 0 60px hsl(213 94% 60% / 0.14)" } : undefined}
-    >
-      {text.split("").map((ch, i) => {
-        if (!/\d/.test(ch)) {
-          return <span key={i} className="p148-od-static" aria-hidden>{ch}</span>;
-        }
-        const d = Number(ch);
-        return (
-          <span key={i} className="p148-od-cell" aria-hidden>
-            <span
-              className="p148-od-strip"
-              style={{ transform: `translateY(-${d}em)`, transitionDuration: reduced ? "0ms" : undefined }}
-            >
-              {[
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-              ].map((n) => (
-                <span key={n} className="p148-od-digit">{n}</span>
-              ))}
-            </span>
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-function LiveDot({ reduced }: { reduced: boolean }) {
-  return (
-    <span className="relative flex h-2 w-2 shrink-0">
-      {!reduced && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-60" />}
-      <span className="relative inline-flex rounded-full h-2 w-2 bg-success shadow-[0_0_8px_hsl(142_71%_45%/0.8)]" />
-    </span>
-  );
-}
+const STEP_MS = 90; // mechanical tick rate of the finite count-up
 
 export default function PayoutCounter({ variant = "panel" }: { variant?: "panel" | "compact" }) {
   const { t } = useLanguage();
   const reduced = useReducedMotion() ?? false;
   const [stats, setStats] = useState<PayoutStats>(ZERO);
-  const [delta, setDelta] = useState<{ amount: number; count: number } | null>(null);
-  const prevRef = useRef<PayoutStats | null>(null);
-  const deltaTimer = useRef<any>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [flash, setFlash] = useState<number | null>(null); // +$ amount of a REAL new payout
+  const [paused, setPaused] = useState(false); // decorative animations pause when hidden
+  const prevStatsRef = useRef<PayoutStats | null>(null);
+  const flashTimer = useRef<any>(null);
 
+  // P148 data flow — unchanged (same endpoint, TTL, poll, visibility refresh)
   useEffect(() => {
     let alive = true;
     const apply = (s: PayoutStats) => {
       if (!alive) return;
-      const prev = prevRef.current;
-      prevRef.current = s;
+      const prev = prevStatsRef.current;
+      prevStatsRef.current = s;
       setStats(s);
-      // a REAL new payout (delta between two fetches) — never simulated
+      setLoaded(true);
       if (prev && s.successfulCount > prev.successfulCount) {
-        setDelta({ amount: Math.max(0, s.totalPaidUsd - prev.totalPaidUsd), count: s.successfulCount - prev.successfulCount });
-        clearTimeout(deltaTimer.current);
-        deltaTimer.current = setTimeout(() => setDelta(null), 4500);
+        // a REAL new payout (delta between two fetches) — never simulated
+        setFlash(Math.max(0, s.totalPaidUsd - prev.totalPaidUsd));
+        clearTimeout(flashTimer.current);
+        flashTimer.current = setTimeout(() => setFlash(null), 4200);
       }
     };
     loadStats().then(apply);
@@ -150,78 +98,172 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
     const onVisible = () => {
       if (document.visibilityState === "visible") loadStats().then(apply);
     };
+    const onVis = () => setPaused(document.visibilityState !== "visible");
     document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", onVis);
+    onVis();
     return () => {
       alive = false;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
-      clearTimeout(deltaTimer.current);
+      document.removeEventListener("visibilitychange", onVis);
+      clearTimeout(flashTimer.current);
     };
   }, []);
 
-  const animatedTotal = useCountUp(stats.totalPaidUsd, reduced);
-  const animatedCount = useCountUp(stats.successfulCount, reduced);
-  const totalText = `$${fmt.format(animatedTotal)}`;
-  const countText = fmt.format(Math.round(animatedCount)).replace(/\.00$/, "");
+  // P149 — finite mechanical count-up: rAF easing committed in STEP_MS ticks
+  // (one-shot — no continuous JS loop once settled)
+  const [display, setDisplay] = useState(0);
+  const [settling, setSettling] = useState(false);
+  const displayRef = useRef(0);
+  const startedRef = useRef(false);
+  const loadedRef = useRef(false);
+  loadedRef.current = loaded;
+  const animRef = useRef<{ from: number; to: number; start: number; dur: number; last: number } | null>(null);
+  const rafRef = useRef(0);
+  const settleTimer = useRef<any>(null);
 
-  const liveLabel = (
+  useEffect(() => {
+    const target = Math.round((stats.totalPaidUsd || 0) * 100);
+    if (reduced) {
+      cancelAnimationFrame(rafRef.current);
+      animRef.current = null;
+      displayRef.current = target;
+      setDisplay(target);
+      return;
+    }
+    if (!loadedRef.current) return; // wait for the first REAL fetch — never animate a placeholder
+    const from = startedRef.current ? displayRef.current : 0;
+    startedRef.current = true;
+    if (from === target) {
+      displayRef.current = target;
+      setDisplay(target);
+      return;
+    }
+    animRef.current = { from, to: target, start: performance.now(), dur: from === 0 ? 1900 : 1200, last: 0 };
+    const tick = (now: number) => {
+      const a = animRef.current;
+      if (!a) return;
+      const p = Math.min(1, (now - a.start) / a.dur);
+      const eased = 1 - Math.pow(1 - p, 3); // easeOutCubic — spins fast, lands soft
+      if (p >= 1) {
+        animRef.current = null;
+        displayRef.current = a.to;
+        setDisplay(a.to);
+        setSettling(true); // final digits settle with a slower, staggered roll
+        clearTimeout(settleTimer.current);
+        settleTimer.current = setTimeout(() => setSettling(false), 800);
+        return;
+      }
+      if (now - a.last >= STEP_MS) {
+        a.last = now;
+        displayRef.current = Math.round(a.from + (a.to - a.from) * eased);
+        setDisplay(displayRef.current);
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [stats.totalPaidUsd, reduced, loaded]);
+  useEffect(() => () => { cancelAnimationFrame(rafRef.current); clearTimeout(settleTimer.current); }, []);
+
+  // digit model — derived per render; the previous digits are kept in a ref
+  // that the layout effect refreshes AFTER the commit, so this render rolls
+  // each changed cell from its previous digit to the new one (forward, with
+  // correct carry) while unchanged cells keep their element (key stays).
+  const { int, dec, grouped } = tickerDigits(display);
+  const curDigits = (int + dec).split("").map(Number);
+  const prevDigitsRef = useRef<number[] | null>(null);
+  const prevDigits = prevDigitsRef.current ? alignDigits(prevDigitsRef.current, curDigits.length) : null;
+  useLayoutEffect(() => { prevDigitsRef.current = curDigits; });
+
+  const cells = buildTickerCells(int, dec);
+  const digitEls: React.ReactNode[] = [];
+  let di = 0;
+  cells.forEach((c, idx) => {
+    if (c.sep) {
+      digitEls.push(<span key={`sep${idx}`} className="p149-sep" aria-hidden>{c.ch}</span>);
+      return;
+    }
+    const d = curDigits[di];
+    const seq = prevDigits ? rollSequence(prevDigits[di], d) : [d];
+    const hot = seq.length > 1; // this cell actually rolls
+    const shown = reduced ? [d] : seq;
+    digitEls.push(
+      <span key={`d${di}-${d}`} className={`p149-cell${hot ? " is-hot" : ""}`}>
+        <span
+          className="p149-strip"
+          style={{
+            "--p149-to": `${-(shown.length - 1)}em`,
+            animation: reduced
+              ? "none"
+              : `p149-roll ${settling && hot ? 500 : 140}ms cubic-bezier(0.2, 0.8, 0.25, 1) ${settling && hot ? (curDigits.length - 1 - di) * 24 : 0}ms forwards`,
+          } as React.CSSProperties}
+        >
+          {shown.map((n, k) => (
+            <span key={k} className="p149-digit">{n}</span>
+          ))}
+        </span>
+      </span>
+    );
+    di++;
+  });
+
+  const led = (
     <span className="inline-flex items-center gap-2">
-      <LiveDot reduced={reduced} />
+      <span className="p149-led" aria-hidden>
+        {!reduced && <span className="p149-led-pulse" />}
+        <span className="p149-led-core" />
+      </span>
       <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">{t("livePayouts")}</span>
     </span>
   );
 
-  const deltaChip = delta ? (
-    <motion.span
-      initial={{ opacity: 0, y: reduced ? 0 : 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduced ? 0 : 0.35 }}
-      className="inline-flex items-center gap-1 rounded-full bg-success/15 border border-success/30 px-2 py-0.5 text-[11px] font-bold text-success"
-    >
-      ▲ +${fmt.format(delta.amount)} · +{delta.count}
-    </motion.span>
+  const ticker = (
+    <div className="p149-ticker-wrap">
+      <span className="p149-cur" aria-hidden>$</span>
+      <span className="p149-odometer" role="img" aria-label={`$${grouped} USD`}>
+        {digitEls}
+      </span>
+      {!reduced && <span className="p149-sweep" aria-hidden />}
+    </div>
+  );
+
+  const flashEl = flash !== null ? (
+    <span className="p149-flash" role="status">▲ +${fmt.format(flash)} · {t("justPaidOut")}</span>
   ) : null;
 
   if (variant === "compact") {
     return (
-      <div className="rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-        {liveLabel}
-        <span className="inline-flex items-baseline gap-1.5 min-w-0">
-          <Odometer text={totalText} reduced={reduced} glow />
-          {deltaChip}
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground ml-auto whitespace-nowrap">
-          <CheckCheck className="h-3.5 w-3.5 text-success/80" />
-          <span className="font-number font-semibold text-foreground">{countText}</span>
-          {t("successfulPayouts")}
-        </span>
+      <div className={`rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-4 py-3 p149-size-compact${paused ? " p149-paused" : ""}`}>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {led}
+          <div className="relative">
+            {ticker}
+            {flashEl}
+          </div>
+        </div>
+        <div className="mt-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{t("totalPaidOut")}</div>
       </div>
     );
   }
 
   return (
-    <div className="glass-panel rounded-2xl border border-primary/20 shadow-lg h-full flex flex-col justify-between p-5">
+    <div
+      className={`glass-panel rounded-2xl border border-primary/25 h-full flex flex-col justify-center p-5 relative overflow-hidden p149-size-panel${paused ? " p149-paused" : ""}`}
+      style={{ boxShadow: "0 0 44px hsl(213 94% 60% / 0.12), inset 0 1px 0 hsl(213 40% 90% / 0.06)" }}
+    >
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <span className="inline-flex items-center gap-2 text-primary">
           <BadgeDollarSign className="w-5 h-5" />
           <span className="text-sm font-semibold uppercase tracking-wider">{t("totalPaidOut")}</span>
         </span>
-        {liveLabel}
+        {led}
       </div>
-      <div className="mt-4">
-        <div className="flex items-baseline flex-wrap gap-x-3 gap-y-1 min-w-0">
-          {/* metallic silver gradient + electric glow (P148) */}
-          <span className="bg-gradient-to-b from-slate-100 via-slate-300 to-slate-500 bg-clip-text text-transparent">
-            <Odometer text={totalText} reduced={reduced} glow />
-          </span>
-          {deltaChip}
-        </div>
-        <p className="mt-2 text-[11px] text-muted-foreground uppercase tracking-wider">{t("totalPaidOutSub")}</p>
-      </div>
-      <div className="mt-4 pt-3 border-t border-border/40 flex items-center gap-2 text-sm text-muted-foreground">
-        <CheckCheck className="w-4 h-4 text-success" />
-        <span className="font-number font-bold text-foreground text-base">{countText}</span>
-        {t("successfulPayouts")}
+      <div className="relative mt-4 flex justify-center sm:justify-start">
+        {ticker}
+        {flashEl}
       </div>
     </div>
   );
