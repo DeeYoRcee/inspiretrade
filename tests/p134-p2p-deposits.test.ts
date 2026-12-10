@@ -199,15 +199,14 @@ test("P135 §12 (P137-updated) — the three wallpapers are wired into all THREE
   }
   const prof = read("../client/src/lib/profile-backgrounds.tsx");
   for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(prof.includes(`id: "${id}"`), "profile catalog has " + id);
+  // P143 — the owner retired the three wallpaper THEMES (site themes, theme
+  // backdrop, terminal picks); the profile catalog + assets keep them
   const themes = read("../client/src/lib/theme-context.tsx");
-  for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(themes.includes(`"${id}"`), "THEMES has " + id);
-  assert.ok(themes.includes('"fallen-knight", "warrior", "rb22"] as const'), "the three themes are premium (VIP set)");
+  for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(!themes.includes(`"${id}"`), "THEMES no longer has " + id);
   const backdrop = read("../client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(backdrop.includes('"/backgrounds/fallen-crown.jpg"') && backdrop.includes('"/backgrounds/crimson-moon.jpg"'), "theme backdrops wired to the owner images");
-  assert.ok(backdrop.includes("THEME_IMAGES") && backdrop.includes('"/backgrounds/gt3-rs.jpg"'), "the GT3 RS image theme renders via THEME_IMAGES");
+  assert.ok(!backdrop.includes("THEME_IMAGES") && !backdrop.includes("/backgrounds/"), "backdrop is video-only (five owner video themes)");
   const chart = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(chart.includes('"bg:fallen-crown"') && chart.includes('"bg:crimson-moon"') && chart.includes('"bg:gt3-rs"'), "chart presets whitelisted");
-  assert.ok(chart.includes('if (id === "video:fallen-knight") return "bg:fallen-crown";'), "legacy saved ids remap (never a blank layer)");
+  assert.ok(!chart.includes('"bg:fallen-crown"'), "chart wallpaper presets retired");
   const css = read("../client/src/index.css");
   for (const id of ["fallen-knight", "warrior", "rb22"]) assert.ok(css.includes(`:root[data-theme="${id}"]`), "css theme block " + id);
 });

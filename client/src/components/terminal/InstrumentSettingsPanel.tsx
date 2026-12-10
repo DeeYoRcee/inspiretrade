@@ -358,10 +358,12 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   // legacy persisted ids remap onto these in PriceChart)
 { id: "video:rain", label: "Rain ✦", video: "/videos/rain.mp4" },
                   { id: "video:snow", label: "Snow ✦", video: "/videos/snow.mp4" },
-                  // P135 owner request — the new wallpapers (videos + RB22 image)
-                  { id: "bg:fallen-crown", label: "Fallen Crown ✦", img: "/backgrounds/fallen-crown.jpg" },
-                  { id: "bg:crimson-moon", label: "Crimson Moon ✦", img: "/backgrounds/crimson-moon.jpg" },
-                  { id: "bg:gt3-rs", label: "GT3 RS ✦", img: "/backgrounds/gt3-rs.jpg" },
+                  // P143 — owner video set (the P135 wallpaper picks retired)
+                  { id: "video:knight", label: "Vanquished Knight ✦", video: "/videos/knight.mp4" },
+                  { id: "video:sword", label: "Sword Girl ✦", video: "/videos/sword.mp4" },
+                  { id: "video:rain-traffic", label: "Rainy Traffic ✦", video: "/videos/rain-traffic.mp4" },
+                  { id: "video:silver-surfer", label: "Silver Surfer ✦", video: "/videos/silver-surfer.mp4" },
+                  { id: "video:porsche", label: "Porsche ✦", video: "/videos/porsche-rs.mp4" },
                 ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (

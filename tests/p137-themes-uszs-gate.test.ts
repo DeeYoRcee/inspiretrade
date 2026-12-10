@@ -25,24 +25,23 @@ test("P137 §2 — the three owner wallpapers exist (1600×900) and are wired on
     assert.ok(has(file), `${file} exists`);
     assert.ok(statSync(fileURLToPath(new URL(base + file, import.meta.url))).size >= min, `${file} is non-trivial`);
   }
-  for (const f of ["client/src/lib/profile-backgrounds.tsx", "client/src/components/layout/ThemeBackdrop.tsx", "client/src/components/terminal/PriceChart.tsx", "client/src/components/terminal/InstrumentSettingsPanel.tsx", "client/src/components/terminal/chart/ChartToolbar.tsx"]) {
-    const s = read(f);
-    for (const id of ["fallen-crown.jpg", "crimson-moon.jpg", "gt3-rs.jpg"]) {
-      assert.ok(s.includes(id), `${f} references ${id}`);
-    }
+  // P143 — the wallpapers live in the PROFILE catalog only (owner retired
+  // them from site themes + terminal picks in favor of the video set)
+  const pb = read("client/src/lib/profile-backgrounds.tsx");
+  for (const id of ["fallen-crown.jpg", "crimson-moon.jpg", "gt3-rs.jpg"]) {
+    assert.ok(pb.includes(id), `profile catalog references ${id}`);
   }
-  // cover-fit: backdrops fill their area, centered — never gapped or cropped
   const tb = read("client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(tb.includes('className="h-full w-full object-cover"'), "ThemeBackdrop renders cover-fit");
+  assert.ok(!tb.includes("fallen-crown.jpg"), "P143 — theme backdrop no longer carries the wallpapers");
   const pc = read("client/src/components/terminal/PriceChart.tsx");
   assert.ok(pc.includes("select-none object-cover"), "terminal chart bg renders cover-fit");
 });
 
 test("P137 §3 — legacy ids remap (no blank layer); the retired loops are gone", () => {
   const pc = read("client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes('if (id === "video:fallen-knight") return "bg:fallen-crown";'), "old video:fallen-knight remaps");
-  assert.ok(pc.includes('if (id === "video:warrior") return "bg:crimson-moon";'), "old video:warrior remaps");
-  assert.ok(pc.includes('if (id === "bg:rb22") return "bg:gt3-rs";'), "old bg:rb22 remaps");
+  // P143 — the wallpaper ids are retired from the chart: stale prefs fall
+  // through to the legacy remap (video:rain), never a blank layer
+  assert.ok(!pc.includes("bg:fallen-crown") && !pc.includes("bg:crimson-moon") && !pc.includes("bg:gt3-rs"), "no wallpaper ids left in the chart renderer");
   assert.ok(!pc.includes('"/videos/fallen-knight.mp4"') && !pc.includes('"/videos/warrior.mp4"'), "no dead refs in the chart");
   for (const gone of ["client/public/videos/fallen-knight.mp4", "client/public/videos/warrior.mp4", "client/public/backgrounds/rb22.jpg"]) {
     assert.ok(!has(gone), `${gone} removed from the repo`);
@@ -51,11 +50,10 @@ test("P137 §3 — legacy ids remap (no blank layer); the retired loops are gone
 
 test("P137 §4 — labels follow the new art; theme ids stay stable", () => {
   const tc = read("client/src/lib/theme-context.tsx");
-  assert.ok(tc.includes('"fallen-knight": "Fallen Crown"'), "Fallen Crown label");
-  assert.ok(tc.includes('warrior: "Crimson Moon"'), "Crimson Moon label");
-  assert.ok(tc.includes('rb22: "GT3 RS"'), "GT3 RS label");
+  // P143 — the three ids RETIRED from the theme set (saved picks migrate to
+  // the default via normalizeTheme); the profile gallery keeps the names
   for (const id of ['"fallen-knight"', '"warrior"', '"rb22"']) {
-    assert.ok(tc.includes(id), `theme id ${id} is stable (saved picks keep working)`);
+    assert.ok(!tc.includes(id), `theme id ${id} retired from THEMES`);
   }
   const pb = read("client/src/lib/profile-backgrounds.tsx");
   assert.ok(pb.includes('name: "Fallen Crown"') && pb.includes('name: "Crimson Moon"') && pb.includes('name: "GT3 RS"'), "profile gallery labels match");

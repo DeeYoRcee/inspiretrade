@@ -60,11 +60,10 @@ test("P142 §3 — never retry against an exhausted quota (client)", () => {
 });
 
 test("P142 §4 — scenic wallpapers scoped out of Dashboard + Terminal, kept on Profile", () => {
+  // P143 supersedes the P142 scoping: the wallpaper themes are fully retired
   const tb = read("client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(tb.includes('useLocation'), "route-aware backdrop");
-  assert.ok(tb.includes('loc === "/" || loc.startsWith("/terminal")'), "hidden on dashboard + terminal");
-  assert.ok(tb.includes('if (imgConf && scenicHidden) return null;'), "only the IMAGE themes are scoped (video/canvas untouched)");
-  assert.ok(tb.includes('"/backgrounds/fallen-crown.jpg", opacity: 0.62'), "P138 brightness pins hold");
+  assert.ok(!tb.includes("THEME_IMAGES") && !tb.includes("imgConf"), "P143 — image themes fully retired (stricter than scoping)");
+  assert.ok(tb.includes('"/videos/knight.mp4"'), "video themes intact");
 });
 
 test("P142 §5 — financial integrity untouched", () => {

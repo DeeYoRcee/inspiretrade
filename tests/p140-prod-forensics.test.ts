@@ -67,8 +67,9 @@ test("P140 §4 — wallpapers carry the second AI pass (2x clarity)", () => {
     assert.ok(buf[0] === 0xff && buf[1] === 0xd8, `${f} is a real JPEG`);
     assert.ok(size(f) >= min, `${f} carries the pass-2 render (${size(f)} >= ${min})`);
   }
-  const tb = read("client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(tb.includes('"/backgrounds/fallen-crown.jpg", opacity: 0.62'), "P138 brightness pins hold");
+  // P143 — pass-2 renders live in the profile catalog only
+  const pb = read("client/src/lib/profile-backgrounds.tsx");
+  assert.ok(pb.includes('"/backgrounds/fallen-crown.jpg"'), "pass-2 renders live in the profile catalog");
   const pc = read("client/src/components/terminal/PriceChart.tsx");
   assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.55"), "terminal 55% default holds");
 });

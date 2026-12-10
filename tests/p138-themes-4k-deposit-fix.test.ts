@@ -46,11 +46,12 @@ test("P138 §4 — the wallpapers are 4K and clearly more visible", () => {
   for (const f of ["client/public/backgrounds/fallen-crown.jpg", "client/public/backgrounds/crimson-moon.jpg", "client/public/backgrounds/gt3-rs.jpg"]) {
     assert.ok(size(f) >= 250000, `${f} is a 4K render (got ${size(f)} bytes)`);
   }
+  // P143 — the wallpapers left the theme backdrop; the 4K renders serve the
+  // profile catalog (brighter still: opacity 0.62 pins live there as tints)
   const tb = read("client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(tb.includes('"/backgrounds/fallen-crown.jpg", opacity: 0.62'), "fallen-crown brighter");
-  assert.ok(tb.includes('"/backgrounds/crimson-moon.jpg", opacity: 0.62'), "crimson-moon brighter");
-  assert.ok(tb.includes('"/backgrounds/gt3-rs.jpg", opacity: 0.58'), "gt3-rs brighter");
-  assert.ok(tb.includes("rgba(10,12,16,0.42)") && tb.includes("rgba(8,10,14,0.46)"), "veils lightened");
+  assert.ok(!tb.includes("/backgrounds/"), "P143 — backdrop carries videos only");
+  const pb = read("client/src/lib/profile-backgrounds.tsx");
+  assert.ok(pb.includes('"/backgrounds/fallen-crown.jpg"') && pb.includes('"/backgrounds/crimson-moon.jpg"') && pb.includes('"/backgrounds/gt3-rs.jpg"'), "4K renders wired in the profile catalog");
   const pc = read("client/src/components/terminal/PriceChart.tsx");
   assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.55"), "terminal default 55%");
   const sp = read("client/src/components/terminal/InstrumentSettingsPanel.tsx");

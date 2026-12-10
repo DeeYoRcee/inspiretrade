@@ -207,7 +207,10 @@ export default function Dashboard() {
           >
             <Card className="bg-card/[0.08] border-primary/20">
               <CardHeader className="pb-3 pt-4 px-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                {/* P143 — the five period pills sit directly RIGHT of the
+                    title (left-aligned wrap row) so the far end of the header
+                    stays free for more widgets later */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <div className="flex items-center gap-2 text-primary">
                     <Globe className="w-5 h-5" />
                     <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>

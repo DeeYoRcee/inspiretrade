@@ -204,31 +204,25 @@ const CHART_BG_VIDEO: Record<string, string> = {
   "video:rain": "/videos/rain.mp4",
   "video:storm": "/videos/rain.mp4",
   "video:snow": "/videos/snow.mp4",
-  // P112 owner request — the storm-rider cinematic loop as "Knight" (the old
-  // castle loop file is replaced; Veo watermark cropped off)
+  // P143 — the owner's VANQUISHED KNIGHT live clip (kneeling knight under
+  // storm clouds) is the Knight loop now; the sword slot keeps the
+  // procedural crossed-swords loop as "Sword Girl"
   "video:knight": "/videos/knight.mp4",
+  "video:sword": "/videos/sword.mp4",
+  "video:rain-traffic": "/videos/rain-traffic.mp4",
+  "video:silver-surfer": "/videos/silver-surfer.mp4",
+  "video:porsche": "/videos/porsche-rs.mp4",
 };
 
-/** P137 — the owner's static wallpapers replace the retired P135 loops
- *  (rendered via the <img> branch below: object-cover + centered, so the
- *  chart area is always filled edge-to-edge — nothing cropped away at the
- *  top or bottom and no empty bands on any pane size). */
-const CHART_BG_IMAGE: Record<string, string> = {
-  "bg:fallen-crown": "/backgrounds/fallen-crown.jpg",
-  "bg:crimson-moon": "/backgrounds/crimson-moon.jpg",
-  "bg:gt3-rs": "/backgrounds/gt3-rs.jpg",
-};
 
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
   if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
   if (id === "video:knight") return id;
-  // P137 — the P135 wallpaper ids remap onto their replacement images so a
-  // saved preference made before this phase still resolves (never a blank layer)
-  if (id === "video:fallen-knight") return "bg:fallen-crown";
-  if (id === "video:warrior") return "bg:crimson-moon";
-  if (id === "bg:rb22") return "bg:gt3-rs";
-  if (id === "bg:fallen-crown" || id === "bg:crimson-moon" || id === "bg:gt3-rs") return id;
+  // P143 — the owner video set passes through; the retired P135 wallpaper
+  // ids fall through to the legacy remap below (the wallpapers live in the
+  // profile-background catalog only now)
+  if (id === "video:sword" || id === "video:rain-traffic" || id === "video:silver-surfer" || id === "video:porsche") return id;
   // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
   // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
   // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom
@@ -3584,7 +3578,7 @@ export function PriceChart({
               // P84 — VIP custom uploads persist as `media:{hash}` ids; resolve
               // them to the public streaming URL (direct https/data URLs pass
               // through unchanged).
-              src={CHART_BG_IMAGE[bg] || resolveProfileMediaSrc(bg) || undefined}
+              src={resolveProfileMediaSrc(bg) || undefined}
               alt=""
               aria-hidden
               draggable={false}

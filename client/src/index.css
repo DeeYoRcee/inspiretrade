@@ -1055,9 +1055,11 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
 .theme-dot-knight { background: linear-gradient(135deg, #07080c 40%, #64748b 72%, #cbd5e1); }
 .theme-dot-neon { background: linear-gradient(135deg, #1b0a2e, #e879f9); }
 .theme-dot-cosmos { background: linear-gradient(135deg, #05060f, #eab308); }
-.theme-dot-fallen-knight { background: linear-gradient(135deg, #08090d 38%, #64748b 72%, #cbd5e1); }
-.theme-dot-warrior { background: linear-gradient(135deg, #050a12 38%, #2563eb 72%, #93c5fd); }
-.theme-dot-rb22 { background: linear-gradient(135deg, #0a0d12 38%, #dc2626 70%, #1e3a8a); }
+.theme-dot-rain-traffic { background: linear-gradient(135deg, #17100a 35%, #8a6a44 65%, #b9a488); }
+.theme-dot-silver-surfer { background: linear-gradient(135deg, #060608 35%, #9ca3af 65%, #e5e7eb); }
+.theme-dot-porsche { background: linear-gradient(135deg, #0a0a0c 35%, #d4d4d8 65%, #f4f4f5); }
+.theme-dot-vanquished-knight { background: linear-gradient(135deg, #100309 35%, #ec4899 70%, #f9a8d4); }
+.theme-dot-sword-girl { background: linear-gradient(135deg, #050813 35%, #3b82f6 62%, #ec4899); }
 
 @media (prefers-reduced-motion: reduce) {  :root[data-theme="neon"] body::before,
   :root[data-theme="neon"] body::after,

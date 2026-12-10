@@ -81,8 +81,11 @@ test("P141 §5 — wallpapers carry the third (vivid) AI pass", () => {
     assert.ok(buf[0] === 0xff && buf[1] === 0xd8, `${f} is a real JPEG`);
     assert.ok(size(f) >= min, `${f} carries the vivid pass-3 render (${size(f)} >= ${min})`);
   }
+  // P143 — the wallpapers RETIRED from site themes; the profile catalog carries them
   const tb = read("client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(tb.includes('"/backgrounds/fallen-crown.jpg", opacity: 0.62'), "P138 brightness pins hold");
+  assert.ok(!tb.includes("THEME_IMAGES"), "P143 — image themes fully retired from the backdrop");
+  const pb = read("client/src/lib/profile-backgrounds.tsx");
+  assert.ok(pb.includes('"/backgrounds/fallen-crown.jpg"'), "wallpapers live on as profile backgrounds");
 });
 
 test("P141 §6 — security rules unchanged", () => {

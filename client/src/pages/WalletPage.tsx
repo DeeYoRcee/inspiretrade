@@ -419,8 +419,10 @@ export default function WalletPage() {
                 )}
                 {/* P80 — soft, non-alarming fee disclosure: the card fee is the
                     PROVIDER's, not ours; crypto avoids it entirely */}
+                {/* P143 — the card-fee/crypto note belongs to the card route;
+                    the P2P route explains the peer-to-peer flow instead */}
                 <p className="rounded-lg bg-card/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                  {t("depositCardFeeNote")}
+                  {payProvider === "p2p" ? t("depositP2pNote") : t("depositCardFeeNote")}
                 </p>
                 {/* P97 — honest card-route status: while the provider's card
                     partner link is broken the hosted page still accepts CRYPTO;

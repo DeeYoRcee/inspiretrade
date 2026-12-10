@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
-import { useLocation } from "wouter";
 
 /**
  * Steam-style animated theme backdrop. Two kinds of scene:
@@ -15,18 +14,13 @@ import { useLocation } from "wouter";
  */
 const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string }> = {
   f1: { src: "/videos/f1.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(18,4,4,0.62), rgba(60,8,8,0.30) 45%, rgba(18,4,4,0.66))" },
-};
-/** P137 — the P135 loops retire (rough/cropped in the terminal pane); the SAME
- *  three site themes are re-backed by the owner's static wallpapers. The <img>
- *  branch renders them cover-fit + centered on every viewport — no gaps and
- *  no cut edges at the top/bottom — under the same readability veil contract. */
-const THEME_IMAGES: Record<string, { src: string; opacity: number; veil: string }> = {
-  // P138 — the owner found the wallpapers too faint behind the UI: the
-  // sources are re-rendered at 4K and each image sits brighter (opacity up)
-  // under a LIGHTER readability veil — clearly visible, text still crisp.
-  "fallen-knight": { src: "/backgrounds/fallen-crown.jpg", opacity: 0.62, veil: "linear-gradient(180deg, rgba(10,12,16,0.42), rgba(30,34,44,0.15) 45%, rgba(8,10,14,0.46))" },
-  warrior: { src: "/backgrounds/crimson-moon.jpg", opacity: 0.62, veil: "linear-gradient(180deg, rgba(12,6,8,0.40), rgba(60,12,24,0.13) 45%, rgba(10,4,6,0.44))" },
-  rb22: { src: "/backgrounds/gt3-rs.jpg", opacity: 0.58, veil: "linear-gradient(180deg, rgba(12,13,16,0.42), rgba(28,30,38,0.15) 45%, rgba(10,11,14,0.44))" },
+  // P143 — five owner-requested video themes (veils follow the owner's color
+  // brief: brown/gray, black/gray, black/gray-transparent, pink/black, blue/pink)
+  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(14,10,6,0.58), rgba(66,48,30,0.26) 45%, rgba(12,8,5,0.62))" },
+  "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,5,8,0.58), rgba(56,56,66,0.22) 45%, rgba(4,4,6,0.62))" },
+  porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(8,8,10,0.40), rgba(44,44,54,0.14) 45%, rgba(6,6,8,0.44))" },
+  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(12,3,9,0.58), rgba(150,30,90,0.20) 45%, rgba(9,2,7,0.62))" },
+  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(4,8,20,0.58), rgba(30,70,140,0.22) 45%, rgba(120,30,110,0.16) 75%, rgba(3,7,16,0.62))" },
 };
 const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 
@@ -278,7 +272,6 @@ function SnowCanvas() {
 
 export function ThemeBackdrop() {
   const { theme } = useTheme();
-  const [loc] = useLocation();
   const { themeBackdrop } = useTerminalSettings().appearance;
   if (theme === "money") {
     return themeBackdrop ? <MoneyRainCanvas /> : null;
@@ -286,29 +279,11 @@ export function ThemeBackdrop() {
   if (theme === "snow") {
     return themeBackdrop ? <SnowCanvas /> : null;
   }
+  // P143 — the three static wallpaper themes RETIRED from the site-theme
+  // set (owner request): the backdrop now plays video themes only, and the
+  // wallpapers live on in the profile-background catalog.
   const conf = THEME_VIDEOS[theme];
-  const imgConf = THEME_IMAGES[theme];
-  if ((!conf && !imgConf) || !themeBackdrop) return null;
-  // P142 — the owner scoped the three scenic wallpapers: they no longer sit
-  // behind the Dashboard ("/") or the Terminal ("/terminal") — those panes
-  // stay on the plain panel background. Profile and every other page keep
-  // them. Video/canvas themes are untouched.
-  const scenicHidden = loc === "/" || loc.startsWith("/terminal");
-  if (imgConf && scenicHidden) return null;
-  if (imgConf) {
-    return (
-      <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={imgConf.src}
-          aria-hidden
-          className="h-full w-full object-cover"
-          style={{ opacity: imgConf.opacity }}
-        />
-        <div className="absolute inset-0" style={{ background: imgConf.veil }} />
-      </div>
-    );
-  }
+  if (!conf || !themeBackdrop) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
       <video
