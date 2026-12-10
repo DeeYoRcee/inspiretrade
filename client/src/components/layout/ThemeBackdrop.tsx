@@ -12,15 +12,22 @@ import { useTerminalSettings } from "@/lib/terminal-settings";
  *    and keeps a much lighter veil. requestAnimationFrame pauses when the
  *    document is hidden so a background tab never burns battery.
  */
-const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string }> = {
+const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string; snow?: boolean }> = {
   f1: { src: "/videos/f1.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(18,4,4,0.62), rgba(60,8,8,0.30) 45%, rgba(18,4,4,0.66))" },
-  // P143 — five owner-requested video themes (veils follow the owner's color
-  // brief: brown/gray, black/gray, black/gray-transparent, pink/black, blue/pink)
-  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(14,10,6,0.58), rgba(66,48,30,0.26) 45%, rgba(12,8,5,0.62))" },
+  // P146 — veils follow the OWNER's locked color brief: Rainy Traffic
+  // brown/amber, Vanquished Knight pink/black, Sword Girl blue, Blindfold
+  // yellow/black, CS2 Nuke EXACTLY the Snow palette (+ snowfall overlay),
+  // Liquid silver on black. Every entry ships its real owner-supplied video.
+  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(20,13,4,0.55), rgba(158,108,26,0.24) 45%, rgba(16,11,4,0.60))" },
   "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,5,8,0.58), rgba(56,56,66,0.22) 45%, rgba(4,4,6,0.62))" },
   porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(8,8,10,0.40), rgba(44,44,54,0.14) 45%, rgba(6,6,8,0.44))" },
-  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(12,3,9,0.58), rgba(150,30,90,0.20) 45%, rgba(9,2,7,0.62))" },
-  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(4,8,20,0.58), rgba(30,70,140,0.22) 45%, rgba(120,30,110,0.16) 75%, rgba(3,7,16,0.62))" },
+  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(13,2,8,0.55), rgba(190,24,109,0.26) 45%, rgba(8,1,6,0.62))" },
+  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(3,8,19,0.55), rgba(29,78,216,0.25) 45%, rgba(2,6,15,0.62))" },
+  blindfold: { src: "/videos/blindfold.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(15,11,2,0.54), rgba(202,138,4,0.24) 45%, rgba(11,8,2,0.62))" },
+  // P146 — CS2 Nuke rides the Snow palette and gets the SAME canvas snowfall
+  // the Snow theme has (owner: "snowlarham qosh bunga")
+  "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(6,11,20,0.40), rgba(20,40,70,0.14) 45%, rgba(6,11,20,0.44))", snow: true },
+  liquid: { src: "/videos/liquid.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,6,9,0.48), rgba(148,163,184,0.18) 45%, rgba(4,5,8,0.55))" },
 };
 const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 
@@ -183,7 +190,7 @@ interface Flake {
   glow: boolean; // near flakes glow
 }
 
-function SnowCanvas() {
+function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -265,7 +272,7 @@ function SnowCanvas() {
   return (
     <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
       <canvas ref={canvasRef} className="h-full w-full" />
-      <div className="absolute inset-0" style={{ background: SNOW_VEIL }} />
+      {veil && <div className="absolute inset-0" style={{ background: veil }} />}
     </div>
   );
 }
@@ -285,19 +292,24 @@ export function ThemeBackdrop() {
   const conf = THEME_VIDEOS[theme];
   if (!conf || !themeBackdrop) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
-      <video
-        src={conf.src}
-        autoPlay
-        loop
-        muted
-        playsInline
-        preload="metadata"
-        className="h-full w-full object-cover"
-        style={{ opacity: conf.opacity }}
-      />
-      {/* readability veil — keeps the theme mood while text stays crisp */}
-      <div className="absolute inset-0" style={{ background: conf.veil }} />
-    </div>
+    <>
+      <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
+        <video
+          src={conf.src}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          className="h-full w-full object-cover"
+          style={{ opacity: conf.opacity }}
+        />
+        {/* readability veil — keeps the theme mood while text stays crisp */}
+        <div className="absolute inset-0" style={{ background: conf.veil }} />
+      </div>
+      {/* P146 — CS2 Nuke stacks the Snow theme's canvas snowfall OVER its
+          snowy-night video (veil:null — the video's own veil already ran) */}
+      {conf.snow && <SnowCanvas veil={null} />}
+    </>
   );
 }

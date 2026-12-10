@@ -96,6 +96,49 @@
     --background: 214 30% 4%; --foreground: 210 20% 94%; --card: 214 26% 6%; --card-foreground: 210 20% 94%; --popover: 214 24% 7%; --popover-foreground: 210 20% 94%; --primary: 197 60% 58%; --primary-foreground: 214 40% 6%; --secondary: 214 18% 12%; --secondary-foreground: 210 14% 92%; --muted: 214 16% 10%; --muted-foreground: 212 10% 62%; --accent: 214 22% 15%; --accent-foreground: 197 40% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 214 18% 14%; --input: 214 18% 14%; --ring: 197 60% 58%;
   }
 
+  /* ---- P146 — the owner's video themes get their locked accent palettes --
+     Rainy Traffic brown/amber (jigarrang-sariq), Vanquished Knight pink on
+     black, Sword Girl blue, Blindfold yellow on black, CS2 Nuke EXACTLY the
+     Snow palette (owner: "snow themesi bilan birxil"), Liquid silver. */
+  :root[data-theme="rain-traffic"] {
+    color-scheme: dark;
+    --background: 24 42% 3%; --foreground: 36 26% 93%; --card: 24 34% 6%; --card-foreground: 36 26% 93%; --popover: 24 34% 7%; --popover-foreground: 36 26% 93%; --primary: 38 76% 50%; --primary-foreground: 24 50% 6%; --secondary: 26 22% 14%; --secondary-foreground: 36 22% 91%; --muted: 26 20% 11%; --muted-foreground: 34 14% 64%; --accent: 28 26% 17%; --accent-foreground: 40 40% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 26 22% 17%; --input: 26 22% 17%; --ring: 38 76% 50%;
+  }
+  :root[data-theme="silver-surfer"] {
+    color-scheme: dark;
+    --background: 240 8% 3%; --foreground: 220 10% 92%; --card: 240 7% 6%; --card-foreground: 220 10% 92%; --popover: 240 7% 7%; --popover-foreground: 220 10% 92%; --primary: 220 10% 80%; --primary-foreground: 240 10% 6%; --secondary: 240 6% 13%; --secondary-foreground: 220 8% 90%; --muted: 240 6% 10%; --muted-foreground: 220 6% 62%; --accent: 240 7% 16%; --accent-foreground: 220 10% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 240 6% 15%; --input: 240 6% 15%; --ring: 220 10% 80%;
+  }
+  :root[data-theme="porsche"] {
+    color-scheme: dark;
+    --background: 220 8% 3%; --foreground: 210 12% 92%; --card: 220 7% 6%; --card-foreground: 210 12% 92%; --popover: 220 7% 7%; --popover-foreground: 210 12% 92%; --primary: 210 8% 86%; --primary-foreground: 220 10% 6%; --secondary: 220 6% 13%; --secondary-foreground: 210 10% 90%; --muted: 220 6% 10%; --muted-foreground: 210 8% 62%; --accent: 220 7% 16%; --accent-foreground: 210 12% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 220 6% 15%; --input: 220 6% 15%; --ring: 210 8% 86%;
+  }
+  :root[data-theme="vanquished-knight"] {
+    color-scheme: dark;
+    /* pink on black — the owner's brief for the Vanquished Knight clip */
+    --background: 325 40% 3%; --foreground: 330 20% 93%; --card: 325 34% 6%; --card-foreground: 330 20% 93%; --popover: 325 34% 7%; --popover-foreground: 330 20% 93%; --primary: 330 82% 58%; --primary-foreground: 325 50% 6%; --secondary: 325 20% 14%; --secondary-foreground: 330 18% 91%; --muted: 325 18% 11%; --muted-foreground: 330 12% 63%; --accent: 325 24% 16%; --accent-foreground: 335 40% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 325 20% 16%; --input: 325 20% 16%; --ring: 330 82% 58%;
+  }
+  :root[data-theme="sword-girl"] {
+    color-scheme: dark;
+    /* blue on black — the owner's brief for the Sword Girl clip */
+    --background: 220 45% 3%; --foreground: 214 26% 93%; --card: 220 36% 6%; --card-foreground: 214 26% 93%; --popover: 220 36% 7%; --popover-foreground: 214 26% 93%; --primary: 217 88% 58%; --primary-foreground: 220 50% 6%; --secondary: 220 24% 14%; --secondary-foreground: 214 22% 91%; --muted: 220 20% 11%; --muted-foreground: 214 14% 63%; --accent: 220 26% 16%; --accent-foreground: 213 40% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 220 22% 16%; --input: 220 22% 16%; --ring: 217 88% 58%;
+  }
+  :root[data-theme="blindfold"] {
+    color-scheme: dark;
+    /* yellow on black — the owner's brief for the Blindfold clip */
+    --background: 48 30% 3%; --foreground: 45 22% 93%; --card: 48 24% 6%; --card-foreground: 45 22% 93%; --popover: 48 24% 7%; --popover-foreground: 45 22% 93%; --primary: 45 92% 55%; --primary-foreground: 48 50% 6%; --secondary: 46 20% 14%; --secondary-foreground: 45 18% 91%; --muted: 46 18% 11%; --muted-foreground: 44 14% 63%; --accent: 47 24% 16%; --accent-foreground: 46 40% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 46 20% 16%; --input: 46 20% 16%; --ring: 45 92% 55%;
+  }
+  :root[data-theme="cs2-nuke"] {
+    color-scheme: dark;
+    /* CS2 Nuke — P146 owner request: EXACTLY the Snow palette (icy night-blue
+       surfaces, silver-cyan accents) + the canvas snowfall over the clip */
+    --background: 214 30% 4%; --foreground: 210 20% 94%; --card: 214 26% 6%; --card-foreground: 210 20% 94%; --popover: 214 24% 7%; --popover-foreground: 210 20% 94%; --primary: 197 60% 58%; --primary-foreground: 214 40% 6%; --secondary: 214 18% 12%; --secondary-foreground: 210 14% 92%; --muted: 214 16% 10%; --muted-foreground: 212 10% 62%; --accent: 214 22% 15%; --accent-foreground: 197 40% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 214 18% 14%; --input: 214 18% 14%; --ring: 197 60% 58%;
+  }
+  :root[data-theme="liquid"] {
+    color-scheme: dark;
+    /* Liquid — silver chrome on black (the statue's metal) with an icy ring */
+    --background: 210 14% 3%; --foreground: 210 16% 93%; --card: 210 12% 6%; --card-foreground: 210 16% 93%; --popover: 210 12% 7%; --popover-foreground: 210 16% 93%; --primary: 210 16% 80%; --primary-foreground: 210 20% 6%; --secondary: 210 10% 13%; --secondary-foreground: 210 12% 90%; --muted: 210 10% 10%; --muted-foreground: 210 8% 62%; --accent: 210 12% 16%; --accent-foreground: 210 16% 92%; --destructive: 0 84% 55%; --destructive-foreground: 0 0% 100%; --success: 142 71% 42%; --success-foreground: 0 0% 100%; --border: 210 10% 15%; --input: 210 10% 15%; --ring: 210 16% 80%;
+  }
+
   /* ---- Phase 23 BUG-2: the site theme now reaches the terminal ----------
      The terminal's chart/panel surfaces were hardcoded slate-9xx regardless
      of the chosen theme. Token overrides below remap the exact utility
@@ -129,6 +172,15 @@
   :root[data-theme="cosmos"]  { --term-bg: #05060f; --term-pane: #04050d; --term-solid: #0b0d1e; --term-panel: rgb(11 13 30 / 0.92); --term-panel-95: rgb(11 13 30 / 0.96); --term-border: rgb(234 179 8 / 0.35); --term-border2: rgb(30 33 66 / 0.6); }
   :root[data-theme="money"]   { --term-bg: #04140d; --term-pane: #03110a; --term-solid: #082418; --term-panel: rgb(8 36 24 / 0.92); --term-panel-95: rgb(8 36 24 / 0.96); --term-border: rgb(47 191 113 / 0.4); --term-border2: rgb(20 61 40 / 0.6); }
   :root[data-theme="f1"]      { --term-bg: #120404; --term-pane: #0f0303; --term-solid: #220707; --term-panel: rgb(34 7 7 / 0.92); --term-panel-95: rgb(34 7 7 / 0.96); --term-border: rgb(220 38 38 / 0.45); --term-border2: rgb(74 20 20 / 0.6); }
+  /* P146 — the owner video themes reach the terminal too (accent-hued borders) */
+  :root[data-theme="rain-traffic"]    { --term-bg: #1a1206; --term-pane: #150e05; --term-solid: #2a1d0c; --term-panel: rgb(42 29 12 / 0.92); --term-panel-95: rgb(42 29 12 / 0.96); --term-border: rgb(217 164 65 / 0.42); --term-border2: rgb(84 58 22 / 0.6); }
+  :root[data-theme="silver-surfer"]   { --term-bg: #070709; --term-pane: #050507; --term-solid: #101014; --term-panel: rgb(16 16 20 / 0.92); --term-panel-95: rgb(16 16 20 / 0.96); --term-border: rgb(203 213 225 / 0.4); --term-border2: rgb(58 64 74 / 0.6); }
+  :root[data-theme="porsche"]         { --term-bg: #0a0a0c; --term-pane: #08080a; --term-solid: #141419; --term-panel: rgb(20 20 25 / 0.92); --term-panel-95: rgb(20 20 25 / 0.96); --term-border: rgb(226 232 240 / 0.38); --term-border2: rgb(58 64 74 / 0.6); }
+  :root[data-theme="vanquished-knight"] { --term-bg: #170208; --term-pane: #120106; --term-solid: #280713; --term-panel: rgb(40 7 19 / 0.92); --term-panel-95: rgb(40 7 19 / 0.96); --term-border: rgb(236 72 153 / 0.4); --term-border2: rgb(84 24 46 / 0.6); }
+  :root[data-theme="sword-girl"]      { --term-bg: #040a18; --term-pane: #030812; --term-solid: #081428; --term-panel: rgb(8 20 40 / 0.92); --term-panel-95: rgb(8 20 40 / 0.96); --term-border: rgb(96 165 250 / 0.4); --term-border2: rgb(26 46 88 / 0.6); }
+  :root[data-theme="blindfold"]       { --term-bg: #171102; --term-pane: #120d02; --term-solid: #261d05; --term-panel: rgb(38 29 5 / 0.92); --term-panel-95: rgb(38 29 5 / 0.96); --term-border: rgb(234 179 8 / 0.4); --term-border2: rgb(88 62 12 / 0.6); }
+  :root[data-theme="cs2-nuke"]        { --term-bg: #060b14; --term-pane: #050910; --term-solid: #0b1220; --term-panel: rgb(11 18 32 / 0.92); --term-panel-95: rgb(11 18 32 / 0.96); --term-border: rgb(125 170 210 / 0.4); --term-border2: rgb(56 90 130 / 0.6); }
+  :root[data-theme="liquid"]          { --term-bg: #07090d; --term-pane: #05070a; --term-solid: #10141c; --term-panel: rgb(16 20 28 / 0.92); --term-panel-95: rgb(16 20 28 / 0.96); --term-border: rgb(203 213 225 / 0.38); --term-border2: rgb(56 66 84 / 0.6); }
 
   /* ---- sky → terminal accent (Phase 35) ----------------------------------
      The terminal chrome leaned on Tailwind's blue (sky-*) for every active,
@@ -577,8 +629,24 @@ img[src="/logo.png"] {
   from { filter: brightness(0.94); }
   to { filter: brightness(1.1); }
 }
+/* P146 — CSS snowfall for video profile backgrounds (CS2 Nuke): slow
+   white-flake layers drifting down over the looping clip */
+.bg-fx-snow {
+  background-image:
+    radial-gradient(circle 3px at 14% 18%, rgb(234 244 255 / 0.75) 98%, transparent),
+    radial-gradient(circle 2px at 58% 8%, rgb(234 244 255 / 0.6) 98%, transparent),
+    radial-gradient(circle 4px at 84% 26%, rgb(234 244 255 / 0.7) 98%, transparent),
+    radial-gradient(circle 2px at 32% 52%, rgb(234 244 255 / 0.55) 98%, transparent),
+    radial-gradient(circle 3px at 68% 66%, rgb(234 244 255 / 0.65) 98%, transparent),
+    radial-gradient(circle 2px at 44% 86%, rgb(234 244 255 / 0.5) 98%, transparent);
+  animation: bgfx-snowfall 11s linear infinite;
+}
+@keyframes bgfx-snowfall {
+  from { background-position: 0 -20%, 0 -35%, 0 -25%, 0 -45%, 0 -30%, 0 -40%; }
+  to { background-position: -40px 130%, 50px 150%, -55px 140%, 35px 165%, -30px 150%, 60px 160%; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .bg-fx-storm, .bg-fx-storm::after, .bg-fx-storm::before, .bg-fx-petals { animation: none; }
+  .bg-fx-storm, .bg-fx-storm::after, .bg-fx-storm::before, .bg-fx-petals, .bg-fx-snow { animation: none; }
 }
 
 /* theme picker dots — real swatches per theme (settings page + navbar) */
@@ -995,7 +1063,7 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
   to { filter: brightness(1.1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bg-fx-storm, .bg-fx-storm::after, .bg-fx-storm::before, .bg-fx-petals { animation: none; }
+  .bg-fx-storm, .bg-fx-storm::after, .bg-fx-storm::before, .bg-fx-petals, .bg-fx-snow { animation: none; }
 }
 
 /* theme picker dots — real swatches per theme (settings page + navbar) */
@@ -1056,6 +1124,9 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
 .theme-dot-neon { background: linear-gradient(135deg, #1b0a2e, #e879f9); }
 .theme-dot-cosmos { background: linear-gradient(135deg, #05060f, #eab308); }
 .theme-dot-rain-traffic { background: linear-gradient(135deg, #17100a 35%, #8a6a44 65%, #b9a488); }
+.theme-dot-blindfold { background: linear-gradient(135deg, #171102 35%, #eab308 65%, #171102); }
+.theme-dot-cs2-nuke { background: linear-gradient(135deg, #060b14 35%, #7dd3fc 65%, #f8fafc); }
+.theme-dot-liquid { background: linear-gradient(135deg, #07090d 35%, #cbd5e1 65%, #475569); }
 .theme-dot-silver-surfer { background: linear-gradient(135deg, #060608 35%, #9ca3af 65%, #e5e7eb); }
 .theme-dot-porsche { background: linear-gradient(135deg, #0a0a0c 35%, #d4d4d8 65%, #f4f4f5); }
 .theme-dot-vanquished-knight { background: linear-gradient(135deg, #100309 35%, #ec4899 70%, #f9a8d4); }

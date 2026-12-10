@@ -364,6 +364,10 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   { id: "video:rain-traffic", label: "Rainy Traffic ✦", video: "/videos/rain-traffic.mp4" },
                   { id: "video:silver-surfer", label: "Silver Surfer ✦", video: "/videos/silver-surfer.mp4" },
                   { id: "video:porsche", label: "Porsche ✦", video: "/videos/porsche-rs.mp4" },
+                  // P146 — the owner's three new clips
+                  { id: "video:blindfold", label: "Blindfold ✦", video: "/videos/blindfold.mp4" },
+                  { id: "video:cs2-nuke", label: "CS2 Nuke ✦", video: "/videos/cs2-nuke.mp4" },
+                  { id: "video:liquid", label: "Liquid ✦", video: "/videos/liquid.mp4" },
                 ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (

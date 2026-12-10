@@ -28,14 +28,20 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   // Knight THEME backdrop only. void, obsidian and pulse remain retired.
   { id: "skywalker", name: "Skywalker", src: "/backgrounds/skywalker.jpg", tint: "linear-gradient(140deg, #04060f, #0d1b3e 55%, #14264f)", fx: "bg-fx-storm" },
   { id: "knight", name: "Knight", src: "/backgrounds/knight.jpg", tint: "linear-gradient(140deg, #120a06, #3a2313 55%, #6b3d1a)", fx: "bg-fx-petals" },
-  // P143 — the owner names this slot "Sword Girl" (the procedural
-  // crossed-swords loop carries it until the owner uploads their clip)
-  { id: "sword", name: "Sword Girl", src: "/videos/sword.mp4", tint: "linear-gradient(140deg, #050813, #1e3a8a 55%, #be185d)" },
-  // P143 owner request — the new video set joins the profile catalog
-  { id: "rain-traffic", name: "Rainy Traffic", src: "/videos/rain-traffic.mp4", tint: "linear-gradient(140deg, #120d08, #6b4f30 55%, #a98b60)" },
+  // P146 — the owner's REAL "Sword Girl" clip now ships (the old procedural
+  // crossed-swords placeholder retired); its slot tint is BLUE per the brief.
+  // P146 — owner color brief locked per slot: Rainy Traffic brown/amber,
+  // Vanquished Knight PINK/black on the owner's own clip (knight.mp4).
+  { id: "rain-traffic", name: "Rainy Traffic", src: "/videos/rain-traffic.mp4", tint: "linear-gradient(140deg, #140f06, #8a5a1c 55%, #c9a227)" },
   { id: "silver-surfer", name: "Silver Surfer", src: "/videos/silver-surfer.mp4", tint: "linear-gradient(140deg, #060608, #3f3f46 55%, #a1a1aa)" },
   { id: "porsche", name: "Porsche", src: "/videos/porsche-rs.mp4", tint: "linear-gradient(140deg, #0a0a0c, #3f3f46 55%, #d4d4d8)" },
-  { id: "vanquished-knight", name: "Vanquished Knight", src: "/videos/knight.mp4", tint: "linear-gradient(140deg, #100309, #831843 55%, #be185d)" },
+  { id: "vanquished-knight", name: "Vanquished Knight", src: "/videos/knight.mp4", tint: "linear-gradient(140deg, #0f0106, #9d174d 55%, #ec4899)" },
+  { id: "sword", name: "Sword Girl", src: "/videos/sword.mp4", tint: "linear-gradient(140deg, #030a18, #1d4ed8 55%, #60a5fa)" },
+  // P146 — the three NEW owner clips join the profile catalog (same three
+  // surfaces as the themes: terminal background, dashboard theme, profile)
+  { id: "blindfold", name: "Blindfold", src: "/videos/blindfold.mp4", tint: "linear-gradient(140deg, #120e02, #a16207 55%, #eab308)" },
+  { id: "cs2-nuke", name: "CS2 Nuke", src: "/videos/cs2-nuke.mp4", tint: "linear-gradient(140deg, #060b14, #1e3a5f 55%, #7dd3fc)", fx: "bg-fx-snow" },
+  { id: "liquid", name: "Liquid", src: "/videos/liquid.mp4", tint: "linear-gradient(140deg, #05070a, #475569 55%, #cbd5e1)" },
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },
   { id: "f1", name: "Formula 1", src: "/videos/f1.mp4", tint: "linear-gradient(140deg, #120404, #7a1414 55%, #b3270f)" },

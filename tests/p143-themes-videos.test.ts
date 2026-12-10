@@ -32,7 +32,8 @@ test("P143 A — wallpaper themes retired from THEMES/VIP/labels/dots; kept in p
     assert.ok(tc.includes(`"${th}"`), `${th} is a theme`);
   }
   assert.ok(tc.includes('"rain-traffic": "Rainy Traffic"') && tc.includes('"sword-girl": "Sword Girl"'), "labels present");
-  assert.ok(tc.includes('"vanquished-knight": "#100309"'), "pink/black meta color");
+  // P146 — the owner locked the meta color to pink/black ("#170208")
+  assert.ok(tc.includes('"vanquished-knight": "#170208"'), "pink/black meta color");
   const css = read("client/src/index.css");
   for (const th of ["rain-traffic", "silver-surfer", "porsche", "vanquished-knight", "sword-girl"]) {
     assert.ok(css.includes(`.theme-dot-${th} `), `dot for ${th}`);
@@ -73,9 +74,13 @@ test("P143 C — five video themes wired with the owner's color brief", () => {
   assert.ok(tb.includes('"rain-traffic": { src: "/videos/rain-traffic.mp4"'), "rainy traffic video theme");
   assert.ok(tb.includes('"vanquished-knight": { src: "/videos/knight.mp4"'), "vanquished knight plays the knight clip");
   assert.ok(tb.includes('"sword-girl": { src: "/videos/sword.mp4"'), "sword girl theme");
-  assert.ok(tb.includes("rgba(66,48,30,0.26)"), "brown/gray veil (rain)");
-  assert.ok(tb.includes("rgba(150,30,90,0.20)"), "pink veil (vanquished knight)");
-  assert.ok(tb.includes("rgba(30,70,140,0.22)"), "blue veil (sword girl)");
+  // P146 — the owner LOCKED the brief: brown/AMBER, pink/black, BLUE (the
+  // P143 gray/pink-mix veils retired); CS2 Nuke rides the Snow veil exactly
+  assert.ok(tb.includes("rgba(158,108,26,0.24)"), "brown/amber veil (rain, P146 brief)");
+  assert.ok(tb.includes("rgba(190,24,109,0.26)"), "pink veil (vanquished knight, P146 brief)");
+  assert.ok(tb.includes("rgba(29,78,216,0.25)"), "blue veil (sword girl, P146 brief)");
+  assert.ok(tb.includes("rgba(202,138,4,0.24)"), "yellow veil (Blindfold, P146)");
+  assert.ok(tb.includes("rgba(148,163,184,0.18)"), "silver veil (Liquid, P146)");
   assert.ok(tb.includes('f1: { src: "/videos/f1.mp4"'), "f1 untouched");
   assert.ok(tb.includes("MoneyRainCanvas") && tb.includes("SnowCanvas"), "canvas themes untouched");
 });
@@ -98,13 +103,19 @@ test("P143 E — P2P route explains P2P (all four locales)", () => {
   assert.equal((l.match(/depositCardFeeNote:/g) || []).length, 4, "card note kept for the card route");
 });
 
-test("P143 F — five video assets exist and the knight/sword clips are DISTINCT", () => {
+test("P143 F (P146-refreshed) — the owner video assets EXIST; knight/sword clips are DISTINCT", () => {
+  // P146 — every slot was re-encoded from the owner's ORIGINAL uploads
+  // (720p CRF30); the minimums follow the shipped files, and the three NEW
+  // clips (blindfold, cs2-nuke, liquid) join the set
   const files: Array<[string, number]> = [
-    ["client/public/videos/knight.mp4", 700000],
+    ["client/public/videos/knight.mp4", 400000],
     ["client/public/videos/sword.mp4", 60000],
-    ["client/public/videos/rain-traffic.mp4", 2000000],
+    ["client/public/videos/rain-traffic.mp4", 900000],
     ["client/public/videos/silver-surfer.mp4", 250000],
     ["client/public/videos/porsche-rs.mp4", 120000],
+    ["client/public/videos/blindfold.mp4", 900000],
+    ["client/public/videos/cs2-nuke.mp4", 600000],
+    ["client/public/videos/liquid.mp4", 2000000],
   ];
   const md5s = new Map<string, string>();
   for (const [f, min] of files) {

@@ -212,6 +212,11 @@ const CHART_BG_VIDEO: Record<string, string> = {
   "video:rain-traffic": "/videos/rain-traffic.mp4",
   "video:silver-surfer": "/videos/silver-surfer.mp4",
   "video:porsche": "/videos/porsche-rs.mp4",
+  // P146 — the owner's three new clips (the files now actually SHIP — the
+  // pre-P146 entries pointed at videos that were never published)
+  "video:blindfold": "/videos/blindfold.mp4",
+  "video:cs2-nuke": "/videos/cs2-nuke.mp4",
+  "video:liquid": "/videos/liquid.mp4",
 };
 
 
@@ -222,7 +227,7 @@ function normalizeChartBg(id: string | undefined | null): string {
   // P143 — the owner video set passes through; the retired P135 wallpaper
   // ids fall through to the legacy remap below (the wallpapers live in the
   // profile-background catalog only now)
-  if (id === "video:sword" || id === "video:rain-traffic" || id === "video:silver-surfer" || id === "video:porsche") return id;
+  if (id === "video:sword" || id === "video:rain-traffic" || id === "video:silver-surfer" || id === "video:porsche" || id === "video:blindfold" || id === "video:cs2-nuke" || id === "video:liquid") return id;
   // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
   // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
   // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom
@@ -3541,10 +3546,13 @@ export function PriceChart({
           // swords / aurora); muted + playsInline so mobile never blocks
           const videoSrc = CHART_BG_VIDEO[bg];
           // P92 — canvas weather on top of the video loop (rain/snow/storm)
-          const weather = bg === "video:storm" ? "storm" : bg === "video:rain" ? "rain" : bg === "video:snow" ? "snow" : null;
+          // P146 — CS2 Nuke keeps its VIDEO and gets the snow canvas layered
+          // over it (the canvas-only branch below must NOT swallow it)
+          const weather = bg === "video:storm" ? "storm" : bg === "video:rain" ? "rain" : bg === "video:snow" ? "snow" : bg === "video:cs2-nuke" ? "snow" : null;
+          const canvasOnly = weather !== null && bg !== "video:cs2-nuke";
           // P93 theme (owner) — the old dim video loops are REPLACED by the
           // crisp canvas weather: canvas-only render for rain/snow/storm
-          if (weather) {
+          if (canvasOnly) {
             return (
               <>
                 <div aria-hidden className="pointer-events-none absolute inset-0 z-0 h-full w-full"
