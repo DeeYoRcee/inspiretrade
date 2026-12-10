@@ -3464,6 +3464,21 @@ function safeParse2(raw) {
 
 // api/_src/admin/withdrawals.ts
 init_firebase();
+
+// api/_src/lib/payout-stats-core.ts
+function applyPayoutToStats(cur, id, amountCents) {
+  if (!Number.isFinite(amountCents) || amountCents <= 0) return void 0;
+  const c = cur || { totalPaidUsdCents: 0, successfulCount: 0, updatedAt: null };
+  if (c.paidIds && c.paidIds[id] !== void 0) return void 0;
+  return {
+    totalPaidUsdCents: (c.totalPaidUsdCents || 0) + amountCents,
+    successfulCount: (c.successfulCount || 0) + 1,
+    updatedAt: Date.now(),
+    paidIds: { ...c.paidIds || {}, [id]: amountCents }
+  };
+}
+
+// api/_src/admin/withdrawals.ts
 var withdrawals_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -3510,6 +3525,14 @@ var withdrawals_default = handle(async (req, res) => {
   }
   const current = claim.snapshot.val();
   console.log("[admin.withdrawals] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), amount: Number(current.amount || 0), refund: action === "rejected" }));
+  if (action === "paid") {
+    try {
+      const statsRes = await db3.ref("publicStats/payouts").transaction((cur) => applyPayoutToStats(cur, id, Math.round(Number(current.amount || 0) * 100)));
+      console.log("[admin.withdrawals] stage=payout-stats", JSON.stringify({ id: id.slice(0, 40), counted: !!statsRes.committed, total: statsRes.snapshot?.val()?.successfulCount }));
+    } catch (statsErr) {
+      console.log("[admin.withdrawals] stage=payout-stats-error", JSON.stringify({ id: id.slice(0, 40), message: String(statsErr?.message || statsErr).slice(0, 200) }));
+    }
+  }
   if (action === "rejected") {
     await db3.ref(`economy/${targetUid}`).transaction((eco) => ({
       ...eco || { coins: 0, cases: 0 },

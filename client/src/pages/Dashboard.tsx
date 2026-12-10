@@ -6,6 +6,7 @@ import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog"
 import { Leaderboard } from "@/components/dashboard/Leaderboard";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
 import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
+import PayoutCounter from "@/components/PayoutCounter";
 import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
@@ -190,8 +191,11 @@ export default function Dashboard() {
       <StatsCards category={category} />
 
       {/* Community stats — P101.3 user request: full width (Top Currencies
-          was removed in P101, leaving an empty right half in the old 2-col row) */}
-      <div className="mt-6">
+          was removed in P101, leaving an empty right half in the old 2-col row).
+          P148 — the LIVE PAYOUT COUNTER sits directly next to it (right column
+          on xl, stacked below on smaller screens; the stats card is untouched). */}
+      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_330px] items-stretch">
+      <div className="min-w-0">
       {(() => {
         const PERIODS: { key: StatsPeriod; label: string }[] = [
           { key: "daily",   label: t("daily") },
@@ -308,7 +312,8 @@ export default function Dashboard() {
           </motion.div>
         );
       })()}
-
+      </div>
+      <PayoutCounter variant="panel" />
       </div>
 
       {/* Calendar */}

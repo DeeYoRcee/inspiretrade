@@ -4657,6 +4657,68 @@ var deposit_default = handle(async (req, res) => {
   res.status(200).json({ ok: true, request });
 });
 
+// api/_src/wallet/payout-stats.ts
+init_firebase();
+
+// api/_src/lib/payout-stats-core.ts
+var COMPLETED_PAYOUT_STATUS = "paid";
+function isCompletedPayout(row) {
+  if (!row || row.status !== COMPLETED_PAYOUT_STATUS) return false;
+  const amount = Number(row.amount);
+  return Number.isFinite(amount) && amount > 0;
+}
+function payoutAmountCents(row) {
+  return Math.round(Number(row.amount) * 100);
+}
+function seedStatsFromWithdrawals(all) {
+  const node = { totalPaidUsdCents: 0, successfulCount: 0, updatedAt: Date.now(), paidIds: {} };
+  for (const requests of Object.values(all || {})) {
+    for (const [id, row] of Object.entries(requests || {})) {
+      if (!isCompletedPayout(row)) continue;
+      const cents = payoutAmountCents(row);
+      node.totalPaidUsdCents += cents;
+      node.successfulCount += 1;
+      node.paidIds[id] = cents;
+    }
+  }
+  return node;
+}
+function applySeedToStats(cur, seed) {
+  return cur ? void 0 : seed;
+}
+function publicView(node) {
+  return {
+    ok: true,
+    totalPaidUsd: Math.round(node?.totalPaidUsdCents || 0) / 100,
+    successfulCount: node?.successfulCount || 0,
+    updatedAt: node?.updatedAt ?? null
+  };
+}
+
+// api/_src/wallet/payout-stats.ts
+var STATS_TTL_MS = 3e4;
+var statsCache = null;
+async function payoutStatsAction(req, res) {
+  const now = Date.now();
+  if (statsCache && now - statsCache.at < STATS_TTL_MS) {
+    res.setHeader("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
+    return res.status(200).json(statsCache.payload);
+  }
+  const db2 = rtdb();
+  const statsRef = db2.ref("publicStats/payouts");
+  let node = (await statsRef.get()).val();
+  if (!node) {
+    const all = (await db2.ref("withdrawals").once("value")).val() || {};
+    const seed = seedStatsFromWithdrawals(all);
+    const seeded = await statsRef.transaction((cur) => applySeedToStats(cur, seed));
+    node = (seeded.committed ? seeded.snapshot.val() : (await statsRef.get()).val()) || seed;
+  }
+  const payload = publicView(node);
+  statsCache = { at: now, payload };
+  res.setHeader("Cache-Control", "public, max-age=15, s-maxage=30, stale-while-revalidate=60");
+  return res.status(200).json(payload);
+}
+
 // api/_src/wallet/index.ts
 init_firebase();
 function safeParse3(raw) {
@@ -4749,6 +4811,14 @@ async function paySettingsProbe(req, res) {
 }
 async function handler(req, res) {
   const action = getAction(req);
+  if (action === "payout-stats") {
+    try {
+      return await payoutStatsAction(req, res);
+    } catch (e) {
+      console.log("[wallet.payout-stats] stage=error", JSON.stringify({ message: String(e?.message || e).slice(0, 200) }));
+      return res.status(503).json({ error: "STATS_UNAVAILABLE", message: "Payout statistics are temporarily unavailable" });
+    }
+  }
   if (action === "pay-webhook") {
     try {
       return await handlePayWebhook(req, res);

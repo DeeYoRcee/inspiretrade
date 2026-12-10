@@ -10,6 +10,7 @@
  *        an optional payout reference on approval (P139).
  */
 import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { applyPayoutToStats } from "../lib/payout-stats-core";
 
 export default handle(async (req, res) => {
   const admin = await requireAdmin(req);
@@ -69,6 +70,24 @@ export default handle(async (req, res) => {
   }
   const current = claim.snapshot.val();
   console.log("[admin.withdrawals] stage=claimed", JSON.stringify({ action, id: id.slice(0, 40), amount: Number(current.amount || 0), refund: action === "rejected" }));
+
+  if (action === "paid") {
+    // P148 — LIVE PAYOUT COUNTER: the public aggregate is incremented ONLY
+    // here (the claim winner, AFTER the pending→paid flip committed) and is
+    // exactly-once via the paidIds marker inside the same atomic node — a
+    // repeated click can never reach this line (the 409 loser) and a
+    // concurrent duplicate aborts inside the transaction callback itself.
+    // A stats failure NEVER affects the financial operation: it is a
+    // statistic, not a balance — logged and skipped.
+    try {
+      const statsRes = await db
+        .ref("publicStats/payouts")
+        .transaction((cur: any) => applyPayoutToStats(cur, id, Math.round(Number(current.amount || 0) * 100)));
+      console.log("[admin.withdrawals] stage=payout-stats", JSON.stringify({ id: id.slice(0, 40), counted: !!statsRes.committed, total: statsRes.snapshot?.val()?.successfulCount }));
+    } catch (statsErr: any) {
+      console.log("[admin.withdrawals] stage=payout-stats-error", JSON.stringify({ id: id.slice(0, 40), message: String(statsErr?.message || statsErr).slice(0, 200) }));
+    }
+  }
 
   if (action === "rejected") {
     // Refund the reserved coins exactly once (only the claim winner gets here).

@@ -25,6 +25,10 @@
     {
       "source": "/api/cron-trading",
       "destination": "/api/trading?action=cron-evaluate"
+    },
+    {
+      "source": "/api/payout-stats",
+      "destination": "/api/wallet?action=payout-stats"
     }
   ],
   "crons": [

@@ -1268,3 +1268,35 @@ html.ads-off iframe[src*="yandex.ru/ads"],
 html.ads-off iframe[src*="adfox.ru"] {
   display: none !important;
 }
+
+/* P148 — LIVE PAYOUT COUNTER odometer columns (rolling digits); every
+   transition collapses under prefers-reduced-motion (the component also
+   swaps values instantly via inline transitionDuration: 0ms) */
+.p148-od-cell {
+  display: inline-block;
+  height: 1em;
+  line-height: 1em;
+  overflow: hidden;
+  width: 0.62em;
+  vertical-align: bottom;
+}
+.p148-od-strip {
+  display: block;
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.p148-od-digit {
+  display: block;
+  height: 1em;
+  line-height: 1em;
+  text-align: center;
+}
+.p148-od-static {
+  display: inline-block;
+  height: 1em;
+  line-height: 1em;
+  vertical-align: bottom;
+}
+@media (prefers-reduced-motion: reduce) {
+  .p148-od-strip { transition: none !important; }
+}

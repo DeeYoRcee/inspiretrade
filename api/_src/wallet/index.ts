@@ -35,6 +35,7 @@ import {
   createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments,
 } from "./orders";
 import { p2pConfigAction, p2pUploadAction, p2pReceiptAction, p2pPropSubmitAction } from "./p2p";
+import { payoutStatsAction } from "./payout-stats";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
 import { requireUser, assertPost, rtdb } from "../lib/firebase";
 
@@ -148,6 +149,18 @@ async function paySettingsProbe(req: any, res: any): Promise<any> {
 
 export default async function handler(req: any, res: any) {
   const action = getAction(req);
+
+  // P148 — the public LIVE PAYOUT COUNTER aggregate: no auth, aggregates
+  // only (see ./payout-stats.ts) — served here because Vercel Hobby is at
+  // its 12-function cap (also reachable as /api/payout-stats via rewrite).
+  if (action === "payout-stats") {
+    try {
+      return await payoutStatsAction(req, res);
+    } catch (e: any) {
+      console.log("[wallet.payout-stats] stage=error", JSON.stringify({ message: String(e?.message || e).slice(0, 200) }));
+      return res.status(503).json({ error: "STATS_UNAVAILABLE", message: "Payout statistics are temporarily unavailable" });
+    }
+  }
 
   // the webhook is provider → server: no user token, signature-verified
   if (action === "pay-webhook") {

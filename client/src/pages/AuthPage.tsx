@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import PayoutCounter from "@/components/PayoutCounter";
 
 /**
  * Phase 32 — premium entry redesign. Visual shell only: every auth handler
@@ -304,6 +305,11 @@ export default function AuthPage() {
             <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-10 w-auto object-contain" />
           </div>
           {heroHeadline}
+          {/* P148 — LIVE PAYOUT COUNTER: visible without scrolling on the
+              desktop hero, real aggregate from /api/payout-stats */}
+          <div className="mt-8 max-w-2xl">
+            <PayoutCounter variant="compact" />
+          </div>
           <div className="mt-10 max-w-xl">
             <CandleScene reduced={reduced} />
           </div>
@@ -331,6 +337,12 @@ export default function AuthPage() {
             {/* P73 SEO: the page has ONE h1 (the desktop hero) — this mobile
                 branding line is a heading of the auth panel, not of the page */}
             <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
+          </div>
+
+          {/* P148 — compact LIVE PAYOUT COUNTER for mobile (the desktop hero
+              carries the same component) — same authoritative totals */}
+          <div className="mb-6 lg:hidden">
+            <PayoutCounter variant="compact" />
           </div>
 
           <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
