@@ -810,6 +810,38 @@ html.density-cozy .wl-row { padding-top: 0.4rem; padding-bottom: 0.4rem; }
   }
 }
 
+/* ---- P161 — GLOBAL SCROLL BOUNDARY ----------------------------------------
+   The P83 shell makes .app-shell-main the ONLY scroll surface on phones, and
+   the document scrolls normally on desktop. Two measured overshoot classes
+   remained (browser-verified at 375×667 and 1280×800):
+   1. pages declaring `min-h-screen` INSIDE the shell: 100vh/svh is the FULL
+      viewport, but the visible main area is (100dvh − navbar − tab bar), so
+      /leaderboard scrolled 131px of blank past its content on mobile and
+      65px past the document end on desktop;
+   2. legacy `pb-24` nav-clearance paddings from the era when the tab bar was
+      a fixed overlay (it has been an in-flow shell row since P83).
+   Fix: AppLayout/PremiumRoute measure the REAL chrome heights (navbar +
+   tab bar, ResizeObserver) into --shell-chrome on <html>; every
+   .min-h-screen inside the shell main then means "fill the VISIBLE main
+   area". The CSS fallbacks mirror the P83 constants for the first paint. */
+html.it-app-shell {
+  --shell-chrome: calc(4.25rem + 3.75rem + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+  html.it-app-shell { --shell-chrome: 4.25rem; }
+}
+html.it-app-shell .app-shell-main .min-h-screen {
+  min-height: calc(100dvh - var(--shell-chrome, 0px));
+}
+@media (min-width: 768px) {
+  html.it-app-shell .app-shell-main .min-h-screen {
+    min-height: calc(100vh - var(--shell-chrome, 0px));
+  }
+}
+/* P157 keep-alive layer: guaranteed out of flow (its child motion.div is
+   absolute inset-0 and anchored to .app-shell-main either way) */
+.p153-news-layer { position: absolute; inset: 0; }
+
 /* safe-area helpers (viewport-fit=cover devices — iPhone notch / gesture bar) */
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 .pt-safe { padding-top: env(safe-area-inset-top); }

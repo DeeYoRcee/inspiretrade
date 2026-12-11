@@ -17,7 +17,9 @@ export default function SettingsPage() {
   const [terminalOpen, setTerminalOpen] = useState(false);
 
   return (
-    <div className="container mx-auto max-w-3xl space-y-5 p-4 pb-24">
+    <div className="container mx-auto max-w-3xl space-y-5 p-4 pb-8">
+      {/* P161 — pb-8: the tab bar is an in-flow shell row since P83, so the old
+          pb-24 overlay clearance was 64px of phantom scroll past the content */}
       {/* ===== Terminal settings (Phase 21 unified dialog) ===== */}
       <section className="glass-panel rounded-2xl border-border/50 p-5">
         <h2 className="flex items-center gap-2 text-lg font-bold"><Settings2 className="h-5 w-5 text-primary" />{t("terminalSettings")}</h2>

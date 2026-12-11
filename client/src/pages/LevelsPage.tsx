@@ -136,7 +136,7 @@ export default function LevelsPage() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-24 pt-6">
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-8 pt-6">
       {/* Hero — current level, name, XP and progress */}
       <Card className="glass-panel border-border/50 overflow-hidden">
         <CardContent className="flex flex-col items-center gap-4 py-8">

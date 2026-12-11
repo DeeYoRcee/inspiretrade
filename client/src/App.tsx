@@ -230,6 +230,37 @@ function ReferralApplier() {
 // REMOVED from everywhere: the AppFooter component and all three mount points
 // are gone (the i18n key footerInquiries was removed with them).
 
+
+/**
+ * P161 — publish the REAL shell chrome height (navbar + mobile tab bar) as
+ * --shell-chrome on <html>, measured with a ResizeObserver (the navbar wraps
+ * differently per breakpoint and the tab bar embeds the iOS safe-area inset,
+ * so constants drift). index.css turns every `.min-h-screen` inside the shell
+ * main into "fill the visible main area" with it — the global scroll-boundary
+ * normalization. Removed on unmount so public pages keep raw viewport math.
+ */
+function useShellChromeVar() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const navbar = document.querySelector<HTMLElement>(".app-shell-root > header");
+    const tabbar = document.querySelector<HTMLElement>('.app-shell-root > [aria-label="Mobile navigation"]');
+    const update = () => {
+      const chrome = (navbar?.offsetHeight ?? 0) + (tabbar?.offsetHeight ?? 0);
+      if (chrome > 0) root.style.setProperty("--shell-chrome", `${chrome}px`);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    if (navbar) ro.observe(navbar);
+    if (tabbar) ro.observe(tabbar);
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--shell-chrome");
+    };
+  }, []);
+}
+
 function AppLayout({ children }: { children: ReactNode }) {
   // Phase 32: mandatory email verification — unverified accounts see the
   // verification screen instead of the app (Google accounts are verified).
@@ -245,6 +276,7 @@ function AppLayout({ children }: { children: ReactNode }) {
     root.classList.add("it-app-shell");
     return () => root.classList.remove("it-app-shell");
   }, []);
+  useShellChromeVar();
 
   // P99.11 — scroll-lock leak watchdog. Radix dialogs lock the page behind
   // them with body[data-scroll-locked] + body { pointer-events: none }; if a
@@ -511,6 +543,7 @@ function PremiumRoute() {
     root.classList.add("it-app-shell");
     return () => root.classList.remove("it-app-shell");
   }, []);
+  useShellChromeVar();
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
   // P84 — the premium page rides the mobile app shell too: the P83 tab bar
