@@ -103,7 +103,9 @@ const P154_STRIP_ROWS = Array.from({ length: 30 }, (_, i) => i % 10);
 
 function RollCell({ digit, hot, reduced, delay }: { digit: number; hot: boolean; reduced: boolean; delay: number }) {
   const y = useMotionValue(10 + digit); // the middle cycle shows the initial digit
-  const yEm = useTransform(y, (v: number) => `${v}em`);
+  // the anchored strip maps row r to translateY (0.15 − r)em: 0.15em is the
+  // half-leading of the 1.3em viewport — row r lands pixel-exact, centered
+  const yEm = useTransform(y, (v: number) => `${0.15 - v}em`);
   const prevRef = useRef(digit);
   const ctrlRef = useRef<AnimationPlaybackControls | null>(null);
   useEffect(() => {
