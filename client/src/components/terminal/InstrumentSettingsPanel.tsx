@@ -376,6 +376,12 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   { id: "video:lake", label: "Lake ✦", video: "/videos/lake.mp4" },
                   { id: "video:queen", label: "Queen ✦", video: "/videos/queen.mp4" },
                   { id: "video:moonlight", label: "Moonlight ✦", video: "/videos/moonlight.mp4" },
+                  // P157 — the four newest owner clips (orange/gray, dark
+                  // green/black, purple/black, gray/orange)
+                  { id: "video:campfire", label: "Campfire ✦", video: "/videos/campfire.mp4" },
+                  { id: "video:mountains", label: "Mountains ✦", video: "/videos/mountains.mp4" },
+                  { id: "video:rainy-city", label: "Rainy City ✦", video: "/videos/rainy-city.mp4" },
+                  { id: "video:fallen-knight-hd", label: "Fallen Knight ✦", video: "/videos/fallen-knight-hd.mp4" },
                 ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (

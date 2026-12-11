@@ -9,8 +9,6 @@ type SessionDefinition = {
   key: SessionKey;
   startMinutes: number;
   endMinutes: number;
-  color: string;
-  barColor: string;
 };
 
 const SESSION_DEFINITIONS: SessionDefinition[] = [
@@ -18,22 +16,16 @@ const SESSION_DEFINITIONS: SessionDefinition[] = [
     key: "asia",
     startMinutes: 0,
     endMinutes: 9 * 60,
-    color: "text-cyan-400",
-    barColor: "bg-cyan-400",
   },
   {
     key: "london",
     startMinutes: 8 * 60,
     endMinutes: 17 * 60,
-    color: "text-sky-400",
-    barColor: "bg-sky-400",
   },
   {
     key: "newYork",
     startMinutes: 13 * 60,
     endMinutes: 22 * 60,
-    color: "text-amber-400",
-    barColor: "bg-amber-400",
   },
 ];
 
@@ -161,8 +153,11 @@ export function SessionTracker() {
             <span
               className={cn(
                 "w-14 shrink-0 truncate text-[11px] font-semibold sm:w-20 sm:text-xs",
-                session.color,
-                session.isActive && "drop-shadow-[0_0_6px_currentColor]",
+                // P157 — session colors ride the site THEME (owner: all three
+                // sessions share one theme-consistent accent), not three
+                // hardcoded hues. Active = primary, others stay muted.
+                session.isActive ? "text-primary" : "text-muted-foreground",
+                session.isActive && "drop-shadow-[0_0_6px_hsl(var(--primary)/0.6)]",
               )}
             >
               {session.isActive ? sessionLabel(session.key) : session.isComplete ? (
@@ -179,7 +174,7 @@ export function SessionTracker() {
             </span>
             <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
               <span
-                className={cn("block h-full rounded-full transition-[width] duration-700", session.barColor)}
+                className={cn("block h-full rounded-full transition-[width] duration-700", session.isActive ? "bg-primary" : "bg-primary/35")}
                 style={{ width: `${session.progress}%` }}
               />
             </span>

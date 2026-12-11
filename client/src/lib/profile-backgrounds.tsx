@@ -59,6 +59,15 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   { id: "fallen-knight", name: "Fallen Crown", src: "/backgrounds/fallen-crown.jpg", tint: "linear-gradient(140deg, #0a0b0e, #23262e 55%, #3a3f4b)" },
   { id: "warrior", name: "Crimson Moon", src: "/backgrounds/crimson-moon.jpg", tint: "linear-gradient(140deg, #0c0406, #3d0d18 55%, #6b1420)" },
   { id: "rb22", name: "GT3 RS", src: "/backgrounds/gt3-rs.jpg", tint: "linear-gradient(140deg, #0b0b0d, #26282e 55%, #43464f)" },
+  // P157 — the four newest owner clips join the profile catalog (same three
+  // surfaces as the themes). Owner color brief: Campfire ORANGE/gray,
+  // Mountains dark-GREEN/black, Rainy City PURPLE/black, Fallen Knight HD
+  // gray/orange (the new enhanced clip; the old Fallen Crown jpg pick keeps
+  // its own slot untouched).
+  { id: "campfire", name: "Campfire", src: "/videos/campfire.mp4", tint: "linear-gradient(140deg, #160c05, #7a4018 55%, #d97b2a)" },
+  { id: "mountains", name: "Mountains", src: "/videos/mountains.mp4", tint: "linear-gradient(140deg, #030c07, #14503a 55%, #2f8a5f)" },
+  { id: "rainy-city", name: "Rainy City", src: "/videos/rainy-city.mp4", tint: "linear-gradient(140deg, #0d0618, #4c2a85 55%, #8b5cf6)" },
+  { id: "fallen-knight-hd", name: "Fallen Knight", src: "/videos/fallen-knight-hd.mp4", tint: "linear-gradient(140deg, #120c0a, #6e441a 55%, #c97a2e)" },
 ];
 
 export function getProfileBackground(id: string | null | undefined): ProfileBackground | null {
@@ -94,7 +103,8 @@ function isImageUrl(src: string): boolean {
 export function BackgroundVideo({
   background,
   className,
-  opacity = 0.5,
+  // P157 — profile videos play CLEARER (owner: nothing dim): 0.5 → 0.72
+  opacity = 0.72,
 }: {
   background: ProfileBackground;
   className?: string;

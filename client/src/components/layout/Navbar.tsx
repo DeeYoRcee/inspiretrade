@@ -5,6 +5,7 @@ import { useTheme, THEME_LABELS, THEMES, type Theme } from "@/lib/theme-context"
 /** P64R — quick themes shown in the navbar dropdown; everything else lives in All settings. */
 const QUICK_THEMES: Theme[] = ["dark", "light", "ocean", "forest", "vader", "snow"];
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
+import { preloadRoute } from "@/lib/preload-routes";
 import { AllSettingsDialog } from "@/components/layout/AllSettingsDialog";
 import { Button } from "@/components/ui/button";
 import { LogOut, Send, Instagram, TriangleAlert as AlertTriangle, Palette, Crown, Settings, Newspaper, Globe as Globe2, LayoutDashboard, Activity, UserRound, Gift, Store, DollarSign, ChartCandlestick, Wallet, ShieldCheck, Award, Frame, User as UserIcon, Package, Users, Zap, Handshake } from "lucide-react";
@@ -57,7 +58,7 @@ export function Navbar() {
           {user && <nav aria-label="Main navigation" className="order-3 -mx-3 hidden w-[calc(100%+1.5rem)] min-w-0 items-center overflow-x-auto md:flex rounded-none border-t border-border/40 bg-card/60 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:order-2 xl:mx-auto xl:w-auto xl:max-w-full xl:justify-center xl:overflow-visible xl:rounded-full xl:border xl:border-border/60 xl:p-1 xl:pt-1">
             {navItems.map(({ href, label, icon: Icon }) => {
               const active = href === "/" ? location === "/" : location.startsWith(href);
-              return <Button key={href} variant={active ? "secondary" : "ghost"} size="sm" onClick={() => navigate(href)} aria-current={active ? "page" : undefined} className={cn("h-9 shrink-0 gap-1.5 rounded-full px-3 text-xs sm:text-sm", active && "text-primary")}><Icon className="h-4 w-4 shrink-0" /><span className="whitespace-nowrap">{label}</span></Button>;
+              return <Button key={href} variant={active ? "secondary" : "ghost"} size="sm" onClick={() => navigate(href)} onPointerEnter={() => preloadRoute(href)} onPointerDown={() => preloadRoute(href)} aria-current={active ? "page" : undefined} className={cn("h-9 shrink-0 gap-1.5 rounded-full px-3 text-xs sm:text-sm", active && "text-primary")}><Icon className="h-4 w-4 shrink-0" /><span className="whitespace-nowrap">{label}</span></Button>;
             })}
           </nav>}
 

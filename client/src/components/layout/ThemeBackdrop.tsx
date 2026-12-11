@@ -13,35 +13,45 @@ import { useTerminalSettings } from "@/lib/terminal-settings";
  *    document is hidden so a background tab never burns battery.
  */
 const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string; snow?: boolean }> = {
-  f1: { src: "/videos/f1.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(18,4,4,0.40), rgba(60,8,8,0.20) 45%, rgba(18,4,4,0.43))" },
+  f1: { src: "/videos/f1.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(18,4,4,0.26), rgba(60,8,8,0.13) 45%, rgba(18,4,4,0.28))" },
   // P146 — veils follow the OWNER's locked color brief: Rainy Traffic
   // brown/amber, Vanquished Knight pink/black, Sword Girl blue, Blindfold
   // yellow/black, CS2 Nuke EXACTLY the Snow palette (+ snowfall overlay),
   // Liquid silver on black. Every entry ships its real owner-supplied video.
+  // P157 — SECOND CLARITY PASS (owner: "tiniq qilib qo'ya qol, xira qilib
+  // qoyma"): opacity 0.78 → 0.88 and every veil sheds another ~35% of its
+  // darkening alpha — hues (the owner color briefs) stay intact.
   // P152 — CLARITY PASS (owner: "hamma videolar xira bo'lib qoldi"): every
   // clip now plays at opacity 0.78 (was 0.55) and every veil sheds ~35% of
   // its darkening alpha — the hue stops (the color brief) are unchanged, so
   // the videos read sharp and bright while text still stays crisp.
-  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(20,13,4,0.36), rgba(158,108,26,0.16) 45%, rgba(16,11,4,0.39))" },
-  "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(5,5,8,0.38), rgba(56,56,66,0.15) 45%, rgba(4,4,6,0.40))" },
-  porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(8,8,10,0.26), rgba(44,44,54,0.09) 45%, rgba(6,6,8,0.29))" },
-  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(13,2,8,0.36), rgba(190,24,109,0.17) 45%, rgba(8,1,6,0.40))" },
-  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(3,8,19,0.36), rgba(29,78,216,0.17) 45%, rgba(2,6,15,0.40))" },
-  blindfold: { src: "/videos/blindfold.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(15,11,2,0.35), rgba(202,138,4,0.16) 45%, rgba(11,8,2,0.40))" },
+  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(20,13,4,0.23), rgba(158,108,26,0.10) 45%, rgba(16,11,4,0.25))" },
+  "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(5,5,8,0.25), rgba(56,56,66,0.10) 45%, rgba(4,4,6,0.26))" },
+  porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(8,8,10,0.17), rgba(44,44,54,0.06) 45%, rgba(6,6,8,0.19))" },
+  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(13,2,8,0.23), rgba(190,24,109,0.11) 45%, rgba(8,1,6,0.26))" },
+  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(3,8,19,0.23), rgba(29,78,216,0.11) 45%, rgba(2,6,15,0.26))" },
+  blindfold: { src: "/videos/blindfold.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(15,11,2,0.23), rgba(202,138,4,0.10) 45%, rgba(11,8,2,0.26))" },
   // P146 — CS2 Nuke rides the Snow palette and gets the SAME canvas snowfall
   // the Snow theme has (owner: "snowlarham qosh bunga")
-  "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(6,11,20,0.26), rgba(20,40,70,0.09) 45%, rgba(6,11,20,0.29))", snow: true },
-  liquid: { src: "/videos/liquid.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(5,6,9,0.31), rgba(148,163,184,0.12) 45%, rgba(4,5,8,0.36))" },
+  "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(6,11,20,0.17), rgba(20,40,70,0.06) 45%, rgba(6,11,20,0.19))", snow: true },
+  liquid: { src: "/videos/liquid.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(5,6,9,0.20), rgba(148,163,184,0.08) 45%, rgba(4,5,8,0.23))" },
   // P150 — four new owner clips, SAME three surfaces as before. Owner color
   // brief: Seamless dark-GREEN/black (plus black), Lake dark-GRAY/black,
   // Moonlight blue, Queen — owner left the color to us: the clip's own
   // magenta/pink neon on black.
-  seamless: { src: "/videos/seamless.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(4,14,9,0.36), rgba(16,90,55,0.15) 45%, rgba(3,10,7,0.40))" },
-  lake: { src: "/videos/lake.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(5,8,11,0.36), rgba(46,56,70,0.13) 45%, rgba(4,6,9,0.40))" },
-  queen: { src: "/videos/queen.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(12,3,10,0.36), rgba(157,23,77,0.16) 45%, rgba(8,1,6,0.40))" },
-  moonlight: { src: "/videos/moonlight.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(3,10,22,0.36), rgba(29,78,216,0.16) 45%, rgba(2,7,16,0.40))" },
+  seamless: { src: "/videos/seamless.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(4,14,9,0.23), rgba(16,90,55,0.10) 45%, rgba(3,10,7,0.26))" },
+  lake: { src: "/videos/lake.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(5,8,11,0.23), rgba(46,56,70,0.08) 45%, rgba(4,6,9,0.26))" },
+  queen: { src: "/videos/queen.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(12,3,10,0.23), rgba(157,23,77,0.10) 45%, rgba(8,1,6,0.26))" },
+  moonlight: { src: "/videos/moonlight.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(3,10,22,0.23), rgba(29,78,216,0.10) 45%, rgba(2,7,16,0.26))" },
+  // P157 — the four newest owner clips (same three surfaces as every
+  // previous set). Owner color brief: Campfire ORANGE/gray, Mountains
+  // dark-GREEN/black, Rainy City PURPLE/black, Fallen Knight HD gray/orange.
+  campfire: { src: "/videos/campfire.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(20,9,3,0.22), rgba(122,64,12,0.10) 45%, rgba(14,7,3,0.25))" },
+  mountains: { src: "/videos/mountains.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(4,13,8,0.23), rgba(20,80,48,0.10) 45%, rgba(3,9,6,0.26))" },
+  "rainy-city": { src: "/videos/rainy-city.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(10,4,20,0.22), rgba(107,63,178,0.10) 45%, rgba(6,3,12,0.25))" },
+  "fallen-knight-hd": { src: "/videos/fallen-knight-hd.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(14,10,8,0.22), rgba(110,68,26,0.10) 45%, rgba(9,6,4,0.25))" },
 };
-const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
+const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.27), rgba(10,50,32,0.10) 45%, rgba(4,20,13,0.30))";
 
 interface Bill {
   x: number; // center x
@@ -189,7 +199,7 @@ function MoneyRainCanvas() {
  * wind so the fall reads natural instead of a straight ticker. Same
  * battery discipline as Money Rain: rAF pauses when the document is hidden.
  */
-const SNOW_VEIL = "linear-gradient(180deg, rgba(6,11,20,0.40), rgba(20,40,70,0.14) 45%, rgba(6,11,20,0.44))";
+const SNOW_VEIL = "linear-gradient(180deg, rgba(6,11,20,0.26), rgba(20,40,70,0.09) 45%, rgba(6,11,20,0.29))";
 
 interface Flake {
   x: number;

@@ -58,7 +58,7 @@ test("P146 §3 — the owner's color brief is locked into every surface", () => 
   assert.ok(bd.includes("rgba(190,24,109"), "Vanquished Knight veil = PINK on black");
   assert.ok(bd.includes("rgba(29,78,216"), "Sword Girl veil = BLUE (ko'k)");
   assert.ok(bd.includes("rgba(202,138,4"), "Blindfold veil = YELLOW on black (sariq-qora)");
-  assert.ok(bd.includes("rgba(6,11,20,0.40), rgba(20,40,70,0.14) 45%, rgba(6,11,20,0.44)"), "CS2 Nuke veil = EXACTLY the Snow veil");
+  assert.ok(bd.includes("rgba(6,11,20,0.26), rgba(20,40,70,0.09) 45%, rgba(6,11,20,0.29)"), "CS2 Nuke veil = EXACTLY the Snow veil (alphas follow the P157 clarity pass)");
   assert.ok(bd.includes("rgba(148,163,184"), "Liquid veil = silver");
   const prof = read("../client/src/lib/profile-backgrounds.tsx");
   assert.ok(prof.includes("#8a5a1c 55%, #c9a227"), "profile tint: Rainy Traffic brown/amber");

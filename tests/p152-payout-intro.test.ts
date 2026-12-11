@@ -60,10 +60,10 @@ test("P152 §4 — the 4 newest owner clips ARE in the terminal background picke
 
 test("P152 §5 — video clarity pass: brighter playback, lighter veils, hue briefs intact", () => {
   const b = read("../client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(!b.includes("opacity: 0.55"), "no video theme still plays at the old dim 0.55");
-  assert.equal((b.match(/opacity: 0.78/g) || []).length, 13, "all 13 video themes play at the clearer 0.78");
-  assert.ok(b.includes("rgba(29,78,216,0.16) 45%") && b.includes("rgba(190,24,109,0.17) 45%"), "the hue stops (color briefs) survive with lighter alphas");
-  assert.ok(b.includes("P152 — CLARITY PASS"), "the clarity pass is documented");
+  assert.ok(!b.includes("opacity: 0.55") && !b.includes("opacity: 0.78"), "no video theme still plays at the old dim 0.55/0.78");
+  assert.equal((b.match(/opacity: 0\.88/g) || []).length, 17, "all 17 video themes play at the clearer 0.88 (P157 — 13 old + 4 new)");
+  assert.ok(b.includes("rgba(29,78,216,0.10) 45%") && b.includes("rgba(190,24,109,0.11) 45%"), "the hue stops (color briefs) survive with the lighter P157 alphas");
+  assert.ok(b.includes("P152 — CLARITY PASS") && b.includes("SECOND CLARITY PASS"), "both clarity passes are documented");
 });
 
 test("P152 §6 — owner panel: the diag surfaces are gone, toasts stay", () => {

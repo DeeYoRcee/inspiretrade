@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/lib/theme-context";
 import { LanguageProvider, useLanguage } from "@/lib/language-context";
 import { clearWhopPending } from "@/lib/whop";
 import { Navbar } from "@/components/layout/Navbar";
+import { cn } from "@/lib/utils";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
 import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
@@ -285,7 +286,7 @@ function AppLayout({ children }: { children: ReactNode }) {
           never hide behind it and it can never be pushed out of position.
           The footer rides INSIDE the scroll flow on mobile and stays at the
           document end on desktop. */}
-      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+      <main className="app-shell-main relative flex min-h-0 flex-1 flex-col md:overflow-visible">
         {children}
       </main>
       <MobileTabBar />
@@ -357,7 +358,7 @@ function AuthedShell() {
 // index: a navigation to a HIGHER index slides content in from the right
 // (and the old page out to the left); a LOWER index (including browser back)
 // plays the reverse. Unknown/deep routes sort last (always "forward").
-const P153_ROUTE_ORDER = ["/", "/market", "/terminal", "/prop-firm", "/leaderboard", "/rewards", "/levels", "/inventory", "/profile", "/partner", "/wallet", "/titles", "/admin", "/certificate"];
+const P153_ROUTE_ORDER = ["/", "/market", "/terminal", "/news", "/prop-firm", "/leaderboard", "/rewards", "/levels", "/inventory", "/profile", "/partner", "/wallet", "/titles", "/admin", "/certificate"];
 function routeOrderIndex(loc: string): number {
   const path = loc.split("?")[0].replace(/\/+$/, "") || "/";
   let best = -1;
@@ -407,6 +408,12 @@ function AuthedPages() {
   // key by PATH only: query-string changes (?tab=…) must NOT remount or
   // replay a page transition — only real page switches animate
   const pathKey = loc.split("?")[0] || "/";
+  // P157 — News keep-alive: the NewsPage INSTANCE mounts ONCE here (as a
+  // sibling of the keyed page wrapper) and is hidden on every other route —
+  // React never unmounts it, so the economic-calendar iframe and its filters
+  // survive navigation (the P107 guarantee), while the shell, the tab bar
+  // and the page-transition system stay shared with every other section.
+  const isNews = pathKey === "/news";
   return (
     <React.Suspense fallback={<LoadingScreen />}>
       {/* P99.4 — the owner approved a payout? The trader sees a one-time
@@ -435,6 +442,9 @@ function AuthedPages() {
         >
           <WouterRouter hook={() => [loc, navigate] as const}>
             <Switch>
+        {/* P157 — /news renders through the persistent keep-alive layer below;
+            this empty match keeps NotFound from swallowing the route */}
+        <Route path="/news"><></></Route>
         <Route path="/" component={Dashboard} />
         <Route path="/prop-firm/:challengeId" component={PropFirmPage} />
         <Route path="/prop-firm" component={PropFirmPage} />
@@ -460,6 +470,26 @@ function AuthedPages() {
           </WouterRouter>
         </motion.div>
       </AnimatePresence>
+      {/* P157 — the persistent News layer (always mounted, absolutely filling
+          the shell main). Enter/exit ride the SAME direction-aware variants as
+          the page wrapper; while hidden it is inert (opacity 0, no pointer
+          events, aria-hidden) and the calendar iframe keeps its state. */}
+      <div aria-hidden={!isNews} className={cn("p153-news-layer", isNews ? "pointer-events-auto" : "pointer-events-none")}>
+        <motion.div
+          variants={reduced ? P153_VARIANTS_REDUCED : P153_VARIANTS}
+          initial={false}
+          animate={isNews ? "in" : "out"}
+          custom={dirRef.current}
+          transition={reduced
+            ? { duration: 0.15, ease: "easeOut" }
+            : { type: "spring", stiffness: 300, damping: 32, mass: 0.9 }}
+          className="absolute inset-0"
+        >
+          <React.Suspense fallback={<LoadingScreen />}>
+            <NewsPage />
+          </React.Suspense>
+        </motion.div>
+      </div>
     </React.Suspense>
   );
 }
@@ -489,57 +519,8 @@ function PremiumRoute() {
   return (
     <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
       <Navbar />
-      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
+      <main className="app-shell-main relative flex min-h-0 flex-1 flex-col md:overflow-visible">
         <PremiumPage onClose={() => navigate("/")} />
-      </main>
-      <MobileTabBar />
-    </div>
-  );
-}
-
-function NullRoute() {
-  // The Economic Calendar lives in CalendarKeepAlive (below) so its iframe —
-  // and the widget's currency/importance filters — survive route changes.
-  return null;
-}
-
-function CalendarKeepAlive() {
-  const { user, loading } = useAuth();
-  const [match] = useRoute("/news");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    if (match) setMounted(true);
-  }, [match]);
-
-  // P84 — the /news route also rides the mobile app shell (the P83 tab bar
-  // used to vanish here, stranding the user with only the top header).
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle("it-app-shell", match);
-    return () => root.classList.remove("it-app-shell");
-  }, [match]);
-
-  if (loading) return match ? <LoadingScreen /> : null;
-  if (!user) return match ? <AuthPage /> : null;
-  if (!mounted) return null;
-
-  if (!match) {
-    // display:none keeps the widget iframe alive while other pages are open
-    return (
-      <div className="contents">
-        <div className="hidden"><React.Suspense fallback={null}><NewsPage /></React.Suspense></div>
-      </div>
-    );
-  }
-  return (
-    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
-      <Navbar />
-      <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
-        {/* P118 (owner) — the lazy NewsPage suspension used to escape to the
-            ROOT boundary (blank app = "the site reloaded"); this local boundary
-            keeps the shell rendered while the chunk resolves */}
-        <React.Suspense fallback={<LoadingScreen />}><NewsPage /></React.Suspense>
       </main>
       <MobileTabBar />
     </div>
@@ -590,7 +571,13 @@ function Router() {
         <Route path="/challenges"><Redirect to="/prop-firm-challenges" /></Route>
         <Route path="/owner"><Redirect to="/admin" /></Route>
         <Route path="/premium" component={PremiumRoute} />
-        <Route path="/news" component={NullRoute} />
+        {/* P157 — News rides the SAME AuthedShell as every other section
+            (owner: "News must feel like a native InspireTrade page"). The
+            old NullRoute + CalendarKeepAlive parallel shell — its own Navbar
+            and tab-bar instance mounted OUTSIDE the animated wrapper — was
+            the architectural reason News felt like a separate site. The
+            calendar iframe keep-alive now lives INSIDE AuthedPages. */}
+        <Route path="/news" component={AuthedShell} />
         {/* P74 — public FREE landing pages (no auth gate, self-canonical);
             registered BEFORE /:handle so the profile catch-all never eats them */}
         <Route path="/free-trading-terminal" component={FreeTerminalLanding} />
@@ -632,7 +619,6 @@ function Router() {
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>
-      <CalendarKeepAlive />
     </>
   );
 }

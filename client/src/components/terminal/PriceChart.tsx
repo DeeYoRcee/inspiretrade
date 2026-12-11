@@ -223,6 +223,11 @@ const CHART_BG_VIDEO: Record<string, string> = {
   "video:lake": "/videos/lake.mp4",
   "video:queen": "/videos/queen.mp4",
   "video:moonlight": "/videos/moonlight.mp4",
+  // P157 — the four newest owner clips
+  "video:campfire": "/videos/campfire.mp4",
+  "video:mountains": "/videos/mountains.mp4",
+  "video:rainy-city": "/videos/rainy-city.mp4",
+  "video:fallen-knight-hd": "/videos/fallen-knight-hd.mp4",
 };
 
 
@@ -237,6 +242,8 @@ function normalizeChartBg(id: string | undefined | null): string {
   // P150/P152 — the four newest owner clips pass through too (otherwise a
   // fresh pick would instantly "become Rain" via the legacy remap below)
   if (id === "video:seamless" || id === "video:lake" || id === "video:queen" || id === "video:moonlight") return id;
+  // P157 — the four newest owner clips pass through too
+  if (id === "video:campfire" || id === "video:mountains" || id === "video:rainy-city" || id === "video:fallen-knight-hd") return id;
   // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
   // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
   // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom

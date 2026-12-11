@@ -62,8 +62,10 @@ test("P118 §2c → P119 (owner) — the four car JPEGs are deleted; profile bac
 test("P118 §3 — NewsPage is idle-preloaded and has a LOCAL Suspense boundary", () => {
   const app = read("../client/src/App.tsx");
   assert.ok(app.includes('import("@/pages/NewsPage");'), "the news chunk is fetched during idle preload (first open = instant)");
-  const localBoundaries = app.match(/<React\.Suspense fallback=\{<LoadingScreen \/>\}><NewsPage \/><\/React\.Suspense>/g) || [];
-  assert.ok(localBoundaries.length >= 1, "the keep-alive news render has its own boundary — no full-router fallback flash");
+  // P157 — the keep-alive moved INSIDE AuthedPages (same guarantee, new
+  // home); the boundary regex tolerates the new multiline JSX.
+  const localBoundaries = app.match(/<React\.Suspense fallback=\{<LoadingScreen \/>\}>\s*<NewsPage \/>\s*<\/React\.Suspense>/g) || [];
+  assert.ok(localBoundaries.length >= 1, "the news render has its own boundary — no full-router fallback flash");
 });
 
 // --------------------------------------------------- §4 milestone pill off --
