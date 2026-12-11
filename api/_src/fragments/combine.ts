@@ -99,6 +99,8 @@ export default handle(async (req, res) => {
 
   // P76 — assembling a prop account from 9 fragments awards the SAME XP as a
   // direct purchase of that size (once, audited; unlisted sizes grant 0).
+  // P162 — deliberately NOT multiplied: the fragment redemption is an in-app
+  // economy payout, not a purchase; purchases alone carry the 1.2× multiplier.
   const fragXp = propXpForSize(claim.accountSize);
   if (fragXp > 0) {
     await grantXpOnce(db, user.uid, "fragment_assembly", claimRef.key as string, fragXp, now, (e) => logLedger(e as any)).catch(() => {});

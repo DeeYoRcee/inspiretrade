@@ -21,7 +21,7 @@ import { rtdb, logLedger, decrementAmount, HttpError } from "../lib/firebase";
 import { createAccount, type CreateAccountOptions } from "../trading/store";
 import { pushNotif } from "../lib/notify";
 import { grantXpOnce } from "../lib/xp-server";
-import { propXpForSize } from "../../../shared/xp";
+import { propXpForPurchase } from "../../../shared/xp";
 // PHASE 101 — partner commission: created at the VERIFIED settlement points
 // only (signed webhook w/ exclusive claim; wallet rail after the balance
 // debit). See ../lib/partner-ledger + partner-core for the rules.
@@ -182,8 +182,9 @@ export async function createPropOrderWallet(uid: string, body: any) {
     void logLedger({ type: "partner_commission_error", source: "wallet", orderId: String(order.id), detail: String(e?.message || e).slice(0, 200) });
   });
   // P76 — purchase XP by account size (30/50/80/150/250/400), once per order,
-  // identical for wallet and 402pay purchases; unlisted sizes grant 0 + audit
-  const purchaseXp = propXpForSize(challenge.size);
+  // identical for wallet and 402pay purchases; unlisted sizes grant 0 + audit.
+  // P162 — purchases grant 1.2× the table (Math.round policy, shared/xp.ts).
+  const purchaseXp = propXpForPurchase(challenge.size);
   if (purchaseXp > 0) {
     await grantXpOnce(rtdb(), uid, "prop_purchase", order.id as string, purchaseXp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
   } else {
@@ -602,7 +603,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     await setIndexStatus("paid", { accountId: account.id, providerPaymentId: event.paymentId || null });
     await logLedger({ type: "prop_order", uid: payment.uid, priceUsd: payment.amountUsd, payWith: "402pay", accountId: account.id, size: payment.size, burnAfterPayout: !!payment.burnAfterPayout });
     // P76 — 402pay purchases award the SAME purchase XP (idempotent by paymentId)
-    const settleXp = propXpForSize(payment.size);
+    const settleXp = propXpForPurchase(payment.size); // P162 — 1.2× purchase XP
     if (settleXp > 0) {
       await grantXpOnce(db, payment.uid, "prop_purchase", refRow.paymentId, settleXp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
     } else {

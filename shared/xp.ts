@@ -279,6 +279,23 @@ export function propXpForSize(size: number): number {
 }
 
 /**
+ * PHASE 162 (owner) — every successful PROP PURCHASE grants 1.2× the P76
+ * table value (20% increase). Rounding policy, applied everywhere exactly
+ * once: Math.round(base × 1.2) — half-up to the nearest integer, computed
+ * from the base value in one step. All six listed sizes already yield exact
+ * integers (36/60/96/180/300/480); the rounding only guards the unlisted-size
+ * fallback path. NOT retroactive: historical economy.xpGrants rows and user
+ * XP balances stay untouched. The multiplier deliberately does NOT apply to
+ * the fragments/combine redemption reward (an in-app economy payout, not a
+ * purchase) or to referrals/daily rewards/cases/tasks.
+ */
+export const PROP_PURCHASE_XP_MULTIPLIER = 1.2;
+
+export function propXpForPurchase(size: number): number {
+  return Math.round(propXpForSize(size) * PROP_PURCHASE_XP_MULTIPLIER);
+}
+
+/**
  * Ledger source ids — journal/replay/backtest/weekly were retired in Phase 77:
  * historical economy.xpGrants / ledger rows keep these ids and stay readable,
  * but the dispatcher no longer grants anything under them.

@@ -3241,6 +3241,10 @@ function propXpForSize(size) {
   const xp = PROP_PURCHASE_XP[Math.round(Number(size) || 0)];
   return Number.isFinite(xp) ? xp : 0;
 }
+var PROP_PURCHASE_XP_MULTIPLIER = 1.2;
+function propXpForPurchase(size) {
+  return Math.round(propXpForSize(size) * PROP_PURCHASE_XP_MULTIPLIER);
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -4076,7 +4080,7 @@ async function createPropOrderWallet(uid, body) {
   }).catch((e) => {
     void logLedger({ type: "partner_commission_error", source: "wallet", orderId: String(order.id), detail: String(e?.message || e).slice(0, 200) });
   });
-  const purchaseXp = propXpForSize(challenge.size);
+  const purchaseXp = propXpForPurchase(challenge.size);
   if (purchaseXp > 0) {
     await grantXpOnce(rtdb(), uid, "prop_purchase", order.id, purchaseXp, Date.now(), (e) => logLedger(e)).catch(() => {
     });
@@ -4427,7 +4431,7 @@ async function settle402Event(event) {
     }
     await setIndexStatus("paid", { accountId: account.id, providerPaymentId: event.paymentId || null });
     await logLedger({ type: "prop_order", uid: payment.uid, priceUsd: payment.amountUsd, payWith: "402pay", accountId: account.id, size: payment.size, burnAfterPayout: !!payment.burnAfterPayout });
-    const settleXp = propXpForSize(payment.size);
+    const settleXp = propXpForPurchase(payment.size);
     if (settleXp > 0) {
       await grantXpOnce(db2, payment.uid, "prop_purchase", refRow.paymentId, settleXp, Date.now(), (e) => logLedger(e)).catch(() => {
       });

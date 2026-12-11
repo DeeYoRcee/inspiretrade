@@ -37,7 +37,7 @@
 import { handle, requireAdmin, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { createAccount } from "../trading/store";
 import { grantXpOnce } from "../lib/xp-server";
-import { propXpForSize } from "../../../shared/xp";
+import { propXpForPurchase } from "../../../shared/xp";
 import { creditPartnerCommission } from "../lib/partner-ledger";
 import { interpretClaim, creditStampKey } from "./deposit-state";
 
@@ -244,7 +244,7 @@ export default handle(async (req, res) => {
       await db.ref(`orders/${targetUid}/${current.orderId}/paidAt`).set(Date.now());
     }
     await logLedger({ type: "prop_order", uid: targetUid, priceUsd: current.amount, payWith: "p2p", accountId: account.id, size: ch.size, burnAfterPayout: !!ch.burnAfterPayout });
-    const settleXp = propXpForSize(ch.size);
+    const settleXp = propXpForPurchase(ch.size); // P162 — 1.2× purchase XP
     if (settleXp > 0) {
       await grantXpOnce(db, targetUid, "prop_purchase", id, settleXp, Date.now(), (e) => logLedger(e as any)).catch(() => {});
     }
