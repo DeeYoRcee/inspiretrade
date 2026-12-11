@@ -8,6 +8,7 @@
  */
 import crypto from "crypto";
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementCounter } from "../lib/firebase";
+import { pushNotif } from "../lib/notify";
 import { grantXpOnce, caseXpForType } from "../lib/xp-server";
 import { CASES, TOTAL_DROP_WEIGHT, TOTAL_DROP_WEIGHT_GOLD, BLACK_DROP_PERCENT, expandCasePool, type FragmentDef } from "../lib/fragments";
 
@@ -121,6 +122,15 @@ export default handle(async (req, res) => {
     // P76 — a black drop is a successful opening: it grants the case XP too
     // (idempotent via the same key as the open itself)
     await grantXpOnce(db, user.uid, "case", `open:${idemKey || `blk${claimRef.key}`}`, caseXpForType(caseType), now, (e) => logLedger(e as any));
+    // P155 — a black drop is a big deal: important priority
+    void pushNotif(db, user.uid, `case_${idemKey || claimRef.key}`, {
+      category: "rewards",
+      priority: "important",
+      title: `Black drop — ${blackDef.label} ($${blackDef.accountSize.toLocaleString("en-US")})`,
+      body: `The ${caseName} case awarded a funded-account claim. Activate it from your inventory.`,
+      url: "/inventory",
+      at: now,
+    });
     const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
     if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
     return res.status(200).json(blackPayload);
@@ -148,6 +158,15 @@ export default handle(async (req, res) => {
   // P75 — `remaining` lets the client keep its counter exact without a
   // refetch; the whole payload is replayed verbatim on an idempotent retry.
   const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant.gained, level: xpGrant.level, levelUp: xpGrant.levelUp } };
+  // P155 — case opened (normal priority, idempotent by the open key)
+  void pushNotif(db, user.uid, `case_${idemKey || `${caseType}:${now}`}`, {
+    category: "rewards",
+    priority: "normal",
+    title: `Case opened — ${fragment.name}`,
+    body: `${caseName} dropped a ${fragment.rarity} fragment (+${xpGrant.gained || 0} XP).`,
+    url: "/inventory",
+    at: now,
+  });
   if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
   res.status(200).json(payload);
 });

@@ -109,6 +109,33 @@ export async function grantXpOnce(
   if (out.granted && log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {});
   }
+  // P155 — LEVEL UP: one idempotent notification per level (important);
+  // XP EARNED: only for sources that have NO notification of their own
+  // (referral / vip) so the bell never doubles an event. Task and case
+  // grants notify through their own "task completed"/"case opened" records.
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+    void db.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
+      category: "rewards",
+      priority: "normal",
+      title: `+${out.gained} XP earned`,
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      url: "/profile",
+      priorityFallback: undefined,
+      at: now,
+      readAt: null,
+    }).catch(() => {});
+  }
+  if (out.levelUp) {
+    void db.ref(`notifications/${uid}/levelup_${out.level}`).update({
+      category: "rewards",
+      priority: "important",
+      title: `Level up — you reached Level ${out.level}`,
+      body: "New level rewards have been added to your account. Check the Rewards page.",
+      url: "/rewards",
+      at: now,
+      readAt: null,
+    }).catch(() => {});
+  }
   // P81 §8 — reaching Level 30 grants ONE free $5,000 2-Step challenge
   // (standard ruleset, burn after payout). Idempotent: the xpGrants marker
   // is written before anything else so a crash can never double-grant.

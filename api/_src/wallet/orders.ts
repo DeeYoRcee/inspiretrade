@@ -19,6 +19,7 @@
  */
 import { rtdb, logLedger, decrementAmount, HttpError } from "../lib/firebase";
 import { createAccount, type CreateAccountOptions } from "../trading/store";
+import { pushNotif } from "../lib/notify";
 import { grantXpOnce } from "../lib/xp-server";
 import { propXpForSize } from "../../../shared/xp";
 // PHASE 101 — partner commission: created at the VERIFIED settlement points
@@ -124,6 +125,15 @@ export async function createPropOrderWallet(uid: string, body: any) {
     profitSplitPct: challenge.priceSpec.profitSplitPct ?? null,
   };
   const account = await createAccount(uid, challenge.label, challenge.size, opts);
+  // P155 — challenge purchased: server-authoritative (real payment path),
+  // idempotent by the account id.
+  void pushNotif(rtdb(), uid, `challenge_purchased_${account.id}`, {
+    category: "challenges",
+    priority: "important",
+    title: `Challenge purchased — ${challenge.label} $${challenge.size.toLocaleString("en-US")}`,
+    body: "Your new evaluation account is live. Trading rules and progress are on the Prop Firm page.",
+    url: "/prop-firm",
+  });
 
   const orderRef = rtdb().ref(`orders/${uid}`).push();
   const order = {

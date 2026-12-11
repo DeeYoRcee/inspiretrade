@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { propApi, type LeaderboardRow } from "@/lib/trading-api";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
+import { pushSyncedNotif } from "@/lib/notification-center";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { TraderIdentity, handleFromName } from "@/components/leaderboard/TraderIdentity";
 
@@ -43,6 +45,40 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
   const label: Record<Period, string> = {
     daily: t("lbDaily"), weekly: t("lbWeekly"), monthly: t("lbMonthly"), all: t("lbAll"),
   };
+
+  // P155 — COMMUNITY: a significant leaderboard-rank movement becomes a real
+  // notification (computed from the VERIFIED rows, never fabricated). The
+  // viewer's row is matched by their exact display name and only when the
+  // name is unambiguous on the board; the notification is a rolling record
+  // per period+day (idempotent — a rank wiggle never floods the bell).
+  const myName = (user?.displayName || user?.email?.split("@")[0] || "").toLowerCase();
+  const rankSeen = useRef<{ key: string; rank: number | null }>({ key: "", rank: null });
+  useEffect(() => {
+    if (!myName || rows.length === 0) return;
+    const matches = rows.filter((r) => r.name?.toLowerCase() === myName);
+    if (matches.length !== 1) return; // ambiguous or absent — stay silent
+    const rank = matches[0].rank;
+    const key = String(period);
+    const prev = rankSeen.current;
+    if (prev.key === key && prev.rank != null && prev.rank !== rank) {
+      const delta = prev.rank - rank; // positive = improved
+      const crossedTop10 = (rank <= 10 && prev.rank > 10) || (rank > 10 && prev.rank <= 10);
+      if (Math.abs(delta) >= 3 || crossedTop10) {
+        const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+        void pushSyncedNotif({
+          id: `rank_${period}_${day}`,
+          category: "community",
+          priority: "normal",
+          title: delta > 0
+            ? `Leaderboard: up ${delta} place${delta === 1 ? "" : "s"} — now #${rank}`
+            : `Leaderboard: down ${Math.abs(delta)} — now #${rank}`,
+          body: `#${prev.rank} → #${rank} on the ${label[period].toLowerCase()} leaderboard.`,
+          url: "/leaderboard",
+        });
+      }
+    }
+    rankSeen.current = { key, rank };
+  }, [rows, period, myName]);
 
   if (!user) {
     return (

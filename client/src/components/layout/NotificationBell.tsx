@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { Bell, BellRing, CalendarDays, CheckCheck, Newspaper, Radar, Trash2, Wrench } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Bell, BellRing, CalendarDays, CheckCheck, Dna, LineChart, Newspaper, Radar, Trash2, Trophy, Wallet, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { SYMBOL_COLOR } from "@/lib/news-api";
 import { cn } from "@/lib/utils";
@@ -18,6 +20,9 @@ import {
   deleteNotif, getNotifItems, markAllNotifsRead, markNotifRead,
   subscribeNotificationCenter, type NotifCategory, type NotifItem,
 } from "@/lib/notification-center";
+import {
+  hydrateNotifPrefs, isNotifVisible, playNotifChime, type NotificationPrefs,
+} from "@/lib/notification-prefs";
 
 function timeAgo(ts: number): string {
   const m = Math.floor((Date.now() - ts) / 60000);
@@ -28,52 +33,96 @@ function timeAgo(ts: number): string {
   return `${Math.floor(h / 24)}d`;
 }
 
-const CATEGORIES: { id: NotifCategory | "all"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "news", label: "News" },
-  { id: "calendar", label: "Calendar" },
-  { id: "alert", label: "Alerts" },
-  { id: "payout", label: "Payouts" }, // P99.4 — approvals/certificates get their own tab
-  { id: "system", label: "System" },
+/** P155 — the smart filters. "trading" also catches the legacy alert feed;
+ *  "wallet" catches the legacy payout records; content feeds stay under All. */
+const FILTERS: { id: NotifCategory | "all"; label: string; match: NotifCategory[] }[] = [
+  { id: "all", label: "All", match: ["news", "calendar", "alert", "system", "payout", "trading", "challenges", "wallet", "rewards", "community"] },
+  { id: "trading", label: "Trading", match: ["trading", "alert"] },
+  { id: "challenges", label: "Challenges", match: ["challenges"] },
+  { id: "wallet", label: "Wallet", match: ["wallet", "payout"] },
+  { id: "rewards", label: "Rewards", match: ["rewards"] },
+  { id: "community", label: "Community", match: ["community"] },
+];
+const CONTENT_FILTERS: { id: NotifCategory | "all"; label: string; match: NotifCategory[] }[] = [
+  { id: "news", label: "News", match: ["news"] },
+  { id: "calendar", label: "Calendar", match: ["calendar"] },
+  { id: "alert", label: "Alerts", match: ["alert"] },
+  { id: "system", label: "System", match: ["system"] },
 ];
 
 function CategoryIcon({ category, symbol }: { category: NotifCategory; symbol?: string }) {
   if (category === "news") return <Newspaper className="h-2.5 w-2.5" />;
   if (category === "calendar") return <CalendarDays className="h-2.5 w-2.5" />;
   if (category === "alert") return <Radar className="h-2.5 w-2.5" />;
-  if (category === "payout") return <Wrench className="h-2.5 w-2.5" />; // P99.4 — payout icon slot (certificate flow)
+  if (category === "wallet" || category === "payout") return <Wallet className="h-2.5 w-2.5" />;
+  if (category === "trading") return <LineChart className="h-2.5 w-2.5" />;
+  if (category === "challenges") return <Trophy className="h-2.5 w-2.5" />;
+  if (category === "rewards") return <Dna className="h-2.5 w-2.5" />;
   return <Wrench className="h-2.5 w-2.5" />;
 }
 
+const CATEGORY_LABEL: Record<NotifCategory, string> = {
+  news: "News", calendar: "Calendar", alert: "Alert", system: "System", payout: "Payout",
+  trading: "Trading", challenges: "Challenges", wallet: "Wallet", rewards: "Rewards", community: "Community",
+};
+
 /**
  * PHASE 47 Part 2 — the UNIFIED Notification Center (navbar bell).
- * One chronological list across all categories (Market News, Economic
- * Calendar, Trading Alerts, System), category filters, per-item mark-read /
- * delete, mark-all-read, unread badge and deep links into the content.
- * Backed by the synced RTDB store + the legacy device log (existing records
- * remain readable — nothing was migrated or overwritten).
+ * PHASE 155 upgrade: smart categories (Trading / Challenges / Wallet /
+ * Rewards / Community), critical→normal priorities, prefs gating, arrival
+ * toast + chime, clear-all confirmation, animated badge and empty state.
+ * Backed by the same synced RTDB store (bounded limitToLast read) + the
+ * legacy device log — nothing migrated or overwritten.
  */
 export function NotificationBell() {
   const { t } = useLanguage();
   const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const reduced = useReducedMotion();
   const [items, setItems] = useState<NotifItem[]>([]);
   const [localUnread, setLocalUnread] = useState(0);
   const [filter, setFilter] = useState<NotifCategory | "all">("all");
   const [open, setOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  const seenIds = useRef<Set<string> | null>(null); // null = first load (no toast storm)
 
   const refresh = () => {
-    setItems(getNotifItems());
+    const next = getNotifItems();
+    setItems(next);
     setLocalUnread(getUnreadCount());
+    // P155 — arrival detection: brand-new synced unread records → toast + chime
+    if (seenIds.current !== null) {
+      const fresh = next.filter((n) => n.source === "synced" && !n.readAt && !seenIds.current!.has(n.id)).slice(0, 3);
+      const active = prefs ?? (null as NotificationPrefs | null);
+      for (const n of fresh) {
+        if (active && !isNotifVisible(active, n.category, n.priority)) continue;
+        if (active?.inAppToast !== false) {
+          toast({
+            title: n.title,
+            description: n.body ?? undefined,
+          });
+        }
+      }
+      if (fresh.length && (active?.sound !== false)) playNotifChime();
+    }
+    seenIds.current = new Set(next.filter((n) => n.source === "synced").map((n) => n.id));
   };
 
   useEffect(() => {
+    void hydrateNotifPrefs().then(setPrefs);
     refresh();
     const off = subscribeNotificationCenter(refresh);
     window.addEventListener(ALERTS_CHANGED_EVENT, refresh);
     return () => { off(); window.removeEventListener(ALERTS_CHANGED_EVENT, refresh); };
   }, []);
 
-  const filtered = useMemo(() => (filter === "all" ? items : items.filter((n) => n.category === filter)), [items, filter]);
+  const filtered = useMemo(() => {
+    const f = [...FILTERS, ...CONTENT_FILTERS].find((x) => x.id === filter) ?? FILTERS[0];
+    return items
+      .filter((n) => f.match.includes(n.category))
+      .filter((n) => (prefs ? isNotifVisible(prefs, n.category, n.priority) : true));
+  }, [items, filter, prefs]);
   // unread = synced records with readAt==null + the legacy local log marker
   const unread = useMemo(() => {
     const remoteUnread = items.filter((n) => n.source === "synced" && !n.readAt).length;
@@ -82,22 +131,35 @@ export function NotificationBell() {
 
   const openItem = async (n: NotifItem) => {
     if (n.source === "synced" && !n.readAt) await markNotifRead(n.id);
-    navigate(n.url || (n.category === "alert" ? "/terminal" : "/news"));
+    const fallback = n.category === "alert" ? "/terminal" : n.category === "news" || n.category === "calendar" ? "/news" : "/dashboard";
+    navigate(n.url || fallback);
+  };
+
+  const clearAll = () => {
+    if (!confirmClear) { setConfirmClear(true); return; }
+    clearAlertLog();
+    void import("@/lib/notification-center").then((m) => m.clearNotifs()).then(refresh);
+    setConfirmClear(false);
   };
 
   return (
-    <DropdownMenu modal={false} open={open} onOpenChange={(o) => { setOpen(o); if (o) refresh(); }}>
+    <DropdownMenu modal={false} open={open} onOpenChange={(o) => { setOpen(o); setConfirmClear(false); if (o) refresh(); }}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={t("notifications")} title={t("notifications")} className="relative h-9 w-9 rounded-full p-0">
           {unread > 0 ? <BellRing className="h-4 w-4 text-primary" /> : <Bell className="h-4 w-4" />}
           {unread > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+            <motion.span
+              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground"
+              initial={reduced ? false : { scale: 0.4 }}
+              animate={{ scale: [1, 1.18, 1] }}
+              transition={reduced ? { duration: 0.15 } : { duration: 0.9, repeat: Infinity, repeatDelay: 2.4 }}
+            >
               {unread > 9 ? "9+" : unread}
-            </span>
+            </motion.span>
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="glass-panel w-[min(22rem,calc(100vw-1.5rem))] border-border/60">
+      <DropdownMenuContent align="end" className="glass-panel w-[min(23rem,calc(100vw-1.5rem))] border-border/60">
         <div className="flex items-center justify-between px-3 pt-2">
           <span className="text-sm font-semibold">{t("notifications")}</span>
           <div className="flex items-center gap-1">
@@ -109,17 +171,21 @@ export function NotificationBell() {
               <CheckCheck className="h-3.5 w-3.5" />
             </button>
             <button
-              title="Clear all"
-              onClick={() => { clearAlertLog(); void import("@/lib/notification-center").then((m) => m.clearNotifs()).then(refresh); }}
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              title={confirmClear ? "Tap again to delete everything" : "Clear all"}
+              onClick={clearAll}
+              className={cn(
+                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors",
+                confirmClear ? "bg-destructive/15 font-semibold text-destructive" : "text-muted-foreground hover:text-destructive",
+              )}
             >
               <Trash2 className="h-3.5 w-3.5" />
+              {confirmClear && <span className="text-[10px]">sure?</span>}
             </button>
           </div>
         </div>
-        {/* category filters */}
-        <div className="flex flex-wrap gap-1 px-3 py-2">
-          {CATEGORIES.map((c) => (
+        {/* P155 — smart category filters */}
+        <div className="flex flex-wrap gap-1 px-3 pt-2">
+          {FILTERS.map((c) => (
             <button
               key={c.id}
               onClick={() => setFilter(c.id)}
@@ -132,31 +198,54 @@ export function NotificationBell() {
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap gap-1 px-3 py-1.5">
+          {CONTENT_FILTERS.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setFilter(c.id)}
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors",
+                filter === c.id ? "bg-secondary text-foreground" : "text-muted-foreground/70 hover:text-foreground",
+              )}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
         <DropdownMenuSeparator />
         {filtered.length === 0 ? (
-          <p className="px-3 py-6 text-center text-xs text-muted-foreground">{t("alertsEmpty")}</p>
+          <div className="flex flex-col items-center gap-1.5 px-3 py-7 text-center">
+            <motion.span
+              animate={reduced ? undefined : { rotate: [0, -10, 10, 0] }}
+              transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+            >
+              <Bell className="h-6 w-6 text-muted-foreground/40" />
+            </motion.span>
+            <p className="text-xs font-medium text-muted-foreground">All caught up</p>
+            <p className="text-[10px] text-muted-foreground/70">{t("alertsEmpty")}</p>
+          </div>
         ) : (
           <div className="max-h-[min(22rem,50dvh)] overflow-y-auto">
             {filtered.map((n) => {
-              const color = SYMBOL_COLOR[n.symbol ?? ""] ?? (n.category === "alert" ? "#fbbf24" : n.category === "system" ? "#94a3b8" : "#9ca3af");
+              const color = SYMBOL_COLOR[n.symbol ?? ""] ?? (n.category === "alert" ? "#fbbf24" : n.category === "wallet" || n.category === "payout" ? "#38bdf8" : n.category === "challenges" ? "#a78bfa" : n.category === "rewards" ? "#34d399" : n.category === "trading" ? "#f59e0b" : "#9ca3af");
+              const critical = n.priority === "critical";
               return (
                 <div
                   key={`${n.source}-${n.id}`}
                   className={cn("group flex w-full items-start gap-2.5 px-3 py-2 transition-colors hover:bg-accent/50", n.source === "synced" && !n.readAt && "bg-primary/5")}
                 >
                   <button onClick={() => void openItem(n)} className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
-                    <span
-                      className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-                      style={{ color, backgroundColor: `${color}1f` }}
-                    >
+                    <span className="relative mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold" style={{ color, backgroundColor: `${color}1f` }}>
                       <CategoryIcon category={n.category} symbol={n.symbol} />
-                      {n.symbol ?? n.category}
+                      {n.symbol ?? CATEGORY_LABEL[n.category] ?? n.category}
+                      {critical && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-destructive" />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className={cn("block truncate text-xs", n.source === "synced" && !n.readAt ? "font-semibold text-foreground" : "font-medium text-foreground/90")}>{n.title}</span>
                       {n.body && <span className="block truncate text-[10px] text-muted-foreground">{n.body}</span>}
                       <span className="block text-[10px] text-muted-foreground">
-                        {n.category === "news" ? t("marketNews") : n.category === "calendar" ? t("alertsCalendar") : n.category === "alert" ? "Trading alert" : "System"} · {timeAgo(n.at)}
+                        {CATEGORY_LABEL[n.category] ?? n.category} · {timeAgo(n.at)}
+                        {n.priority === "important" && !critical ? " · important" : critical ? " · critical" : ""}
                       </span>
                     </span>
                   </button>
@@ -177,9 +266,9 @@ export function NotificationBell() {
           <Radar className="h-4 w-4" />
           Trading alerts manager
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate("/news")} className="cursor-pointer gap-2">
+        <DropdownMenuItem onSelect={() => navigate("/profile")} className="cursor-pointer gap-2">
           <BellRing className="h-4 w-4" />
-          {t("alertsSettings")}
+          Notification settings
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

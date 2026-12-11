@@ -172,7 +172,8 @@ export default handle(async (req, res) => {
   const notifId = `payout_${payoutId}_${action}`;
   try {
     await db.ref(`notifications/${uid}/${notifId}`).update({
-      category: "payout",
+      category: "wallet",
+      priority: "important", // P155
       title: action === "approve"
         ? `Payout approved — $${amountUsd.toFixed(2)} credited`
         : `Payout request rejected — $${amountUsd.toFixed(2)}`,

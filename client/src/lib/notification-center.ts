@@ -14,11 +14,18 @@
  * Read state: per-entry `readAt` for RTDB records; a global lastRead marker
  * for the legacy log (getUnreadCount semantics preserved).
  */
-import { ref as dbRef, onValue, remove as dbRemove, update as dbUpdate } from "firebase/database";
+import { limitToLast, query as dbQuery, ref as dbRef, onValue, remove as dbRemove, update as dbUpdate } from "firebase/database";
 import { db, auth } from "@/lib/firebase";
 import { getAlertLog, type AlertLogEntry } from "@/lib/notifications";
 
-export type NotifCategory = "news" | "calendar" | "alert" | "system" | "payout";
+// P155 — the smart categories join the legacy content ones. Legacy server
+// records keep rendering: "payout" reads as wallet, "challenge" (singular)
+// maps to "challenges", and news/calendar/alert stay under All.
+export type NotifCategory =
+  | "news" | "calendar" | "alert" | "system" | "payout"
+  | "trading" | "challenges" | "wallet" | "rewards" | "community";
+
+export type NotifPriority = "critical" | "important" | "normal";
 
 export interface NotifItem {
   id: string;
@@ -32,6 +39,11 @@ export interface NotifItem {
   readAt?: number | null;
   /** P99.4 — server-side ack of the payout-approved announcement modal */
   certSeenAt?: number | null;
+  /** P155 — smart priority (critical financial events are never hidden) */
+  priority?: NotifPriority | null;
+  /** P155 — rolling daily digest totals (trade activity) */
+  count?: number | null;
+  netUsd?: number | null;
   /** synced (RTDB) vs local (legacy log) */
   source: "synced" | "local";
 }
@@ -62,8 +74,10 @@ function remoteValToItems(val: Record<string, any> | null): NotifItem[] {
   return Object.entries(val).map(([id, n]) => ({
     id,
     // P99.4 — "payout" joins the whitelist (the admin approve path writes it);
-    // certSeenAt rides through so the announcement modal can ack server-side
-    category: (["news", "calendar", "alert", "system", "payout"].includes(n?.category) ? n.category : "system") as NotifCategory,
+    // certSeenAt rides through so the announcement modal can ack server-side.
+    // P155 — the smart categories + priority + digest totals; the legacy
+    // singular "challenge" maps onto "challenges" and "payout" onto "wallet".
+    category: normalizeNotifCategory(n?.category),
     title: String(n?.title ?? ""),
     body: n?.body ? String(n.body) : undefined,
     at: Number(n?.at ?? 0),
@@ -71,9 +85,23 @@ function remoteValToItems(val: Record<string, any> | null): NotifItem[] {
     symbol: n?.symbol ? String(n.symbol) : undefined,
     readAt: n?.readAt ?? null,
     certSeenAt: n?.certSeenAt ?? null,
+    priority: (["critical", "important", "normal"].includes(n?.priority) ? n.priority : null) as NotifPriority | null,
+    count: n?.count != null ? Number(n.count) : null,
+    netUsd: n?.netUsd != null ? Number(n.netUsd) : null,
     source: "synced" as const,
   })).filter((n) => n.title && n.at > 0);
 }
+
+/** P155 — map any legacy/raw category onto the rendered whitelist. */
+export function normalizeNotifCategory(raw: unknown): NotifCategory {
+  const v = String(raw ?? "");
+  if (v === "payout") return "wallet"; // legacy wallet events read as wallet
+  if (v === "challenge") return "challenges"; // legacy singular spelling
+  return (["news", "calendar", "alert", "system", "payout", "trading", "challenges", "wallet", "rewards", "community"].includes(v) ? v : "system") as NotifCategory;
+}
+
+/** Bounded read: the newest NOTIF_PAGE records only — never a full-collection read. */
+export const NOTIF_PAGE = 140;
 
 /** Live sync while signed in; no-op (local only) when signed out. */
 export function subscribeNotificationCenter(cb: () => void): () => void {
@@ -83,7 +111,9 @@ export function subscribeNotificationCenter(cb: () => void): () => void {
     remoteReady = true;
     return () => {};
   }
-  const r = dbRef(db, `notifications/${uid}`);
+  // P155 — limitToLast keeps the realtime subscription bounded (older
+  // records age out of the feed; nothing is deleted server-side).
+  const r = dbQuery(dbRef(db, `notifications/${uid}`), limitToLast(NOTIF_PAGE));
   const off = onValue(r, (snap) => {
     remoteItems = remoteValToItems(snap.val());
     remoteReady = true;
@@ -159,6 +189,7 @@ export async function pushSyncedNotif(entry: {
   url?: string;
   symbol?: string;
   at?: number;
+  priority?: NotifPriority;
 }): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) return;
@@ -170,6 +201,7 @@ export async function pushSyncedNotif(entry: {
       body: entry.body?.slice(0, 400),
       url: entry.url,
       symbol: entry.symbol,
+      priority: entry.priority ?? "normal",
       at: entry.at ?? Date.now(),
       readAt: null,
     });

@@ -236,6 +236,53 @@ var init_firebase = __esm({
   }
 });
 
+// api/_src/lib/notify.ts
+function notifRecord(p) {
+  return {
+    category: p.category,
+    title: String(p.title).slice(0, 200),
+    body: p.body ? String(p.body).slice(0, 400) : null,
+    url: p.url || null,
+    priority: p.priority || "normal",
+    at: p.at ?? Date.now(),
+    readAt: null
+  };
+}
+async function pushNotif(db2, uid, notifId, p) {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db2.ref(`notifications/${uid}/${key}`).update(notifRecord(p)).catch(() => {
+  });
+}
+async function pushTradeDigestNotif(db2, uid, notifId, addCount, addNetUsd, url = "/prop-firm") {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db2.ref(`notifications/${uid}/${key}`).transaction((cur) => {
+    const base = notifRecord({ category: "trading", title: "", body: "", url, priority: "normal" });
+    const count = Math.max(0, Math.round(Number(cur?.count) || 0)) + Math.max(0, Math.round(Number(addCount) || 0));
+    const net = r2(Number(cur?.netUsd) || 0) + r2(Number(addNetUsd) || 0);
+    const sign = net >= 0 ? "+" : "-";
+    return {
+      ...base,
+      count,
+      netUsd: r2(net),
+      title: `${count} trade${count === 1 ? "" : "s"} closed today`,
+      body: `Net PnL ${sign}$${Math.abs(net).toFixed(2)} across ${count} closed trade${count === 1 ? "" : "s"} today (realized, prop account).`,
+      at: Date.now()
+    };
+  }).catch(() => {
+  });
+}
+function utcDayKey(now) {
+  return new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
+}
+function r2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+var init_notify = __esm({
+  "api/_src/lib/notify.ts"() {
+    "use strict";
+  }
+});
+
 // api/_src/lib/platform.ts
 async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
   try {
@@ -582,14 +629,14 @@ function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_L
     if (q) floating += floatingPnlUsd(p, q, prices);
   }
   const equity = balance + floating;
-  const r23 = (x) => Math.round(x * 100) / 100;
+  const r24 = (x) => Math.round(x * 100) / 100;
   return {
-    balance: r23(balance),
-    floatingPnl: r23(floating),
-    equity: r23(equity),
-    usedMargin: r23(used),
-    freeMargin: r23(equity - used),
-    marginLevel: used > 0 ? r23(equity / used * 100) : null,
+    balance: r24(balance),
+    floatingPnl: r24(floating),
+    equity: r24(equity),
+    usedMargin: r24(used),
+    freeMargin: r24(equity - used),
+    marginLevel: used > 0 ? r24(equity / used * 100) : null,
     openCount
   };
 }
@@ -696,7 +743,7 @@ function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
 }
 function evaluatePropRules(args) {
   const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
-  const r23 = (x) => Math.round(x * 100) / 100;
+  const r24 = (x) => Math.round(x * 100) / 100;
   const peakEquity = Math.max(args.peakEquity, equity);
   const out = {
     status: args.status,
@@ -712,15 +759,15 @@ function evaluatePropRules(args) {
     maxDrawdownUsd: null,
     targetUsd: null,
     tradingDays,
-    peakEquity: r23(peakEquity),
+    peakEquity: r24(peakEquity),
     dailyLossUsed: 0,
     drawdownUsed: 0,
     targetProgress: 0
   };
   if (!rules) return out;
   if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
-    const limit = r23(dayStartBalance * (rules.dailyLossLimitPct / 100));
-    const loss = r23(dayStartBalance - equity);
+    const limit = r24(dayStartBalance * (rules.dailyLossLimitPct / 100));
+    const loss = r24(dayStartBalance - equity);
     out.dailyLossUsd = loss;
     out.dailyLossLimitUsd = limit;
     out.dailyLossUsed = limit > 0 ? Math.max(0, loss / limit) : 0;
@@ -730,8 +777,8 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
-    const limit = r23(startingBalance * (rules.maxDrawdownPct / 100));
-    const dd = r23(startingBalance - equity);
+    const limit = r24(startingBalance * (rules.maxDrawdownPct / 100));
+    const dd = r24(startingBalance - equity);
     out.drawdownUsd = dd;
     out.maxDrawdownUsd = limit;
     out.drawdownUsed = limit > 0 ? Math.max(0, dd / limit) : 0;
@@ -742,7 +789,7 @@ function evaluatePropRules(args) {
   }
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
     const profitBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
-    const target = r23(startingBalance * (rules.profitTargetPct / 100));
+    const target = r24(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
     out.targetReached = equity >= profitBase + target;
     out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
@@ -1191,7 +1238,7 @@ function targetInfoFor(acc, equity) {
     targetPct: null,
     targetUsd: null,
     targetBalance: null,
-    eligibleProfit: r2(eq - start),
+    eligibleProfit: r22(eq - start),
     progress: 0,
     progressClamped: 0
   };
@@ -1217,7 +1264,7 @@ function targetInfoFor(acc, equity) {
   const pct = stored;
   const phaseBase = is2step && phase === "phase2" && Number(acc.phaseStartBalance) > 0 ? Number(acc.phaseStartBalance) : start;
   const targetUsd = floor2(start * (pct / 100));
-  const eligibleProfit = r2(eq - phaseBase);
+  const eligibleProfit = r22(eq - phaseBase);
   const progress = targetUsd > 0 ? eligibleProfit / targetUsd : 0;
   return {
     hasTarget: true,
@@ -1225,7 +1272,7 @@ function targetInfoFor(acc, equity) {
     phase,
     targetPct: pct,
     targetUsd,
-    targetBalance: r2(phaseBase + targetUsd),
+    targetBalance: r22(phaseBase + targetUsd),
     eligibleProfit,
     progress,
     progressClamped: Math.min(1, Math.max(0, progress))
@@ -1238,16 +1285,16 @@ function transitionToPhase2(acc) {
   if (!acc.rules) return null;
   return {
     phase: "phase2",
-    phaseStartBalance: r2(Number(acc.balance) || 0),
+    phaseStartBalance: r22(Number(acc.balance) || 0),
     rules: { ...acc.rules, profitTargetPct: phase2TargetPct(stored) }
   };
 }
-var PHASE2_FACTOR, r2, floor2;
+var PHASE2_FACTOR, r22, floor2;
 var init_prop_target = __esm({
   "shared/prop-target.ts"() {
     "use strict";
     PHASE2_FACTOR = 0.5;
-    r2 = (v) => Math.round(v * 100) / 100;
+    r22 = (v) => Math.round(v * 100) / 100;
     floor2 = (v) => Math.floor(v * 100) / 100;
   }
 });
@@ -1272,10 +1319,10 @@ function resolveSplitPct(acc, settings) {
 }
 function payoutSummary(acc, ledger, settings, now = Date.now()) {
   const kind = inferAccountKind(acc);
-  const realizedProfit = r22(Number(acc.balance) - Number(acc.startingBalance));
+  const realizedProfit = r23(Number(acc.balance) - Number(acc.startingBalance));
   const splitPct = resolveSplitPct(acc, settings);
   const traderShare = floor22(realizedProfit * splitPct / 100);
-  const firmShare = r22(realizedProfit - traderShare);
+  const firmShare = r23(realizedProfit - traderShare);
   const paidTotal = floor22(ledger.filter((l) => l.status === "paid").reduce((s, l) => s + Number(l.amountUsd || 0), 0));
   const reserved = ledger.filter((l) => l.status === "pending" || l.status === "approved");
   const reservedUsd = floor22(reserved.reduce((s, l) => s + Number(l.amountUsd || 0), 0));
@@ -1395,7 +1442,7 @@ function payoutCertRecord(payout, traderName, kindLabel, accountSizeUsd) {
     reference: payout.reference ?? null
   };
 }
-var PAYOUT_SETTINGS_DEFAULTS, r22, floor22, clamp, TRANSITIONS;
+var PAYOUT_SETTINGS_DEFAULTS, r23, floor22, clamp, TRANSITIONS;
 var init_prop_payout_core = __esm({
   "shared/prop-payout-core.ts"() {
     "use strict";
@@ -1404,7 +1451,7 @@ var init_prop_payout_core = __esm({
       cooldownDays: 14,
       defaultProfitSplitPct: 80
     };
-    r22 = (v) => Math.round(v * 100) / 100;
+    r23 = (v) => Math.round(v * 100) / 100;
     floor22 = (x) => Math.floor(Number((x * 100).toFixed(4))) / 100;
     clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
     TRANSITIONS = {
@@ -1589,6 +1636,7 @@ function recordClose(state, tx, uid, aid, o) {
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
+  void pushTradeDigestNotif(rtdb(), uid, `trade_digest_${aid}_${utcDayKey(o.closedAt)}`, 1, r2(o.pnl + o.swap));
   if (state.account.type === "CHALLENGE") {
     tx.set(firestore().collection("leaderboardLog").doc(), {
       at: o.closedAt,
@@ -1848,14 +1896,37 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     if (ruleState.status !== prevStatus && (ruleState.status === "failed" || ruleState.status === "passed")) {
       const failed = ruleState.status === "failed";
       rtdb().ref(`notifications/${uid}/challenge_${ruleState.status}_${aid}`).update({
-        category: "challenge",
+        category: "challenges",
+        priority: "important",
+        // P155 — challenge status is an important event
         title: failed ? `Challenge failed \u2014 ${state.account.challengeName || state.account.label}` : `Challenge passed \u2014 ${state.account.challengeName || state.account.label}`,
-        body: failed ? `${state.account.failedReason || "A risk rule was breached"} \u2014 trading on this account is disabled.` : "Congratulations \u2014 the profit target was reached. The payout options are now unlocked on the Prop Firm page.",
+        body: failed ? `${state.account.failedReason || "A risk rule was breached"} \u2014 trading on this account is disabled.` : "Congratulations \u2014 the profit target was reached and your funded account is activated. Payout options are unlocked on the Prop Firm page.",
         url: "/prop-firm",
         at: Date.now(),
         readAt: null
       }).catch(() => {
       });
+    }
+    if (ruleState.status === "active" || !ruleState.status) {
+      const dayKey2 = utcDayKey(Date.now());
+      if (Number(ruleState.dailyLossLimitUsd) > 0 && Number(ruleState.dailyLossUsed) >= 0.8) {
+        void pushNotif(rtdb(), uid, `warn_dailyloss_${aid}_${dayKey2}`, {
+          category: "trading",
+          priority: "important",
+          title: `Daily loss limit approaching \u2014 ${state.account.challengeName || state.account.label}`,
+          body: `Today's loss is $${Math.abs(Number(ruleState.dailyLossUsd)).toFixed(2)} of the -$${Number(ruleState.dailyLossLimitUsd).toFixed(2)} limit (${Math.round(Number(ruleState.dailyLossUsed) * 100)}% used). Consider pausing trading today.`,
+          url: "/prop-firm"
+        });
+      }
+      if (Number(ruleState.maxDrawdownUsd) > 0 && Number(ruleState.drawdownUsed) >= 0.8) {
+        void pushNotif(rtdb(), uid, `warn_maxdd_${aid}`, {
+          category: "trading",
+          priority: "critical",
+          title: `Maximum drawdown warning \u2014 ${state.account.challengeName || state.account.label}`,
+          body: `Drawdown is $${Math.abs(Number(ruleState.drawdownUsd ?? 0)).toFixed(2)} of the -$${Number(ruleState.maxDrawdownUsd).toFixed(2)} maximum (${Math.round(Number(ruleState.drawdownUsed) * 100)}% used). Trading further risks failing the challenge.`,
+          url: "/prop-firm"
+        });
+      }
     }
     if (ruleState.hardBreach) {
       writeEventTx(tx, uid, aid, "challenge_breached", {
@@ -2810,6 +2881,7 @@ var init_store = __esm({
   "api/_src/trading/store.ts"() {
     "use strict";
     init_firebase();
+    init_notify();
     init_platform();
     init_terminal();
     init_market_hours();
@@ -3134,6 +3206,31 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   };
   if (out.granted && log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
+    });
+  }
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+    void db2.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
+      category: "rewards",
+      priority: "normal",
+      title: `+${out.gained} XP earned`,
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      url: "/profile",
+      priorityFallback: void 0,
+      at: now,
+      readAt: null
+    }).catch(() => {
+    });
+  }
+  if (out.levelUp) {
+    void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
+      category: "rewards",
+      priority: "important",
+      title: `Level up \u2014 you reached Level ${out.level}`,
+      body: "New level rewards have been added to your account. Check the Rewards page.",
+      url: "/rewards",
+      at: now,
+      readAt: null
+    }).catch(() => {
     });
   }
   if (out.levelUp && out.level >= FREE_PROP_LEVEL) {

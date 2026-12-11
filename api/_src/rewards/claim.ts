@@ -24,6 +24,7 @@ import { createAccount } from "../trading/store";
 import { DEFAULT_PROP_RULES } from "../../../shared/trading-engine";
 import { makePaymentReference } from "../wallet/pay402-core";
 import { grantXpOnce } from "../lib/xp-server";
+import { pushNotif } from "../lib/notify";
 import { TASKS, sanitizeTask, type TaskDef } from "./task-seed";
 import {
   XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelTitleById,
@@ -215,6 +216,16 @@ export default handle(async (req, res) => {
     // stats mirror for the Owner Panel (non-fatal: the XP grant is already
     // committed and marked, so a stats failure can never double-award)
     await rtdb().ref(`taskClaims/${taskId}/${user.uid}`).set({ at: now, xp: grant.gained }).catch(() => {});
+    // P155 — task completed (normal priority, idempotent by taskId — the
+    // grant marker above already prevents a second award).
+    void pushNotif(rtdb(), user.uid, `task_${taskId}`, {
+      category: "rewards",
+      priority: "normal",
+      title: `Task completed — +${grant.gained} XP`,
+      body: grant.levelUp ? `You completed "${task.title || taskId}" and leveled up to ${grant.level}.` : `You completed "${task.title || taskId}".`,
+      url: "/rewards",
+      at: now,
+    });
     return res.status(200).json({
       ok: true,
       granted: true,

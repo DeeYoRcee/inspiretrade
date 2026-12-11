@@ -261,7 +261,7 @@ export default handle(async (req, res) => {
       void logLedger({ type: "partner_commission_error", source: "p2p", paymentId: id, detail: String(e?.message || e).slice(0, 200) });
     });
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
-      category: "system", title: "Purchase approved",
+      category: "wallet", priority: "important", title: "Purchase approved",
       body: `Your ${ch.label || "challenge"} account is ready — it is now visible in your dashboard.`,
       url: "/dashboard", at: Date.now(), readAt: null,
     }).catch(() => {});
@@ -302,7 +302,7 @@ export default handle(async (req, res) => {
     // P134 — notify through BOTH existing channels: the notification center
     // and the support thread the request was submitted from.
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
-      category: "system", title: "Deposit approved",
+      category: "wallet", priority: "critical", title: "Deposit approved",
       body: `$${current.amount} has been credited to your balance.`,
       url: "/wallet", at: Date.now(), readAt: null,
     }).catch(() => {});
@@ -314,7 +314,7 @@ export default handle(async (req, res) => {
   } else {
     // Reject — the claim winner only; the wallet is NEVER touched here.
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
-      category: "system", title: isProp ? "Purchase rejected" : "Deposit rejected",
+      category: "wallet", priority: "important", title: isProp ? "Purchase rejected" : "Deposit rejected",
       body: reason, url: isProp ? "/dashboard" : "/wallet", at: Date.now(), readAt: null,
     }).catch(() => {});
     await db.ref(`supportInbox/${targetUid}`).push({

@@ -247,8 +247,11 @@ export default handle(async (req, res) => {
   // P139 — notify through BOTH existing channels (the deposit flow already
   // does): the notification center and the user's own support thread.
   const rail = current.methodLabel || current.method || "crypto";
+  // P155 — wallet category + priority (a paid payout is a financial event
+  // → critical: never suppressible in the in-app history)
   await db.ref(`notifications/${targetUid}/withdraw_${id}`).set({
-    category: "system",
+    category: "wallet",
+    priority: action === "paid" ? "critical" : "important",
     title: action === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
     body: action === "paid"
       ? `$${current.amount} payout via ${rail} has been sent${current.payoutRef ? ` — reference: ${current.payoutRef}` : ""}.`

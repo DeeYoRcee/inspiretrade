@@ -9,6 +9,7 @@
  * Fills use the server price service — never a client-reported price.
  */
 import { HttpError, firestore, rtdb, logLedger } from "../lib/firebase";
+import { pushNotif, pushTradeDigestNotif, utcDayKey, r2 } from "../lib/notify";
 import { getPlatformSettings, writeAdminAlert } from "../lib/platform";
 import { getInstrument } from "../../../shared/terminal";
 import { marketHours } from "../../../shared/market-hours";
@@ -208,6 +209,11 @@ function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: 
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
+  // P155 — the daily trade-activity digest: ONE rolling notification per
+  // account per UTC day (count + realized net accumulate atomically in the
+  // RTDB transaction), so closed trades never flood the bell. Fire-and-forget
+  // after the authoritative commit — never blocks or fails the close.
+  void pushTradeDigestNotif(rtdb(), uid, `trade_digest_${aid}_${utcDayKey(o.closedAt)}`, 1, r2(o.pnl + o.swap));
   if (state.account.type === "CHALLENGE") {
     tx.set(firestore().collection("leaderboardLog").doc(), {
       at: o.closedAt,
@@ -495,17 +501,45 @@ function applyEvaluationTx(
     if (ruleState.status !== prevStatus && (ruleState.status === "failed" || ruleState.status === "passed")) {
       const failed = ruleState.status === "failed";
       rtdb().ref(`notifications/${uid}/challenge_${ruleState.status}_${aid}`).update({
-        category: "challenge",
+        category: "challenges",
+        priority: "important", // P155 — challenge status is an important event
         title: failed
           ? `Challenge failed — ${state.account.challengeName || state.account.label}`
           : `Challenge passed — ${state.account.challengeName || state.account.label}`,
         body: failed
           ? `${state.account.failedReason || "A risk rule was breached"} — trading on this account is disabled.`
-          : "Congratulations — the profit target was reached. The payout options are now unlocked on the Prop Firm page.",
+          : "Congratulations — the profit target was reached and your funded account is activated. Payout options are unlocked on the Prop Firm page.",
         url: "/prop-firm",
         at: Date.now(),
         readAt: null,
       }).catch(() => { /* best-effort — never block the trading transaction */ });
+    }
+
+    // P155 — RISK WARNINGS from the authoritative rule engine (only real
+    // computed metrics; idempotent keys so a re-evaluation never duplicates):
+    // daily-loss approaching (≥80% of the limit) fires once per UTC day,
+    // max-drawdown approaching (≥80%) fires once per account and is CRITICAL
+    // (financial/imminent-drawdown — never suppressible).
+    if (ruleState.status === "active" || !ruleState.status) {
+      const dayKey = utcDayKey(Date.now());
+      if (Number(ruleState.dailyLossLimitUsd) > 0 && Number(ruleState.dailyLossUsed) >= 0.8) {
+        void pushNotif(rtdb(), uid, `warn_dailyloss_${aid}_${dayKey}`, {
+          category: "trading",
+          priority: "important",
+          title: `Daily loss limit approaching — ${state.account.challengeName || state.account.label}`,
+          body: `Today's loss is $${Math.abs(Number(ruleState.dailyLossUsd)).toFixed(2)} of the -$${Number(ruleState.dailyLossLimitUsd).toFixed(2)} limit (${Math.round(Number(ruleState.dailyLossUsed) * 100)}% used). Consider pausing trading today.`,
+          url: "/prop-firm",
+        });
+      }
+      if (Number(ruleState.maxDrawdownUsd) > 0 && Number(ruleState.drawdownUsed) >= 0.8) {
+        void pushNotif(rtdb(), uid, `warn_maxdd_${aid}`, {
+          category: "trading",
+          priority: "critical",
+          title: `Maximum drawdown warning — ${state.account.challengeName || state.account.label}`,
+          body: `Drawdown is $${Math.abs(Number(ruleState.drawdownUsd ?? 0)).toFixed(2)} of the -$${Number(ruleState.maxDrawdownUsd).toFixed(2)} maximum (${Math.round(Number(ruleState.drawdownUsed) * 100)}% used). Trading further risks failing the challenge.`,
+          url: "/prop-firm",
+        });
+      }
     }
 
     if (ruleState.hardBreach) {
