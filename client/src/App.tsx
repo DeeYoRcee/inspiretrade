@@ -1,6 +1,7 @@
 import React, { useCallback, startTransition } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -351,9 +352,48 @@ function AuthedShell() {
 }
 
 /** Inner page switch — the only thing that swaps on navigation. */
+
+// P153 — iOS-STYLE PAGE TRANSITIONS. Canonical nav order gives every route an
+// index: a navigation to a HIGHER index slides content in from the right
+// (and the old page out to the left); a LOWER index (including browser back)
+// plays the reverse. Unknown/deep routes sort last (always "forward").
+const P153_ROUTE_ORDER = ["/", "/market", "/terminal", "/prop-firm", "/leaderboard", "/rewards", "/levels", "/inventory", "/profile", "/partner", "/wallet", "/titles", "/admin", "/certificate"];
+function routeOrderIndex(loc: string): number {
+  const path = loc.split("?")[0].replace(/\/+$/, "") || "/";
+  let best = -1;
+  let bestLen = 0;
+  P153_ROUTE_ORDER.forEach((r, i) => {
+    if (path === r || path.startsWith(`${r}/`)) {
+      if (r.length > bestLen) { best = i; bestLen = r.length; }
+    }
+  });
+  return best === -1 ? P153_ROUTE_ORDER.length : best;
+}
+
+// direction-aware variants: `custom` carries the CURRENT direction into the
+// EXITING child as well (AnimatePresence forwards its own custom), so the
+// outgoing page always slides toward the side the navigation came from.
+const P153_VARIANTS = {
+  enter: (dir: number) => ({ opacity: 0, x: 48 * dir }),
+  in: { opacity: 1, x: 0 },
+  out: (dir: number) => ({ opacity: 0, x: -48 * dir }),
+};
+const P153_VARIANTS_REDUCED = {
+  enter: { opacity: 0 },
+  in: { opacity: 1 },
+  out: { opacity: 0 },
+};
+
 function AuthedPages() {
-  const [loc] = useLocation();
+  const [loc, navigate] = useLocation();
+  const reduced = useReducedMotion() ?? false;
   const prev = React.useRef<string | null>(null);
+  const dirRef = React.useRef(1);
+  // direction is computed at RENDER time (the exiting child's props must
+  // already know it); the scroll reset below stays a DOM effect
+  if (prev.current !== null && loc !== prev.current) {
+    dirRef.current = routeOrderIndex(loc) >= routeOrderIndex(prev.current) ? 1 : -1;
+  }
   // the per-route shells used to mount fresh (scroll at top); keep that
   // behaviour by resetting the scroll surface when the page changes
   React.useEffect(() => {
@@ -364,13 +404,37 @@ function AuthedPages() {
     }
     prev.current = loc;
   }, [loc]);
+  // key by PATH only: query-string changes (?tab=…) must NOT remount or
+  // replay a page transition — only real page switches animate
+  const pathKey = loc.split("?")[0] || "/";
   return (
     <React.Suspense fallback={<LoadingScreen />}>
       {/* P99.4 — the owner approved a payout? The trader sees a one-time
           level-up style announcement with PNG/PDF certificate download, on
           this visit or live while the site is open. */}
       <PayoutApprovedModal />
-      <Switch>
+      {/* P153 — keyed, wait-mode route transitions: the outgoing page
+          completes its slide before the incoming page enters. The nested
+          <WouterRouter> FREEZES each child's location snapshot: wouter's
+          live-context Switch inside an exiting subtree would otherwise
+          re-match the NEW path mid-exit and show the incoming page twice.
+          Direct URL loads, refresh and back/forward behave exactly as
+          before — popstate simply produces a normal location change. */}
+      <AnimatePresence mode="wait" initial={false} custom={dirRef.current}>
+        <motion.div
+          key={pathKey}
+          custom={dirRef.current}
+          variants={reduced ? P153_VARIANTS_REDUCED : P153_VARIANTS}
+          initial="enter"
+          animate="in"
+          exit="out"
+          transition={reduced
+            ? { duration: 0.15, ease: "easeOut" }
+            : { type: "spring", stiffness: 300, damping: 32, mass: 0.9 }}
+          className="p153-route"
+        >
+          <WouterRouter hook={() => [loc, navigate] as const}>
+            <Switch>
         <Route path="/" component={Dashboard} />
         <Route path="/prop-firm/:challengeId" component={PropFirmPage} />
         <Route path="/prop-firm" component={PropFirmPage} />
@@ -393,6 +457,9 @@ function AuthedPages() {
         </Route>
         <Route component={NotFound} />
       </Switch>
+          </WouterRouter>
+        </motion.div>
+      </AnimatePresence>
     </React.Suspense>
   );
 }

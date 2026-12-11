@@ -22,8 +22,11 @@ test("P149 §1 — individual digit rendering: one rolling cell per digit, separ
   assert.equal(cells.filter((c) => c.sep && c.ch === ".").length, 1);
   const comp = read("../client/src/components/PayoutCounter.tsx");
   assert.ok(comp.includes("p149-cell") && comp.includes("p149-strip") && comp.includes("p149-digit"), "per-digit cell markup");
-  assert.ok(comp.includes("rollSequence("), "each cell rolls through its own forward sequence");
-  assert.ok(comp.includes('key={`d${di}-${d}`}'), "a cell remounts (and only then animates) when ITS digit changes");
+  // P154 — the forward sequence now lives in the RollCell delta (the
+  // rollSequence helper stays unit-tested above); keys are POSITION-STABLE
+  // so the motion value keeps its velocity between rolls (no remount):
+  assert.ok(comp.includes("((digit - prev) % 10 + 10) % 10"), "each cell rolls through its own forward sequence");
+  assert.ok(comp.includes('key={`cell${di}`}'), "cells are position-stable — smooth continuous rolls, no remounts");
 });
 
 test("P149 §2 — correct digit rolling when values change (forward odometer carry)", () => {
@@ -36,7 +39,7 @@ test("P149 §2 — correct digit rolling when values change (forward odometer ca
   assert.deepEqual(rollSequence(4, 4), [4]); // unchanged digit: no roll at all
   // only CHANGED digits roll — the component keeps unchanged cells (same key)
   const comp = read("../client/src/components/PayoutCounter.tsx");
-  assert.ok(comp.includes("const hot = seq.length > 1;"), "a cell is animated only when its digit actually changes");
+  assert.ok(comp.includes("const hot = !reduced && !!prevDigits && prevDigits[di] !== d;"), "a cell is animated only when its digit actually changes");
 });
 
 test("P149 §3 — decimal point and thousands separators are handled", () => {
@@ -82,8 +85,9 @@ test("P149 §6 — mobile responsiveness: em-based cells, viewport-clamped sizes
 test("P149 §7 — reduced-motion accessibility: instant swaps, no roll/sweep/pulse", () => {
   const comp = read("../client/src/components/PayoutCounter.tsx");
   assert.ok(comp.includes("useReducedMotion() ?? false"), "reduced-motion is read");
-  assert.ok(comp.includes("const shown = reduced ? [d] : seq;"), "reduced motion renders the final digit directly (no strip roll)");
-  assert.ok(comp.includes('? "none"'), "no cell animation under reduced motion");
+  // P154 — reduced motion lands on the real digit instantly, without a roll:
+  assert.ok(comp.includes("if (reduced) {"), "reduced branch exists in the roll cell");
+  assert.ok(comp.includes("y.set(to); // no forced animation — the real digit, instantly"), "reduced motion renders the final digit directly (no strip roll)");
   assert.ok(comp.includes("if (reduced) {"), "the count-up jumps straight to the value");
   assert.ok(comp.includes("!reduced && <span className=\"p149-led-pulse\"") && comp.includes("!reduced && <span className=\"p149-sweep\""), "LED pulse and sweep go static");
   const css = read("../client/src/index.css");

@@ -304,6 +304,14 @@ export function ChartToolbar({
                 { id: "video:blindfold", label: "Blindfold ✦", video: "/videos/blindfold.mp4" },
                 { id: "video:cs2-nuke", label: "CS2 Nuke ✦", video: "/videos/cs2-nuke.mp4" },
                 { id: "video:liquid", label: "Liquid ✦", video: "/videos/liquid.mp4" },
+                // P153 (owner: "haligi aytganlarimni haliham qoshmapsanku") —
+                // the four newest owner clips join the toolbar picker TOO —
+                // the SAME set as the settings panel (Seamless green/black,
+                // Lake gray/black, Queen magenta/black, Moonlight blue)
+                { id: "video:seamless", label: "Seamless ✦", video: "/videos/seamless.mp4" },
+                { id: "video:lake", label: "Lake ✦", video: "/videos/lake.mp4" },
+                { id: "video:queen", label: "Queen ✦", video: "/videos/queen.mp4" },
+                { id: "video:moonlight", label: "Moonlight ✦", video: "/videos/moonlight.mp4" },
               ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (

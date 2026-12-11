@@ -248,6 +248,8 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  // P153 (owner) — the two small auth-footer links open these texts
+  const [legal, setLegal] = useState<"terms" | "privacy" | null>(null);
   const [resetSent, setResetSent] = useState(false);
   const { toast } = useToast();
   const reduced = useReducedMotion() ?? false;
@@ -601,7 +603,23 @@ export default function AuthPage() {
           </div>
 
           <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
-            By continuing you agree to the InspireTrade terms and fair-use policy.
+            By continuing you agree to the InspireTrade{" "}
+            <button
+              type="button"
+              onClick={() => setLegal("terms")}
+              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none"
+            >
+              terms of service
+            </button>{" "}
+            and{" "}
+            <button
+              type="button"
+              onClick={() => setLegal("privacy")}
+              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none"
+            >
+              privacy policy
+            </button>
+            .
           </p>
         </motion.div>
       </div>
@@ -749,6 +767,65 @@ export default function AuthPage() {
           </div>
         </div>
       </section>
+
+      {/* P153 (owner) — the auth-footer terms / privacy links open these texts */}
+      <LegalDialog kind={legal} onClose={() => setLegal(null)} />
     </div>
+  );
+}
+
+/**
+ * P153 (owner) — compact, honest Terms of Service and Privacy Policy shown
+ * from the small auth-footer links ("terms of service" / "privacy policy").
+ * Nothing here invents legal entities or jurisdictions: the service is
+ * described exactly as it works (a simulated-trading practice platform with
+ * platform-issued rewards), support runs through the in-app Support chat.
+ */
+function LegalDialog({ kind, onClose }: { kind: "terms" | "privacy" | null; onClose: () => void }) {
+  const terms = kind === "terms";
+  return (
+    <Dialog open={kind !== null} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[82vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{terms ? "Terms of Service" : "Privacy Policy"}</DialogTitle>
+          <DialogDescription>InspireTrade · last updated December 2026</DialogDescription>
+        </DialogHeader>
+        {terms ? (
+          <div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">1. The service</p>
+            <p>InspireTrade provides an educational, simulated-trading environment: a market terminal, a trade journal, practice challenges with demo capital, and platform-issued rewards. Trading here is simulated — no real brokerage account is opened and no real market orders are placed.</p>
+            <p className="font-medium text-foreground">2. Your account</p>
+            <p>Sign in with an email or Google account. Keep your credentials private; you are responsible for activity under your account. One person may hold one main account — duplicate or colluding accounts can be removed.</p>
+            <p className="font-medium text-foreground">3. Fair use</p>
+            <p>Do not exploit bugs, automate requests against the APIs, manipulate leaderboards or reward systems, or interfere with other users. Fair-use violations can lead to challenge invalidation, reward cancellation or account suspension.</p>
+            <p className="font-medium text-foreground">4. Rewards and payouts</p>
+            <p>Rewards shown in the app are platform-issued and are processed for approved requests after a review. Requests tied to cheating, exploit abuse or false identity are void. Reward rules per challenge are shown before you start.</p>
+            <p className="font-medium text-foreground">5. No financial advice</p>
+            <p>Nothing in InspireTrade is investment advice. Markets shown are for practice and education; real-money trading decisions remain your own responsibility.</p>
+            <p className="font-medium text-foreground">6. Availability and changes</p>
+            <p>The service evolves: features, reward rules and these terms can change. Material changes are announced in the app. Continued use after a change means acceptance.</p>
+            <p className="font-medium text-foreground">7. Contact</p>
+            <p>Questions, account deletion or complaints — open the Support chat inside the app; the team answers there.</p>
+          </div>
+        ) : (
+          <div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">1. What we collect</p>
+            <p>Your sign-in identity (email, or the basic Google profile), your trading-journal and challenge data that you create, and minimal technical data needed to run the service securely (session, device/browser type, error logs).</p>
+            <p className="font-medium text-foreground">2. How it is used</p>
+            <p>To provide the terminal, journal, challenges and rewards; to secure accounts; to answer support requests; and to improve the product. We do not sell your personal data.</p>
+            <p className="font-medium text-foreground">3. Where it lives</p>
+            <p>Data is stored on managed infrastructure (Google Firebase) with access restricted to what the service needs. Traffic runs over HTTPS.</p>
+            <p className="font-medium text-foreground">4. Cookies and local storage</p>
+            <p>Essential cookies and browser local storage keep you signed in and remember preferences (theme, language, terminal settings). No third-party advertising trackers are used for your personal profile.</p>
+            <p className="font-medium text-foreground">5. Sharing</p>
+            <p>Your data is not shared with third parties except infrastructure providers needed to run the service, or when the law requires it. Public pages (leaderboards, public profiles) show only the data you choose to publish.</p>
+            <p className="font-medium text-foreground">6. Retention and deletion</p>
+            <p>Journal and challenge data are kept while your account is active. You can request account and data deletion at any time via the in-app Support chat.</p>
+            <p className="font-medium text-foreground">7. Your rights</p>
+            <p>You can access, correct or export your journal data in the app, and ask for deletion through Support. We answer every request personally.</p>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

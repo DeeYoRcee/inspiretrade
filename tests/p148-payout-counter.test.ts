@@ -118,7 +118,9 @@ test("P148 §9 — count-up animation exists and respects prefers-reduced-motion
   // P149 redesign: the counter is now a mechanical digit-cell odometer (CSS
   // one-shot roll animations instead of transform transitions) — the SAME
   // reduced-motion guarantees, equivalent pins:
-  assert.ok(comp.includes('animation: reduced\n              ? "none"') || comp.includes('? "none"'), "digit cells swap instantly under reduced motion");
+  // P154 — cells are motion springs now; reduced motion lands on the real
+  // digit instantly (equivalent pin):
+  assert.ok(comp.includes("y.set(to); // no forced animation — the real digit, instantly"), "digit cells land instantly under reduced motion");
   assert.ok(comp.includes("if (reduced) {"), "count-up jumps straight to the value under reduced motion");
   const css = read("../client/src/index.css");
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)") && css.includes(".p149-strip"), "the CSS animations collapse under reduced motion");

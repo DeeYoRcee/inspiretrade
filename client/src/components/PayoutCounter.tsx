@@ -37,10 +37,10 @@
  * writes at all).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useReducedMotion } from "framer-motion";
+import { animate, motion, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls } from "framer-motion";
 import { BadgeDollarSign } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
-import { rollSequence, tickerDigits, buildTickerCells, alignDigits } from "@/lib/payout-ticker-core";
+import { tickerDigits, buildTickerCells, alignDigits } from "@/lib/payout-ticker-core";
 
 interface PayoutStats {
   totalPaidUsd: number;
@@ -84,6 +84,57 @@ const STEP_MS = 90; // mechanical tick rate of the finite count-up
 // plays again there. This is a VISUAL ONLY flag — it never touches the
 // backend aggregate, paidIds, successfulCount or any payout record.
 let introPlayed = false;
+
+// P154 — ULTRA-SMOOTH MECHANICAL DIGIT ROLL. Each digit renders a 30-row
+// vertical strip (0-9 ×3 cycles) inside its clipping cell and animates
+// translateY with ONE near-critically-damped spring. Rows are exactly 1em
+// (the .p149-digit CSS), so the motion value is measured in ROW UNITS and
+// mapped to em — transform-only, zero layout work per frame. Before every
+// roll the strip re-normalizes by WHOLE CYCLES (y → 10 + y mod 10): visually
+// INVISIBLE (the strip repeats every 10 rows) yet it keeps every animation
+// target inside the strip — including mid-flight retargets during the P152
+// count-up (90ms ticks), where the spring's velocity continuity turns
+// hundreds of consecutive rolls into one continuous mechanical sweep.
+// Deltas are per-cell (new − prev + 10) mod 10 — always a FORWARD roll, so
+// carries roll naturally: 999 → 1,000 spins three 9→0 cycles and the new
+// leading cell rolls 0→1. No remounts (stable keys), no blinking, no
+// snapping; reduced-motion lands instantly; controls stop on unmount.
+const P154_STRIP_ROWS = Array.from({ length: 30 }, (_, i) => i % 10);
+
+function RollCell({ digit, hot, reduced, delay }: { digit: number; hot: boolean; reduced: boolean; delay: number }) {
+  const y = useMotionValue(10 + digit); // the middle cycle shows the initial digit
+  const yEm = useTransform(y, (v: number) => `${v}em`);
+  const prevRef = useRef(digit);
+  const ctrlRef = useRef<AnimationPlaybackControls | null>(null);
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = digit;
+    const delta = ((digit - prev) % 10 + 10) % 10;
+    if (delta === 0) return;
+    const from = 10 + (y.get() % 10); // whole-cycle teleport — same pixel, safe band
+    y.set(from);
+    const to = from + delta;
+    ctrlRef.current?.stop();
+    if (reduced) {
+      y.set(to); // no forced animation — the real digit, instantly
+      ctrlRef.current = null;
+      return;
+    }
+    // ζ≈1.0 (no overshoot), ~0.5-0.6s settle, velocity carries across
+    // retargets — consistent movement across all digits
+    ctrlRef.current = animate(y, to, { type: "spring", stiffness: 360, damping: 34, mass: 0.8, delay });
+    return () => { ctrlRef.current?.stop(); };
+  }, [digit, reduced, delay, y]);
+  return (
+    <span className={`p149-cell${hot ? " is-hot" : ""}`}>
+      <motion.span className="p149-strip" style={{ y: yEm }} aria-hidden>
+        {P154_STRIP_ROWS.map((n, k) => (
+          <span key={k} className="p149-digit">{n}</span>
+        ))}
+      </motion.span>
+    </span>
+  );
+}
 
 export default function PayoutCounter({ variant = "panel" }: { variant?: "panel" | "compact" }) {
   const { t } = useLanguage();
@@ -223,26 +274,12 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
       return;
     }
     const d = curDigits[di];
-    const seq = prevDigits ? rollSequence(prevDigits[di], d) : [d];
-    const hot = seq.length > 1; // this cell actually rolls
-    const shown = reduced ? [d] : seq;
-    digitEls.push(
-      <span key={`d${di}-${d}`} className={`p149-cell${hot ? " is-hot" : ""}`}>
-        <span
-          className="p149-strip"
-          style={{
-            "--p149-to": `${-(shown.length - 1)}em`,
-            animation: reduced
-              ? "none"
-              : `p149-roll ${settling && hot ? 500 : 140}ms cubic-bezier(0.2, 0.8, 0.25, 1) ${settling && hot ? (curDigits.length - 1 - di) * 24 : 0}ms forwards`,
-          } as React.CSSProperties}
-        >
-          {shown.map((n, k) => (
-            <span key={k} className="p149-digit">{n}</span>
-          ))}
-        </span>
-      </span>
-    );
+    // P154 — this cell rolls when its digit changed since the last commit;
+    // keys are POSITION-STABLE (no remount between rolls — the motion value
+    // keeps its velocity, which is what makes the movement continuous)
+    const hot = !reduced && !!prevDigits && prevDigits[di] !== d;
+    const delay = settling && hot ? (curDigits.length - 1 - di) * 24 : 0;
+    digitEls.push(<RollCell key={`cell${di}`} digit={d} hot={hot} reduced={reduced} delay={delay} />);
     di++;
   });
 
