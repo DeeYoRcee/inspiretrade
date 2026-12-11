@@ -20,7 +20,7 @@ test("P154 §1 — vertical strip architecture, transform-only", () => {
   const c = read("../client/src/components/PayoutCounter.tsx");
   assert.ok(c.includes("Array.from({ length: 30 }, (_, i) => i % 10)"), "a 30-row strip: 0-9 ×3 cycles (headroom for forward carry rolls)");
   assert.ok(c.includes("function RollCell"), "each digit renders as its own rolling cell component");
-  assert.ok(c.includes("useTransform(y, (v: number) => `${v}em`)"), "row units mapped to em (the .p149-digit rows are exactly 1em)");
+  assert.ok(c.includes("useTransform(y, (v: number) => `${0.15 - v}em`)"), "row units mapped to em with the half-leading offset (0.15em = (1.3-1)/2 of the viewport)");
   assert.ok(c.includes("style={{ y: yEm }}"), "GPU transform (translateY) — zero layout work per frame");
   assert.ok(c.includes("key={`cell${di}`}"), "POSITION-STABLE keys — no remount between rolls (P149 remounted per change)");
   assert.ok(!c.includes("--p149-to"), "the old CSS keyframe strip is fully retired");
@@ -67,4 +67,5 @@ test("P154 §5 — the P149 visual surface keeps its classes and CSS", () => {
   const css = read("../client/src/index.css");
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)") && css.includes(".p149-strip"), "the reduced-motion CSS collapse stays (P148 pin)");
   assert.ok(css.includes(".p149-digit") && css.includes("height: 1em"), "digit rows stay exactly 1em — the strip math depends on it");
+  assert.ok(css.includes(".p149-cell > .p149-strip { position: absolute;"), "the 30-row strip is anchored to the cell box (flex centering would show its middle rows)");
 });

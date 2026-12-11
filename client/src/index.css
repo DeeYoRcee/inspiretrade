@@ -1310,6 +1310,12 @@ html.ads-off iframe[src*="adfox.ru"] {
   box-shadow: inset 0 0.08em 0.18em hsl(0 0% 0% / 0.55), inset 0 -0.05em 0.1em hsl(213 94% 60% / 0.07), 0 0.04em 0.12em hsl(0 0% 0% / 0.4);
 }
 .p149-strip { display: block; will-change: transform; }
+/* P154 — the 30-row digit strip anchors to the cell box. The old flex
+   centering (align-items: center on the cell) showed the MIDDLE of the
+   strip; with an anchored strip the animated row is pinned exactly in the
+   1.3em viewport, offset by half the leading ((1.3-1)/2 = 0.15em) so the
+   resting look is pixel-identical to the P149 single-digit board. */
+.p149-cell > .p149-strip { position: absolute; left: 0; top: 0; width: 100%; }
 .p149-digit {
   display: block;
   height: 1em;
