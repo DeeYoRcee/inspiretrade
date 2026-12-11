@@ -33,7 +33,7 @@ test("P154 §2 — spring motion: smooth, no bounce, velocity continuity", () =>
   assert.ok(c.includes("y.set(from);"), "teleport is applied on the motion value (visually identical — the strip repeats every 10 rows)");
   assert.ok(c.includes("ctrlRef.current?.stop();"), "a running animation is stopped before retargeting (mid-flight continuity, no overlap)");
   assert.ok(c.includes("((digit - prev) % 10 + 10) % 10"), "per-cell FORWARD delta — mechanical odometer semantics");
-  assert.ok(c.includes("return () => { ctrlRef.current?.stop(); };"), "animation controls stop on unmount / before every new run");
+  assert.ok(c.includes("useEffect(() => () => { ctrlRef.current?.stop(); }, []);"), "animation controls stop on UNMOUNT only (a per-run cleanup would freeze mid-roll strips)");
 });
 
 test("P154 §3 — carry correctness: 999→1,000 and 9,999→10,000 roll naturally", () => {

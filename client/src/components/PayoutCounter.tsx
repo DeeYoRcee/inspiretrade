@@ -123,8 +123,11 @@ function RollCell({ digit, hot, reduced, delay }: { digit: number; hot: boolean;
     // ζ≈1.0 (no overshoot), ~0.5-0.6s settle, velocity carries across
     // retargets — consistent movement across all digits
     ctrlRef.current = animate(y, to, { type: "spring", stiffness: 360, damping: 34, mass: 0.8, delay });
-    return () => { ctrlRef.current?.stop(); };
   }, [digit, reduced, delay, y]);
+  // stop the spring ONLY on unmount — a cleanup that ran on every effect
+  // would kill an in-flight roll whenever the effect re-runs with an
+  // unchanged digit (delta 0 → early return) and freeze the strip mid-roll
+  useEffect(() => () => { ctrlRef.current?.stop(); }, []);
   return (
     <span className={`p149-cell${hot ? " is-hot" : ""}`}>
       <motion.span className="p149-strip" style={{ y: yEm }} aria-hidden>
