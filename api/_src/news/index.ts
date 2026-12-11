@@ -871,13 +871,21 @@ export default async function handler(req: any, res: any) {
     outCalendar = outCalendar.map((e, i) => ({ ...e, title: calTitles[i], titleEn: e.title }));
   }
 
-  // P159D5 — page opens are served by the Vercel edge cache (shared across
-  // ALL instances and users): at most one collection pass per s-maxage window
-  // worldwide, SWR revalidating behind the scenes. The function's own
-  // single-flight + conditional-fetch layers sit behind that as defense in
-  // depth. LIMITATION (documented, not hidden): the in-memory feed cache is
-  // per warm instance — two cold instances could still each collect once per
-  // edge-TTL window; the edge cache makes that rare and bounded.
+  // P159D5 — MEASURED on this deployment (P159): Vercel strips `s-maxage`
+  // from serverless-function responses (live check: /api/news and even the
+  // P148 /api/payout-stats answer `max-age=…` only), so responses are NOT
+  // edge-cached across instances here. The effective sharing therefore comes
+  // from, in order: (1) the CLIENT caches — React Query staleness and the
+  // 45s alerts poll mean each signed-in browser issues at most ~1 request
+  // per 45s; (2) THIS instance's in-memory feed cache (5 min TTL) + the
+  // single-flight map collapse concurrent misses into ONE collection pass
+  // per warm instance per TTL window; (3) conditional requests mean a
+  // re-collect that finds no changes costs only lightweight 304 round-trips.
+  // KNOWN LIMITATION, documented rather than hidden: two cold instances can
+  // each collect once per 5-min window. A true cross-instance cache would
+  // need a shared store (e.g. the RTDB mirror pattern used for the econ
+  // calendar) — deliberately NOT built in this phase to keep the news path
+  // Firebase-free.
   res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
   res.status(200).json({
     ok: true,

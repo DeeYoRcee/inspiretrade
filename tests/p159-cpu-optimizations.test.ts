@@ -50,7 +50,12 @@ test("P159 §C — owner panel polling is slower, hidden-tab-safe, and manually 
 
 test("P159 §D — news stays on Vercel: edge TTL, conditional RSS, single-flight, translation reuse", () => {
   const n = read("../api/_src/news/index.ts");
-  assert.ok(n.includes('s-maxage=300, stale-while-revalidate=600'), "the edge cache is the cross-instance shared cache (D1/D5)");
+  // MEASURED: Vercel strips s-maxage from function responses on this
+  // deployment (P148's payout-stats behaves the same), so the cross-instance
+  // sharing is client staleness + per-instance single-flight — and the
+  // limitation is documented in the handler, not hidden.
+  assert.ok(n.includes("s-maxage=300, stale-while-revalidate=600"), "the edge-cache header stays set (some Vercel plans honor it)");
+  assert.ok(n.includes("MEASURED on this deployment"), "the D5 limitation is documented in the handler, not hidden");
   assert.ok(n.includes("inflightFeeds"), "single-flight: concurrent misses share one fetch per feed");
   assert.ok(n.includes("If-None-Match") && n.includes("If-Modified-Since"), "conditional RSS requests (D2)");
   assert.ok(n.includes("res.status === 304"), "unchanged sources skip the download+parse (D3)");
