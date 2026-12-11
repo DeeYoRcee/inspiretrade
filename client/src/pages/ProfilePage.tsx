@@ -30,7 +30,6 @@ import { usePublicProfileSettings, useSavePublicProfile } from "@/hooks/use-publ
 import { authedFetch } from "@/lib/api";
 import { UsernameDialog } from "@/components/dashboard/UsernameDialog";
 import { BackgroundPickerDialog } from "@/components/profile/BackgroundPickerDialog";
-import { NotificationPrefsCard } from "@/components/profile/NotificationPrefsCard";
 import { FramePickerDialog } from "@/components/profile/FramePickerDialog";
 import { createPublicProfileSnapshot, createDefaultPublicProfileSettings } from "@/lib/public-profile";
 import { ProfilePresentation } from "@/components/public-profile/ProfilePresentation";
@@ -937,11 +936,7 @@ export default function ProfilePage() {
         />
       </motion.div>
 
-      {/* P155 — notification preferences under the profile card. (The P156
-          Trader DNA section was removed per the owner's request.) */}
-      <div className="mx-auto mt-6 w-full max-w-2xl space-y-4 px-4 pb-4">
-        <NotificationPrefsCard />
-      </div>
+
 
       {/* Actions */}
 

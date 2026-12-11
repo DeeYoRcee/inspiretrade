@@ -1,14 +1,14 @@
 /**
- * notification-prefs — PHASE 155: per-user notification preferences.
+ * notification-prefs — PHASE 155 → P158: notifications are ALWAYS ON.
  *
- * Stored in RTDB `users/{uid}/prefs/notificationPrefs` with a localStorage
- * mirror (the same pattern LevelUpCelebration uses for prefs), so the
- * settings survive devices and load instantly on paint. THE CRITICAL GUARD:
- * critical-priority wallet/challenge records always render in the in-app
- * history — no preference can suppress them (financial/security events).
+ * The owner removed the preference card ("bu qism o'zi avtomatik yoqilgan
+ * bo'lsin, nastroyka qilib bo'lmasin"): every category, the chime and the
+ * in-app toast are permanently enabled and cannot be switched off. The
+ * hydrate/persist API keeps its shape (the bell compiles unchanged) but no
+ * longer touches RTDB or localStorage — that also removes a Firebase read
+ * per bell mount. THE CRITICAL GUARD still holds trivially: every record
+ * renders, so critical financial events can never be hidden.
  */
-import { ref as dbRef, get as dbGet, set as dbSet } from "firebase/database";
-import { db, auth } from "@/lib/firebase";
 import type { NotifCategory, NotifPriority } from "@/lib/notification-center";
 
 export interface NotificationPrefs {
@@ -33,45 +33,23 @@ export const NOTIF_PREFS_DEFAULTS: NotificationPrefs = {
   inAppToast: true,
 };
 
-const LS_KEY = "it_notification_prefs";
-const RTDB_PATH = "prefs/notificationPrefs";
-
-/** Categories gated by a preference — the legacy content feeds (news /
- *  calendar / trading-alert engine) keep their own existing controls. */
-const GATED: NotifCategory[] = ["trading", "challenges", "wallet", "rewards", "community"];
-
+/** Always the full-on set — no stored state can disable anything. */
 export function loadNotifPrefsLocal(): NotificationPrefs {
-  try {
-    const raw = localStorage.getItem(LS_KEY);
-    return raw ? { ...NOTIF_PREFS_DEFAULTS, ...(JSON.parse(raw) as Partial<NotificationPrefs>) } : { ...NOTIF_PREFS_DEFAULTS };
-  } catch {
-    return { ...NOTIF_PREFS_DEFAULTS };
-  }
+  return { ...NOTIF_PREFS_DEFAULTS };
 }
 
-export function saveNotifPrefsLocal(p: NotificationPrefs): void {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(p)); } catch { /* private mode */ }
+export function saveNotifPrefsLocal(_p: NotificationPrefs): void {
+  /* P158 — preferences are not configurable; nothing is stored. */
 }
 
-/** Merge from RTDB when signed in (the server copy wins over the mirror). */
+/** P158 — always-on: returns the defaults, reads nothing from RTDB. */
 export async function hydrateNotifPrefs(): Promise<NotificationPrefs> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) return loadNotifPrefsLocal();
-  try {
-    const snap = await dbGet(dbRef(db, `users/${uid}/${RTDB_PATH}`));
-    const remote = snap.val() as Partial<NotificationPrefs> | null;
-    const merged = { ...loadNotifPrefsLocal(), ...(remote || {}) };
-    saveNotifPrefsLocal(merged);
-    return merged;
-  } catch {
-    return loadNotifPrefsLocal();
-  }
+  return { ...NOTIF_PREFS_DEFAULTS };
 }
 
-export async function persistNotifPrefs(p: NotificationPrefs): Promise<void> {
-  saveNotifPrefsLocal(p);
-  const uid = auth.currentUser?.uid;
-  if (uid) await dbSet(dbRef(db, `users/${uid}/${RTDB_PATH}`), p).catch(() => { /* mirror-only offline */ });
+/** P158 — kept for API compatibility; persisting is a no-op. */
+export async function persistNotifPrefs(_p: NotificationPrefs): Promise<void> {
+  /* permanently on — nothing to store */
 }
 
 /**
@@ -79,10 +57,10 @@ export async function persistNotifPrefs(p: NotificationPrefs): Promise<void> {
  * CRITICAL financial/security records (wallet + challenges by contract)
  * ALWAYS render — preferences control everything else.
  */
-export function isNotifVisible(prefs: NotificationPrefs, category: NotifCategory, priority?: NotifPriority | null): boolean {
-  if (!GATED.includes(category)) return true; // news/calendar/alert/system
-  if ((category === "wallet" || category === "challenges") && priority === "critical") return true;
-  return (prefs as unknown as Record<string, boolean | undefined>)[category] !== false;
+export function isNotifVisible(_prefs: NotificationPrefs, _category: NotifCategory, _priority?: NotifPriority | null): boolean {
+  // P158 — always on: every category and priority renders, so critical
+  // financial events can never be hidden by any setting.
+  return true;
 }
 
 /** A tiny WebAudio chime (no asset, no dependency) — respects the sound pref. */

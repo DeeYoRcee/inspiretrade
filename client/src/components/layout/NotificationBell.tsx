@@ -266,10 +266,6 @@ export function NotificationBell() {
           <Radar className="h-4 w-4" />
           Trading alerts manager
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate("/profile")} className="cursor-pointer gap-2">
-          <BellRing className="h-4 w-4" />
-          Notification settings
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

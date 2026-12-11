@@ -15,7 +15,7 @@ test("P157 §0 — Trader DNA removed per owner request, P155 prefs kept", () =>
   assert.ok(!has("../client/src/components/profile/TraderDna.tsx"), "the section component is deleted");
   const prof = read("../client/src/pages/ProfilePage.tsx");
   assert.ok(!prof.includes("TraderDna"), "ProfilePage no longer mounts Trader DNA");
-  assert.ok(prof.includes("<NotificationPrefsCard />"), "the P155 notification prefs card stays");
+  assert.ok(!prof.includes("NotificationPrefsCard"), "P158 — the prefs card is gone too (notifications always on)");
 });
 
 test("P157 §1 — dashboard sessions ride the THEME (no hardcoded hue trio)", () => {

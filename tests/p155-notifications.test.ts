@@ -70,14 +70,13 @@ test("P155 §5 — client store: smart categories, bounded realtime read", () =>
   assert.ok(nc.includes("priority?: NotifPriority;"), "client pushes carry priority too");
 });
 
-test("P155 §6 — preferences: RTDB + mirror, critical never suppressible", () => {
+test("P155 §6 → P158 — notifications ALWAYS ON (owner: no configurable settings)", () => {
   const p = read("../client/src/lib/notification-prefs.ts");
-  assert.ok(p.includes('"prefs/notificationPrefs"'), "per-user prefs in RTDB (LevelUpCelebration pattern)");
-  assert.ok(p.includes('localStorage.setItem(LS_KEY'), "localStorage mirror for instant paint");
   for (const k of ["trading", "challenges", "wallet", "rewards", "community", "sound", "inAppToast"]) {
-    assert.ok(p.includes(`${k}: true`), `the ${k} preference exists (default on)`);
+    assert.ok(p.includes(`${k}: true`), `the ${k} preference exists and defaults on`);
   }
-  assert.ok(p.includes('if ((category === "wallet" || category === "challenges") && priority === "critical") return true;'), "CRITICAL financial/challenge records ALWAYS render — no toggle hides them");
+  assert.ok(p.includes("return true;") && p.includes("isNotifVisible"), "the gate renders EVERY record — nothing can be hidden by any setting");
+  assert.ok(!p.includes('"prefs/notificationPrefs"') && !p.includes("localStorage.setItem(LS_KEY"), "no RTDB/localStorage prefs state — nothing configurable");
   assert.ok(p.includes("export function playNotifChime"), "sound without assets or dependencies");
 });
 
@@ -93,9 +92,9 @@ test("P155 §7 — the bell: filters, confirm-clear, arrival toast + gating", ()
   assert.ok(b.includes("playNotifChime()"), "chime on arrival (pref-gated)");
   assert.ok(b.includes("animate={{ scale: [1, 1.18, 1] }}"), "the unread badge is animated");
   assert.ok(b.includes("useReducedMotion"), "animations respect reduced motion");
-  assert.ok(b.includes('navigate("/profile")'), "the settings entry points at the prefs card");
+  assert.ok(!b.includes("Notification settings"), "P158 — no settings entry: notifications are always on");
   const prof = read("../client/src/pages/ProfilePage.tsx");
-  assert.ok(prof.includes("<NotificationPrefsCard />"), "prefs card mounted in Profile");
+  assert.ok(!prof.includes("NotificationPrefsCard"), "P158 — the prefs card is gone from Profile");
 });
 
 test("P155 §8 — honest scope: nothing fabricated, no push services", () => {
