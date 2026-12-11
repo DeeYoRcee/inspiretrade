@@ -87,7 +87,7 @@ test("P149 §7 — reduced-motion accessibility: instant swaps, no roll/sweep/pu
   assert.ok(comp.includes("useReducedMotion() ?? false"), "reduced-motion is read");
   // P154 — reduced motion lands on the real digit instantly, without a roll:
   assert.ok(comp.includes("if (reduced) {"), "reduced branch exists in the roll cell");
-  assert.ok(comp.includes("y.set(to); // no forced animation — the real digit, instantly"), "reduced motion renders the final digit directly (no strip roll)");
+  assert.ok(comp.includes("el.style.transform = `translateY(${(0.15 - to) * rowPx}px)`; // no forced animation"), "reduced motion renders the final digit directly (no strip roll)");
   assert.ok(comp.includes("if (reduced) {"), "the count-up jumps straight to the value");
   assert.ok(comp.includes("!reduced && <span className=\"p149-led-pulse\"") && comp.includes("!reduced && <span className=\"p149-sweep\""), "LED pulse and sweep go static");
   const css = read("../client/src/index.css");

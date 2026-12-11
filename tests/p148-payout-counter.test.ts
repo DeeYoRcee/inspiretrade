@@ -120,7 +120,7 @@ test("P148 §9 — count-up animation exists and respects prefers-reduced-motion
   // reduced-motion guarantees, equivalent pins:
   // P154 — cells are motion springs now; reduced motion lands on the real
   // digit instantly (equivalent pin):
-  assert.ok(comp.includes("y.set(to); // no forced animation — the real digit, instantly"), "digit cells land instantly under reduced motion");
+  assert.ok(comp.includes("el.style.transform = `translateY(${(0.15 - to) * rowPx}px)`; // no forced animation"), "digit cells land instantly under reduced motion");
   assert.ok(comp.includes("if (reduced) {"), "count-up jumps straight to the value under reduced motion");
   const css = read("../client/src/index.css");
   assert.ok(css.includes("@media (prefers-reduced-motion: reduce)") && css.includes(".p149-strip"), "the CSS animations collapse under reduced motion");

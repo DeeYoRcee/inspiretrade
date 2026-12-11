@@ -16,24 +16,25 @@ import { fileURLToPath } from "node:url";
 
 const read = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
 
-test("P154 §1 — vertical strip architecture, transform-only", () => {
+test("P154 §1 — vertical strip architecture, transform-only, compositor-driven", () => {
   const c = read("../client/src/components/PayoutCounter.tsx");
   assert.ok(c.includes("Array.from({ length: 30 }, (_, i) => i % 10)"), "a 30-row strip: 0-9 ×3 cycles (headroom for forward carry rolls)");
   assert.ok(c.includes("function RollCell"), "each digit renders as its own rolling cell component");
-  assert.ok(c.includes("useTransform(y, (v: number) => `${0.15 - v}em`)"), "row units mapped to em with the half-leading offset (0.15em = (1.3-1)/2 of the viewport)");
-  assert.ok(c.includes("style={{ y: yEm }}"), "GPU transform (translateY) — zero layout work per frame");
+  assert.ok(c.includes("const rowPx = parseFloat(getComputedStyle(el).fontSize);"), "rows measured in 1em of the live font (compact/panel responsive)");
+  assert.ok(c.includes("animate(el,"), "the strip animates at the ELEMENT level (framer runs transform keyframes on the Web-Animations compositor — a roll always completes)");
+  assert.ok(c.includes("duration: 0.55, ease: [0.22, 1, 0.36, 1]"), "one smooth ~0.55s bezier per roll (in the 0.45-0.75s window)");
   assert.ok(c.includes("key={`cell${di}`}"), "POSITION-STABLE keys — no remount between rolls (P149 remounted per change)");
   assert.ok(!c.includes("--p149-to"), "the old CSS keyframe strip is fully retired");
 });
 
-test("P154 §2 — spring motion: smooth, no bounce, velocity continuity", () => {
+test("P154 §2 — landing math: integer targets, forward-only, band-safe", () => {
   const c = read("../client/src/components/PayoutCounter.tsx");
-  assert.ok(c.includes("animate(y, to, { type: \"spring\", stiffness: 360, damping: 34, mass: 0.8, delay })"), "one tuned spring per roll (~0.45-0.75s settle, ζ≈1.0 — no overshoot)");
-  assert.ok(c.includes("const shift = 10 * Math.floor((cur - 10) / 10);"), "whole-cycle re-normalization (an exact 10-row shift is visually identical and keeps the strip in band)");
-  assert.ok(c.includes("const to = Math.floor(y.get()) + delta;"), "INTEGER targets — the spring lands exactly on a digit row (a fractional target freezes between digits)");
-  assert.ok(c.includes("ctrlRef.current?.stop();"), "a running animation is stopped before retargeting (mid-flight continuity, no overlap)");
+  assert.ok(c.includes("cur - 10 * Math.floor((cur - 10) / 10)"), "whole-cycle band normalization (an exact 10-row shift is visually identical)");
+  assert.ok(c.includes("let to = base + ((digit - (((base % 10) + 10) % 10)) % 10 + 10) % 10;"), "the landing row is computed fresh: integer, ≡ digit (mod 10) — never drifts");
+  assert.ok(c.includes("if (to < cur) to += 10; // a mid-flight overshoot still rolls forward"), "rolls only forward");
+  assert.ok(c.includes("animRef.current?.cancel();"), "the previous roll is cancelled before retargeting (no overlap)");
   assert.ok(c.includes("((digit - prev) % 10 + 10) % 10"), "per-cell FORWARD delta — mechanical odometer semantics");
-  assert.ok(c.includes("useEffect(() => () => { ctrlRef.current?.stop(); }, []);"), "animation controls stop on UNMOUNT only (a per-run cleanup would freeze mid-roll strips)");
+  assert.ok(c.includes("useEffect(() => () => { animRef.current?.cancel(); }, []);"), "the roll is cancelled on UNMOUNT only");
 });
 
 test("P154 §3 — carry correctness: 999→1,000 and 9,999→10,000 roll naturally", () => {
@@ -52,7 +53,7 @@ test("P154 §3 — carry correctness: 999→1,000 and 9,999→10,000 roll natura
 
 test("P154 §4 — reduced motion + data integrity unchanged", () => {
   const c = read("../client/src/components/PayoutCounter.tsx");
-  assert.ok(c.includes("y.set(to); // no forced animation — the real digit, instantly"), "reduced-motion lands instantly, no spring");
+  assert.ok(c.includes("el.style.transform = `translateY(${(0.15 - to) * rowPx}px)`; // no forced animation"), "reduced-motion lands instantly, no roll");
   assert.ok(c.includes("useReducedMotion() ?? false"), "reduced-motion still read (P148 pin)");
   assert.ok(c.includes('fetch("/api/payout-stats"') && c.includes("statsInflight"), "the authoritative fetch is untouched (P148 pins)");
   assert.ok(c.includes("1 - Math.pow(1 - p, 3)") && c.includes("requestAnimationFrame"), "the P152 count-up driver (rAF + easeOutCubic) survives");

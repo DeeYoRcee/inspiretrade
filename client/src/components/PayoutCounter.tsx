@@ -37,7 +37,7 @@
  * writes at all).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls } from "framer-motion";
+import { animate, useReducedMotion, type AnimationPlaybackControls } from "framer-motion";
 import { BadgeDollarSign } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { tickerDigits, buildTickerCells, alignDigits } from "@/lib/payout-ticker-core";
@@ -86,64 +86,74 @@ const STEP_MS = 90; // mechanical tick rate of the finite count-up
 let introPlayed = false;
 
 // P154 — ULTRA-SMOOTH MECHANICAL DIGIT ROLL. Each digit renders a 30-row
-// vertical strip (0-9 ×3 cycles) inside its clipping cell and animates
-// translateY with ONE near-critically-damped spring. Rows are exactly 1em
-// (the .p149-digit CSS), so the motion value is measured in ROW UNITS and
-// mapped to em — transform-only, zero layout work per frame. Before every
-// roll the strip re-normalizes by WHOLE CYCLES (y → 10 + y mod 10): visually
-// INVISIBLE (the strip repeats every 10 rows) yet it keeps every animation
-// target inside the strip — including mid-flight retargets during the P152
-// count-up (90ms ticks), where the spring's velocity continuity turns
-// hundreds of consecutive rolls into one continuous mechanical sweep.
-// Deltas are per-cell (new − prev + 10) mod 10 — always a FORWARD roll, so
-// carries roll naturally: 999 → 1,000 spins three 9→0 cycles and the new
-// leading cell rolls 0→1. No remounts (stable keys), no blinking, no
-// snapping; reduced-motion lands instantly; controls stop on unmount.
+// vertical strip (0-9 ×3 cycles) inside its clipping cell; the strip is
+// animated at the ELEMENT level with framer's animate() — transform
+// keyframes run on the Web-Animations compositor, so a roll ALWAYS
+// completes and a mid-flight retarget continues from the real composited
+// position. Rows are exactly 1em (.p149-digit) and the strip is anchored to
+// the cell box with a 0.15em half-leading offset (0.15 = (1.3-1)/2), so row
+// r maps to translateY (0.15 − r)em — transform-only, zero layout work.
+// Before every roll the position is re-normalized by WHOLE CYCLES (visually
+// invisible — the strip repeats every 10 rows) and the landing row is
+// computed fresh: INTEGER only, ≡ digit (mod 10), strictly forward — every
+// roll ends exactly on its digit, carries roll naturally (999 → 1,000
+// spins three 9→0 cycles and the new leading cell rolls 0→1), unchanged
+// digits never move. No remounts (stable keys), no blinking, no snapping;
+// reduced-motion lands instantly; the roll is cancelled on unmount.
 const P154_STRIP_ROWS = Array.from({ length: 30 }, (_, i) => i % 10);
 
 function RollCell({ digit, hot, reduced, delay }: { digit: number; hot: boolean; reduced: boolean; delay: number }) {
-  const y = useMotionValue(10 + digit); // the middle cycle shows the initial digit
-  // the anchored strip maps row r to translateY (0.15 − r)em: 0.15em is the
-  // half-leading of the 1.3em viewport — row r lands pixel-exact, centered
-  const yEm = useTransform(y, (v: number) => `${0.15 - v}em`);
+  // P154b — the strip is animated at the ELEMENT level (framer's animate()
+  // runs transform keyframes on the Web-Animations compositor: the roll
+  // always COMPLETES and mid-flight retargets continue from the real
+  // composited position). The landing row is computed fresh each time from
+  // the live position + the digit — integer targets only, so every roll
+  // ends EXACTLY on its digit row (never between digits, never drifting).
+  const ref = useRef<HTMLSpanElement | null>(null);
   const prevRef = useRef(digit);
-  const ctrlRef = useRef<AnimationPlaybackControls | null>(null);
+  const animRef = useRef<AnimationPlaybackControls | null>(null);
   useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = digit;
     const delta = ((digit - prev) % 10 + 10) % 10;
-    if (delta === 0) return;
-    // re-normalize by WHOLE CYCLES: shifting by an exact 10-row multiple is
-    // visually IDENTICAL (the strip repeats every 10 rows) and preserves the
-    // fractional mid-flight alignment — no snap, even mid-animation
-    const cur = y.get();
-    const shift = 10 * Math.floor((cur - 10) / 10);
-    y.set(cur - shift); // now inside the safe band [10, 20)
-    // target = the next INTEGER row + the forward delta — the spring always
-    // lands EXACTLY on a digit row (a fractional target would freeze the
-    // digit between two values once the animation settles)
-    const to = Math.floor(y.get()) + delta;
-    ctrlRef.current?.stop();
+    const el = ref.current;
+    if (delta === 0 || !el) return;
+    const rowPx = parseFloat(getComputedStyle(el).fontSize); // one row = 1em
+    let cur = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42 / rowPx;
+    // band-normalize by whole cycles: an exact 10-row shift is visually
+    // identical (the strip repeats every 10 rows) and keeps every target
+    // inside the 30-row strip — no snap, even mid-flight
+    cur = cur - 10 * Math.floor((cur - 10) / 10);
+    el.style.transform = `translateY(${(0.15 - cur) * rowPx}px)`;
+    const base = Math.floor(cur);
+    // land on the INTEGER row whose digit is `digit`, always FORWARD
+    let to = base + ((digit - (((base % 10) + 10) % 10)) % 10 + 10) % 10;
+    if (to < cur) to += 10; // a mid-flight overshoot still rolls forward
+    animRef.current?.cancel();
     if (reduced) {
-      y.set(to); // no forced animation — the real digit, instantly
-      ctrlRef.current = null;
+      el.style.transform = `translateY(${(0.15 - to) * rowPx}px)`; // no forced animation
+      animRef.current = null;
       return;
     }
-    // ζ≈1.0 (no overshoot), ~0.5-0.6s settle, velocity carries across
-    // retargets — consistent movement across all digits
-    ctrlRef.current = animate(y, to, { type: "spring", stiffness: 360, damping: 34, mass: 0.8, delay });
-  }, [digit, reduced, delay, y]);
-  // stop the spring ONLY on unmount — a cleanup that ran on every effect
-  // would kill an in-flight roll whenever the effect re-runs with an
-  // unchanged digit (delta 0 → early return) and freeze the strip mid-roll
-  useEffect(() => () => { ctrlRef.current?.stop(); }, []);
+    // ζ≈1.0 bezier, ~0.55s, stagger delay for the settle phase
+    animRef.current = animate(el,
+      { transform: [`translateY(${(0.15 - cur) * rowPx}px)`, `translateY(${(0.15 - to) * rowPx}px)`] },
+      { duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: delay / 1000 });
+  }, [digit, reduced, delay]);
+  // cancel the roll ONLY on unmount (a per-run cleanup would kill in-flight rolls)
+  useEffect(() => () => { animRef.current?.cancel(); }, []);
   return (
     <span className={`p149-cell${hot ? " is-hot" : ""}`}>
-      <motion.span className="p149-strip" style={{ y: yEm }} aria-hidden>
+      <span
+        ref={ref}
+        className="p149-strip"
+        aria-hidden
+        style={{ transform: `translateY(${0.15 - (10 + digit)}em)` }}
+      >
         {P154_STRIP_ROWS.map((n, k) => (
           <span key={k} className="p149-digit">{n}</span>
         ))}
-      </motion.span>
+      </span>
     </span>
   );
 }
