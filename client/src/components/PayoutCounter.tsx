@@ -111,9 +111,16 @@ function RollCell({ digit, hot, reduced, delay }: { digit: number; hot: boolean;
     prevRef.current = digit;
     const delta = ((digit - prev) % 10 + 10) % 10;
     if (delta === 0) return;
-    const from = 10 + (y.get() % 10); // whole-cycle teleport — same pixel, safe band
-    y.set(from);
-    const to = from + delta;
+    // re-normalize by WHOLE CYCLES: shifting by an exact 10-row multiple is
+    // visually IDENTICAL (the strip repeats every 10 rows) and preserves the
+    // fractional mid-flight alignment — no snap, even mid-animation
+    const cur = y.get();
+    const shift = 10 * Math.floor((cur - 10) / 10);
+    y.set(cur - shift); // now inside the safe band [10, 20)
+    // target = the next INTEGER row + the forward delta — the spring always
+    // lands EXACTLY on a digit row (a fractional target would freeze the
+    // digit between two values once the animation settles)
+    const to = Math.floor(y.get()) + delta;
     ctrlRef.current?.stop();
     if (reduced) {
       y.set(to); // no forced animation — the real digit, instantly

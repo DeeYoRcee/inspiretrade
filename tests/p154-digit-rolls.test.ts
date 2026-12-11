@@ -29,8 +29,8 @@ test("P154 §1 — vertical strip architecture, transform-only", () => {
 test("P154 §2 — spring motion: smooth, no bounce, velocity continuity", () => {
   const c = read("../client/src/components/PayoutCounter.tsx");
   assert.ok(c.includes("animate(y, to, { type: \"spring\", stiffness: 360, damping: 34, mass: 0.8, delay })"), "one tuned spring per roll (~0.45-0.75s settle, ζ≈1.0 — no overshoot)");
-  assert.ok(c.includes("const from = 10 + (y.get() % 10);"), "whole-cycle re-normalization before every roll");
-  assert.ok(c.includes("y.set(from);"), "teleport is applied on the motion value (visually identical — the strip repeats every 10 rows)");
+  assert.ok(c.includes("const shift = 10 * Math.floor((cur - 10) / 10);"), "whole-cycle re-normalization (an exact 10-row shift is visually identical and keeps the strip in band)");
+  assert.ok(c.includes("const to = Math.floor(y.get()) + delta;"), "INTEGER targets — the spring lands exactly on a digit row (a fractional target freezes between digits)");
   assert.ok(c.includes("ctrlRef.current?.stop();"), "a running animation is stopped before retargeting (mid-flight continuity, no overlap)");
   assert.ok(c.includes("((digit - prev) % 10 + 10) % 10"), "per-cell FORWARD delta — mechanical odometer semantics");
   assert.ok(c.includes("useEffect(() => () => { ctrlRef.current?.stop(); }, []);"), "animation controls stop on UNMOUNT only (a per-run cleanup would freeze mid-roll strips)");
