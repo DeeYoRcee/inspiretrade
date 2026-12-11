@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
 import { pushSyncedNotif } from "@/lib/notification-center";
 import { useEffect, useRef } from "react";
+import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { TraderIdentity, handleFromName } from "@/components/leaderboard/TraderIdentity";
 
@@ -138,8 +139,16 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
                   </tr>
                 </thead>
                 <tbody className="font-number">
-                  {rows.map((r) => (
-                    <tr key={r.rank} className="border-t border-border/40">
+                {/* P160 #10 — rows glide to their new position when the
+                    ranking changes; the trader name is the stable key so
+                    React reorders instead of remounting. */}
+                {rows.map((r) => (
+                    <motion.tr
+                      key={r.name ?? `#${r.rank}`}
+                      layout="position"
+                      transition={{ type: "spring", stiffness: 380, damping: 30, mass: 0.9 }}
+                      className="border-t border-border/40"
+                    >
                       <td className="py-2.5 pl-2 pr-2">
                         {r.rank <= 3 ? (
                           <span className={cn(
@@ -167,7 +176,7 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
                       <td className="py-2.5 pr-3">{r.winRate != null ? `${r.winRate}%` : "—"}</td>
                       <td className="py-2.5 pr-3">{r.trades}</td>
                       <td className="py-2.5 pr-2"><StatusIcon status={r.status} /></td>
-                    </tr>
+                    </motion.tr>
                   ))}
                 </tbody>
               </table>

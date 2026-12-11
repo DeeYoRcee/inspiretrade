@@ -10,6 +10,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { SubmitStateIcon } from "@/components/ui/motion-primitives";
 import { Flame, CreditCard, Landmark, Wallet as WalletIcon, AlertTriangle } from "lucide-react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -208,6 +209,13 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 orderMutation.mutate();
               }}
             >
+              {/* P160 #8 — loading / success / error morph driven by the REAL
+                  order mutation result; a fake success is never shown */}
+              <SubmitStateIcon
+                className="mr-2 h-4 w-4"
+                state={orderMutation.isPending ? "loading" : orderMutation.isSuccess ? "success" : orderMutation.isError ? "error" : "idle"}
+                idleIcon={null}
+              />
               {orderMutation.isPending ? t("processing") : payWith === "p2p" ? t("payWithP2pBtn") : `${t("payNow")} · ${formatUsdAmount(priceUsd)}`}
             </Button>
             <p className="text-center text-[10px] leading-4 text-muted-foreground">{t("purchaseTermsNote")}</p>

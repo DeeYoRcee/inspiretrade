@@ -4,6 +4,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { motion } from "framer-motion";
 import { TrendingUp, TrendingDown, Target, ActivitySquare } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
+import { AnimatedNumber } from "@/components/ui/motion-primitives";
+import { SPOTLIGHT_CLASS, spotlightHandlers, useFinePointer } from "@/lib/motion";
 
 /* Phase 34d: the sparkline chips are gone — the big decorative sticker icons
    (Trend / Target / Activity, top-right, faint) are back per user request. */
@@ -11,6 +13,8 @@ import { useLanguage } from "@/lib/language-context";
 export function StatsCards({ category = "ALL" }: { category?: string }) {
   const { t } = useLanguage();
   const { data: allTrades, isLoading } = useTrades();
+  // P160 #6 — the cursor spotlight is a desktop-only enhancement
+  const fine = useFinePointer();
 
   if (isLoading) {
     return (
@@ -51,7 +55,8 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
       className="grid grid-cols-3 md:grid-cols-3 gap-2 md:gap-6"
     >
       <motion.div variants={item}>
-        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]">
+        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" {...(fine ? spotlightHandlers() : {})}>
+          <span aria-hidden className={SPOTLIGHT_CLASS} />
           <div className={`absolute top-0 right-0 p-1.5 md:p-4 opacity-10 transition-transform duration-500 group-hover:scale-110 ${isProfitable ? "text-success" : "text-destructive"}`} aria-hidden>
             {isProfitable ? <TrendingUp className="w-10 h-10 md:w-24 md:h-24" /> : <TrendingDown className="w-10 h-10 md:w-24 md:h-24" />}
           </div>
@@ -59,15 +64,18 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
             <p className="text-[9px] md:text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 md:mb-2">
               {t("totalNetPnl")}
             </p>
+            {/* P160 #3 — the counter tweens from the previous value and
+                retargets mid-flight; display-only, the data is untouched */}
             <h2 className={`text-lg md:text-4xl font-bold font-number tracking-tight ${isProfitable ? 'text-success' : 'text-destructive'}`}>
-              ${totalProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              <AnimatedNumber value={totalProfit} prefix="$" format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} />
             </h2>
           </div>
         </Card>
       </motion.div>
 
       <motion.div variants={item}>
-        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]">
+        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" {...(fine ? spotlightHandlers() : {})}>
+          <span aria-hidden className={SPOTLIGHT_CLASS} />
           <div className="absolute top-0 right-0 p-1.5 md:p-4 opacity-10 transition-transform duration-500 group-hover:scale-110 text-primary" aria-hidden>
             <Target className="w-10 h-10 md:w-24 md:h-24" />
           </div>
@@ -76,7 +84,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
               {t("winRate")}
             </p>
             <h2 className="text-lg md:text-4xl font-bold font-number tracking-tight text-primary">
-              {winRate.toFixed(1)}%
+              <AnimatedNumber value={winRate} suffix="%" format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }} />
             </h2>
             <p className="hidden md:block text-sm text-muted-foreground mt-2">
               {winningTrades} {t("wins").toLowerCase()} {t("winningOutOf")} {totalTrades}
@@ -86,7 +94,8 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
       </motion.div>
 
       <motion.div variants={item}>
-        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]">
+        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" {...(fine ? spotlightHandlers() : {})}>
+          <span aria-hidden className={SPOTLIGHT_CLASS} />
           <div className="absolute top-0 right-0 p-1.5 md:p-4 opacity-10 transition-transform duration-500 group-hover:scale-110 text-primary" aria-hidden>
             <ActivitySquare className="w-10 h-10 md:w-24 md:h-24" />
           </div>
@@ -95,7 +104,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
               {t("totalTrades")}
             </p>
             <h2 className="text-lg md:text-4xl font-bold font-number tracking-tight text-foreground">
-              {totalTrades}
+              <AnimatedNumber value={totalTrades} format={{ maximumFractionDigits: 0 }} />
             </h2>
           </div>
         </Card>

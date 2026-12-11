@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MagneticButton } from "@/components/ui/motion-primitives";
 import {
   signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signInWithPopup, signInWithRedirect, sendPasswordResetEmail, sendEmailVerification,
@@ -336,9 +337,9 @@ export default function AuthPage() {
       </p>
       {/* P78 — the two primary landing CTAs sit right in the hero */}
       <div className="mt-7 flex flex-wrap items-center gap-3">
-        <Button size="lg" className="h-12 rounded-xl px-6 font-semibold hover-glow" onClick={() => setMode("signup")}>
+        <MagneticButton className="mt-2 w-full"><Button size="lg" className="h-12 rounded-xl px-6 font-semibold hover-glow" onClick={() => setMode("signup")}>
           Get Started Free <ArrowRight className="ml-1 h-4 w-4" />
-        </Button>
+        </Button></MagneticButton>
         <Button
           size="lg" variant="outline" className="h-12 rounded-xl px-6 font-semibold"
           onClick={() => document.getElementById("features")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })}

@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SubmitStateIcon } from "@/components/ui/motion-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -281,12 +282,14 @@ export default function RewardsPage() {
                   disabled={claimedToday || claimMutation.isPending}
                   onClick={() => claimMutation.mutate()}
                 >
+                  {/* P160 #8 — loading/success morph from REAL mutation state */}
                   {claimedToday ? (
                     <><BadgeCheck className="mr-2 h-5 w-5" />{t("claimedToday")}</>
-                  ) : claimMutation.isPending ? (
-                    t("claiming")
                   ) : (
-                    <><Gift className="mr-2 h-5 w-5" />{t("claimReward")}</>
+                    <>
+                      <SubmitStateIcon className="mr-2 h-5 w-5" state={claimMutation.isPending ? "loading" : "idle"} idleIcon={<Gift className="h-5 w-5" />} />
+                      {claimMutation.isPending ? t("claiming") : t("claimReward")}
+                    </>
                   )}
                 </Button>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">{t("dailyCycleNote")}</p>

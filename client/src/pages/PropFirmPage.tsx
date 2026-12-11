@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "@/hooks/use-auth";
 import { useTrading, refreshTradingAccounts } from "@/hooks/use-trading";
+import { Expandable, MorphChevron } from "@/components/ui/motion-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -883,6 +884,9 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
 }
 
 function TypeCard({ item, onDetails, onBuy }: { item: Phase6Type; onDetails: () => void; onBuy?: () => void }) {
+  // P160 #4 — the rules summary expands INSIDE the card (smooth height, no
+  // page jump); the full Rules page stays one tap away via Details.
+  const [rulesOpen, setRulesOpen] = useState(false);
   return (
     <Card className="group border-border/60 bg-background/60 transition-colors hover:border-primary/40">
       <CardContent className="p-4">
@@ -897,8 +901,21 @@ function TypeCard({ item, onDetails, onBuy }: { item: Phase6Type; onDetails: () 
           <StatChip label="Daily DD" value={item.dailyDd != null ? `${item.dailyDd}%` : "—"} />
           <StatChip label="Min days" value={String(item.minDays)} />
         </div>
+        <Expandable open={rulesOpen} className="mt-3">
+          <ul className="space-y-1.5 rounded-lg border border-border/50 bg-card/60 p-3 text-[11px] leading-snug text-muted-foreground">
+            <li>Daily loss <b className="text-foreground">{item.dailyDd != null ? `${item.dailyDd}%` : "—"}</b> · Max drawdown <b className="text-foreground">{item.maxDd != null ? `${item.maxDd}%` : "—"}</b></li>
+            <li>{item.maxDays ? `${item.maxDays}-day period` : "No time limit"} · min {item.minDays} trading days</li>
+            <li>Max {item.maxLotsPerOrder ?? "—"} lots/order · {item.maxLotsTotal ?? "—"} lots total · {item.maxOpenPositions ?? "—"} open positions</li>
+            <li>All fills and rule checks run server-side</li>
+          </ul>
+        </Expandable>
         <div className="mt-4 flex gap-2">
-          <Button variant="outline" className="flex-1 border-border" onClick={onDetails}>Rules <ArrowRight className="h-4 w-4" /></Button>
+          <Button variant="outline" className="flex-1 border-border" onClick={() => setRulesOpen((v) => !v)} aria-expanded={rulesOpen}>
+            Rules <MorphChevron open={rulesOpen} className="ml-1 text-muted-foreground" />
+          </Button>
+          <Button variant="ghost" size="sm" className="border-border" aria-label="Full rules" onClick={onDetails}>
+            <ArrowRight className="h-4 w-4" />
+          </Button>
           {onBuy ? (
             <Button className="flex-1 bg-emerald-500 font-semibold text-black hover:bg-emerald-400" onClick={onBuy}>
               Buy

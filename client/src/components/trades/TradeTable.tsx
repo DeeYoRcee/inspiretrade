@@ -14,12 +14,57 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Trash2, TrendingUp, TrendingDown, Clock } from "lucide-react";
 import { format } from "date-fns";
+import { set as dbSet, ref as dbRef } from "firebase/database";
+import { db } from "@/lib/firebase";
+import { useAuth } from "@/hooks/use-auth";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 
 export function TradeTable({ category = "ALL", sourceFilter = "all" }: { category?: string; sourceFilter?: string }) {
   const { t } = useLanguage();
   const { data: allTrades, isLoading } = useTrades();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
   const { mutate: deleteTrade, isPending: isDeleting } = useDeleteTrade();
+
+  // P160 #13 — animated UNDO: the row leaves immediately (optimistic), and a
+  // toast offers a full restore for a few seconds. The trade record is kept
+  // client-side and re-written to RTDB on undo — journal data only; nothing
+  // financial (deposits, payouts, executed positions) is undoable anywhere.
+  const onDeleteTrade = (trade: { id: string; profit: number } & Record<string, unknown>) => {
+    const key = ["trades", user?.uid];
+    const prev = queryClient.getQueryData<{ id: string }[]>(key);
+    if (prev) queryClient.setQueryData(key, prev.filter((x) => x.id !== trade.id));
+    deleteTrade(
+      { tradeId: trade.id, profit: trade.profit },
+      {
+        onError: () => {
+          if (prev) queryClient.setQueryData(key, prev); // rollback on failure
+        },
+        onSuccess: () => {
+          toast({
+            title: t("tradeDeletedTitle"),
+            action: (
+              <button
+                type="button"
+                className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs font-semibold text-primary hover:bg-accent"
+                onClick={async () => {
+                  try {
+                    await dbSet(dbRef(db, `trades/${user?.uid}/${trade.id}`), trade);
+                    await queryClient.invalidateQueries({ queryKey: ["trades", user?.uid] });
+                  } catch { /* gone for good only if the user dismisses */ }
+                }}
+              >
+                {t("undo")}
+              </button>
+            ),
+          });
+        },
+      },
+    );
+  };
 
   const trades = (allTrades?.filter(t => category === "ALL" || t.category === category) || [])
     .filter(sourceFilterPredicate(sourceFilter));
@@ -108,7 +153,7 @@ export function TradeTable({ category = "ALL", sourceFilter = "all" }: { categor
                       variant="ghost"
                       size="icon"
                       disabled={isDeleting}
-                      onClick={() => deleteTrade({ tradeId: trade.id, profit: trade.profit })}
+                      onClick={() => onDeleteTrade(trade)}
                       className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />

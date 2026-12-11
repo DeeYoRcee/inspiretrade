@@ -146,7 +146,17 @@ export function NotificationBell() {
     <DropdownMenu modal={false} open={open} onOpenChange={(o) => { setOpen(o); setConfirmClear(false); if (o) refresh(); }}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" aria-label={t("notifications")} title={t("notifications")} className="relative h-9 w-9 rounded-full p-0">
-          {unread > 0 ? <BellRing className="h-4 w-4 text-primary" /> : <Bell className="h-4 w-4" />}
+          {/* P160 #7 — the bell morphs (scale+tilt spring) between its
+              idle and has-unread states instead of a hard swap */}
+          <motion.span
+            key={unread > 0 ? "ring" : "bell"}
+            initial={{ scale: 0.6, rotate: -14, opacity: 0 }}
+            animate={{ scale: 1, rotate: 0, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 420, damping: 22 }}
+            className="inline-flex"
+          >
+            {unread > 0 ? <BellRing className="h-4 w-4 text-primary" /> : <Bell className="h-4 w-4" />}
+          </motion.span>
           {unread > 0 && (
             <motion.span
               className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground"
