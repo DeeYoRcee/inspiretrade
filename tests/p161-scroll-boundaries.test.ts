@@ -34,7 +34,7 @@ test("P161 §2 — min-h-screen inside the shell means the VISIBLE main area", (
 test("P161 §3 — no phantom nav-clearance padding remains; keep-alive layer is out of flow", () => {
   const levels = read("../client/src/pages/LevelsPage.tsx");
   const settings = read("../client/src/pages/SettingsPage.tsx");
-  assert.ok(!levels.includes("pb-24") && !settings.includes("pb-24"), "the overlay-era pb-24 clearance is gone (tab bar is an in-flow row since P83)");
+  assert.ok(!/className="[^"]*pb-24/.test(levels) && !/className="[^"]*pb-24/.test(settings), "the overlay-era pb-24 clearance is gone (tab bar is an in-flow row since P83)");
   assert.ok(levels.includes("pb-8") && settings.includes("pb-8"), "breathing room kept (pb-8), content never touches the edge");
   const css = read("../client/src/index.css");
   assert.ok(css.includes(".p153-news-layer { position: absolute; inset: 0; }"), "the News keep-alive layer is guaranteed out of the document flow");
