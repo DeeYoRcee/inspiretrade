@@ -3331,6 +3331,10 @@ function propXpForSize(size) {
   const xp = PROP_PURCHASE_XP[Math.round(Number(size) || 0)];
   return Number.isFinite(xp) ? xp : 0;
 }
+var PROP_PURCHASE_XP_MULTIPLIER = 1.2;
+function propXpForPurchase(size) {
+  return Math.round(propXpForSize(size) * PROP_PURCHASE_XP_MULTIPLIER);
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -4132,7 +4136,7 @@ var deposits_default = handle(async (req, res) => {
       await db3.ref(`orders/${targetUid}/${current.orderId}/paidAt`).set(Date.now());
     }
     await logLedger({ type: "prop_order", uid: targetUid, priceUsd: current.amount, payWith: "p2p", accountId: account.id, size: ch.size, burnAfterPayout: !!ch.burnAfterPayout });
-    const settleXp = propXpForSize(ch.size);
+    const settleXp = propXpForPurchase(ch.size);
     if (settleXp > 0) {
       await grantXpOnce(db3, targetUid, "prop_purchase", id, settleXp, Date.now(), (e) => logLedger(e)).catch(() => {
       });
