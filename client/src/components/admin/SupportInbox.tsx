@@ -73,13 +73,13 @@ export function SupportInbox({ initialUid }: { initialUid?: string | null }) {
   const threads = useQuery({
     queryKey: ["support-threads"],
     queryFn: () => api<{ threads: ThreadSummary[] }>({ op: "threads" }),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000, // P159C — 30s → 60s
   });
   const thread = useQuery({
     queryKey: ["support-thread", openUid],
     queryFn: () => api<{ messages: SupportMsg[] }>({ op: "thread", uid: openUid }),
     enabled: !!openUid,
-    refetchInterval: 15_000,
+    refetchInterval: 30_000, // P159C — 15s → 30s
   });
 
   const replyMut = useMutation({

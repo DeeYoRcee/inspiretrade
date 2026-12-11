@@ -15,6 +15,7 @@ import { LEVERAGE_STOPS, formatUsdAmount } from "@shared/wallet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAuth } from "@/hooks/use-auth";
+import { useTrading, refreshTradingAccounts } from "@/hooks/use-trading";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -144,7 +145,7 @@ function LeverageChip({ account, t }: { account: ServerAccount; t: (k: string) =
   const save = useMutation({
     mutationFn: () => tradingApi.setLeverage(account.id, value),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+      void refreshTradingAccounts(); // P159A — the store is the single accounts source
       setOpen(false);
       setError(null);
     },
@@ -378,7 +379,7 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
       toast({ title: t("pfPayoutSentTitle") });
       setAmount(""); setReviewOpen(false);
       queryClient.invalidateQueries({ queryKey: ["pf-payout", account.id] });
-      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+      void refreshTradingAccounts(); // P159A — the store is the single accounts source
     },
     onError: (e: any) => {
       setReviewOpen(false);
@@ -389,7 +390,7 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
     mutationFn: (pid: string) => propApi.payoutCancel(account.id, pid),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pf-payout", account.id] });
-      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+      void refreshTradingAccounts(); // P159A — the store is the single accounts source
     },
     onError: (e: any) => toast({ title: t("serverError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" }),
   });
@@ -694,7 +695,7 @@ function ChallengeDashboard({ account, t }: { account: ServerAccount; t: (k: str
       await tradingApi.evaluate(account.id).catch(() => {});
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+      void refreshTradingAccounts(); // P159A — the store is the single accounts source
       queryClient.invalidateQueries({ queryKey: ["pf-history", account.id] });
     },
   });
@@ -961,18 +962,25 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   // evaluated account ids — evaluate is idempotent but we run it once per mount
   const evaluatedRef = useRef<Set<string>>(new Set());
 
+  // P159B — the catalog is owner-managed and near-static: a 5-minute shared
+  // react-query cache replaces a refetch on every mount/remount. Invalidation
+  // rides the owner's save handler (PropFirmAdmin → ["pf-types"]), and
+  // checkout prices stay safe because the server re-prices every order
+  // authoritatively (computePropPriceUsd) regardless of the shown catalog.
   const typesQ = useQuery({
     queryKey: ["pf-types"],
     queryFn: propApi.listChallengeTypes,
     enabled: !!user,
     retry: 1,
+    staleTime: 300_000,
+    gcTime: 600_000,
+    refetchOnWindowFocus: false,
   });
-  const accountsQ = useQuery({
-    queryKey: ["pf-accounts"],
-    queryFn: tradingApi.getAccounts,
-    enabled: !!user,
-    refetchInterval: 30_000,
-  });
+  // P159A — the separate 30s GET ?action=accounts poll is REMOVED: the
+  // trading singleton (mounted below) already refreshes the full accounts
+  // payload every 10s via the merged heartbeat (and on visibilitychange),
+  // so this page reads the same authoritative data with zero extra requests.
+  const trading = useTrading();
 
   const serverTypes: Phase6Type[] = (typesQ.data || []).map((ty) => ({
     id: ty.id, name: ty.name, size: ty.size, target: ty.profitTargetPct,
@@ -984,8 +992,8 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   const isDemo = serverTypes.length === 0;
 
   const challenges = useMemo(
-    () => (accountsQ.data || []).filter((a) => a.type === "CHALLENGE"),
-    [accountsQ.data],
+    () => (trading.accounts || []).filter((a) => a.type === "CHALLENGE"),
+    [trading.accounts],
   );
 
   // auto-evaluate active challenge accounts once per mount — persists
@@ -997,7 +1005,7 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
       if (evaluatedRef.current.has(id)) continue;
       evaluatedRef.current.add(id);
       tradingApi.evaluate(id).then(() => {
-        queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
+        void refreshTradingAccounts(); // P159A — the store is the single accounts source
       }).catch(() => {});
     }
   }, [challengeIds, queryClient]);

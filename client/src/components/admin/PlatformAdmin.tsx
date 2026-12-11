@@ -66,10 +66,18 @@ function MiniChart({ data, color, title }: { data: { day: string; count: number 
 
 function OverviewSection() {
   const { t } = useLanguage();
-  const q = useQuery({ queryKey: ["admin-analytics"], queryFn: platformApi.analytics, refetchInterval: 60_000 });
+  // P159C — analytics is a heavy aggregation (whole nodes + Auth listUsers):
+  // 60s polling → 3 minutes; a manual refresh button sits in the header.
+  const q = useQuery({ queryKey: ["admin-analytics"], queryFn: platformApi.analytics, refetchInterval: 180_000 });
   const a: AdminAnalytics | undefined = q.data;
   return (
     <div className="space-y-4">
+      {/* P159C — manual refresh pairs with the slower cadence */}
+      <div className="flex justify-end">
+        <Button variant="outline" className="h-9 rounded-xl" disabled={q.isFetching} onClick={() => q.refetch()}>
+          <RefreshCw className={q.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+        </Button>
+      </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard label={t("adminTotalUsers")} value={a ? String(a.users.total) : "…"} sub={a ? `${a.users.suspended} suspended` : undefined} />
         <StatCard label={t("adminActiveUsers")} value={a ? String(a.users.active30d) : "…"} tone="up" />
@@ -250,7 +258,9 @@ function MonitorSection() {
   const { t } = useLanguage();
   const [userFilter, setUserFilter] = useState("");
   const [symbolFilter, setSymbolFilter] = useState("");
-  const q = useQuery({ queryKey: ["admin-monitor"], queryFn: platformApi.liveMonitor, refetchInterval: 20_000 });
+  // P159C — Live Monitor sweeps three collectionGroups per call: 20s → 45s
+  // (manual refresh stays). react-query already pauses polls while hidden.
+  const q = useQuery({ queryKey: ["admin-monitor"], queryFn: platformApi.liveMonitor, refetchInterval: 45_000 });
   const d: MonitorData | undefined = q.data;
   const flagLabel = (f: string) =>
     f === "risk" ? t("adminFlagRisk") : f === "heavy_book" ? t("adminFlagHeavy") : f === "high_exposure" ? t("adminFlagExposure")
@@ -329,7 +339,7 @@ function MonitorSection() {
 function AlertsSection() {
   const { t } = useLanguage();
   const queryClient = useQueryClient();
-  const q = useQuery({ queryKey: ["admin-alerts"], queryFn: platformApi.alerts, refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ["admin-alerts"], queryFn: platformApi.alerts, refetchInterval: 60_000 }); // P159C — 30s → 60s
   const markAll = useMutation({
     mutationFn: () => platformApi.markAlertsRead(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin-alerts"] }),

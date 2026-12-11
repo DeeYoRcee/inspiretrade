@@ -323,6 +323,16 @@ function subscribe(cb: () => void) {
   return () => listeners.delete(cb);
 }
 
+/**
+ * P159A — one-shot accounts refresh for callers outside the hook. The Prop
+ * Firm page used to ALSO poll GET /api/trading?action=accounts every 30s on
+ * top of the 10s heartbeat payload (the same data, twice); that duplicate
+ * poll is removed and action handlers just refresh the singleton store.
+ */
+export function refreshTradingAccounts(): Promise<void> {
+  return refresh();
+}
+
 export interface UseTrading extends TradingState {
   account: ServerAccount | null;
   metrics: TradingMetrics | null;

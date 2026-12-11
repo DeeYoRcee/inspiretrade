@@ -105,10 +105,22 @@ export function sanitizeChallengeType(raw: any): Omit<ChallengeTypeInfo, "id" | 
   return type;
 }
 
+// P159B — the catalog is read on every Prop Firm page visit; cache it for
+// 60s per warm instance (same pattern as getPlatformSettings). Owner saves
+// and deletes drop the cache so the NEXT call is authoritative immediately;
+// other instances converge within the TTL. Checkout prices remain safe —
+// order pricing is computed server-side per purchase, never from this cache.
+const TYPES_CACHE_MS = 60_000;
+let typesCache: { at: number; activeOnly: boolean; rows: ChallengeTypeInfo[] } | null = null;
+
 export async function listChallengeTypes(activeOnly = false): Promise<ChallengeTypeInfo[]> {
+  if (typesCache && typesCache.activeOnly === activeOnly && Date.now() - typesCache.at < TYPES_CACHE_MS) {
+    return typesCache.rows;
+  }
   const snap = await challengeTypesCol().get();
   const rows = snap.docs.map((d: any) => ({ id: d.id, ...d.data() })) as ChallengeTypeInfo[];
   rows.sort((a, b) => a.size - b.size || a.name.localeCompare(b.name));
+  typesCache = { at: Date.now(), activeOnly, rows };
   return activeOnly ? rows.filter((r) => r.active !== false) : rows;
 }
 
@@ -125,6 +137,7 @@ export async function saveChallengeType(body: any, admin: { uid: string; email?:
     const ref = await challengeTypesCol().add({ ...type, createdAt: now, updatedAt: now });
     id = ref.id;
   }
+  typesCache = null; // P159B — the next catalog read is authoritative
   await writeAudit(admin, "challenge_type_save", { challengeTypeId: id, name: type.name, size: type.size });
   return { id, ...type };
 }
@@ -134,6 +147,7 @@ export async function deleteChallengeType(id: string, admin: { uid: string; emai
   const snap = await ref.get();
   if (!snap.exists) throw new HttpError(404, "NO_CHALLENGE_TYPE", "Challenge type not found");
   await ref.delete();
+  typesCache = null; // P159B — the next catalog read is authoritative
   await writeAudit(admin, "challenge_type_delete", { challengeTypeId: id, name: snap.data()?.name });
   return { ok: true };
 }

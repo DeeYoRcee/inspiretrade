@@ -1500,7 +1500,7 @@ function RewardRequestsCard() {
   const { data, refetch } = useQuery({
     queryKey: ["adminRewardRequests"],
     queryFn: async () => authedFetch("/api/admin?action=reward-pending") as Promise<{ ok?: boolean; requests?: any[] }>,
-    refetchInterval: 30000,
+    refetchInterval: 60000, // P159C — 30s → 60s
   });
   const review = useMutation({
     mutationFn: async (p: { requestId: string; decision: string }) =>

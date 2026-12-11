@@ -281,11 +281,14 @@ export function ChartToolbar({
             (palette) icon: VIP-only image behind the candles. */}
         <div ref={bgRef} className="relative">
           <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen((v) => !v)}><ImageIcon className="h-4 w-4" /></ToolButton>
+          {/* P159 (owner) — 2-per-row grid: the single long column became
+              a wall of options once every owner clip joined */}
           {bgOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+            <div className="absolute right-0 top-7 z-40 w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
               <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
                 Background {!bgIsVip && <Lock className="h-3 w-3" />}
               </p>
+              <div className="grid grid-cols-2 gap-1">
               {[
                 { id: "", label: "None", video: "" },
                 // P84.1 — seamless VIDEO loops (owner: "videolroq bo'lsin");
@@ -312,6 +315,15 @@ export function ChartToolbar({
                 { id: "video:lake", label: "Lake ✦", video: "/videos/lake.mp4" },
                 { id: "video:queen", label: "Queen ✦", video: "/videos/queen.mp4" },
                 { id: "video:moonlight", label: "Moonlight ✦", video: "/videos/moonlight.mp4" },
+                // P159 (owner: "terminal qolib ketibti") — the P157 four join
+                // the toolbar picker TOO (they already render in PriceChart
+                // and live in the settings panel; Campfire orange/gray,
+                // Mountains green/black, Rainy City purple/black, Fallen
+                // Knight HD gray/orange)
+                { id: "video:campfire", label: "Campfire ✦", video: "/videos/campfire.mp4" },
+                { id: "video:mountains", label: "Mountains ✦", video: "/videos/mountains.mp4" },
+                { id: "video:rainy-city", label: "Rainy City ✦", video: "/videos/rainy-city.mp4" },
+                { id: "video:fallen-knight-hd", label: "Fallen Knight ✦", video: "/videos/fallen-knight-hd.mp4" },
               ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (
@@ -327,7 +339,7 @@ export function ChartToolbar({
                       applyBgImage(o.id);
                     }}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                      "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
                       active ? "bg-slate-800 text-primary" : "text-slate-300",
                     )}
                   >
@@ -345,10 +357,11 @@ export function ChartToolbar({
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
-                    {o.label}
+                    <span className="truncate">{o.label}</span>
                   </button>
                 );
               })}
+              </div>
               {/* P84 — VIP custom image: upload → content-addressed media id */}
               <button
                 key="custom-upload"

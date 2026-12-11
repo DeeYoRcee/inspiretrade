@@ -187,6 +187,7 @@ export function PropFirmAdmin() {
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["admin-pf-types"] });
+    queryClient.invalidateQueries({ queryKey: ["pf-types"] }); // P159B — the public Prop Firm catalog follows owner edits immediately
     queryClient.invalidateQueries({ queryKey: ["admin-pf-accounts"] });
     queryClient.invalidateQueries({ queryKey: ["admin-pf-audit"] });
     queryClient.invalidateQueries({ queryKey: ["admin-pf-detail"] });

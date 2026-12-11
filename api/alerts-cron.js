@@ -9356,27 +9356,57 @@ function parseFeed(xml, feed) {
   return items;
 }
 var FEED_TTL = 5 * 60 * 1e3;
+var FEED_FAIL_TTL = 60 * 1e3;
 var feedCache = /* @__PURE__ */ new Map();
+var inflightFeeds = /* @__PURE__ */ new Map();
 async function fetchFeed(url, feed) {
   const hit = feedCache.get(url);
   if (hit && Date.now() - hit.at < FEED_TTL) return hit.items;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8e3);
-  try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": UA3, Accept: "application/rss+xml, application/xml, text/xml, */*" },
-      signal: controller.signal
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const xml = await res.text();
-    const items = parseFeed(xml, feed);
-    feedCache.set(url, { at: Date.now(), items });
-    return items;
-  } finally {
-    clearTimeout(timer);
-  }
+  if (hit && hit.failedAt && Date.now() - hit.failedAt < FEED_FAIL_TTL) return hit.items;
+  const inflight2 = inflightFeeds.get(url);
+  if (inflight2) return inflight2;
+  const task = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8e3);
+    try {
+      const headers = {
+        "User-Agent": UA3,
+        Accept: "application/rss+xml, application/xml, text/xml, */*"
+      };
+      if (hit?.etag) headers["If-None-Match"] = hit.etag;
+      if (hit?.lastModified) headers["If-Modified-Since"] = hit.lastModified;
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (res.status === 304 && hit) {
+        hit.at = Date.now();
+        hit.failedAt = 0;
+        return hit.items;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text();
+      const items = parseFeed(xml, feed);
+      feedCache.set(url, {
+        at: Date.now(),
+        items,
+        etag: res.headers.get("etag"),
+        lastModified: res.headers.get("last-modified"),
+        failedAt: 0
+      });
+      return items;
+    } catch (e) {
+      if (hit && hit.items.length > 0) {
+        hit.failedAt = Date.now();
+        return hit.items;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  })().finally(() => inflightFeeds.delete(url));
+  inflightFeeds.set(url, task);
+  return task;
 }
 var TRANS_CACHE_TTL = 6 * 60 * 60 * 1e3;
+var TRANS_RDB_TTL = 7 * 24 * 60 * 60 * 1e3;
 var CAL_TTL = 30 * 60 * 1e3;
 var calCache = null;
 async function fetchCalendar() {

@@ -487,29 +487,111 @@ function parseFeed(xml, feed) {
   return items;
 }
 var FEED_TTL = 5 * 60 * 1e3;
+var FEED_FAIL_TTL = 60 * 1e3;
 var feedCache = /* @__PURE__ */ new Map();
+var inflightFeeds = /* @__PURE__ */ new Map();
 async function fetchFeed(url, feed) {
   const hit = feedCache.get(url);
   if (hit && Date.now() - hit.at < FEED_TTL) return hit.items;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8e3);
-  try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": UA2, Accept: "application/rss+xml, application/xml, text/xml, */*" },
-      signal: controller.signal
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const xml = await res.text();
-    const items = parseFeed(xml, feed);
-    feedCache.set(url, { at: Date.now(), items });
-    return items;
-  } finally {
-    clearTimeout(timer);
-  }
+  if (hit && hit.failedAt && Date.now() - hit.failedAt < FEED_FAIL_TTL) return hit.items;
+  const inflight = inflightFeeds.get(url);
+  if (inflight) return inflight;
+  const task = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8e3);
+    try {
+      const headers = {
+        "User-Agent": UA2,
+        Accept: "application/rss+xml, application/xml, text/xml, */*"
+      };
+      if (hit?.etag) headers["If-None-Match"] = hit.etag;
+      if (hit?.lastModified) headers["If-Modified-Since"] = hit.lastModified;
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (res.status === 304 && hit) {
+        hit.at = Date.now();
+        hit.failedAt = 0;
+        return hit.items;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text();
+      const items = parseFeed(xml, feed);
+      feedCache.set(url, {
+        at: Date.now(),
+        items,
+        etag: res.headers.get("etag"),
+        lastModified: res.headers.get("last-modified"),
+        failedAt: 0
+      });
+      return items;
+    } catch (e) {
+      if (hit && hit.items.length > 0) {
+        hit.failedAt = Date.now();
+        return hit.items;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  })().finally(() => inflightFeeds.delete(url));
+  inflightFeeds.set(url, task);
+  return task;
 }
 var TRANSLATE_LANGS = /* @__PURE__ */ new Set(["ru", "uz", "ar"]);
 var TRANS_CACHE_TTL = 6 * 60 * 60 * 1e3;
 var transCache = /* @__PURE__ */ new Map();
+var TRANS_RDB_TTL = 7 * 24 * 60 * 60 * 1e3;
+var TRANS_RDB_MAX = 600;
+var transShadow = /* @__PURE__ */ new Map();
+var transShadowAt = /* @__PURE__ */ new Map();
+var transShadowInflight = /* @__PURE__ */ new Map();
+function textHash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+async function loadTransShadow(lang) {
+  const cached = transShadow.get(lang);
+  const at = transShadowAt.get(lang) || 0;
+  if (cached && Date.now() - at < 30 * 60 * 1e3) return cached;
+  const inflight = transShadowInflight.get(lang);
+  if (inflight) return inflight;
+  const task = (async () => {
+    try {
+      const snap = await rtdb().ref(`newsTrans/${lang}`).get();
+      const val = snap.val() || {};
+      const map = /* @__PURE__ */ new Map();
+      for (const [k, v] of Object.entries(val)) {
+        if (v && typeof v.t === "string" && Date.now() - (v.at || 0) < TRANS_RDB_TTL) map.set(k, { t: v.t, at: v.at || 0 });
+      }
+      transShadow.set(lang, map);
+    } catch {
+      transShadow.set(lang, cached || /* @__PURE__ */ new Map());
+    }
+    transShadowAt.set(lang, Date.now());
+    return transShadow.get(lang);
+  })().finally(() => transShadowInflight.delete(lang));
+  transShadowInflight.set(lang, task);
+  return task;
+}
+async function persistTrans(lang, entries) {
+  if (entries.length === 0) return;
+  try {
+    const shadow = await loadTransShadow(lang);
+    for (const [h, e] of entries) shadow.set(h, e);
+    if (shadow.size > TRANS_RDB_MAX) {
+      const keep = [...shadow.entries()].sort((a, b) => a[1].at - b[1].at).slice(-500);
+      shadow.clear();
+      for (const [k, v] of keep) shadow.set(k, v);
+      await rtdb().ref(`newsTrans/${lang}`).set(Object.fromEntries(shadow));
+    } else {
+      await rtdb().ref(`newsTrans/${lang}`).update(Object.fromEntries(entries));
+    }
+  } catch {
+  }
+}
 async function translateBatch(texts, lang) {
   const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=${lang}` + texts.map((t) => `&q=${encodeURIComponent(t)}`).join("");
   const controller = new AbortController();
@@ -549,9 +631,28 @@ async function translateTexts(texts, lang) {
     else pending.push({ idx, text });
   });
   if (pending.length === 0) return results;
+  try {
+    const shadow = await loadTransShadow(lang);
+    const stillPending = [];
+    for (const p of pending) {
+      const hit = shadow.get(textHash(p.text));
+      if (hit) {
+        results[p.idx] = hit.t;
+        if (transCache.size > 5e3) transCache.clear();
+        transCache.set(`${lang}:${p.text}`, { at: now, text: hit.t });
+      } else {
+        stillPending.push(p);
+      }
+    }
+    pending.length = 0;
+    pending.push(...stillPending);
+  } catch {
+  }
+  if (pending.length === 0) return results;
   const batchSize = Math.max(...pending.map((p) => p.text.length)) > 140 ? 4 : 8;
   const batches = [];
   for (let i = 0; i < pending.length; i += batchSize) batches.push(pending.slice(i, i + batchSize));
+  const fresh = [];
   await mapLimit(batches, 4, async (batch) => {
     try {
       const out = await translateBatch(batch.map((b) => b.text), lang);
@@ -559,11 +660,13 @@ async function translateTexts(texts, lang) {
         results[b.idx] = out[i];
         if (transCache.size > 5e3) transCache.clear();
         transCache.set(`${lang}:${b.text}`, { at: Date.now(), text: out[i] });
+        fresh.push([textHash(b.text), { t: out[i], at: Date.now() }]);
       });
     } catch {
       batch.forEach((b) => results[b.idx] = b.text);
     }
   });
+  void persistTrans(lang, fresh);
   return results;
 }
 var CAL_TTL = 30 * 60 * 1e3;
@@ -880,7 +983,7 @@ async function handler(req, res) {
     const calTitles = await translateTexts(outCalendar.map((e) => e.title), lang);
     outCalendar = outCalendar.map((e, i) => ({ ...e, title: calTitles[i], titleEn: e.title }));
   }
-  res.setHeader("Cache-Control", "s-maxage=120, stale-while-revalidate=300");
+  res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
   res.status(200).json({
     ok: true,
     updatedAt: Date.now(),

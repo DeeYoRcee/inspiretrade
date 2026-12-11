@@ -16,7 +16,7 @@ export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: (
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!v ? onClose() : null)}>
-      <DialogContent className="max-h-[82dvh] w-[min(94vw,520px)] overflow-y-auto rounded-2xl border-border/60 bg-card p-4">
+      <DialogContent className="max-h-[82dvh] w-[min(94vw,640px)] overflow-y-auto rounded-2xl border-border/60 bg-card p-4">
         <h2 className="flex items-center gap-2 text-base font-bold">
           <Palette className="h-4.5 w-4.5 text-primary" /> All settings
         </h2>
@@ -52,9 +52,11 @@ export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: (
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
             <Palette className="h-4 w-4 text-primary" /> Theme
           </h3>
-          {/* constant-size chips — the check slot is reserved so picking a
-              theme never reflows the row (Phase 19 pattern) */}
-          <div className="mt-2.5 grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {/* P159 (owner) — the theme area grows so every name reads in full
+              (the 4-col grid truncated "Vanquished Knight" → "Van…"): wider
+              dialog + 3 roomy columns. Constant-size chips — the check slot
+              is reserved so picking a theme never reflows the row. */}
+          <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             {THEMES.map((th: Theme) => {
               const locked = isVipTheme(th) && !isVip;
               return (
@@ -63,14 +65,14 @@ export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: (
                   onClick={() => { if (!guard(th)) return; setTheme(th); }}
                   title={locked ? "Premium theme — unlock on the Premium page" : undefined}
                   className={cn(
-                    "flex h-11 items-center gap-2 overflow-hidden rounded-xl border px-3 text-sm font-medium transition-colors",
+                    "flex h-12 items-center gap-2.5 overflow-hidden rounded-xl border px-3.5 text-base font-medium transition-colors",
                     locked ? "border-border/40 text-muted-foreground/60" : theme === th ? "border-primary/60 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full border border-foreground/20", `theme-dot-${th}`)} />
+                  <span className={cn("h-4 w-4 shrink-0 rounded-full border border-foreground/20", `theme-dot-${th}`)} />
                   <span className="truncate">{THEME_LABELS[th]}</span>
-                  <span className="ml-auto flex w-3.5 shrink-0 justify-center">
-                    {locked ? <Lock className="h-3 w-3" /> : theme === th && <Check className="h-3.5 w-3.5" />}
+                  <span className="ml-auto flex w-4 shrink-0 justify-center">
+                    {locked ? <Lock className="h-3.5 w-3.5" /> : theme === th && <Check className="h-4 w-4" />}
                   </span>
                 </button>
               );

@@ -3610,10 +3610,16 @@ function sanitizeChallengeType(raw) {
   }
   return type;
 }
+var TYPES_CACHE_MS = 6e4;
+var typesCache = null;
 async function listChallengeTypes(activeOnly = false) {
+  if (typesCache && typesCache.activeOnly === activeOnly && Date.now() - typesCache.at < TYPES_CACHE_MS) {
+    return typesCache.rows;
+  }
   const snap = await challengeTypesCol().get();
   const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   rows.sort((a, b) => a.size - b.size || a.name.localeCompare(b.name));
+  typesCache = { at: Date.now(), activeOnly, rows };
   return activeOnly ? rows.filter((r) => r.active !== false) : rows;
 }
 async function saveChallengeType(body, admin2) {
@@ -3629,6 +3635,7 @@ async function saveChallengeType(body, admin2) {
     const ref = await challengeTypesCol().add({ ...type, createdAt: now, updatedAt: now });
     id = ref.id;
   }
+  typesCache = null;
   await writeAudit(admin2, "challenge_type_save", { challengeTypeId: id, name: type.name, size: type.size });
   return { id, ...type };
 }
@@ -3637,6 +3644,7 @@ async function deleteChallengeType(id, admin2) {
   const snap = await ref.get();
   if (!snap.exists) throw new HttpError(404, "NO_CHALLENGE_TYPE", "Challenge type not found");
   await ref.delete();
+  typesCache = null;
   await writeAudit(admin2, "challenge_type_delete", { challengeTypeId: id, name: snap.data()?.name });
   return { ok: true };
 }

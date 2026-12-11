@@ -190,36 +190,159 @@ function parseFeed(xml: string, feed: { source: string; google: boolean }): News
 }
 
 // ---- in-memory caches -------------------------------------------------------
+// P159D1 — these Maps are PER WARM INSTANCE, never shared across Vercel
+// instances. The cross-instance shared cache is the Vercel edge itself:
+// the handler sets `s-maxage` + `stale-while-revalidate`, so at most one
+// invocation per TTL window worldwide re-collects the feeds. What changed in
+// P159: the edge TTL now matches the feed TTL (5 min each), conditional
+// requests (ETag/Last-Modified) let UNCHANGED feeds skip the download and
+// the parse entirely, a single-flight map collapses concurrent misses into
+// one fetch per feed, and failed feeds back off for 60s instead of being
+// re-hit on every request.
 
 const FEED_TTL = 5 * 60 * 1000;
-const feedCache = new Map<string, { at: number; items: NewsItem[] }>();
+const FEED_FAIL_TTL = 60 * 1000; // P159D6 — backoff for dead providers
+
+interface FeedCacheEntry {
+  at: number;
+  items: NewsItem[];
+  /** P159D2 — conditional-request validators per provider (null when the
+   *  provider does not support them — handled gracefully). */
+  etag: string | null;
+  lastModified: string | null;
+  /** P159D6 — last failure stamp: a dead feed is not re-hit for 60s and its
+   *  previous (stale) items keep serving so one source cannot blank the page. */
+  failedAt: number;
+}
+
+const feedCache = new Map<string, FeedCacheEntry>();
+const inflightFeeds = new Map<string, Promise<NewsItem[]>>(); // P159D1 — single-flight
 
 async function fetchFeed(url: string, feed: { source: string; google: boolean }): Promise<NewsItem[]> {
   const hit = feedCache.get(url);
   if (hit && Date.now() - hit.at < FEED_TTL) return hit.items;
+  // P159D6 — a feed that just failed serves its previous items for 60s
+  if (hit && hit.failedAt && Date.now() - hit.failedAt < FEED_FAIL_TTL) return hit.items;
+  // P159D1 — concurrent misses share ONE fetch per feed per instance
+  const inflight = inflightFeeds.get(url);
+  if (inflight) return inflight;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": UA, Accept: "application/rss+xml, application/xml, text/xml, */*" },
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const xml = await res.text();
-    const items = parseFeed(xml, feed);
-    feedCache.set(url, { at: Date.now(), items });
-    return items;
-  } finally {
-    clearTimeout(timer);
-  }
+  const task = (async (): Promise<NewsItem[]> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const headers: Record<string, string> = {
+        "User-Agent": UA,
+        Accept: "application/rss+xml, application/xml, text/xml, */*",
+      };
+      // P159D2 — revalidate conditionally when the provider advertised validators
+      if (hit?.etag) headers["If-None-Match"] = hit.etag;
+      if (hit?.lastModified) headers["If-Modified-Since"] = hit.lastModified;
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (res.status === 304 && hit) {
+        // P159D3 — unchanged source: keep the parsed items, refresh the TTL,
+        // skip the download-body parse entirely (the incremental path)
+        hit.at = Date.now();
+        hit.failedAt = 0;
+        return hit.items;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text();
+      const items = parseFeed(xml, feed);
+      feedCache.set(url, {
+        at: Date.now(),
+        items,
+        etag: res.headers.get("etag"),
+        lastModified: res.headers.get("last-modified"),
+        failedAt: 0,
+      });
+      return items;
+    } catch (e: any) {
+      // P159D6 — degrade to the previous items instead of blanking the source
+      if (hit && hit.items.length > 0) {
+        hit.failedAt = Date.now();
+        return hit.items;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  })().finally(() => inflightFeeds.delete(url));
+  inflightFeeds.set(url, task);
+  return task;
 }
 
 // ---- translation (public Google translate endpoint, batched + cached) ------
+// P159D4 — translations now survive cold instances: every translated text is
+// mirrored to RTDB `newsTrans/{lang}` (server-written via the Admin SDK,
+// never read by clients), keyed by an FNV-1a hash of the source text. The
+// per-instance in-memory cache stays first; the shadow map is loaded once
+// per instance per language (30-min revalidation) and new translations are
+// persisted in ONE batched update per request. Cap 600 entries/language
+// (oldest pruned) keeps the node ~120 KB. Originals are always the fallback
+// when translation or persistence fails. No paid APIs.
 
 const TRANSLATE_LANGS = new Set(["ru", "uz", "ar"]);
 const TRANS_CACHE_TTL = 6 * 60 * 60 * 1000;
 const transCache = new Map<string, { at: number; text: string }>();
+
+const TRANS_RDB_TTL = 7 * 24 * 60 * 60 * 1000;
+const TRANS_RDB_MAX = 600;
+const transShadow = new Map<string, Map<string, { t: string; at: number }>>();
+const transShadowAt = new Map<string, number>();
+const transShadowInflight = new Map<string, Promise<Map<string, { t: string; at: number }>>>();
+
+/** FNV-1a 32-bit → 8-hex key (stable article/content identifier for D3/D4). */
+function textHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+async function loadTransShadow(lang: string): Promise<Map<string, { t: string; at: number }>> {
+  const cached = transShadow.get(lang);
+  const at = transShadowAt.get(lang) || 0;
+  if (cached && Date.now() - at < 30 * 60 * 1000) return cached;
+  const inflight = transShadowInflight.get(lang);
+  if (inflight) return inflight;
+  const task = (async () => {
+    try {
+      const snap = await rtdb().ref(`newsTrans/${lang}`).get();
+      const val = (snap.val() || {}) as Record<string, { t: string; at: number }>;
+      const map = new Map<string, { t: string; at: number }>();
+      for (const [k, v] of Object.entries(val)) {
+        if (v && typeof v.t === "string" && Date.now() - (v.at || 0) < TRANS_RDB_TTL) map.set(k, { t: v.t, at: v.at || 0 });
+      }
+      transShadow.set(lang, map);
+    } catch {
+      transShadow.set(lang, cached || new Map()); // rules/DB hiccup — memory only
+    }
+    transShadowAt.set(lang, Date.now());
+    return transShadow.get(lang)!;
+  })().finally(() => transShadowInflight.delete(lang));
+  transShadowInflight.set(lang, task);
+  return task;
+}
+
+async function persistTrans(lang: string, entries: [string, { t: string; at: number }][]): Promise<void> {
+  if (entries.length === 0) return;
+  try {
+    const shadow = await loadTransShadow(lang);
+    for (const [h, e] of entries) shadow.set(h, e);
+    if (shadow.size > TRANS_RDB_MAX) {
+      // prune oldest beyond the cap — rewrite the (bounded) node
+      const keep = [...shadow.entries()].sort((a, b) => a[1].at - b[1].at).slice(-500);
+      shadow.clear();
+      for (const [k, v] of keep) shadow.set(k, v);
+      await rtdb().ref(`newsTrans/${lang}`).set(Object.fromEntries(shadow));
+    } else {
+      await rtdb().ref(`newsTrans/${lang}`).update(Object.fromEntries(entries));
+    }
+  } catch { /* persistence is best-effort — the in-memory cache still works */ }
+}
 
 async function translateBatch(texts: string[], lang: string): Promise<string[]> {
   const url =
@@ -269,11 +392,32 @@ async function translateTexts(texts: string[], lang: string): Promise<string[]> 
   });
   if (pending.length === 0) return results;
 
+  // P159D4 — second layer: translations persisted by ANY instance. Fills the
+  // in-memory cache so subsequent requests hit layer 1 again.
+  try {
+    const shadow = await loadTransShadow(lang);
+    const stillPending: { idx: number; text: string }[] = [];
+    for (const p of pending) {
+      const hit = shadow.get(textHash(p.text));
+      if (hit) {
+        results[p.idx] = hit.t;
+        if (transCache.size > 5000) transCache.clear();
+        transCache.set(`${lang}:${p.text}`, { at: now, text: hit.t });
+      } else {
+        stillPending.push(p);
+      }
+    }
+    pending.length = 0;
+    pending.push(...stillPending);
+  } catch { /* shadow lookup is optional — translate everything pending */ }
+  if (pending.length === 0) return results;
+
   // Batch: titles are short (8/batch), summaries longer (4/batch).
   const batchSize = Math.max(...pending.map((p) => p.text.length)) > 140 ? 4 : 8;
   const batches: { idx: number; text: string }[][] = [];
   for (let i = 0; i < pending.length; i += batchSize) batches.push(pending.slice(i, i + batchSize));
 
+  const fresh: [string, { t: string; at: number }][] = [];
   await mapLimit(batches, 4, async (batch) => {
     try {
       const out = await translateBatch(batch.map((b) => b.text), lang);
@@ -281,11 +425,14 @@ async function translateTexts(texts: string[], lang: string): Promise<string[]> 
         results[b.idx] = out[i];
         if (transCache.size > 5000) transCache.clear();
         transCache.set(`${lang}:${b.text}`, { at: Date.now(), text: out[i] });
+        // D4 — only genuinely NEW translations are persisted (retries reuse)
+        fresh.push([textHash(b.text), { t: out[i], at: Date.now() }]);
       });
     } catch {
       batch.forEach((b) => (results[b.idx] = b.text)); // English fallback
     }
   });
+  void persistTrans(lang, fresh); // one batched RTDB write per request
   return results;
 }
 
@@ -724,7 +871,14 @@ export default async function handler(req: any, res: any) {
     outCalendar = outCalendar.map((e, i) => ({ ...e, title: calTitles[i], titleEn: e.title }));
   }
 
-  res.setHeader("Cache-Control", "s-maxage=120, stale-while-revalidate=300");
+  // P159D5 — page opens are served by the Vercel edge cache (shared across
+  // ALL instances and users): at most one collection pass per s-maxage window
+  // worldwide, SWR revalidating behind the scenes. The function's own
+  // single-flight + conditional-fetch layers sit behind that as defense in
+  // depth. LIMITATION (documented, not hidden): the in-memory feed cache is
+  // per warm instance — two cold instances could still each collect once per
+  // edge-TTL window; the edge cache makes that rare and bounded.
+  res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
   res.status(200).json({
     ok: true,
     updatedAt: Date.now(),
