@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P153 — InspireTrade page-transition harness (exact App.tsx constants)</title>
+<style>
+  html,body { margin:0; height:100%; background:#0b1220; color:#e2e8f0; font-family: ui-sans-serif, system-ui, sans-serif; overflow-x:hidden; }
+  #shell { height:100%; display:flex; flex-direction:column; }
+  #bar { padding:12px 16px; border-bottom:1px solid #1e293b; display:flex; gap:8px; align-items:center; }
+  #bar button { background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:999px; padding:6px 14px; cursor:pointer; font-size:13px; }
+  #bar button.active { background:#dc2626; border-color:#dc2626; }
+  #bar span { font-size:11px; color:#64748b; margin-left:auto; }
+  #main { flex:1; overflow-y:auto; overflow-x:hidden; position:relative; }
+  .page { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:40px; }
+  .page h1 { font-size:clamp(1.6rem, 5vw, 2.6rem); margin:0; }
+  .page p { color:#94a3b8; max-width:60ch; text-align:center; }
+  .badge { font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:#dc2626; font-weight:700; }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div id="bar">
+    <button data-r="0" class="active">Dashboard (0)</button>
+    <button data-r="1">Terminal (1)</button>
+    <button data-r="2">Challenges (2)</button>
+    <button data-r="3">Leaderboard (3)</button>
+    <button data-r="4">Rewards (4)</button>
+    <button data-r="5">Wallet (5)</button>
+    <button data-r="6">Profile (6)</button>
+    <span>same variants/transition/order as client/src/App.tsx P153</span>
+  </div>
+  <div id="main"></div>
+</div>
+<script type="module">
+import { AnimatePresence, motion, useReducedMotion } from "https://esm.sh/framer-motion@11.13.1?deps=react@18.3.1";
+import React from "https://esm.sh/react@18.3.1";
+import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
+
+const ORDER = ["/", "/terminal", "/prop-firm", "/leaderboard", "/rewards", "/wallet", "/profile"];
+const META = {
+  "/": ["Dashboard", "Community stats, live payout ticker, market snapshot"],
+  "/terminal": ["Trading Terminal", "Chart, positions and instruments"],
+  "/prop-firm": ["Challenges", "Prop-firm challenges and progress"],
+  "/leaderboard": ["Leaderboard", "Top traders of the season"],
+  "/rewards": ["Rewards", "Claimable rewards and level bonuses"],
+  "/wallet": ["Wallet", "Balances, deposits and withdrawals"],
+  "/profile": ["Profile", "Identity, certificates and backgrounds"],
+};
+const VARIANTS = {
+  enter: (dir) => ({ opacity: 0, x: 48 * dir }),
+  in: { opacity: 1, x: 0 },
+  out: (dir) => ({ opacity: 0, x: -48 * dir }),
+};
+const TRANSITION = { type: "spring", stiffness: 300, damping: 32, mass: 0.9 };
+
+let state = { route: "/" };
+const root = createRoot(document.getElementById("main"));
+
+function render() {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const v = reduced ? { enter: { opacity: 0 }, in: { opacity: 1 }, out: { opacity: 0 } } : VARIANTS;
+  const el = React.createElement(
+    AnimatePresence, { mode: "wait", initial: false, custom: state.dir ?? 1 },
+    React.createElement(motion.div, {
+      key: state.route, custom: state.dir ?? 1, variants: v,
+      initial: "enter", animate: "in", exit: "out", transition: reduced ? { duration: 0.15, ease: "easeOut" } : TRANSITION,
+      className: "p153-route",
+    }, React.createElement("div", { className: "page" },
+      React.createElement("span", { className: "badge" }, state.route),
+      React.createElement("h1", null, META[state.route][0]),
+      React.createElement("p", null, META[state.route][1]),
+    )),
+  );
+  root.render(el);
+}
+
+function go(route) {
+  const from = ORDER.indexOf(state.route), to = ORDER.indexOf(route);
+  state = { route, dir: to >= from ? 1 : -1 };
+  render();
+}
+
+document.querySelectorAll("#bar button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#bar button").forEach((x) => x.classList.remove("active"));
+  b.classList.add("active");
+  go(b.dataset.r ? ORDER[+b.dataset.r] : "/");
+}));
+window.addEventListener("popstate", () => { /* history support mirrors the app */ });
+render();
+window.__go = go; window.__order = ORDER;
+</script>
+</body>
+</html>
