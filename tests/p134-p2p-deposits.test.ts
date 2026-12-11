@@ -181,7 +181,9 @@ test("P135 §11 — prop purchase via P2P: server-priced request, approval creat
   assert.ok(adm.includes("current.kind === \"prop\"") || adm.includes('current.kind === "prop"'), "approval branches on the request kind");
   assert.ok(adm.includes("createAccount(targetUid, ch.label || \"CHALLENGE\"") || adm.includes('createAccount(targetUid, ch.label || "CHALLENGE"'), "approval creates the challenge account (same settlement semantics as the 402pay webhook)");
   assert.ok(adm.includes('source: "p2p"'), "partner commission rides the p2p source");
-  assert.ok(adm.includes("propXpForSize(ch.size)"), "purchase XP is granted");
+  // P162 — the grant rides propXpForPurchase (base × 1.2); the raw table fn
+  // must NOT be used for the approval rail anymore
+  assert.ok(adm.includes("propXpForPurchase(ch.size)") && !adm.includes("propXpForSize(ch.size)"), "purchase XP is granted at the P162 1.2× multiplier");
   assert.ok(!adm.includes("coins: (eco?.coins || 0) + (current.amount || 0)" ) || adm.indexOf("isProp") < adm.indexOf("coins: (eco?.coins"), "the prop branch NEVER touches the coin balance");
   const prop = read("../client/src/components/prop/PropPurchaseDialog.tsx");
   assert.ok(prop.includes('payWith === "p2p"') && prop.includes('"/api/wallet?action=p2p-prop"' ) || prop.includes("mode=\"prop\"") || prop.includes('mode="prop"'), "the purchase dialog offers the P2P method through the prop-mode dialog");
