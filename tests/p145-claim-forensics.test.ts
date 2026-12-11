@@ -97,8 +97,11 @@ test("P145 §7 — verdict table: still-pending rows retry, infra errors retry, 
   assert.ok(b.includes("statusBefore") && b.includes("rowFound"), "the pre-read evidence (path + status before) ships in the bundle");
 });
 
-test("P145 §8 — scope: withdrawals and payouts keep their P139/P142 semantics (deposits-only change)", () => {
+test("P145 §8 — scope: withdrawals keep their P139 claim contract (P150 now also owns the flow)", () => {
   const w = read("../api/_src/admin/withdrawals.ts");
-  assert.ok(!w.includes("applyLocally:false"), "withdrawals are NOT touched this phase");
+  // P150 (owner instruction) — withdrawals ARE now touched: the P147
+  // listen-first repair lands there too, WITH applyLocally:false. The scope
+  // pin flips from "not touched" to the equivalent-intent positive form:
+  assert.ok(w.includes("applyLocally:false"), "the withdrawal claim runs with applyLocally:false (P150)");
   assert.ok(w.includes('!["pending", "processing"].includes(cur.status)'), "the withdrawal claim contract is intact");
 });

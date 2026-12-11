@@ -210,13 +210,16 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
     di++;
   });
 
+  // P150 — the badge label is placement-specific: the Dashboard panel keeps
+  // "LIVE PAYOUTS" (it has its own "TOTAL PAID OUT" header); the Login strip
+  // reads "TOTAL PAYOUTS" and dropped its caption on the owner's request.
   const led = (
     <span className="inline-flex items-center gap-2">
       <span className="p149-led" aria-hidden>
         {!reduced && <span className="p149-led-pulse" />}
         <span className="p149-led-core" />
       </span>
-      <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">{t("livePayouts")}</span>
+      <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">{variant === "compact" ? t("totalPayouts") : t("livePayouts")}</span>
     </span>
   );
 
@@ -244,15 +247,14 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
             {flashEl}
           </div>
         </div>
-        <div className="mt-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{t("totalPaidOut")}</div>
       </div>
     );
   }
 
   return (
     <div
-      className={`glass-panel rounded-2xl border border-primary/25 h-full flex flex-col justify-center p-5 relative overflow-hidden p149-size-panel${paused ? " p149-paused" : ""}`}
-      style={{ boxShadow: "0 0 44px hsl(213 94% 60% / 0.12), inset 0 1px 0 hsl(213 40% 90% / 0.06)" }}
+      className={`rounded-2xl border border-primary/20 bg-card/[0.08] h-full flex flex-col justify-center p-5 relative overflow-hidden p149-size-panel${paused ? " p149-paused" : ""}`}
+      style={{ boxShadow: "0 0 34px hsl(213 94% 60% / 0.08)" }}
     >
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <span className="inline-flex items-center gap-2 text-primary">

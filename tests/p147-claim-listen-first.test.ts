@@ -77,7 +77,10 @@ test("P147 §2 — unified retry: clean aborts retry like errors, still-pending 
   assert.ok(s.includes("if (midVerdict.kind !== \"retry\") break;"), "conflicts/missing rows exit honestly instead of blind retrying");
   assert.ok(s.includes("await sleep(900 * attempts);"), "backoff kept");
   const w = read("../api/_src/admin/withdrawals.ts");
-  assert.ok(!w.includes("listen-first"), "withdrawals untouched this phase (scope discipline)");
+  // P150 (owner instruction) — the P147 LISTEN-FIRST repair now covers
+  // withdrawals too (equivalent-intent pin update: the phase-scoped "not
+  // touched" assertion becomes the positive coverage assertion)
+  assert.ok(w.includes("LISTEN-FIRST"), "withdrawals use the same listen-first repair (P150)");
 });
 
 test("P147 §3 — callback-input forensics on every evaluation", () => {

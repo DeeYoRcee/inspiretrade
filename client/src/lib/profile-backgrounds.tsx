@@ -42,6 +42,13 @@ export const PROFILE_BACKGROUNDS: ProfileBackground[] = [
   { id: "blindfold", name: "Blindfold", src: "/videos/blindfold.mp4", tint: "linear-gradient(140deg, #120e02, #a16207 55%, #eab308)" },
   { id: "cs2-nuke", name: "CS2 Nuke", src: "/videos/cs2-nuke.mp4", tint: "linear-gradient(140deg, #060b14, #1e3a5f 55%, #7dd3fc)", fx: "bg-fx-snow" },
   { id: "liquid", name: "Liquid", src: "/videos/liquid.mp4", tint: "linear-gradient(140deg, #05070a, #475569 55%, #cbd5e1)" },
+  // P150 — the four new owner clips join the profile catalog (same three
+  // surfaces as the themes; tints follow the P150 color brief: green, gray,
+  // magenta, blue — Queen magenta chosen for the clip's own neon palette)
+  { id: "seamless", name: "Seamless", src: "/videos/seamless.mp4", tint: "linear-gradient(140deg, #030c07, #0f5132 55%, #1d8a55)" },
+  { id: "lake", name: "Lake", src: "/videos/lake.mp4", tint: "linear-gradient(140deg, #04070a, #223041 55%, #46586e)" },
+  { id: "queen", name: "Queen", src: "/videos/queen.mp4", tint: "linear-gradient(140deg, #0d020a, #86185f 55%, #e754a8)" },
+  { id: "moonlight", name: "Moonlight", src: "/videos/moonlight.mp4", tint: "linear-gradient(140deg, #020a18, #1d4ed8 55%, #60a5fa)" },
   { id: "storm", name: "Storm", src: "/videos/storm.mp4", tint: "linear-gradient(140deg, #0a0a10, #262838 55%, #1c2a52)" },
   { id: "embers", name: "Embers", src: "/videos/embers.mp4", tint: "linear-gradient(140deg, #0c0503, #301006 55%, #7a3008)" },
   { id: "f1", name: "Formula 1", src: "/videos/f1.mp4", tint: "linear-gradient(140deg, #120404, #7a1414 55%, #b3270f)" },

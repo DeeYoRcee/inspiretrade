@@ -317,9 +317,11 @@ export default function Dashboard() {
       <PayoutCounter variant="panel" />
       </div>
 
-      {/* Calendar */}
+      {/* Calendar — P150 (owner): the same transparent card treatment as the
+          Net PnL / Win Rate / Total Trades stat cards (bg-card/[0.08],
+          border-border/25) instead of the heavier glass-panel. */}
       <div className="mt-8">
-        <Card className="glass-panel w-full">
+        <Card className="w-full rounded-2xl border border-border/25 bg-card/[0.08] shadow-none">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
              <CardTitle className="text-2xl">{t("tradeCalendar")}</CardTitle>
             <div className="flex items-center gap-4 flex-wrap">

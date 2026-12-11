@@ -36,6 +36,7 @@ interface Withdrawal {
   details: string;
   status: string;
   at: number;
+  settledAt?: number; // P150 — settlement (refund/payout record) completed
 }
 
 interface DepositReq {
@@ -293,15 +294,25 @@ export default function AdminPage() {
       // P144 — claim/credit non-convergence is RETRYABLE, not a state conflict
       CLAIM_RETRY_EXHAUSTED: t("errRetryShortly"),
       CREDIT_RETRY_EXHAUSTED: t("errRetryShortly"),
+      // P150 — a refund that could not be confirmed is RETRYABLE too (the
+      // row stays rejected-but-unrefunded and resumable)
+      REFUND_RETRY_EXHAUSTED: t("errRetryShortly"),
     };
     toast({ title: titles[String(error?.code || "")] || t("serverError"), description: String(error?.message || ""), variant: "destructive" });
   }
 
+  // P150 — per-row acting state: only THE clicked row shows its spinner and
+  // every withdrawal action is disabled while one is in flight (duplicate
+  // clicks are impossible while the server-side claim makes them harmless).
+  const [actingWd, setActingWd] = useState<string | null>(null);
   const actMutation = useMutation({
     mutationFn: async ({ uid, id, action, reason }: { uid: string; id: string; action: string; reason?: string }) =>
       authedFetch("/api/admin?action=withdrawals", { uid, id, action, reason }),
-    onSuccess: () => {
-      toast({ title: t("withdrawProcessed") });
+    onMutate: ({ id }) => setActingWd(id),
+    onSettled: () => setActingWd(null),
+    onSuccess: (data: any) => {
+      // truthful toast: a resume completes an unfinished settlement
+      toast({ title: data?.resumed ? t("retrySettlement") : t("withdrawProcessed") });
       loadWithdrawals();
     },
     onError: ownerErrorToast,
@@ -1403,21 +1414,35 @@ export default function AdminPage() {
                         <Button
                           size="sm"
                           className="h-8 gap-1 rounded-full bg-emerald-600 text-white hover:bg-emerald-500"
-                          disabled={actMutation.isPending}
+                          disabled={actingWd !== null}
                           onClick={() => actMutation.mutate({ uid: w.uid, id: w.id, action: "paid" })}
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" />{t("markPaid")}
+                          <RefreshCw className={cn("h-3.5 w-3.5", actingWd === w.id && "animate-spin")} />{t("markPaid")}
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
                           className="h-8 gap-1 rounded-full border-red-500/40 text-red-400 hover:bg-red-500/10"
-                          disabled={actMutation.isPending}
+                          disabled={actingWd !== null}
                           onClick={() => { setWdRejectRow({ uid: w.uid, id: w.id, amount: w.amount }); setWdRejectReason(""); }}
                         >
                           <XCircle className="h-3.5 w-3.5" />{t("reject")}
                         </Button>
                       </>
+                    )}
+                    {/* P150 — a PAID/REJECTED row whose settlement (payout
+                        record / refund) never confirmed stays actionable:
+                        the retry re-runs the guarded, exactly-once settle. */}
+                    {["paid", "rejected"].includes(w.status) && !w.settledAt && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1 rounded-full"
+                        disabled={actingWd !== null}
+                        onClick={() => actMutation.mutate({ uid: w.uid, id: w.id, action: w.status })}
+                      >
+                        <RefreshCw className={cn("h-3.5 w-3.5", actingWd === w.id && "animate-spin")} />{t("retrySettlement")}
+                      </Button>
                     )}
                   </div>
                 </div>

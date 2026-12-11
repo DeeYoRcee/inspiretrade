@@ -51,7 +51,10 @@ test("P139 §3 — owner panel: withdrawal reject dialog + busy guards", () => {
   assert.ok(a.includes("wdRejectReason.trim().length < 3 || actMutation.isPending"), "reason gate + busy disable");
   assert.ok(a.includes('action: "rejected", reason: wdRejectReason.trim()'), "the mutation carries the reason");
   assert.ok(a.includes('onClick={() => actMutation.mutate({ uid: w.uid, id: w.id, action: "paid" })}'), "mark-paid stays one click");
-  assert.equal((a.match(/disabled=\{actMutation\.isPending\}/g) || []).length, 2, "both buttons block double clicks while busy");
+  // P150 — the busy guards upgraded from a global flag to PER-ROW acting
+  // state (the clicked row spins; mark-paid, the reject trigger and the
+  // settlement retry all block while one action is in flight):
+  assert.equal((a.match(/disabled=\{actingWd !== null\}/g) || []).length, 3, "all three withdrawal buttons block double clicks while busy");
 });
 
 test("P139 §4 — Firebase security model (rules parsed, not guessed)", () => {

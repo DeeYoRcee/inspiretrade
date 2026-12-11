@@ -266,9 +266,13 @@ export default function MarketPage() {
                       <Crown className="mr-1 h-2.5 w-2.5" />CEO
                     </Badge>
                     <div className="mt-2 w-full space-y-2 text-left">
+                      {/* P150 (owner) — the seller handle (always the owner
+                          account on this market) is replaced by the PRICE in
+                          dollars: collectible handles are sold for USD, so the
+                          card leads with $X.XX instead of "@inspiretrade". */}
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
-                        <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
+                        <span className="font-number font-bold text-primary">{formatUsdAmount(listing.price)}</span>
+                        <span className="text-[10px] uppercase tracking-wider">{t("priceUsdLabel")}</span>
                       </div>
                       {isAdmin ? (
                         <Button

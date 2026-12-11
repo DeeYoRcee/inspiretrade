@@ -8,6 +8,7 @@ import { applySeo } from "@/lib/seo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -58,15 +59,105 @@ const LANDING_FAQ = [
 /** P78 — the eight real platform surfaces, one compact card each. Every card
     maps to a shipped feature; nothing invented. */
 const FEATURES = [
-  { icon: TerminalSquare, title: "Professional Trading Terminal", desc: "Multi-chart workspaces, drawing tools, indicators and order execution." },
-  { icon: BookOpen, title: "Free Trade Journal", desc: "Log trades, track win rate, P&L and streaks automatically." },
-  { icon: Briefcase, title: "Custom Prop Challenges", desc: "Build your own challenge — size, rules and payout split." },
-  { icon: CalendarDays, title: "Economic Calendar", desc: "Live macro events with impact filters for your sessions." },
-  { icon: Newspaper, title: "Live Market News", desc: "Market headlines inside the terminal workspace." },
-  { icon: Gift, title: "Trader Levels & Rewards", desc: "Earn XP, unlock titles, frames and case rewards." },
-  { icon: UserRound, title: "Public Trading Profile", desc: "A shareable profile of your stats and achievements." },
-  { icon: Wallet, title: "Wallet & Payments", desc: "USD balance with deposits, withdrawals and prop checkout." },
+  { id: "terminal", icon: TerminalSquare, title: "Professional Trading Terminal", desc: "Multi-chart workspaces, drawing tools, indicators and order execution." },
+  { id: "journal", icon: BookOpen, title: "Free Trade Journal", desc: "Log trades, track win rate, P&L and streaks automatically." },
+  { id: "prop", icon: Briefcase, title: "Custom Prop Challenges", desc: "Build your own challenge — size, rules and payout split." },
+  { id: "calendar", icon: CalendarDays, title: "Economic Calendar", desc: "Live macro events with impact filters for your sessions." },
+  { id: "news", icon: Newspaper, title: "Live Market News", desc: "Market headlines inside the terminal workspace." },
+  { id: "rewards", icon: Gift, title: "Trader Levels & Rewards", desc: "Earn XP, unlock titles, frames and case rewards." },
+  { id: "profile", icon: UserRound, title: "Public Trading Profile", desc: "A shareable profile of your stats and achievements." },
+  { id: "wallet", icon: Wallet, title: "Wallet & Payments", desc: "USD balance with deposits, withdrawals and prop checkout." },
 ];
+
+/** P150 (owner) — clicking one of the eight cards opens a SMALL PREVIEW of
+    that part of the site: a lightweight mock of the real section (pure CSS/
+    SVG, no data, no fake numbers beyond illustrative rows). The full surface
+    ships with the free account — the dialog says so honestly. */
+function FeaturePreviewArt({ id }: { id: string }) {
+  if (id === "terminal") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3">
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span className="font-bold text-foreground">XAUUSD · M15</span>
+        <span>4,391.20 <span className="text-success">+0.84%</span></span>
+      </div>
+      <svg viewBox="0 0 150 52" className="mt-2 h-20 w-full" aria-hidden>
+        {[{ x: 8, o: 40, c: 26, up: true }, { x: 28, o: 26, c: 34, up: false }, { x: 48, o: 34, c: 20, up: true }, { x: 68, o: 20, c: 30, up: false }, { x: 88, o: 30, c: 16, up: true }, { x: 108, o: 16, c: 24, up: false }, { x: 128, o: 24, c: 12, up: true }].map((k, i) => (
+          <g key={i}>
+            <line x1={k.x + 5} y1={k.c - 8} x2={k.x + 5} y2={(k.o + k.c) / 2 + 10} stroke={k.up ? "#22c55e" : "#ef4444"} strokeWidth="1" />
+            <rect x={k.x} y={Math.min(k.o, k.c)} width="10" height={Math.abs(k.o - k.c) + 6} fill={k.up ? "#22c55e" : "#ef4444"} opacity="0.85" rx="1" />
+          </g>
+        ))}
+      </svg>
+      <div className="mt-2 flex gap-1.5">
+        {["M5", "M15", "H1", "H4"].map((tf) => <span key={tf} className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${tf === "M15" ? "bg-primary text-primary-foreground" : "border border-border/60 text-muted-foreground"}`}>{tf}</span>)}
+      </div>
+    </div>
+  );
+  if (id === "journal") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["EURUSD", "Long", "+$42.10"], ["GBPJPY", "Short", "-$18.40"], ["BTCUSD", "Long", "+$96.75"], ["XAUUSD", "Short", "+$23.05"]].map(([s, d, pnl]) => (
+        <div key={s} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+          <span className="font-bold">{s}</span><span className="text-muted-foreground">{d}</span>
+          <span className={pnl.startsWith("+") ? "font-number font-bold text-success" : "font-number font-bold text-destructive"}>{pnl}</span>
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "prop") return (
+    <div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["Profit target", 72], ["Max daily loss", 34], ["Max total drawdown", 18], ["Trading days", 55]].map(([label, pct]) => (
+        <div key={label as string}>
+          <div className="flex justify-between"><span className="text-muted-foreground">{label}</span><span className="font-number font-bold">{pct}%</span></div>
+          <div className="mt-1 h-1.5 rounded-full bg-secondary"><div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "calendar") return (
+    <div className="space-y-1.5 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["USD", "Non-Farm Payrolls", "high"], ["EUR", "ECB Rate Decision", "high"], ["GBP", "CPI y/y", "medium"], ["JPY", "BoJ Statement", "medium"]].map(([cur, ev, imp]) => (
+        <div key={ev} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+          <span className="font-bold">{cur}</span><span className="flex-1 px-2 text-muted-foreground">{ev}</span>
+          <span className={`h-2 w-2 rounded-full ${imp === "high" ? "bg-destructive" : "bg-amber-400"}`} />
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "news") return (
+    <div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {["Fed minutes signal patience on rate path", "Gold holds gains as dollar slips", "Oil extends rally on supply report", "Bitcoin ETF inflows hit weekly record"].map((h, i) => (
+        <div key={h} className="flex items-start gap-2">
+          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" />
+          <p className="leading-snug">{h}<span className="ml-1.5 text-muted-foreground">{["2m", "18m", "41m", "1h"][i]} ago</span></p>
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "rewards") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <div className="flex items-center justify-between"><span className="font-bold">Level 7 · Gold Trader</span><span className="text-muted-foreground">2,140 / 3,000 XP</span></div>
+      <div className="mt-1.5 h-2 rounded-full bg-secondary"><div className="h-full w-[71%] rounded-full bg-gradient-to-r from-primary to-amber-400" /></div>
+      <div className="mt-3 flex gap-1.5">{["Gold", "Diamond", "Frame", "Case"].map((b) => <span key={b} className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-bold text-amber-300">{b}</span>)}</div>
+    </div>
+  );
+  if (id === "profile") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 font-bold text-primary">IT</span><div><p className="font-bold">@traderpro</p><p className="text-muted-foreground">Public trading profile</p></div></div>
+      <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">{[["Win rate", "68%"], ["Trades", "214"], ["Best streak", "9"]].map(([l, v]) => <div key={l} className="rounded-lg border border-border/50 bg-card/60 py-1.5"><p className="font-number font-bold text-foreground">{v}</p><p className="text-[9px] text-muted-foreground">{l}</p></div>)}</div>
+    </div>
+  );
+  return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <p className="text-muted-foreground">USD balance</p>
+      <p className="font-number text-lg font-bold">$1,240.80</p>
+      <div className="mt-2 flex gap-1.5">
+        <span className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">Deposit</span>
+        <span className="rounded-lg border border-border/60 px-2.5 py-1 font-bold">Withdraw</span>
+        <span className="rounded-lg border border-border/60 px-2.5 py-1 font-bold">Prop checkout</span>
+      </div>
+    </div>
+  );
+}
 
 /** Official four-color Google G — inline SVG, no extra dependency. */
 function GoogleG() {
@@ -149,6 +240,9 @@ function Particles({ reduced }: { reduced: boolean }) {
 
 export default function AuthPage() {
   const [mode, setMode] = useState<Mode>("signin");
+  // P150 — the small feature preview dialog (owner request: clicking one of
+  // the eight "One platform, every tool" cards shows that part of the site)
+  const [preview, setPreview] = useState<(typeof FEATURES)[number] | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -541,18 +635,44 @@ export default function AuthPage() {
               Free to start. Everything below ships with your account today.
             </p>
             <div className="mt-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {FEATURES.map(({ icon: Icon, title, desc }) => (
-                <div
+              {FEATURES.map(({ id, icon: Icon, title, desc }) => (
+                <button
                   key={title}
-                  className="group rounded-2xl border border-border/50 bg-card/40 p-4 transition-colors hover:border-primary/40 hover:bg-card/70"
+                  type="button"
+                  onClick={() => setPreview(FEATURES.find((f) => f.id === id) || null)}
+                  aria-haspopup="dialog"
+                  className="group cursor-pointer rounded-2xl border border-border/50 bg-card/40 p-4 text-left transition-colors hover:border-primary/40 hover:bg-card/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                 >
                   <Icon className="h-5 w-5 text-primary/80 transition-colors group-hover:text-primary" />
                   <p className="mt-2.5 text-sm font-semibold leading-tight">{title}</p>
                   <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{desc}</p>
-                </div>
+                </button>
               ))}
             </div>
           </div>
+
+          {/* P150 — the small preview dialog: a lightweight mock of the exact
+              section the card stands for; nothing is fetched or faked */}
+          <Dialog open={!!preview} onOpenChange={(o) => { if (!o) setPreview(null); }}>
+            <DialogContent className="max-w-sm rounded-2xl border-border/50 bg-card/95">
+              {preview && (
+                <>
+                  <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2 text-base">
+                      <preview.icon className="h-4 w-4 text-primary" />
+                      {preview.title}
+                    </DialogTitle>
+                    <DialogDescription>{preview.desc}</DialogDescription>
+                  </DialogHeader>
+                  <FeaturePreviewArt id={preview.id} />
+                  <p className="text-[10px] leading-relaxed text-muted-foreground">
+                    A quick look at this section — the full surface ships free with your account.
+                  </p>
+                  <Button className="rounded-xl" onClick={() => setPreview(null)}>Got it</Button>
+                </>
+              )}
+            </DialogContent>
+          </Dialog>
 
           {/* ---- 2. platform preview — the real terminal look, styled ---- */}
           <div id="preview" className="mt-16 scroll-mt-24">

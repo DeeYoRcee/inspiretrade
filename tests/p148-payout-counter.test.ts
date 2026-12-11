@@ -75,7 +75,9 @@ test("P148 §6 — concurrent processing of the SAME withdrawal cannot double-co
   // source wiring: the increment runs ONLY in the claim-winner branch, only
   // for action === "paid", and a stats failure cannot block the payout:
   const s = read("../api/_src/admin/withdrawals.ts");
-  const claimPos = s.indexOf("if (!claim.committed)");
+  // P150 — the claim decision point is the committed branch (stage=claimed
+  // fires only on claim.committed); the ordering intent is unchanged
+  const claimPos = s.indexOf('stage=claimed"');
   const statsPos = s.indexOf('stage=payout-stats"');
   const refundPos = s.indexOf('if (action === "rejected")');
   assert.ok(claimPos > 0 && statsPos > claimPos, "the aggregate increments only AFTER the claim result");

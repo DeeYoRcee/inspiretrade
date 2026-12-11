@@ -28,6 +28,14 @@ const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string;
   // the Snow theme has (owner: "snowlarham qosh bunga")
   "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(6,11,20,0.40), rgba(20,40,70,0.14) 45%, rgba(6,11,20,0.44))", snow: true },
   liquid: { src: "/videos/liquid.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,6,9,0.48), rgba(148,163,184,0.18) 45%, rgba(4,5,8,0.55))" },
+  // P150 — four new owner clips, SAME three surfaces as before. Owner color
+  // brief: Seamless dark-GREEN/black (plus black), Lake dark-GRAY/black,
+  // Moonlight blue, Queen — owner left the color to us: the clip's own
+  // magenta/pink neon on black.
+  seamless: { src: "/videos/seamless.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(4,14,9,0.55), rgba(16,90,55,0.22) 45%, rgba(3,10,7,0.62))" },
+  lake: { src: "/videos/lake.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,8,11,0.55), rgba(46,56,70,0.20) 45%, rgba(4,6,9,0.62))" },
+  queen: { src: "/videos/queen.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(12,3,10,0.55), rgba(157,23,77,0.24) 45%, rgba(8,1,6,0.62))" },
+  moonlight: { src: "/videos/moonlight.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(3,10,22,0.55), rgba(29,78,216,0.24) 45%, rgba(2,7,16,0.62))" },
 };
 const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 

@@ -71,7 +71,7 @@ import { useTerminalSettings, setTerminalSettingsUser } from "@/lib/terminal-set
 import { setInstrumentSettingsUser } from "@/lib/instrument-settings";
 import { setWatchlistsUser } from "@/lib/watchlists";
 import { loadChartSettingsCloud , saveChartSettingsCloud } from "@/lib/chart-persistence";
-import { Activity, Send } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 /**
@@ -224,26 +224,9 @@ function ReferralApplier() {
   return null;
 }
 
-function AppFooter() {
-  const { t } = useLanguage();
-  const [location] = useLocation();
-  // P90.4 (owner) — the advertising/inquiries block shows ONLY at the bottom
-  // of the dashboard ("/"); every other page renders without it
-  if (location !== "/") return null;
-  return (
-    <footer className="py-8 border-t border-border/50 bg-card/30 backdrop-blur-sm">
-      <div className="container mx-auto px-4 text-center">
-        <div className="flex flex-col items-center gap-3">
-          <p className="text-sm text-muted-foreground uppercase tracking-widest font-medium">{t("footerInquiries")}</p>
-          <a href="https://t.me/fyck7" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-6 py-2 rounded-full bg-[#0088cc]/10 text-[#0088cc] border border-[#0088cc]/20 hover:bg-[#0088cc]/20 transition-all font-semibold">
-            <Send className="w-4 h-4" />
-            Telegram
-          </a>
-        </div>
-      </div>
-    </footer>
-  );
-}
+// P150 (owner) — the "For advertising & inquiries / Telegram" footer block was
+// REMOVED from everywhere: the AppFooter component and all three mount points
+// are gone (the i18n key footerInquiries was removed with them).
 
 function AppLayout({ children }: { children: ReactNode }) {
   // Phase 32: mandatory email verification — unverified accounts see the
@@ -303,9 +286,7 @@ function AppLayout({ children }: { children: ReactNode }) {
           document end on desktop. */}
       <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
         {children}
-        <div className="md:hidden mt-auto"><AppFooter /></div>
       </main>
-      <div className="hidden md:block"><AppFooter /></div>
       <MobileTabBar />
       <PremiumSuccessHandler />
       <GlobalChat />
@@ -443,9 +424,7 @@ function PremiumRoute() {
       <Navbar />
       <main className="app-shell-main flex min-h-0 flex-1 flex-col md:overflow-visible">
         <PremiumPage onClose={() => navigate("/")} />
-        <div className="md:hidden mt-auto"><AppFooter /></div>
       </main>
-      <div className="hidden md:block"><AppFooter /></div>
       <MobileTabBar />
     </div>
   );
@@ -494,9 +473,7 @@ function CalendarKeepAlive() {
             ROOT boundary (blank app = "the site reloaded"); this local boundary
             keeps the shell rendered while the chunk resolves */}
         <React.Suspense fallback={<LoadingScreen />}><NewsPage /></React.Suspense>
-        <div className="md:hidden mt-auto"><AppFooter /></div>
       </main>
-      <div className="hidden md:block"><AppFooter /></div>
       <MobileTabBar />
     </div>
   );
