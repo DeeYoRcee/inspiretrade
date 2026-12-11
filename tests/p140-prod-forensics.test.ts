@@ -41,11 +41,14 @@ test("P140 §2 — server-side stage logs in both admin handlers", () => {
   assert.ok(!d.includes("cardNumber") && !w.includes("cardNumber"), "no sensitive fields in logs");
 });
 
-test("P140 §3 — Owner Panel: auto-diag banner + error-code toasts", () => {
+test("P140 §3 — Owner Panel: error-code toasts (P152: the auto-diag banner REMOVED by the owner)", () => {
   const a = read("client/src/pages/AdminPage.tsx");
-  assert.ok(a.includes('authedFetch("/api/admin?action=diag")'), "diag auto-runs on mount");
-  assert.ok(a.includes("autoDiag.you?.resolvedRole == null"), "the banner fires when the owner gate is NOT resolved");
-  assert.ok(a.includes("(autoDiag.unexpected?.length || 0) > 0"), "the banner surfaces recent server errors");
+  // P152 (owner: "diag panelini olib tashla — endi nega kerak") — the
+  // mount-time diag fetch and the gate/quota/error banner are GONE. The
+  // equivalent-intent pins: the failure surface is now the error-code toast
+  // path ONLY, which is fully retained:
+  assert.ok(!a.includes('authedFetch("/api/admin?action=diag")'), "the mount-time diag fetch is removed");
+  assert.ok(!a.includes("autoDiag"), "the diag banner state and JSX are removed");
   assert.ok(a.includes('console.error("[owner-panel]"'), "errors land in devtools with their code");
   for (const code of ["FORBIDDEN", "ALREADY_PROCESSED", "REASON_REQUIRED", "INVALID_REQUEST", "INTERNAL"]) {
     assert.ok(a.includes(`${code}: t("err`), `${code} maps to a human title`);
@@ -71,7 +74,7 @@ test("P140 §4 — wallpapers carry the second AI pass (2x clarity)", () => {
   const pb = read("client/src/lib/profile-backgrounds.tsx");
   assert.ok(pb.includes('"/backgrounds/fallen-crown.jpg"'), "pass-2 renders live in the profile catalog");
   const pc = read("client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.55"), "terminal 55% default holds");
+  assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.78"), "terminal 78% default holds (P152 clarity pass)");
 });
 
 test("P140 §5 — security rules unchanged (client writes still denied)", () => {

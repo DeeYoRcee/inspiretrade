@@ -64,9 +64,10 @@ test("P141 §4 — diag + banner classify quota entries (service/count/time/ops)
   const dg = read("api/_src/admin/diag.ts");
   assert.ok(dg.includes('t === "api_unexpected_error" || t === "quota_blocked"'), "diag feeds BOTH error types");
   const a = read("client/src/pages/AdminPage.tsx");
-  assert.ok(/RESOURCE_EXHAUSTED\|Quota exceeded/.test(a), "banner classifier regex");
-  assert.ok(a.includes('t("quotaTitle")'), "dedicated quota card");
-  assert.ok(a.includes('t("quotaBody")'), "temporary vs plan-limit explanation shown");
+  // P152 (owner: "diag panelini olib tashla") — the diag/quota BANNER is gone
+  // from the panel; the classifier lives server-side (diag.ts, pinned above)
+  // and the quota 503 still surfaces as a human toast title:
+  assert.ok(!a.includes("autoDiag"), "the banner surface is removed (P152)");
   assert.ok(a.includes("QUOTA_EXHAUSTED: t(\"errQuotaExhausted\")"), "503 maps to a human toast title");
   const l = read("client/src/lib/language-context.tsx");
   for (const k of ["errQuotaExhausted", "quotaTitle", "quotaBody"]) {

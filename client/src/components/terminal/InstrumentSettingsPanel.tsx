@@ -368,6 +368,14 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   { id: "video:blindfold", label: "Blindfold ✦", video: "/videos/blindfold.mp4" },
                   { id: "video:cs2-nuke", label: "CS2 Nuke ✦", video: "/videos/cs2-nuke.mp4" },
                   { id: "video:liquid", label: "Liquid ✦", video: "/videos/liquid.mp4" },
+                  // P150/P152 (owner) — the four newest owner clips ALSO live in
+                  // the terminal background picker (the third surface, same as
+                  // every previous clip: Seamless green/black, Lake gray/black,
+                  // Queen magenta/black, Moonlight blue)
+                  { id: "video:seamless", label: "Seamless ✦", video: "/videos/seamless.mp4" },
+                  { id: "video:lake", label: "Lake ✦", video: "/videos/lake.mp4" },
+                  { id: "video:queen", label: "Queen ✦", video: "/videos/queen.mp4" },
+                  { id: "video:moonlight", label: "Moonlight ✦", video: "/videos/moonlight.mp4" },
                 ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                   const active = (global.bgImage ?? "") === o.id;
                   return (
@@ -443,14 +451,14 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                 <label className="mt-2 block text-[10px] text-muted-foreground">
                   <span className="mb-0.5 flex items-center justify-between">
                     <span>Background transparency</span>
-                    <span className="text-foreground">{Math.round((global.bgOpacity ?? 0.55) * 100)}%</span>
+                    <span className="text-foreground">{Math.round((global.bgOpacity ?? 0.78) * 100)}%</span>
                   </span>
                   <input
                     type="range"
                     min={0}
                     max={100}
                     disabled={!isVip}
-                    value={Math.round((global.bgOpacity ?? 0.55) * 100)}
+                    value={Math.round((global.bgOpacity ?? 0.78) * 100)}
                     onChange={(e) => {
                       if (!isVip) return;
                       setGlobalCfg({ bgOpacity: Number(e.target.value) / 100 });

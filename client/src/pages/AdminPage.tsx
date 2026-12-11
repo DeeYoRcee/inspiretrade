@@ -335,15 +335,10 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // P140 — the gate state and recent server errors are fetched automatically
-  // (the diag endpoint is any-auth by design) and rendered as a banner, so a
-  // broken owner gate or a failing action is SEEN where the owner works.
-  const [autoDiag, setAutoDiag] = useState<{ you: any; unexpected: Array<{ message: string | null; path: string | null }> } | null>(null);
-  useEffect(() => {
-    authedFetch("/api/admin?action=diag")
-      .then((r: any) => setAutoDiag({ you: r?.you || null, unexpected: r?.unexpected || [] }))
-      .catch(() => { /* diag is best-effort; never blocks the panel */ });
-  }, []);
+  // P152 (owner) — the P140 auto-diag banner was REMOVED from the panel
+  // ("endi nega kerak"): the state, the mount-time diag fetch and the banner
+  // are gone. Error-code toasts (ownerErrorToast) stay and remain the single
+  // failure surface for every owner mutation.
 
   // P134 — Deposit Requests panel state: filter, search, receipt inspector,
   // reject-reason dialog, and the support-thread deep link
@@ -507,51 +502,6 @@ export default function AdminPage() {
         <p className="text-sm text-muted-foreground">{t("adminSubtitle")}</p>
       </div>
 
-              {/* P140/P141 — the owner gate + recent server errors, always visible.
-            RESOURCE_EXHAUSTED entries get a DEDICATED card: service, count,
-            latest timestamp and affected operations, with the temporary vs
-            plan-limit explanation. */}
-        {autoDiag && (autoDiag.you?.resolvedRole == null || (autoDiag.unexpected?.length || 0) > 0) && (() => {
-          const all = autoDiag.unexpected || [];
-          const isQuota = (r: any) => /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(r?.message || ""));
-          const quotaErrs = all.filter(isQuota);
-          const otherErrs = all.filter((r: any) => !isQuota(r));
-          const latestQuotaAt = quotaErrs.length ? Math.max(...quotaErrs.map((r: any) => Number(r?.at) || 0)) : 0;
-          return (
-            <div className="mb-3 space-y-2">
-              {autoDiag.you?.resolvedRole == null && (
-                <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
-                  <p className="font-bold">{t("ownerGateTitle")}</p>
-                  <p className="mt-1 leading-relaxed">
-                    {t("ownerGateBody")} <span className="font-number">{String(autoDiag.you?.email || autoDiag.you?.uid || "")}</span>
-                    {" · "}ADMIN_EMAILS: {autoDiag.you?.adminEmailsConfigured ? "✓" : "✗"}
-                    {" · "}listed: {autoDiag.you?.emailListedInEnv ? "✓" : "✗"}
-                  </p>
-                </div>
-              )}
-              {quotaErrs.length > 0 && (
-                <div className="rounded-xl border border-orange-500/50 bg-orange-500/10 px-4 py-3 text-xs text-orange-300">
-                  <p className="font-bold">{t("quotaTitle")} ({quotaErrs.length})</p>
-                  <p className="mt-1 leading-relaxed">{t("quotaBody")}</p>
-                  <p className="mt-1 leading-relaxed font-number">
-                    {latestQuotaAt ? new Date(latestQuotaAt).toLocaleTimeString() : ""} · firestore · gRPC 8
-                  </p>
-                  {quotaErrs.slice(0, 3).map((r: any, i: number) => (
-                    <p key={i} className="mt-0.5 truncate opacity-80">{String(r?.path || "").slice(0, 90)}</p>
-                  ))}
-                </div>
-              )}
-              {otherErrs.length > 0 && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
-                  <p className="font-bold">{t("ownerErrTitle")} ({otherErrs.length})</p>
-                  {otherErrs.slice(0, 3).map((r: any, i: number) => (
-                    <p key={i} className="mt-1 truncate leading-relaxed">{String(r?.message || r?.path || "").slice(0, 140)}</p>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })()}
         <Tabs value={adminTab} onValueChange={setAdminTab}>
         <TabsList className="rounded-full">
           <TabsTrigger value="gift" className="gap-1.5 rounded-full"><Send className="h-4 w-4" />{t("giftTab")}</TabsTrigger>
@@ -564,7 +514,6 @@ export default function AdminPage() {
           <TabsTrigger value="cases" className="gap-1.5 rounded-full"><Box className="h-4 w-4" />{t("adminCasesTab")}</TabsTrigger>
           <TabsTrigger value="prop" className="gap-1.5 rounded-full"><Briefcase className="h-4 w-4" />{t("adminPropTab")}</TabsTrigger>
           <TabsTrigger value="platform" className="gap-1.5 rounded-full"><LayoutDashboard className="h-4 w-4" />{t("adminOverviewTab")}</TabsTrigger>
-          <TabsTrigger value="diag" className="gap-1.5 rounded-full"><Activity className="h-4 w-4" />Diag</TabsTrigger>
           <TabsTrigger value="support" className="gap-1.5 rounded-full"><Headset className="h-4 w-4" />{t("supportTab")}</TabsTrigger>
         </TabsList>
 
@@ -1529,216 +1478,15 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="diag">
-          <ServerDiagCard />
-        </TabsContent>
       </Tabs>
     </div>
   );
 }
 
-/**
- * PHASE 98 — server diagnostics card (GET ?action=diag, owner only). The P82
- * wrapper logs every uncaught server exception to ledger/api_unexpected_error;
- * until now the owner only saw the generic "Something went wrong" toast with
- * no way to read the actual cause. This card surfaces the newest unexpected
- * errors (path + message + stack) so the failing action is one click away.
- */
-function ServerDiagCard() {
-  const { t } = useLanguage();
-  const { toast } = useToast();
-  const [rows, setRows] = useState<Array<{ path: string | null; message: string | null; stack: string | null; at: number | null }>>([]);
-  const [types, setTypes] = useState<Record<string, number>>({});
-  const [you, setYou] = useState<{
-    uid: string; email: string | null; role: string | null; resolvedRole?: string | null; adminsFlag: boolean;
-    adminEmailsConfigured: boolean; emailListedInEnv: boolean; isFirstEnvEmail: boolean; rtdbOk: boolean;
-  } | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const diagMutation = useMutation({
-    mutationFn: async () =>
-      authedFetch("/api/admin?action=diag") as Promise<{ ok?: boolean; unexpected?: typeof rows; ledgerTypes?: Record<string, number>; you?: NonNullable<typeof you> }>,
-    onSuccess: (res) => {
-      setYou(res?.you || null);
-      setRows(res?.unexpected || []);
-      setTypes(res?.ledgerTypes || {});
-    },
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
-  });
-
-  // P98.6 — resolvedRole is the UNIFIED gate's answer (adminRoles → owner
-  // bootstrap → admins flag → ADMIN_EMAILS); every admin surface now uses it.
-  // Older diag payloads lack the field → fall back to the legacy heuristics.
-  const gateOk = !!you && (you.resolvedRole ? true : (you.role === "super_admin" || you.adminsFlag || (you.adminEmailsConfigured && you.isFirstEnvEmail)));
-
-  // P98.5 — live 402pay probe: GET /settings/checkout + a fresh card-checkout
-  // redirect trace (probe payment canceled, never charged) + guard state.
-  const [payProbe, setPayProbe] = useState<Record<string, unknown> | null>(null);
-  const payProbeMutation = useMutation({
-    mutationFn: async () => authedFetch("/api/admin?action=pay-probe") as Promise<Record<string, unknown>>,
-    onSuccess: (res) => setPayProbe(res || {}),
-    onError: (error: any) => {
-      toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
-    },
-  });
-  const sp = (payProbe?.settings as any)?.body || null;
-  const sag = (payProbe?.settingsAfterGuard as any)?.body || null;
-  const cc = (payProbe?.create as any)?.cardCheckout || null;
-
-  return (
-    <Card className="glass-panel border-border/50">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Activity className="h-5 w-5 text-sky-400" />
-          Server diagnostics — admin gate + unexpected 500s
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button size="sm" className="rounded-xl" onClick={() => diagMutation.mutate()} disabled={diagMutation.isPending}>
-            <RefreshCw className={cn("mr-1.5 h-4 w-4", diagMutation.isPending && "animate-spin")} />
-            Run diagnostics
-          </Button>
-          <Button size="sm" variant="outline" className="rounded-xl" onClick={() => payProbeMutation.mutate()} disabled={payProbeMutation.isPending}>
-            <RefreshCw className={cn("mr-1.5 h-4 w-4", payProbeMutation.isPending && "animate-spin")} />
-            402pay probe (settings + card route)
-          </Button>
-        </div>
-
-        {payProbe && (
-          <div className="space-y-2 rounded-xl border border-border/60 p-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">402pay live probe (P98.5)</p>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
-                card_available: {sp?.card_available != null ? String(sp.card_available) : "?"}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", Array.isArray(sp?.accepted_rails) && sp.accepted_rails.includes("card") ? "text-emerald-400" : "text-amber-400")}>
-                accepted_rails: {Array.isArray(sp?.accepted_rails) ? JSON.stringify(sp.accepted_rails) : "?"}
-              </Badge>
-              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
-                after guard: {Array.isArray(sag?.accepted_rails) ? JSON.stringify(sag.accepted_rails) : "?"}
-              </Badge>
-              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
-                fee_payer: {sp?.fee_payer != null ? String(sp.fee_payer) : "?"}
-              </Badge>
-              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
-                fees_waived: {sp?.fees_waived != null ? String(sp.fees_waived) : "?"}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", cc?.redirectTrace?.deadLinkText ? "text-red-400" : "text-emerald-400")}>
-                card partner: {cc?.redirectTrace?.finalHost || cc?.redirectTrace?.hops?.map((h: any) => h.location).filter(Boolean).pop() || "no trace"}{cc?.redirectTrace?.deadLinkText ? ' — "no longer supported"' : ""}
-              </Badge>
-              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
-                probe canceled: {String((payProbe?.create as any)?.cancelStatus ?? "?")}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", (payProbe?.guard as any)?.cardRouteOk ? "text-emerald-400" : "text-amber-400")}>
-                guard cardRouteOk: {String((payProbe?.guard as any)?.cardRouteOk ?? "?")}
-              </Badge>
-            </div>
-            <pre className="max-h-72 overflow-auto rounded-lg bg-card/60 p-2 text-[10px] leading-relaxed">{JSON.stringify(payProbe, null, 2)}</pre>
-          </div>
-        )}
-
-        {you && (
-          <div className="space-y-2 rounded-xl border border-border/60 p-3">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Your admin gate</p>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="rounded-full text-[10px] font-bold">
-                {you.email || "no email"}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.role ? "text-emerald-400" : "text-red-400")}>
-                adminRoles: {you.role || "MISSING"}
-              </Badge>
-              {you.resolvedRole !== undefined && (
-                <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.resolvedRole ? "text-emerald-400" : "text-red-400")}>
-                  resolved (gate): {you.resolvedRole || "NONE"}
-                </Badge>
-              )}
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.adminsFlag ? "text-emerald-400" : "text-muted-foreground")}>
-                admins flag: {you.adminsFlag ? "yes" : "no"}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.adminEmailsConfigured ? "text-emerald-400" : "text-red-400")}>
-                ADMIN_EMAILS env: {you.adminEmailsConfigured ? "configured" : "NOT CONFIGURED"}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.emailListedInEnv ? "text-emerald-400" : "text-muted-foreground")}>
-                your email listed: {you.emailListedInEnv ? (you.isFirstEnvEmail ? "yes (first → super_admin)" : "yes") : "no"}
-              </Badge>
-              <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold", you.rtdbOk ? "text-emerald-400" : "text-red-400")}>
-                RTDB read: {you.rtdbOk ? "ok" : "FAILING"}
-              </Badge>
-            </div>
-            {!gateOk && (
-              <div className="rounded-lg bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-300">
-                <p className="font-bold">Why every panel action fails (403):</p>
-                <p>
-                  The server cannot resolve an admin role for your account. Every owner-panel action, the payout/deposit queues and the
-                  exclusive CEO frame resolve through <span className="font-mono">getAdminRole</span> — RTDB <span className="font-mono">adminRoles/&lt;uid&gt;</span> first,
-                  then the <span className="font-mono">ADMIN_EMAILS</span> env bootstrap (the FIRST listed email becomes super_admin).
-                </p>
-                {!you.adminEmailsConfigured && (
-                  <p className="mt-1">
-                    <span className="font-bold">Fix:</span> re-add <span className="font-mono">ADMIN_EMAILS</span> in Vercel → Settings → Environment Variables
-                    → <span className="font-bold">Production</span> (value: your CEO email), then Redeploy. If you recently edited env vars for the
-                    402pay webhook secret, this variable was likely removed in that edit.
-                  </p>
-                )}
-                {you.adminEmailsConfigured && !you.emailListedInEnv && (
-                  <p className="mt-1">
-                    <span className="font-bold">Fix:</span> ADMIN_EMAILS exists but does not contain <span className="font-mono">{you.email}</span> — add it
-                    (first position = super_admin) in Vercel Production and Redeploy, or set <span className="font-mono">adminRoles/{you.uid}</span> = &quot;super_admin&quot; once.
-                    <span className="font-bold"> P98.6:</span> the version-controlled owner bootstrap resolves this account as super_admin regardless of that env
-                    variable — after this deploy, Run diagnostics again and check &quot;resolved (gate)&quot;: it should show <span className="font-mono">super_admin</span>.
-                  </p>
-                )}
-                {you.emailListedInEnv && !you.isFirstEnvEmail && !you.adminsFlag && (
-                  <p className="mt-1">
-                    <span className="font-bold">Note:</span> your email is listed but NOT first — you get the &quot;admin&quot; role, not super_admin
-                    (first entry bootstraps super_admin). Some owner-only actions still require super_admin.
-                  </p>
-                )}
-                {!you.rtdbOk && (
-                  <p className="mt-1">
-                    <span className="font-bold">Critical:</span> RTDB reads are failing in this deployment — check the Firebase service-account
-                    env vars and <span className="font-mono">FIREBASE_DATABASE_URL</span> in Vercel Production.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {Object.keys(types).length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            {Object.entries(types).slice(0, 8).map(([k, v]) => (
-              <Badge key={k} variant="outline" className="rounded-full text-[10px] font-bold text-muted-foreground">
-                {k}: {v}
-              </Badge>
-            ))}
-          </div>
-        )}
-        {rows.length > 0 && (
-          <div className="space-y-2">
-            {rows.map((r, i) => (
-              <div key={`${r.at}-${i}`} className="rounded-lg border border-border/60 p-3">
-                <button className="flex w-full flex-wrap items-center gap-2 text-left text-xs" onClick={() => setExpanded(expanded === `${r.at}-${i}` ? null : `${r.at}-${i}`)}>
-                  <span className="font-mono text-[10px] text-muted-foreground">{r.at ? new Date(r.at).toISOString().replace("T", " ").slice(0, 19) : "—"}</span>
-                  <span className="font-bold text-foreground">{r.path || "unknown path"}</span>
-                  <span className="text-red-400">{r.message || "unknown error"}</span>
-                </button>
-                {expanded === `${r.at}-${i}` && r.stack && (
-                  <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[10px] leading-relaxed text-muted-foreground">{r.stack}</pre>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        {rows.length === 0 && !diagMutation.isPending && (
-          <p className="text-xs text-muted-foreground">Read-only view of your admin-gate state and the newest unexpected server errors. When an action shows “Something went wrong”, run diagnostics — the real cause appears here.</p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
+// P152 (owner) — the PHASE 98 server-diagnostics card (the "Diag" tab)
+// was REMOVED from the owner panel: "endi nega kerak". The
+// /api/admin?action=diag endpoint itself is untouched server-side; only
+// the panel surface is gone.
 
 /**
  * P74 — level reward requests queue (GET ?action=reward-pending, POST

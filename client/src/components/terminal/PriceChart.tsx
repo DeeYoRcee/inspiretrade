@@ -217,6 +217,12 @@ const CHART_BG_VIDEO: Record<string, string> = {
   "video:blindfold": "/videos/blindfold.mp4",
   "video:cs2-nuke": "/videos/cs2-nuke.mp4",
   "video:liquid": "/videos/liquid.mp4",
+  // P150/P152 — the four newest owner clips (without these map entries a
+  // fresh pick would normalize fine but render an EMPTY layer)
+  "video:seamless": "/videos/seamless.mp4",
+  "video:lake": "/videos/lake.mp4",
+  "video:queen": "/videos/queen.mp4",
+  "video:moonlight": "/videos/moonlight.mp4",
 };
 
 
@@ -228,6 +234,9 @@ function normalizeChartBg(id: string | undefined | null): string {
   // ids fall through to the legacy remap below (the wallpapers live in the
   // profile-background catalog only now)
   if (id === "video:sword" || id === "video:rain-traffic" || id === "video:silver-surfer" || id === "video:porsche" || id === "video:blindfold" || id === "video:cs2-nuke" || id === "video:liquid") return id;
+  // P150/P152 — the four newest owner clips pass through too (otherwise a
+  // fresh pick would instantly "become Rain" via the legacy remap below)
+  if (id === "video:seamless" || id === "video:lake" || id === "video:queen" || id === "video:moonlight") return id;
   // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
   // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
   // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom
@@ -3541,7 +3550,7 @@ export function PriceChart({
         {(() => {
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
-          const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.55)); // P138 — brighter default
+          const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.78)); // P152 — clarity pass default (owner: videos were too dim); the user slider still wins
           // P84.1 — seamless VIDEO loops behind the candles (rain / knight
           // swords / aurora); muted + playsInline so mobile never blocks
           const videoSrc = CHART_BG_VIDEO[bg];

@@ -89,5 +89,5 @@ test("P139 §5 — the wallpapers are the AI-enhanced 4K renders", () => {
   const pb = read("client/src/lib/profile-backgrounds.tsx");
   assert.ok(pb.includes('"/backgrounds/fallen-crown.jpg"'), "AI renders live in the profile catalog");
   const pc = read("client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.55"), "terminal 55% default holds");
+  assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.78"), "terminal 78% default holds (P152 clarity pass)");
 });

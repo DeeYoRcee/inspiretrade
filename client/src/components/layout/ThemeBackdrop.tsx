@@ -13,29 +13,33 @@ import { useTerminalSettings } from "@/lib/terminal-settings";
  *    document is hidden so a background tab never burns battery.
  */
 const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string; snow?: boolean }> = {
-  f1: { src: "/videos/f1.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(18,4,4,0.62), rgba(60,8,8,0.30) 45%, rgba(18,4,4,0.66))" },
+  f1: { src: "/videos/f1.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(18,4,4,0.40), rgba(60,8,8,0.20) 45%, rgba(18,4,4,0.43))" },
   // P146 — veils follow the OWNER's locked color brief: Rainy Traffic
   // brown/amber, Vanquished Knight pink/black, Sword Girl blue, Blindfold
   // yellow/black, CS2 Nuke EXACTLY the Snow palette (+ snowfall overlay),
   // Liquid silver on black. Every entry ships its real owner-supplied video.
-  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(20,13,4,0.55), rgba(158,108,26,0.24) 45%, rgba(16,11,4,0.60))" },
-  "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,5,8,0.58), rgba(56,56,66,0.22) 45%, rgba(4,4,6,0.62))" },
-  porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(8,8,10,0.40), rgba(44,44,54,0.14) 45%, rgba(6,6,8,0.44))" },
-  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(13,2,8,0.55), rgba(190,24,109,0.26) 45%, rgba(8,1,6,0.62))" },
-  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(3,8,19,0.55), rgba(29,78,216,0.25) 45%, rgba(2,6,15,0.62))" },
-  blindfold: { src: "/videos/blindfold.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(15,11,2,0.54), rgba(202,138,4,0.24) 45%, rgba(11,8,2,0.62))" },
+  // P152 — CLARITY PASS (owner: "hamma videolar xira bo'lib qoldi"): every
+  // clip now plays at opacity 0.78 (was 0.55) and every veil sheds ~35% of
+  // its darkening alpha — the hue stops (the color brief) are unchanged, so
+  // the videos read sharp and bright while text still stays crisp.
+  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(20,13,4,0.36), rgba(158,108,26,0.16) 45%, rgba(16,11,4,0.39))" },
+  "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(5,5,8,0.38), rgba(56,56,66,0.15) 45%, rgba(4,4,6,0.40))" },
+  porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(8,8,10,0.26), rgba(44,44,54,0.09) 45%, rgba(6,6,8,0.29))" },
+  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(13,2,8,0.36), rgba(190,24,109,0.17) 45%, rgba(8,1,6,0.40))" },
+  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(3,8,19,0.36), rgba(29,78,216,0.17) 45%, rgba(2,6,15,0.40))" },
+  blindfold: { src: "/videos/blindfold.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(15,11,2,0.35), rgba(202,138,4,0.16) 45%, rgba(11,8,2,0.40))" },
   // P146 — CS2 Nuke rides the Snow palette and gets the SAME canvas snowfall
   // the Snow theme has (owner: "snowlarham qosh bunga")
-  "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(6,11,20,0.40), rgba(20,40,70,0.14) 45%, rgba(6,11,20,0.44))", snow: true },
-  liquid: { src: "/videos/liquid.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,6,9,0.48), rgba(148,163,184,0.18) 45%, rgba(4,5,8,0.55))" },
+  "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(6,11,20,0.26), rgba(20,40,70,0.09) 45%, rgba(6,11,20,0.29))", snow: true },
+  liquid: { src: "/videos/liquid.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(5,6,9,0.31), rgba(148,163,184,0.12) 45%, rgba(4,5,8,0.36))" },
   // P150 — four new owner clips, SAME three surfaces as before. Owner color
   // brief: Seamless dark-GREEN/black (plus black), Lake dark-GRAY/black,
   // Moonlight blue, Queen — owner left the color to us: the clip's own
   // magenta/pink neon on black.
-  seamless: { src: "/videos/seamless.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(4,14,9,0.55), rgba(16,90,55,0.22) 45%, rgba(3,10,7,0.62))" },
-  lake: { src: "/videos/lake.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(5,8,11,0.55), rgba(46,56,70,0.20) 45%, rgba(4,6,9,0.62))" },
-  queen: { src: "/videos/queen.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(12,3,10,0.55), rgba(157,23,77,0.24) 45%, rgba(8,1,6,0.62))" },
-  moonlight: { src: "/videos/moonlight.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(3,10,22,0.55), rgba(29,78,216,0.24) 45%, rgba(2,7,16,0.62))" },
+  seamless: { src: "/videos/seamless.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(4,14,9,0.36), rgba(16,90,55,0.15) 45%, rgba(3,10,7,0.40))" },
+  lake: { src: "/videos/lake.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(5,8,11,0.36), rgba(46,56,70,0.13) 45%, rgba(4,6,9,0.40))" },
+  queen: { src: "/videos/queen.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(12,3,10,0.36), rgba(157,23,77,0.16) 45%, rgba(8,1,6,0.40))" },
+  moonlight: { src: "/videos/moonlight.mp4", opacity: 0.78, veil: "linear-gradient(180deg, rgba(3,10,22,0.36), rgba(29,78,216,0.16) 45%, rgba(2,7,16,0.40))" },
 };
 const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 

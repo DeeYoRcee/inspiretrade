@@ -76,11 +76,11 @@ test("P143 C — five video themes wired with the owner's color brief", () => {
   assert.ok(tb.includes('"sword-girl": { src: "/videos/sword.mp4"'), "sword girl theme");
   // P146 — the owner LOCKED the brief: brown/AMBER, pink/black, BLUE (the
   // P143 gray/pink-mix veils retired); CS2 Nuke rides the Snow veil exactly
-  assert.ok(tb.includes("rgba(158,108,26,0.24)"), "brown/amber veil (rain, P146 brief)");
-  assert.ok(tb.includes("rgba(190,24,109,0.26)"), "pink veil (vanquished knight, P146 brief)");
-  assert.ok(tb.includes("rgba(29,78,216,0.25)"), "blue veil (sword girl, P146 brief)");
-  assert.ok(tb.includes("rgba(202,138,4,0.24)"), "yellow veil (Blindfold, P146)");
-  assert.ok(tb.includes("rgba(148,163,184,0.18)"), "silver veil (Liquid, P146)");
+  assert.ok(tb.includes("rgba(158,108,26,0.16)"), "brown/amber veil (rain, P146 brief; alpha lightened by the P152 clarity pass)");
+  assert.ok(tb.includes("rgba(190,24,109,0.17)"), "pink veil (vanquished knight, P146 brief; alpha lightened by the P152 clarity pass)");
+  assert.ok(tb.includes("rgba(29,78,216,0.17)"), "blue veil (sword girl, P146 brief; alpha lightened by the P152 clarity pass)");
+  assert.ok(tb.includes("rgba(202,138,4,0.16)"), "yellow veil (Blindfold, P146; alpha lightened by the P152 clarity pass)");
+  assert.ok(tb.includes("rgba(148,163,184,0.12)"), "silver veil (Liquid, P146; alpha lightened by the P152 clarity pass)");
   assert.ok(tb.includes('f1: { src: "/videos/f1.mp4"'), "f1 untouched");
   assert.ok(tb.includes("MoneyRainCanvas") && tb.includes("SnowCanvas"), "canvas themes untouched");
 });

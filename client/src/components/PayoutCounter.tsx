@@ -24,6 +24,17 @@
  * "Realtime aggregate…" subtitle were REMOVED from both placements — the
  * total ticker is the sole centerpiece (the count is still served by the
  * API and used internally to detect real deltas).
+ *
+ * P152 — ON-LOAD INTRO: when the counter becomes visible with its first REAL
+ * fetch in a page session, the board rolls $0.00 → the real lifetime total
+ * (duration 2-4s, proportional to the digit count; final value EXACTLY the
+ * backend total). Live-payout behavior is preserved (animate from the
+ * displayed value to the newest authoritative total — never restart from
+ * zero, never lose an increment). Client-side remounts within the same
+ * session land on the real total instantly; a genuine page reload may
+ * replay the intro. Zero is ONLY an initial visual value — the fetch, the
+ * aggregate and every payout record stay untouched (this file performs NO
+ * writes at all).
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
@@ -64,6 +75,15 @@ function loadStats(): Promise<PayoutStats> {
 
 const fmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STEP_MS = 90; // mechanical tick rate of the finite count-up
+
+// P152 — ON-LOAD ZERO→TOTAL INTRO. Module scope = one flag per PAGE SESSION:
+// the zero→total intro plays on the first real fetch of a session and never
+// again on client-side remounts (Dashboard ⇄ Terminal navigation remounts
+// this component constantly — they must NOT replay the intro). A genuine
+// full page reload re-evaluates this module, so the intro legitimately
+// plays again there. This is a VISUAL ONLY flag — it never touches the
+// backend aggregate, paidIds, successfulCount or any payout record.
+let introPlayed = false;
 
 export default function PayoutCounter({ variant = "panel" }: { variant?: "panel" | "compact" }) {
   const { t } = useLanguage();
@@ -130,17 +150,32 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
       animRef.current = null;
       displayRef.current = target;
       setDisplay(target);
+      introPlayed = true; // the intro's job (show the real total) is done
       return;
     }
     if (!loadedRef.current) return; // wait for the first REAL fetch — never animate a placeholder
-    const from = startedRef.current ? displayRef.current : 0;
+    // P152 — the FIRST apply of a page session animates $0.00 → the real
+    // server total (2-4s, proportional to the digit count). Every later
+    // apply — in this instance or a remounted one — animates from whatever
+    // is on screen now toward the newest authoritative total (real payouts
+    // never restart from zero, never skip an increment).
+    const from = startedRef.current
+      ? displayRef.current
+      : introPlayed
+        ? target // a remount mid-session: land on the real total instantly
+        : 0; // the session intro: start the visual board at zero
     startedRef.current = true;
     if (from === target) {
       displayRef.current = target;
       setDisplay(target);
+      introPlayed = true;
       return;
     }
-    animRef.current = { from, to: target, start: performance.now(), dur: from === 0 ? 1900 : 1200, last: 0 };
+    // P152 — duration proportional to the digits being rolled (~2-4s): a
+    // 7-slot board sweeps ~3.3s, wider boards cap at 4s, small ones stay ≥2s
+    const digits = String(target).length;
+    const dur = Math.max(2000, Math.min(4000, 2000 + digits * 180));
+    animRef.current = { from, to: target, start: performance.now(), dur, last: 0 };
     const tick = (now: number) => {
       const a = animRef.current;
       if (!a) return;
@@ -153,6 +188,7 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
         setSettling(true); // final digits settle with a slower, staggered roll
         clearTimeout(settleTimer.current);
         settleTimer.current = setTimeout(() => setSettling(false), 800);
+        if (a.from === 0 && !introPlayed) introPlayed = true; // the zero→total intro completed
         return;
       }
       if (now - a.last >= STEP_MS) {

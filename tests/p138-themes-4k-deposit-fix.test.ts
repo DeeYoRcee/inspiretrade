@@ -53,7 +53,7 @@ test("P138 §4 — the wallpapers are 4K and clearly more visible", () => {
   const pb = read("client/src/lib/profile-backgrounds.tsx");
   assert.ok(pb.includes('"/backgrounds/fallen-crown.jpg"') && pb.includes('"/backgrounds/crimson-moon.jpg"') && pb.includes('"/backgrounds/gt3-rs.jpg"'), "4K renders wired in the profile catalog");
   const pc = read("client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.55"), "terminal default 55%");
+  assert.ok(pc.includes("mergedSettings.bgOpacity ?? 0.78"), "terminal default 78% (P152 clarity pass — brighter default)");
   const sp = read("client/src/components/terminal/InstrumentSettingsPanel.tsx");
-  assert.equal((sp.match(/global\.bgOpacity \?\? 0\.55/g) || []).length, 2, "settings slider default 55%");
+  assert.equal((sp.match(/global\.bgOpacity \?\? 0\.78/g) || []).length, 2, "settings slider default 78% (P152 clarity pass)");
 });
