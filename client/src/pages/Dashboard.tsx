@@ -7,7 +7,6 @@ import { Leaderboard } from "@/components/dashboard/Leaderboard";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
 import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
 import PayoutCounter from "@/components/PayoutCounter";
-import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Users } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { scheduleChartWarmup } from "@/lib/chart-warmup";
+import { useDeferredMount, DeferredSlot } from "@/lib/use-deferred-mount";
 
 type CalendarView = "monthly" | "weekly";
 
@@ -99,6 +99,10 @@ export default function Dashboard() {
   // Phase 57 — unified journal source filter (all / prop / external / manual / broker:NAME)
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [calendarView, setCalendarView] = useState<CalendarView>("monthly");
+  // P166 — below-the-fold heavy widgets mount on the first idle slice AFTER
+  // the route wrapper finishes animating; the enter animation runs on a light
+  // tree and the open no longer stutters (their slots hold fixed heights).
+  const deferHeavy = useDeferredMount();
   const [screenshotDate, setScreenshotDate] = useState<Date | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
   const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>("allTime");
@@ -167,11 +171,7 @@ export default function Dashboard() {
           <TraderLevelCard />
         </div>
       </div>
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8 p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg"
-      >
+      <div className="mb-8 p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-3xl font-display font-bold text-gradient mb-1">{t("overview")}</h2>
@@ -186,7 +186,7 @@ export default function Dashboard() {
             </TabsList>
           </Tabs>
         </div>
-      </motion.div>
+      </div>
 
       <StatsCards category={category} />
 
@@ -206,10 +206,7 @@ export default function Dashboard() {
           { key: "allTime", label: t("allTime") },
         ];
         return (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
+          <div>
             <Card className="bg-card/[0.08] border-primary/20">
               <CardHeader className="pb-3 pt-4 px-5">
                 {/* P143 — the five period pills sit directly RIGHT of the
@@ -310,7 +307,7 @@ export default function Dashboard() {
                 </div>
               </CardContent>
             </Card>
-          </motion.div>
+          </div>
         );
       })()}
       </div>
@@ -612,7 +609,7 @@ export default function Dashboard() {
       {/* Daily PnL + Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
         <div className="lg:col-span-2">
-          <DailyPnLChart category={category} />
+          {deferHeavy ? <DailyPnLChart category={category} /> : <DeferredSlot height={336} />}
         </div>
         <div>
           <Leaderboard />
@@ -620,12 +617,7 @@ export default function Dashboard() {
       </div>
 
       {/* Trade History */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-        className="w-full mt-8"
-      >
+      <div className="w-full mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-2xl font-display font-bold text-foreground">{t("tradeHistory")}</h2>
           <div className="flex items-center gap-2">
@@ -684,8 +676,8 @@ export default function Dashboard() {
             );
           })}
         </div>
-        <TradeTable category={category} sourceFilter={sourceFilter} />
-      </motion.div>
+        {deferHeavy ? <TradeTable category={category} sourceFilter={sourceFilter} /> : <DeferredSlot height={420} />}
+      </div>
 
       {/* Screenshot Dialog */}
       <DayScreenshotDialog
