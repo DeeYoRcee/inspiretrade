@@ -59,8 +59,6 @@ function pemToArrayBuffer(pem: string): ArrayBuffer {
   return out.buffer;
 }
 
-const b64urlDecode = (s: string): string => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
-
 async function getServiceJwt(now: number): Promise<string> {
   if (!config) throw new Error("rtdb-rest: not configured");
   if (jwtCache && jwtCache.exp > now + 60_000) return jwtCache.jwt;
@@ -90,24 +88,37 @@ async function getServiceJwt(now: number): Promise<string> {
   return jwt;
 }
 
-/** Exchange the signed JWT for an OAuth access token (cached until near-expiry). */
+/** Exchange the signed JWT for an OAuth access token (cached until near-expiry).
+ * P168: single-flight — concurrent cache misses share ONE exchange instead of
+ * stampeding the token endpoint with duplicate JWT grants. */
+let tokenInflight: Promise<string> | null = null;
+
 export async function getAccessToken(now: number = Date.now()): Promise<string> {
   if (!config) throw new Error("rtdb-rest: not configured");
   if (accessToken && accessToken.exp > now + 60_000) return accessToken.token;
-  const jwt = await getServiceJwt(now);
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: jwt,
-    }),
-  });
-  if (!res.ok) throw new Error(`rtdb-rest: token exchange failed (${res.status})`);
-  const data = (await res.json()) as { access_token?: string; expires_in?: number };
-  if (!data.access_token) throw new Error("rtdb-rest: token exchange returned no access_token");
-  accessToken = { token: data.access_token, exp: now + (data.expires_in || 3600) * 1000 };
-  return accessToken.token;
+  if (tokenInflight) return tokenInflight;
+  tokenInflight = (async () => {
+    const jwt = await getServiceJwt(now);
+    // 8s bound — callers catch and degrade to their in-memory caches, but a
+    // hung token exchange must not hold a Worker request open indefinitely.
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion: jwt,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    // error text is intentionally NOT echoed into the Error — Google's error
+    // body is generic, but the discipline keeps any future surface secret-free
+    if (!res.ok) throw new Error(`rtdb-rest: token exchange failed (${res.status})`);
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!data.access_token) throw new Error("rtdb-rest: token exchange returned no access_token");
+    accessToken = { token: data.access_token, exp: now + (data.expires_in || 3600) * 1000 };
+    return accessToken.token;
+  })().finally(() => { tokenInflight = null; });
+  return tokenInflight;
 }
 
 export interface RtdbSnapshot { exists(): boolean; val(): unknown }
@@ -121,9 +132,27 @@ const memorySnapshot: RtdbSnapshot = { exists: () => false, val: () => null };
 
 function restUrl(path: string, token: string): string {
   if (!config) throw new Error("rtdb-rest: not configured");
-  const clean = path.replace(/^\/+/, "");
-  const depthParam = "shallow=false";
-  return `${config.databaseUrl.replace(/\/+$/, "")}/${clean}.json?access_token=${encodeURIComponent(token)}&${depthParam}`;
+  // P168 — path hardening: the admin SDK treats a path like
+  // `newsTrans/../secrets` as literal key names, but a URL path with dot
+  // segments gets NORMALIZED by the URL spec (traversal!). Encode every
+  // segment so the REST URL keeps admin-SDK literal semantics, and reject
+  // anything that would produce an empty segment.
+  const segments = path.replace(/^\/+/, "").split("/").filter((s) => s.length > 0);
+  // CRITICAL: encodeURIComponent does NOT encode "." (unreserved) — a whole-
+  // segment ".." would survive into the URL and be NORMALIZED by the URL
+  // parser (real path traversal). Encode whole-segment dots as %2e explicitly;
+  // every other segment rides encodeURIComponent (keeps literal admin keys).
+  const encoded = segments.map((s) => (s === "." ? "%2e" : s === ".." ? "%2e%2e" : encodeURIComponent(s))).join("/");
+  if (encoded.length === 0) throw new Error("rtdb-rest: empty path");
+  return `${config.databaseUrl.replace(/\/+$/, "")}/${encoded}.json?access_token=${encodeURIComponent(token)}&shallow=false`;
+}
+
+/** P168 — monitoring visibility: the ported module's catch-blocks degrade
+ * silently by design; this warn makes RTDB failures visible to Workers
+ * observability WITHOUT changing behavior. Never logs tokens or secrets. */
+function warnRtdb(op: string, path: string, err: unknown): void {
+  const status = err instanceof Error && /\((\d{3})\)/.test(err.message) ? err.message.match(/\((\d{3})\)/)![1] : "n/a";
+  console.warn(`rtdb-rest: ${op} ${path} failed (${status}) — serving from memory cache`);
 }
 
 /**
@@ -146,21 +175,36 @@ export function rtdb(): { ref(path: string): RtdbRef } {
   return {
     ref: (path: string) => ({
       get: async () => {
-        const token = await getAccessToken();
-        const res = await fetch(restUrl(path, token));
-        if (!res.ok) throw new Error(`rtdb-rest: GET failed (${res.status})`);
-        const val = await res.json();
-        return { exists: () => val !== null, val: () => val } satisfies RtdbSnapshot;
+        try {
+          const token = await getAccessToken();
+          const res = await fetch(restUrl(path, token), { signal: AbortSignal.timeout(8000) });
+          if (!res.ok) throw new Error(`rtdb-rest: GET failed (${res.status})`);
+          const val = await res.json();
+          return { exists: () => val !== null, val: () => val } satisfies RtdbSnapshot;
+        } catch (err) {
+          warnRtdb("GET", path, err);
+          throw err;
+        }
       },
       set: async (value) => {
-        const token = await getAccessToken();
-        const res = await fetch(restUrl(path, token), { method: "PUT", body: JSON.stringify(value), headers: { "Content-Type": "application/json" } });
-        if (!res.ok) throw new Error(`rtdb-rest: PUT failed (${res.status})`);
+        try {
+          const token = await getAccessToken();
+          const res = await fetch(restUrl(path, token), { method: "PUT", body: JSON.stringify(value), headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000) });
+          if (!res.ok) throw new Error(`rtdb-rest: PUT failed (${res.status})`);
+        } catch (err) {
+          warnRtdb("PUT", path, err);
+          throw err;
+        }
       },
       update: async (value) => {
-        const token = await getAccessToken();
-        const res = await fetch(restUrl(path, token), { method: "PATCH", body: JSON.stringify(value), headers: { "Content-Type": "application/json" } });
-        if (!res.ok) throw new Error(`rtdb-rest: PATCH failed (${res.status})`);
+        try {
+          const token = await getAccessToken();
+          const res = await fetch(restUrl(path, token), { method: "PATCH", body: JSON.stringify(value), headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(8000) });
+          if (!res.ok) throw new Error(`rtdb-rest: PATCH failed (${res.status})`);
+        } catch (err) {
+          warnRtdb("PATCH", path, err);
+          throw err;
+        }
       },
     }),
   };

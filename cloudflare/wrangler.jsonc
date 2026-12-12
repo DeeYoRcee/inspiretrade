@@ -10,9 +10,11 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The SPA: client build output. wouter routes fall back to index.html.
+  // The SPA: client build output. P168 audit fix — vite's outDir is the repo
+  // ROOT dist/ (vite.config.ts:32, outDir: path.resolve(dirname, "dist"));
+  // "../client/dist" was a broken build assumption caught by the audit.
   "assets": {
-    "directory": "../client/dist",
+    "directory": "../dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // the worker only executes for API paths — assets stay on the free,
