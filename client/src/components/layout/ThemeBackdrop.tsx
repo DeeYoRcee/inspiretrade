@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { usePerfTier, SCENE_LIMITS } from "@/lib/use-perf-tier";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 
@@ -121,6 +122,8 @@ function drawBill(ctx: CanvasRenderingContext2D, b: Bill, w: number) {
 
 function MoneyRainCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tier = usePerfTier();
+  const limits = SCENE_LIMITS[tier];
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -143,28 +146,41 @@ function MoneyRainCanvas() {
       bright: 0.75 + Math.random() * 0.25,
     });
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // P169 — perf tier: DPR 1 + a halved bill budget on weak devices; the
+      // ambient drift itself is unchanged (same motion language, fewer actors).
+      const dpr = Math.min(window.devicePixelRatio || 1, limits.dprCap);
       canvas.width = Math.floor(canvas.clientWidth * dpr);
       canvas.height = Math.floor(canvas.clientHeight * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.max(18, Math.min(34, Math.floor(canvas.clientWidth / 52)));
+      const count = tier === "low"
+        ? Math.max(8, Math.min(16, Math.floor(canvas.clientWidth / 90)))
+        : Math.max(18, Math.min(34, Math.floor(canvas.clientWidth / 52)));
       bills = Array.from({ length: count }, () => spawn(canvas.clientWidth, canvas.clientHeight, true));
     };
     resize();
     window.addEventListener("resize", resize);
+    // P169 — 30fps draw cap. The drift is slow enough that 30 and 60fps are
+    // visually indistinguishable, and the halved draw load is what buys back
+    // transition FPS on desktop (baseline: 37 idle FPS at 1366px, canvas 26
+    // bills × 60fps × DPR 2). The rAF loop still ticks for timing; only the
+    // clear+redraw work is throttled.
+    let lastDraw = 0;
     const tick = (now: number) => {
-      const dt = Math.min((now - last) / 1000, 0.05);
-      last = now;
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      ctx.clearRect(0, 0, w, h);
-      for (const b of bills) {
-        b.y += b.vy * dt;
-        b.angle += b.spin * dt;
-        b.flip += b.flipSpeed * dt;
-        b.phase += dt * 1.2;
-        if (b.y - b.size > h) Object.assign(b, spawn(w, h, false));
-        drawBill(ctx, b, w);
+      if (now - lastDraw >= limits.frameMs) {
+        lastDraw = now;
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        ctx.clearRect(0, 0, w, h);
+        for (const b of bills) {
+          b.y += b.vy * dt;
+          b.angle += b.spin * dt;
+          b.flip += b.flipSpeed * dt;
+          b.phase += dt * 1.2;
+          if (b.y - b.size > h) Object.assign(b, spawn(w, h, false));
+          drawBill(ctx, b, w);
+        }
       }
       raf = requestAnimationFrame(tick);
     };
@@ -214,6 +230,8 @@ interface Flake {
 
 function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tier = usePerfTier();
+  const limits = SCENE_LIMITS[tier];
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -239,40 +257,49 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
       };
     };
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // P169 — perf tier: DPR cap 1 on weak devices; flake budget halved.
+      const dpr = Math.min(window.devicePixelRatio || 1, limits.dprCap);
       canvas.width = Math.floor(canvas.clientWidth * dpr);
       canvas.height = Math.floor(canvas.clientHeight * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      const perLayer = Math.max(14, Math.min(40, Math.floor(w / 40)));
+      const perLayer = tier === "low"
+        ? Math.max(7, Math.min(18, Math.floor(w / 76)))
+        : Math.max(14, Math.min(40, Math.floor(w / 40)));
       flakes = [0, 1, 2].flatMap((l) => Array.from({ length: perLayer }, () => spawn(w, h, true, l as 0 | 1 | 2)));
     };
     resize();
     window.addEventListener("resize", resize);
+    // P169 — the same 30fps draw cap as Money Rain (ambient drift is visually
+    // identical at 30fps; glow/shadowBlur arcs are the most expensive ops here).
+    let lastDraw = 0;
     const tick = (now: number) => {
-      const dt = Math.min((now - last) / 1000, 0.05);
-      last = now;
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      ctx.clearRect(0, 0, w, h);
-      for (const f of flakes) {
-        f.y += f.vy * dt;
-        f.phase += dt * (0.6 + f.r * 0.12);
-        const x = f.x + Math.sin(f.phase) * f.sway;
-        if (f.y - f.r > h) Object.assign(f, spawn(w, h, false, f.r > 3 ? 2 : f.r > 1.7 ? 1 : 0));
-        ctx.globalAlpha = f.bright;
-        if (f.glow) {
-          ctx.shadowColor = "rgba(190, 225, 255, 0.9)";
-          ctx.shadowBlur = 10;
+      if (now - lastDraw >= limits.frameMs) {
+        lastDraw = now;
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        ctx.clearRect(0, 0, w, h);
+        for (const f of flakes) {
+          f.y += f.vy * dt;
+          f.phase += dt * (0.6 + f.r * 0.12);
+          const x = f.x + Math.sin(f.phase) * f.sway;
+          if (f.y - f.r > h) Object.assign(f, spawn(w, h, false, f.r > 3 ? 2 : f.r > 1.7 ? 1 : 0));
+          ctx.globalAlpha = f.bright;
+          if (f.glow) {
+            ctx.shadowColor = "rgba(190, 225, 255, 0.9)";
+            ctx.shadowBlur = 10;
+          }
+          ctx.fillStyle = "#eaf4ff";
+          ctx.beginPath();
+          ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
         }
-        ctx.fillStyle = "#eaf4ff";
-        ctx.beginPath();
-        ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

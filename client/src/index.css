@@ -242,6 +242,16 @@
     background-attachment: fixed;
     transition: background-color 220ms ease, color 220ms ease;
   }
+  /* P169 — on phones the fixed-attached gradient forces a repaint of the
+     fixed layer every scroll frame; `scroll` looks identical for this
+     top-anchored gradient and keeps the finger-attached scroll smooth. */
+  @media (max-width: 640px) {
+    body { background-attachment: scroll; }
+  }
+  /* P169 — low-tier devices halve the glass blur radius (the same recipe,
+     roughly half the composite cost; borders/shadows/tints unchanged). */
+  :root[data-perf="low"] .glass-panel { backdrop-filter: blur(8px); }
+  :root[data-perf="low"] header nav[aria-label="Main navigation"] { backdrop-filter: blur(10px); }
   #root { min-height: 100vh; min-height: 100svh; width: 100%; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: hsl(var(--background)); }

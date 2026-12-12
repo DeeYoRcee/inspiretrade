@@ -1,7 +1,7 @@
 import React, { useCallback, startTransition } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -456,6 +456,10 @@ function AuthedPages() {
   const isNews = pathKey === "/news";
   return (
     <React.Suspense fallback={<LoadingScreen />}>
+      {/* P169 — global reduced-motion contract: framer animations app-wide
+          degrade to opacity-only when the OS asks for reduced motion.
+          Transitions stay fluid for everyone else — nothing changes there. */}
+      <MotionConfig reducedMotion="user">
       {/* P99.4 — the owner approved a payout? The trader sees a one-time
           level-up style announcement with PNG/PDF certificate download, on
           this visit or live while the site is open. */}
@@ -530,6 +534,7 @@ function AuthedPages() {
           </React.Suspense>
         </motion.div>
       </div>
+      </MotionConfig>
     </React.Suspense>
   );
 }
