@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "vite build",
     "build:api": "node scripts/build-api.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cf:dev": "npx wrangler dev --config cloudflare/wrangler.jsonc",
+    "cf:deploy": "npm run build && npx wrangler deploy --config cloudflare/wrangler.jsonc"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

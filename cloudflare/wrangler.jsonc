@@ -1,0 +1,33 @@
+// P167 — InspireTrade on Cloudflare Workers (Paid plan, $5/month).
+// Static frontend via Workers Static Assets; /api/news runs on this worker
+// (firebase-admin swapped for the REST shim); every other /api/* path
+// passthrough-proxies to the existing Vercel deployment until individually
+// approved for migration. Secrets are NOT in this file — set them with:
+//   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
+//   npx wrangler secret put RTDB_DATABASE_URL
+{
+  "name": "inspiretrade",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The SPA: client build output. wouter routes fall back to index.html.
+  "assets": {
+    "directory": "../client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // the worker only executes for API paths — assets stay on the free,
+    // ultra-fast asset pipeline and /api/* never leaks to the asset handler
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true },
+  "vars": {
+    // The existing Vercel deployment stays the rollback upstream for every
+    // function that is intentionally NOT migrated (trading/wallet/admin/
+    // quotes/referral/whop/rewards/cases/alerts-cron). Replace with your
+    // project's real Vercel origin if it differs.
+    "UPSTREAM_ORIGIN": "https://inspiretrade.vercel.app"
+  },
+  // Custom domain (added in the dashboard or via `wrangler deploy` after
+  // `wrangler zones` — DNS cutover is phase-gated, see the report):
+  // "routes": [{ "pattern": "inspiretrade.site", "custom_domain": true }]
+}
