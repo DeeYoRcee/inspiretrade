@@ -6,6 +6,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
 import { preloadRoute } from "@/lib/preload-routes";
+import { LIQUID_SPRING, LIQUID_SPRING_SOFT } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
 /**
@@ -60,7 +61,7 @@ export function MobileTabBar() {
         }}
       >
         <div
-          className="relative grid grid-cols-6 overflow-hidden rounded-[26px] border border-white/10 bg-black/40 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+          className="relative grid grid-cols-6 overflow-hidden rounded-[26px] border border-white/10 bg-black/40 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px]"
           style={{
             backgroundImage:
               "linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.02) 42%, rgba(0,0,0,0.16))",
@@ -73,10 +74,12 @@ export function MobileTabBar() {
             const { href, icon: Icon, key } = item;
             const active = isActive(href);
             return (
-              <button
+              <motion.button
+                type="button"
                 key={href}
                 onClick={() => { if (!active) navigate(href); }}
                 onPointerDown={() => preloadRoute(href)}
+                whileTap={reduced ? undefined : { scale: 0.94 }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "relative flex h-[52px] flex-col items-center justify-center gap-0.5 text-[9px] font-medium transition-colors duration-200",
@@ -90,19 +93,19 @@ export function MobileTabBar() {
                     layoutId="it-tab-indicator"
                     aria-hidden
                     className="absolute inset-x-1.5 top-1 bottom-1 rounded-2xl border border-primary/30 bg-primary/12 shadow-[0_0_18px_-4px_hsl(var(--primary)/0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
-                    transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34, mass: 0.8 }}
+                    transition={reduced ? { duration: 0 } : LIQUID_SPRING}
                   />
                 )}
                 <motion.span
                   aria-hidden
                   className="relative"
                   animate={reduced ? undefined : { scale: active ? 1.08 : 1, y: active ? -0.5 : 0 }}
-                  transition={{ type: "spring", stiffness: 400, damping: 26 }}
+                  transition={LIQUID_SPRING_SOFT}
                 >
                   <Icon className={cn("relative h-[18px] w-[18px]", active && "drop-shadow-[0_0_8px_hsl(var(--primary)/0.6)]")} />
                 </motion.span>
                 <span className="relative max-w-full truncate px-0.5">{item.key ? t(item.key) : item.label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>

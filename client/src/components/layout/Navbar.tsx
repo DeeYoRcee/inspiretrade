@@ -15,10 +15,16 @@ import { usePremiumStatus } from "@/hooks/use-premium";
 import { useEconomy } from "@/hooks/use-economy";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useLocation } from "wouter";
+import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { LIQUID_SPRING, GLASS_ITEM_HOVER } from "@/lib/liquid-glass";
 import { formatUsdAmount } from "@shared/wallet";
 
 export function Navbar() {
+  // P165 — liquid glass: the active pill is ONE shared element that travels
+  // between nav items (layout animation = a single GPU transform; springs
+  // retarget on rapid switching instead of queuing).
+  const reducedMotion = useReducedMotion();
   const { logout, user } = useAuth();
   const { theme, setTheme } = useTheme();
   const { t, language, setLanguage } = useLanguage();
@@ -61,11 +67,26 @@ export function Navbar() {
           {user && <nav aria-label="Main navigation" className="order-3 -mx-3 hidden w-[calc(100%+1.5rem)] min-w-0 items-center overflow-x-auto md:flex rounded-none border-t border-border/40 bg-card/60 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:order-2 xl:mx-auto xl:w-auto xl:max-w-full xl:justify-center xl:overflow-visible xl:rounded-full xl:border xl:border-border/60 xl:p-1 xl:pt-1">
             {navItems.map(({ href, label, icon: Icon }) => {
               const active = href === "/" ? location === "/" : location.startsWith(href);
-              return <Button key={href} variant={active ? "secondary" : "ghost"} size="sm" onClick={() => navigate(href)} onPointerEnter={() => preloadRoute(href)} onPointerDown={() => preloadRoute(href)} aria-current={active ? "page" : undefined} className={cn("h-9 shrink-0 gap-1.5 rounded-full px-3 text-xs sm:text-sm", active && "text-primary")}><Icon className="h-4 w-4 shrink-0" /><span className="whitespace-nowrap">{label}</span></Button>;
+              return (
+                <Button key={href} variant="ghost" size="sm" onClick={() => navigate(href)} onPointerEnter={() => preloadRoute(href)} onPointerDown={() => preloadRoute(href)} aria-current={active ? "page" : undefined} className={cn("relative h-9 shrink-0 gap-1.5 rounded-full px-3 text-xs sm:text-sm", GLASS_ITEM_HOVER, active ? "text-primary" : "text-muted-foreground")}>
+                  {/* P165 — the liquid indicator: ONE shared element travels to the
+                      active item (pure transform, interruptible, no re-mount). */}
+                  {active && (
+                    <motion.span
+                      layoutId="it-nav-indicator"
+                      aria-hidden
+                      className="absolute inset-0 rounded-full border border-primary/30 bg-primary/12 shadow-[0_0_18px_-4px_hsl(var(--primary)/0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      transition={reducedMotion ? { duration: 0 } : LIQUID_SPRING}
+                    />
+                  )}
+                  <Icon className="relative h-4 w-4 shrink-0" />
+                  <span className="relative whitespace-nowrap">{label}</span>
+                </Button>
+              );
             })}
           </nav>}
 
-          {user && <div className="order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-border/60 bg-card/60 p-1 sm:gap-1 xl:order-3">
+          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.7)] sm:gap-1 xl:order-3")}>
             {economy && (
               <>
                 {/* Phase 34b: compact capsule — the raw balance pushed the

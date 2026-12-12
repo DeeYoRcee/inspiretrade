@@ -23,11 +23,13 @@ test("P153 §1 — keyed wait-mode route transitions with direction-aware spring
   assert.ok(a.includes("<AnimatePresence mode=\"wait\""), "wait-mode: the outgoing page completes its exit before the incoming one enters");
   assert.ok(a.includes("key={pathKey}"), "stable route keys");
   assert.ok(a.includes("const pathKey = loc.split(\"?\")[0] || \"/\";"), "key by PATH only — query changes (?tab=…) never remount a page");
-  assert.ok(a.includes("enter: (dir: number) => ({ opacity: 0, x: 48 * dir })"), "enter from the navigation direction");
-  assert.ok(a.includes("out: (dir: number) => ({ opacity: 0, x: -48 * dir })"), "exit toward the opposite side (Dashboard→Rewards: out left, in from right)");
+  // P165 — travel shortened 48→28/20px and the exit became a short deterministic
+  // tween (fast-first): same direction-aware choreography, ~45% less click→content
+  assert.ok(a.includes("enter: (dir: number) => ({ opacity: 0, x: 28 * dir, transition: P153_ENTER_TRANSITION })"), "enter from the navigation direction");
+  assert.ok(a.includes("out: (dir: number) => ({ opacity: 0, x: -20 * dir, transition: P153_EXIT_TRANSITION })"), "exit toward the opposite side (Dashboard→Rewards: out left, in from right)");
   assert.ok(a.includes("routeOrderIndex(loc) >= routeOrderIndex(prev.current) ? 1 : -1"), "direction derived from the canonical route order (reverse nav reverses the slide)");
   assert.ok(a.includes("initial=\"enter\"") && a.includes("animate=\"in\"") && a.includes("exit=\"out\""), "variant-driven enter/exit");
-  assert.ok(a.includes("type: \"spring\", stiffness: 300, damping: 32, mass: 0.9"), "natural spring-like motion, tuned near-critical (no excessive bounce)");
+  assert.ok(a.includes("stiffness: 480, damping: 36, mass: 0.85"), "natural spring-like motion, tuned near-critical (no excessive bounce)");
   assert.ok(!/blur\(/.test(a), "no expensive blur on transitions");
 });
 

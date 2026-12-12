@@ -45,7 +45,8 @@ test("P157 §2 — News is a NATIVE section: same shell, same transitions, keep-
 test("P157 §3 — Liquid Glass mobile navigation", () => {
   const tb = read("../client/src/components/layout/MobileTabBar.tsx");
   assert.ok(tb.includes('layoutId="it-tab-indicator"'), "ONE shared liquid indicator travels between tabs");
-  assert.ok(tb.includes("backdrop-blur-xl") && tb.includes("bg-black/40"), "translucent dark glass surface");
+  // P165 — blur weight lowered to a shared 18px token (mobile GPU budget)
+  assert.ok(tb.includes("backdrop-blur-[18px]") && tb.includes("bg-black/40"), "translucent dark glass surface");
   assert.ok(tb.includes("rounded-[26px]") && tb.includes("border-white/10"), "rounded pill geometry + hairline border");
   assert.ok(tb.includes("via-white/40"), "the inner glass highlight layer");
   assert.ok(tb.includes("shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)]"), "soft natural shadow");

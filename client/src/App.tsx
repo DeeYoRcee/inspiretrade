@@ -406,10 +406,18 @@ function routeOrderIndex(loc: string): number {
 // direction-aware variants: `custom` carries the CURRENT direction into the
 // EXITING child as well (AnimatePresence forwards its own custom), so the
 // outgoing page always slides toward the side the navigation came from.
+// P165 — "fast first, animated second": with AnimatePresence mode="wait" the
+// EXIT leg runs before the new page mounts, so the old 48px/300-spring exit
+// alone cost ~400ms of waiting before content appeared (measured 737ms
+// click→content on Rewards→Dashboard, zero long tasks — the delay was pure
+// animation sequencing). The exit is now a short deterministic tween with a
+// smaller travel; the enter keeps a snappy interruptible spring.
+const P153_EXIT_TRANSITION = { duration: 0.16, ease: "easeOut" as const };
+const P153_ENTER_TRANSITION = { type: "spring" as const, stiffness: 480, damping: 36, mass: 0.85 };
 const P153_VARIANTS = {
-  enter: (dir: number) => ({ opacity: 0, x: 48 * dir }),
-  in: { opacity: 1, x: 0 },
-  out: (dir: number) => ({ opacity: 0, x: -48 * dir }),
+  enter: (dir: number) => ({ opacity: 0, x: 28 * dir, transition: P153_ENTER_TRANSITION }),
+  in: { opacity: 1, x: 0, transition: P153_ENTER_TRANSITION },
+  out: (dir: number) => ({ opacity: 0, x: -20 * dir, transition: P153_EXIT_TRANSITION }),
 };
 const P153_VARIANTS_REDUCED = {
   enter: { opacity: 0 },
