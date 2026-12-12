@@ -31,6 +31,8 @@ test("P165 §2 — both navs animate the active state as ONE traveling element",
   assert.notEqual(nav.match(/layoutId="([^"]+)"/)?.[1], tab.match(/layoutId="([^"]+)"/)?.[1], "separate indicator identities");
   assert.ok(tab.includes("motion.button") && tab.includes("whileTap"), "mobile taps get immediate scale feedback");
   assert.ok(nav.includes("GLASS_ITEM_HOVER"), "desktop items get the shared hover raise");
+  // the xl nav strip carries the SAME glass recipe as the mobile pill (one shared language)
+  assert.ok(nav.includes("xl:backdrop-blur-[18px]") && nav.includes("xl:bg-black/40"), "desktop nav strip = the mobile pill's glass recipe");
 });
 
 test("P165 §3 — route transitions are fast-first (the wait-mode exit no longer blocks content)", () => {
