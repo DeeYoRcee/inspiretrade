@@ -111,7 +111,7 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
     <span className={cn("absolute h-1.5 w-1.5 rounded-full", className)} style={{ background: "radial-gradient(circle at 35% 30%, #8a93a5, #3a4150 65%, #161a22)", boxShadow: "0 1px 1px rgba(0,0,0,0.6)", ...style }} />
   );
   return (
-    <div className="relative" style={{ width: w + d, height: h + lidH + 26 * size, perspective: 950 }}>
+    <div className="relative" style={{ width: w + d, height: h + lidH + 26 * size, perspective: 880 }}>
       {/* floor shadow */}
       <div
         className="absolute rounded-[50%]"
@@ -121,20 +121,35 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
           transform: "rotateX(72deg)",
         }}
       />
+      {/* P172 (owner, item 13) — the opening reads like a REAL case: when the
+          lid pops, a light beam pours out of the case mouth (pure CSS, sits
+          behind the 3D body), and the case tips toward the viewer */}
+      {popped && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute"
+          style={{
+            left: d / 2 + w * 0.08, width: w * 0.84, bottom: 6 * size, height: h + lidH + 88 * size,
+            background: `linear-gradient(180deg, transparent 0%, ${accent}26 45%, ${accent}aa 100%)`,
+            clipPath: "polygon(28% 100%, 72% 100%, 104% 0%, -4% 0%)",
+            filter: "blur(7px)",
+          }}
+        />
+      )}
       <motion.div
         className="absolute inset-0"
         style={{ transformStyle: "preserve-3d" }}
         initial={false}
         animate={
           popped
-            ? { x: 0, rotateY: -14, y: 0 }
+            ? { x: 0, rotateY: -14, rotateX: 7, y: -6 * size }
             : shake
               ? { x: [0, -9, 9, -7, 7, -4, 4, -2, 2, 0], rotateY: [-14, -11, -17, -12, -16, -13, -15, -14] }
-              : { x: 0, rotateY: -14, y: [0, -3, 0] } // idle float — the case breathes on the shelf
+              : { x: 0, rotateY: -14, rotateX: 0, y: [0, -3, 0] } // idle float — the case breathes on the shelf
         }
         transition={
           popped
-            ? { duration: 0.4 }
+            ? { duration: 0.45, ease: "easeOut" }
             : shake
               ? { duration: 1.3, ease: "easeInOut" }
               : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }
@@ -387,8 +402,18 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
 
   const meta = RARITY_META[activeBlack ? "black" : (activeFragment?.rarity ?? "common")];
 
+  // P100 — ONE dismissal path for the X close, "Nice!" and "Not now": stop
+  // the show's audio (idempotent) and hand the close to the parent. The
+  // parent only nulls its result state and refreshes the reward queries —
+  // the drop was already credited server-side, so closing never re-claims,
+  // re-rolls or undoes anything. Repeated clicks are equally safe.
+  const dismissResult = () => {
+    caseSpinStop();
+    onClose();
+  };
+
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) { caseSpinStop(); onClose(); } }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) dismissResult(); }}>
       <DialogContent className="glass-panel max-w-3xl overflow-hidden border-border/60 p-5 sm:p-6">
         <DialogTitle className="sr-only">{t("caseOpeningTitle")}</DialogTitle>
 
@@ -467,9 +492,9 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
               {/* fragments dropping from the case */}
               {stage === "reel" ? (
                 <motion.div
-                  initial={{ opacity: 0, y: -28 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, ease: "easeOut" }}
+                  initial={{ opacity: 0, y: -34, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.4, ease: "easeOut" }}
                   className="w-full min-w-0 cursor-pointer select-none"
                   onClick={skipToResult}
                   title="Click to skip"
@@ -546,18 +571,18 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
                   </span>
                   {activeBlack.reference && <span className="text-[9px] text-muted-foreground/70">Ref {activeBlack.reference}</span>}
                 </div>
-              ) : (
+              ) : activeFragment ? (
                 <div className="relative z-10 w-44">
-                  <FragmentCard fragmentId={activeFragment!.id} highlight className="shadow-2xl" />
+                  <FragmentCard fragmentId={activeFragment.id} highlight className="shadow-2xl" />
                 </div>
-              )}
+              ) : null}
               <div className="relative z-10 flex flex-col items-center gap-2">
                 <p className="text-sm text-muted-foreground">{activeBlack ? "Prop account deposited" : t("fragmentCollected")}</p>
                 <div className="flex items-center gap-2">
-                  <Button onClick={onClose} className="rounded-xl font-semibold" style={{ backgroundColor: activeBlack ? "rgba(200,210,225,0.14)" : `${meta.color}26`, color: activeBlack ? "#dfe6ef" : meta.color, border: `1px solid ${activeBlack ? "rgba(230,240,255,0.4)" : meta.color + "55"}` }}>
+                  <Button onClick={dismissResult} className="rounded-xl font-semibold" style={{ backgroundColor: activeBlack ? "rgba(200,210,225,0.14)" : `${meta.color}26`, color: activeBlack ? "#dfe6ef" : meta.color, border: `1px solid ${activeBlack ? "rgba(230,240,255,0.4)" : meta.color + "55"}` }}>
                     {activeBlack ? "Collect" : t("addToCollection")}
                   </Button>
-                  <Button variant="ghost" onClick={onClose} className="rounded-xl text-muted-foreground">
+                  <Button variant="ghost" onClick={dismissResult} className="rounded-xl text-muted-foreground">
                     {t("notNow")}
                   </Button>
                 </div>

@@ -11,16 +11,21 @@ import {
 import type { ChartType } from "@/lib/chart-types";
 import type { DrawingType } from "@/lib/drawings";
 import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/indicators-config";
+import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/chart/dialogs";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { SYMBOLS } from "@/lib/news-api";
+import { useToolbarSlots } from "@/components/terminal/chart/ToolbarSlots";
 import { useAuth } from "@/hooks/use-auth";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { authedFetch } from "@/lib/api";
+import { useTheme } from "@/lib/theme-context";
+import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess } from "@shared/cosmetics";
 
 
 
@@ -69,6 +74,8 @@ export function ChartToolbar({
   const [bgOpen, setBgOpen] = useState(false);
   const bgRef = useRef<HTMLDivElement | null>(null);
   const { user } = useAuth();
+  // PHASE 103 — optional shell-injected slots (mobile account chip)
+  const slots = useToolbarSlots();
   const { data: bgIsPremium = false } = usePremiumStatus();
   const bgProfileQ = useUserProfile();
   const bgIsAdmin = useIsAdmin();
@@ -76,6 +83,9 @@ export function ChartToolbar({
   const [, navigate] = useLocation();
   const bgIsVip = bgIsPremium || bgIsAdmin
     || !!(bgProfileQ.data?.isPremium || (bgProfileQ.data as unknown as { ceo?: boolean } | null)?.ceo);
+  // P172 — the player level gates the level-reward terminal backgrounds
+  const { level } = useTheme();
+  // P125 — animated-scene intensity slider draft (null = follow the persisted value)
   useEffect(() => {
     if (!typeOpen && !themeOpen && !bgOpen) return;
     const close = (e: MouseEvent) => {
@@ -88,7 +98,11 @@ export function ChartToolbar({
   }, [typeOpen, themeOpen, bgOpen]);
 
   const readBgImage = (): string => {
-    try { return String(JSON.parse(localStorage.getItem("it_chart_settings") || "{}").bgImage ?? ""); }
+    // P125 — retired anim ids normalize onto Cosmic Nebula so the active
+    // marker can never point at a removed scene
+    // P133 — the retired anim: canvas library maps onto Rain so a saved
+    // preference can never point at a removed scene (no blank background)
+    try { const id = String(JSON.parse(localStorage.getItem("it_chart_settings") || "{}").bgImage ?? ""); return id.startsWith("anim:") ? "video:rain" : id; }
     catch { return ""; }
   };
   // P78 — user-settable background transparency rides the same blob
@@ -105,6 +119,57 @@ export function ChartToolbar({
       next = { ...prev, bgImage: id, bgOpacity: opacity ?? (typeof prev.bgOpacity === "number" ? prev.bgOpacity : 0.45) } as ChartSettings;
     } catch { next = { bgImage: id, bgOpacity: opacity ?? 0.45 } as ChartSettings; }
     applyChartSettings(user?.uid, next); // P64R4 — cloud-save included
+  };
+
+  // P84 — VIP custom chart background image: resized to ≤1280px JPEG and
+  // stored through the content-addressed media store (`media:{hash}`), which
+  // is VIP-gated server-side and streams publicly to the chart layer.
+  const bgFileRef = useRef<HTMLInputElement | null>(null);
+  const [bgUploading, setBgUploading] = useState(false);
+  const uploadCustomBg = async (file: File) => {
+    if (!bgIsVip) {
+      toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+      navigate("/premium");
+      return;
+    }
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      toast({ title: "Unsupported image", description: "Use a PNG, JPEG or WebP image (≤ 6 MB)." });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: "Image too large", description: "Maximum 6 MB — pick a smaller image." });
+      return;
+    }
+    setBgUploading(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext("2d")?.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", 0.82));
+          } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode failed")); };
+        img.src = url;
+      });
+      const res = await authedFetch<{ ok?: boolean; id?: string; error?: string }>("/api/admin?action=media-upload", { data: dataUrl });
+      if (!res?.ok || !res.id) throw new Error(res?.error || "upload failed");
+      applyBgImage(`media:${res.id}`);
+      toast({ title: "Custom background applied" });
+    } catch (e: any) {
+      toast({ title: "Upload failed", description: e?.message || "Try a different image.", variant: "destructive" });
+    } finally {
+      setBgUploading(false);
+      setBgOpen(false);
+    }
   };
 
   /** Apply an appearance preset globally and persist EVERYWHERE — local
@@ -133,7 +198,7 @@ export function ChartToolbar({
         title="Symbol search (/)"
         className="flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-slate-700/70 px-2 text-[11px] font-bold text-slate-100 hover:bg-slate-800"
       >
-        {symbol}
+        {displaySymbol(symbol)}
         <ChevronDown className="h-3 w-3 text-slate-500" />
       </button>
 
@@ -166,6 +231,11 @@ export function ChartToolbar({
           </div>
         )}
       </div>
+
+      {/* PHASE 103 — the mobile shell injects the ACCOUNT chip here (before
+          Indicators): the shell's own top strip is gone on phones, so this is
+          the account switcher's new home. Desktop provides no slots → no-op. */}
+      {slots?.accountSlot}
 
       {/* indicators dropdown + chips */}
       <div>
@@ -215,47 +285,103 @@ export function ChartToolbar({
             (palette) icon: VIP-only image behind the candles. */}
         <div ref={bgRef} className="relative">
           <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen((v) => !v)}><ImageIcon className="h-4 w-4" /></ToolButton>
+          {/* P159 (owner) — 2-per-row grid: the single long column became
+              a wall of options once every owner clip joined */}
           {bgOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+            <div className="absolute right-0 top-7 z-40 w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
               <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
                 Background {!bgIsVip && <Lock className="h-3 w-3" />}
               </p>
+              <div className="grid grid-cols-2 gap-1">
               {[
-                { id: "", label: "None", fx: "" },
-                // P78 user request — static skywalker/knight JPGs retired;
-                // two animated CSS backgrounds (always fit the chart area)
-                { id: "fx:forge", label: "Knight Forge ✦", fx: "it-bgfx-forge" },
-                { id: "fx:aurora", label: "Night Aurora ✦", fx: "it-bgfx-aurora" },
-              ].map((o) => {
+                { id: "", label: "None", video: "" },
+                // P172 (owner) — the terminal catalog now lives in
+                // shared/cosmetics.ts: FREE terminal backgrounds: none; the
+                // ten LEVEL gifts unlock at their level (Rain@2 … Blindfold@50);
+                // the eight Premium clips stay VIP-only. Legacy saved ids
+                // (video:snow/knight/storm) still apply via the PriceChart
+                // normalizer but are no longer offered here.
+                ...LEVEL_TERMINAL_BGS,
+                ...VIP_TERMINAL_BGS,
+              ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (
                   <button
                     key={o.label}
                     onClick={() => {
-                      setBgOpen(false);
-                      if (!bgIsVip) {
-                        toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
-                        navigate("/premium");
+                      // P172 — per-item gate: VIP clips need Premium, the
+                      // level gifts need the level (VIP alone never opens them)
+                      const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
+                      if (o.id && !acc.allowed) {
+                        setBgOpen(false);
+                        if (acc.status === "vip") {
+                          toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                          navigate("/premium");
+                        } else {
+                          toast({ title: "Level reward", description: `${o.label.replace(" ✦", "")} unlocks as a Level ${acc.minLevel} reward.` });
+                          navigate("/levels");
+                        }
                         return;
                       }
+                      setBgOpen(false);
                       applyBgImage(o.id);
                     }}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                      "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
                       active ? "bg-slate-800 text-primary" : "text-slate-300",
                     )}
                   >
-                    {o.fx
+                    {o.video
                       ? (
                         <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
-                          <span className={cn("it-bgfx", o.fx)} />
+                          <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                        </span>
+                      )
+                      : o.img
+                      ? (
+                        <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={o.img} aria-hidden className="h-full w-full object-cover" />
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
-                    {o.label}
+                    <span className="truncate">{o.label}</span>
                   </button>
                 );
               })}
+              </div>
+              {/* P84 — VIP custom image: upload → content-addressed media id */}
+              <button
+                key="custom-upload"
+                onClick={() => {
+                  if (!bgIsVip) {
+                    toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                    navigate("/premium");
+                    return;
+                  }
+                  bgFileRef.current?.click();
+                }}
+                className={cn(
+                  "mt-1 flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                  readBgImage().startsWith("media:") ? "bg-slate-800 text-primary" : "text-slate-300",
+                )}
+              >
+                <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700 bg-slate-800">
+                  {readBgImage().startsWith("media:") && <span className="block h-full w-full bg-gradient-to-br from-amber-500/60 to-purple-500/60" />}
+                </span>
+                {bgUploading ? "Uploading…" : "Custom image…"}
+              </button>
+              <input
+                ref={bgFileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void uploadCustomBg(f);
+                }}
+              />
               {readBgImage() && (
                 <label className="mt-1 block px-2 pb-1 pt-0.5 text-[10px] text-slate-400">
                   <span className="mb-0.5 flex items-center justify-between">

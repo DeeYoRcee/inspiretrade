@@ -6,18 +6,20 @@
 import { useState } from "react";
 import { Check, Globe2, Palette, Settings2 , Lock } from "lucide-react";
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
-import { useTheme, useThemeChipGuard, THEMES, THEME_LABELS, isVipTheme, type Theme } from "@/lib/theme-context";
+import { useTheme, useThemeChipGuard, THEMES, THEME_LABELS, type Theme } from "@/lib/theme-context";
 import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDialog";
 import { cn } from "@/lib/utils";
 
 export default function SettingsPage() {
   const { t, language, setLanguage } = useLanguage();
-  const { theme, setTheme, isVip } = useTheme();
+  const { theme, setTheme, themeAccess } = useTheme();
   const guard = useThemeChipGuard();
   const [terminalOpen, setTerminalOpen] = useState(false);
 
   return (
-    <div className="container mx-auto max-w-3xl space-y-5 p-4 pb-24">
+    <div className="container mx-auto max-w-3xl space-y-5 p-4 pb-8">
+      {/* P161 — pb-8: the tab bar is an in-flow shell row since P83, so the old
+          pb-24 overlay clearance was 64px of phantom scroll past the content */}
       {/* ===== Terminal settings (Phase 21 unified dialog) ===== */}
       <section className="glass-panel rounded-2xl border-border/50 p-5">
         <h2 className="flex items-center gap-2 text-lg font-bold"><Settings2 className="h-5 w-5 text-primary" />{t("terminalSettings")}</h2>
@@ -63,15 +65,16 @@ export default function SettingsPage() {
             so selecting a theme can never reflow the row ("falling apart") */}
         <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
           {THEMES.map((th: Theme) => {
-            const locked = isVipTheme(th) && !isVip;
+            const acc = themeAccess(th);
+            const locked = !acc.allowed;
             return (
               <button
                 key={th}
                 onClick={() => { if (!guard(th)) return; setTheme(th); }}
-                title={locked ? "Premium theme — unlock on the Premium page" : undefined}
+                title={locked ? (acc.status === "vip" ? "Premium theme — unlock on the Premium page" : `Level ${acc.minLevel} reward — see Level rewards`) : undefined}
                 className={cn(
                   "flex h-11 items-center gap-2 overflow-hidden rounded-xl border px-3 text-sm font-medium transition-colors",
-                  locked ? "border-border/40 text-muted-foreground/60" : theme === th ? "border-primary/60 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground",
+                  locked ? "border-border/40 text-muted-foreground" : theme === th ? "border-primary/60 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground",
                 )}
               >
                 <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full border border-foreground/20", `theme-dot-${th}`)} />

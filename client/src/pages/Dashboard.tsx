@@ -1,12 +1,12 @@
 import { StatsCards } from "@/components/dashboard/StatsCards";
 import { TradeTable } from "@/components/trades/TradeTable";
 import { AddTradeDialog } from "@/components/trades/AddTradeDialog";
-import { TopCurrencies } from "@/components/dashboard/TopCurrencies";
 import { DailyPnLChart } from "@/components/dashboard/DailyPnLChart";
 import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog";
 import { Leaderboard } from "@/components/dashboard/Leaderboard";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
-import { motion } from "framer-motion";
+import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
+import PayoutCounter from "@/components/PayoutCounter";
 import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Users } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { scheduleChartWarmup } from "@/lib/chart-warmup";
+import { useDeferredMount, DeferredSlot } from "@/lib/use-deferred-mount";
 
 type CalendarView = "monthly" | "weekly";
 
@@ -98,6 +99,10 @@ export default function Dashboard() {
   // Phase 57 — unified journal source filter (all / prop / external / manual / broker:NAME)
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [calendarView, setCalendarView] = useState<CalendarView>("monthly");
+  // P166 — below-the-fold heavy widgets mount on the first idle slice AFTER
+  // the route wrapper finishes animating; the enter animation runs on a light
+  // tree and the open no longer stutters (their slots hold fixed heights).
+  const deferHeavy = useDeferredMount();
   const [screenshotDate, setScreenshotDate] = useState<Date | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
   const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>("allTime");
@@ -156,32 +161,45 @@ export default function Dashboard() {
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl" id="dashboard-root">
-      <SessionTracker />
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8 p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg"
-      >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-3xl font-display font-bold text-gradient mb-1">{t("overview")}</h2>
+      {/* P77 — the top row is now 4/5 the forex SessionTracker + 1/5 the
+          Trader Level card (level number, style name, progress, total XP) */}
+      <div className="mb-6 grid gap-4 lg:grid-cols-5 items-stretch">
+        <div className="min-w-0 lg:col-span-4">
+          <SessionTracker />
+        </div>
+        <div className="min-w-0">
+          <TraderLevelCard />
+        </div>
+      </div>
+      {/* P172 (owner) — compact Overview on phones: smaller padding + title,
+          and the ALL/FOREX/CRYPTO pills sit INLINE to the right of the title
+          instead of a full-width stacked row that ate the first screen */}
+      <div className="mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
+        <div className="flex flex-row items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-gradient mb-0.5 leading-tight">{t("overview")}</h2>
             {/* motivational quote sits right under the title (subtitle removed to save space) */}
             <RotatingQuote />
           </div>
-          <Tabs defaultValue="ALL" onValueChange={setCategory} className="w-full md:w-auto">
-            <TabsList className="glass-panel border-border/50">
+          <Tabs defaultValue="ALL" onValueChange={setCategory} className="shrink-0 md:w-auto">
+            <TabsList className="glass-panel border-border/50 origin-right scale-[0.85] sm:scale-100">
               <TabsTrigger value="ALL">ALL</TabsTrigger>
               <TabsTrigger value="FOREX">FOREX</TabsTrigger>
               <TabsTrigger value="CRYPTO">CRYPTO</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
-      </motion.div>
+      </div>
 
       <StatsCards category={category} />
 
-      {/* Community stats + Top Currencies — Phase 34d: one compact row */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2 items-start">
+      {/* Community stats — P101.3 user request: full width (Top Currencies
+          was removed in P101, leaving an empty right half in the old 2-col row).
+          P148/P149 — the LIVE PAYOUT TICKER (mechanical digit-cell odometer)
+          sits directly next to it (wide right column on xl, stacked below on
+          smaller screens; the stats card is untouched). */}
+      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] items-stretch">
+      <div className="min-w-0">
       {(() => {
         const PERIODS: { key: StatsPeriod; label: string }[] = [
           { key: "daily",   label: t("daily") },
@@ -191,26 +209,30 @@ export default function Dashboard() {
           { key: "allTime", label: t("allTime") },
         ];
         return (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
+          <div>
             <Card className="bg-card/[0.08] border-primary/20">
               <CardHeader className="pb-3 pt-4 px-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                {/* P143 — the five period pills sit directly RIGHT of the
+                    title (left-aligned wrap row) so the far end of the header
+                    stays free for more widgets later */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <div className="flex items-center gap-2 text-primary">
                     <Globe className="w-5 h-5" />
                     <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>
                   </div>
-                  {/* Period selector — flex-wrap: long UZ/RU labels ("Hamma vaqt",
-                      "Ежегодно") must wrap, not squeeze or overlap on phones */}
-                  <div className="flex flex-wrap gap-1 bg-secondary/60 rounded-lg p-1">
+                  {/* Period selector — PHASE 103 (phone): one nowrap swipe
+                      strip instead of wrapping onto two rows. PHASE 104 fix:
+                      `flex` was missing from the strip (flex-nowrap alone
+                      never sets display:flex) so the pills wrapped anyway and
+                      "All Time" dropped under "Yearly" — all five pills now
+                      share ONE row, All Time right beside Yearly. */}
+                  <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
                     {PERIODS.map(({ key, label }) => (
                       <button
                         key={key}
                         onClick={() => setStatsPeriod(key)}
                         className={cn(
-                          "px-2.5 py-1 text-[11px] sm:text-xs rounded-md font-medium transition-all",
+                          "shrink-0 whitespace-nowrap px-2 py-1 text-[11px] sm:px-2.5 sm:text-xs rounded-md font-medium transition-all",
                           statsPeriod === key
                             ? "bg-primary text-primary-foreground shadow"
                             : "text-muted-foreground hover:text-foreground"
@@ -222,14 +244,17 @@ export default function Dashboard() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="px-5 pb-4 pt-0">
-                <div className="flex flex-wrap gap-x-6 gap-y-3">
+              <CardContent className="px-4 pb-3 pt-0 sm:px-5 sm:pb-4">
+                {/* PHASE 103 (phone) — the three stats share ONE row in a
+                    3-column grid with compact numbers instead of stacking
+                    three tall blocks; sm+ keeps the old wide layout. */}
+                <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
                   {/* Win Rate */}
                   <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground mb-0.5">{t("winRate")}</span>
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("winRate")}</span>
                     <div className="flex items-baseline gap-1.5">
                       <span className={cn(
-                        "text-2xl font-bold font-number",
+                        "text-lg font-bold font-number sm:text-2xl",
                         !globalStats || globalStats.totalTrades === 0
                           ? "text-muted-foreground"
                           : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive"
@@ -238,7 +263,7 @@ export default function Dashboard() {
                       </span>
                     </div>
                     {/* Win rate bar */}
-                    <div className="mt-1.5 h-1.5 w-28 rounded-full bg-secondary overflow-hidden">
+                    <div className="mt-1 h-1 w-full max-w-28 rounded-full bg-secondary overflow-hidden sm:mt-1.5 sm:h-1.5">
                       <div
                         className={cn(
                           "h-full rounded-full transition-all duration-500",
@@ -249,32 +274,32 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="w-px bg-border/40 hidden sm:block" />
+                  <div className="hidden w-px bg-border/40 sm:block" />
 
                   {/* Total Trades */}
                   <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground mb-0.5">{t("totalTrades")}</span>
-                    <span className="text-2xl font-bold font-number">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("totalTrades")}</span>
+                    <span className="text-lg font-bold font-number sm:text-2xl">
                       {globalStats?.totalTrades?.toLocaleString() ?? "—"}
                     </span>
-                    <div className="mt-1.5 flex gap-2 text-xs">
+                    <div className="mt-1 flex flex-col gap-0.5 text-[10px] leading-tight sm:mt-1.5 sm:flex-row sm:gap-2 sm:text-xs">
                       <span className="text-success font-number">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
                       <span className="text-destructive font-number">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
                     </div>
                   </div>
 
-                  <div className="w-px bg-border/40 hidden sm:block" />
+                  <div className="hidden w-px bg-border/40 sm:block" />
 
                   {/* Active Traders */}
                   <div className="flex flex-col">
-                    <span className="text-xs text-muted-foreground mb-0.5">{t("activeTraders")}</span>
-                    <div className="flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-muted-foreground" />
-                      <span className="text-2xl font-bold font-number">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("activeTraders")}</span>
+                    <div className="flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5 text-muted-foreground sm:h-4 sm:w-4" />
+                      <span className="text-lg font-bold font-number sm:text-2xl">
                         {globalStats?.totalUsers ?? "—"}
                       </span>
                     </div>
-                    <span className="text-xs text-muted-foreground mt-1.5">
+                    <span className="text-[10px] leading-tight text-muted-foreground mt-1 sm:mt-1.5 sm:text-xs truncate">
                        {statsPeriod === "daily"   && t("today")}
                        {statsPeriod === "weekly"  && t("thisWeek")}
                        {statsPeriod === "monthly" && t("thisMonth")}
@@ -285,18 +310,18 @@ export default function Dashboard() {
                 </div>
               </CardContent>
             </Card>
-          </motion.div>
+          </div>
         );
       })()}
-
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-          <TopCurrencies category={category} />
-        </motion.div>
+      </div>
+      <PayoutCounter variant="panel" />
       </div>
 
-      {/* Calendar */}
+      {/* Calendar — P150 (owner): the same transparent card treatment as the
+          Net PnL / Win Rate / Total Trades stat cards (bg-card/[0.08],
+          border-border/25) instead of the heavier glass-panel. */}
       <div className="mt-8">
-        <Card className="glass-panel w-full">
+        <Card className="w-full rounded-2xl border border-border/25 bg-card/[0.08] shadow-none">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
              <CardTitle className="text-2xl">{t("tradeCalendar")}</CardTitle>
             <div className="flex items-center gap-4 flex-wrap">
@@ -400,7 +425,7 @@ export default function Dashboard() {
                         key={date.toISOString()}
                         onClick={() => handleDayClick(date)}
                         className={cn(
-                          "relative h-20 sm:h-24 rounded-lg flex flex-col items-center justify-start p-1.5 sm:p-2 transition-all text-left",
+                          "relative h-14 sm:h-24 rounded-lg flex flex-col items-center justify-start p-1.5 sm:p-2 transition-all text-left",
                           isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
                           todayDate && !isSelected && "bg-accent/60",
                           hasTrades && dayPnL > 0
@@ -492,7 +517,9 @@ export default function Dashboard() {
                     head_row: "flex w-full gap-1",
                     head_cell: "text-muted-foreground rounded-md w-full font-normal text-[0.8rem]",
                     row: "flex w-full min-w-0 mt-2 gap-1",
-                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-sm focus-within:relative focus-within:z-20 w-full h-14 sm:h-20",
+                    // P172 (owner) — phone cells are small (h-10) so a month
+                    // fits ~4 rows on screen; md+ keeps the roomy h-20 cells
+                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-10 sm:h-20",
                     day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
                     day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
                     day_today: "bg-accent text-accent-foreground",
@@ -587,20 +614,15 @@ export default function Dashboard() {
       {/* Daily PnL + Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
         <div className="lg:col-span-2">
-          <DailyPnLChart category={category} />
+          {deferHeavy ? <DailyPnLChart category={category} /> : <DeferredSlot height={336} />}
         </div>
         <div>
-          <Leaderboard period={statsPeriod} />
+          <Leaderboard />
         </div>
       </div>
 
       {/* Trade History */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-        className="w-full mt-8"
-      >
+      <div className="w-full mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-2xl font-display font-bold text-foreground">{t("tradeHistory")}</h2>
           <div className="flex items-center gap-2">
@@ -659,8 +681,8 @@ export default function Dashboard() {
             );
           })}
         </div>
-        <TradeTable category={category} sourceFilter={sourceFilter} />
-      </motion.div>
+        {deferHeavy ? <TradeTable category={category} sourceFilter={sourceFilter} /> : <DeferredSlot height={420} />}
+      </div>
 
       {/* Screenshot Dialog */}
       <DayScreenshotDialog

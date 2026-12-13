@@ -2,15 +2,16 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useToast } from "@/hooks/use-toast";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { dashboardThemeAccess, type CosmeticAccess } from "@shared/cosmetics";
+import { levelForXp } from "@shared/xp";
 
-export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow"] as const;
+export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "rain-traffic", "silver-surfer", "porsche", "vanquished-knight", "sword-girl", "blindfold", "cs2-nuke", "liquid", "seamless", "lake", "queen", "moonlight", "campfire", "mountains", "rainy-city", "fallen-knight-hd"] as const; // P96: storm removed (owner); P143: the 3 wallpapers RETIRED from site themes (owner — they live in the profile catalog only); P146: +3 owner video themes (Blindfold, CS2 Nuke, Liquid) — every owner theme now ships its REAL video file; P150: +4 owner video themes (Seamless dark-green/black, Lake dark-gray/black, Queen magenta/black, Moonlight blue)
 export type Theme = (typeof THEMES)[number];
 
-/** P64R user request — six themes became part of Premium: Formula 1, Money
- *  Rain, Cosmos, Neon Grid, Knight and CR7. Free users keep Dark, Light,
- *  Ocean, Forest, Skywalker (vader) and Snow. */
-export const VIP_THEMES: readonly Theme[] = ["cr7", "knight", "neon", "cosmos", "money", "f1"] as const;
-export const isVipTheme = (t: Theme): boolean => VIP_THEMES.includes(t);
+/** P172 — unlock rules moved to shared/cosmetics.ts (owner brief): six FREE
+ *  themes stay free, ten become LEVEL-reward gifts (Knight@1 … Blindfold@50),
+ *  twelve remain Premium-only. Access = dashboardThemeAccess(id, {isVip, level}). */
+export const FREE_THEMES: readonly Theme[] = ["dark", "light", "ocean", "forest", "vader", "snow"];
 
 /** P77 — the Christmas theme was replaced by Snow: old saved keys (localStorage
  *  and the RTDB prefs sync) migrate silently to "snow". */
@@ -32,6 +33,28 @@ export const THEME_LABELS: Record<Theme, string> = {
   money: "Money Rain",
   f1: "Formula 1",
   snow: "Snow",
+  // P143 — five owner-requested video themes (dashboard + terminal + profile)
+  // P146 — owner color brief locked: Rainy Traffic brown/amber, Vanquished
+  // Knight pink/black, Sword Girl blue, +3 new video themes (Blindfold
+  // yellow/black, CS2 Nuke = the Snow palette + snowfall, Liquid silver)
+  // P150 — owner color brief locked: Seamless dark-green/black, Lake
+  // dark-gray/black, Queen magenta/black (owner let us choose), Moonlight blue
+  "rain-traffic": "Rainy Traffic",
+  "silver-surfer": "Silver Surfer",
+  porsche: "Porsche",
+  "vanquished-knight": "Vanquished Knight",
+  "sword-girl": "Sword Girl",
+  blindfold: "Blindfold",
+  "cs2-nuke": "CS2 Nuke",
+  liquid: "Liquid",
+  seamless: "Seamless",
+  lake: "Lake",
+  queen: "Queen",
+  campfire: "Campfire",
+  mountains: "Mountains",
+  "rainy-city": "Rainy City",
+  "fallen-knight-hd": "Fallen Knight",
+  moonlight: "Moonlight",
 };
 
 function isTheme(value: string | null): value is Theme {
@@ -47,18 +70,23 @@ function getSavedTheme(): Theme {
   }
 }
 
-const ThemeContext = createContext<{ theme: Theme; setTheme: (theme: Theme) => void; toggleTheme: () => void; isVip: boolean }>({
+const ThemeContext = createContext<{ theme: Theme; setTheme: (theme: Theme) => void; toggleTheme: () => void; isVip: boolean; level: number; themeAccess: (t: Theme) => CosmeticAccess }>({
   theme: "vader",
   setTheme: () => {},
   toggleTheme: () => {},
   isVip: false,
+  level: 0,
+  themeAccess: () => ({ allowed: true, status: "free" }),
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(getSavedTheme);
-  // P64R — Premium themes are gated on this flag (RTDB users/{uid}):
+  // P64R — Premium themes are gated on this flag (RTDB users/{uid}/profile):
   // isPremium/premiumPlan/ceo unlock the VIP theme set.
   const [isVip, setIsVip] = useState(false);
+  // P172 — the player level drives the level-reward theme unlocks
+  // (live economy/{uid}/xp listener so a fresh level-up opens its gift at once)
+  const [level, setLevel] = useState(0);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -67,7 +95,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.classList.toggle("dark", theme !== "light");
     try { localStorage.setItem("tj-theme", theme); } catch { /* Continue without persisted storage. */ }
 
-    const colors: Record<Theme, string> = { dark: "#0a0a0f", light: "#f6f8fa", ocean: "#07131f", forest: "#0b1711", vader: "#050505", cr7: "#0a0908", knight: "#07080c", neon: "#0d0618", cosmos: "#05060f", money: "#04140d", f1: "#120404", snow: "#070d16" };
+    const colors: Record<Theme, string> = { dark: "#0a0a0f", light: "#f6f8fa", ocean: "#07131f", forest: "#0b1711", vader: "#050505", cr7: "#0a0908", knight: "#07080c", neon: "#0d0618", cosmos: "#05060f", money: "#04140d", f1: "#120404", snow: "#070d16", "rain-traffic": "#1a1206", "silver-surfer": "#070709", porsche: "#0a0a0c", "vanquished-knight": "#170208", "sword-girl": "#040a18", blindfold: "#171102", "cs2-nuke": "#070d16", liquid: "#07090d", seamless: "#05130c", lake: "#070b0e", queen: "#12030e", moonlight: "#04101d", campfire: "#160c05", mountains: "#06110b", "rainy-city": "#0d0618", "fallen-knight-hd": "#120c0a" }; // P157 — owner brief: orange-gray / dark-green-black / purple-black / gray-orange // P146 — owner brief: amber-brown / pink-black / blue-black / yellow-black / snow-matched / silver-black; P150: green-black / gray-black / magenta-black / blue-black
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", colors[theme]));
   }, [theme]);
 
@@ -78,9 +106,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // stamp; the remote value is read ONCE per login and only applied when it is
   // NEWER than the local stamp (a stale device never overwrites a newer choice).
   const setThemeSync = (t: Theme) => {
-    // backstop: a locked VIP theme can never be applied without Premium —
-    // the pickers show a lock and route users to the Premium page instead
-    if (isVipTheme(t) && !isVip) return;
+    // backstop: locked themes can never be applied — free stays free, VIP
+    // needs Premium, level gifts need the level (shared/cosmetics.ts)
+    if (!dashboardThemeAccess(t, { isVip, level }).allowed) return;
     setTheme(t);
     try { localStorage.setItem("tj-theme-at", String(Date.now())); } catch { /* private mode */ }
   };
@@ -131,21 +159,41 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, []);
 
-  return <ThemeContext.Provider value={{ theme, setTheme: setThemeSync, toggleTheme, isVip }}>{children}</ThemeContext.Provider>;
+  // P172 — live player level (economy/{uid}/xp) so a level-up gift unlocks
+  // immediately, without a reload.
+  useEffect(() => {
+    let offXp: (() => void) | null = null;
+    const unsub = onAuthStateChanged(auth, (u) => {
+      if (offXp) { offXp(); offXp = null; }
+      if (!u) { setLevel(0); return; }
+      void import("firebase/database").then(({ getDatabase, ref, onValue }) => {
+        const xpRef = ref(getDatabase(), `economy/${u.uid}/xp`);
+        offXp = onValue(xpRef, (snap) => setLevel(levelForXp(Number(snap.val() ?? 0))), () => { /* offline → keep last level */ });
+      }).catch(() => { /* firebase unavailable */ });
+    });
+    return () => { offXp?.(); unsub(); };
+  }, []);
+
+  const themeAccess = (t: Theme): CosmeticAccess => dashboardThemeAccess(t, { isVip, level });
+
+  return <ThemeContext.Provider value={{ theme, setTheme: setThemeSync, toggleTheme, isVip, level, themeAccess }}>{children}</ThemeContext.Provider>;
 }
 
 export const useTheme = () => useContext(ThemeContext);
 
-/** P64R — shared behavior for locked Premium themes on every theme picker:
- *  show a lock, and a click explains the paywall instead of switching. */
+/** P64R — shared behavior for locked themes on every theme picker: show a
+ *  lock, and a click explains WHY it is locked instead of switching. */
 export function useThemeChipGuard() {
-  const { isVip } = useTheme();
+  const { themeAccess } = useTheme();
   const { toast } = useToast();
   return (th: Theme): boolean => {
-    if (isVipTheme(th) && !isVip) {
+    const acc = themeAccess(th);
+    if (acc.allowed) return true;
+    if (acc.status === "vip") {
       toast({ title: "Premium theme", description: `${THEME_LABELS[th]} is part of Premium — unlock it on the Premium page.`, duration: 4200 });
-      return false;
+    } else {
+      toast({ title: "Level reward", description: `${THEME_LABELS[th]} unlocks as a Level ${acc.minLevel} reward — open Level rewards to see the full list.`, duration: 4200 });
     }
-    return true;
+    return false;
   };
 }

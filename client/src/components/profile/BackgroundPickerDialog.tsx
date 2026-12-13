@@ -1,14 +1,15 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Check, Clapperboard, Loader2, Lock, Upload } from "lucide-react";
+import { Check, Clapperboard, Loader2, Lock } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/language-context";
 import { useToast } from "@/hooks/use-toast";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { saveUserProfile, type UserProfile } from "@/hooks/use-premium";
-import { authedFetch } from "@/lib/api";
 import { PROFILE_BACKGROUNDS, getProfileBackground, type ProfileBackground } from "@/lib/profile-backgrounds";
+import { profileBgAccess } from "@shared/cosmetics";
+import { useTheme } from "@/lib/theme-context";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
 
@@ -43,12 +44,11 @@ export function BackgroundPickerDialog({
   const isAdmin = useIsAdmin();
   // Phase 33: VIP members get the file upload too (server allows admin or VIP)
   const isVip = isAdmin || !!(profile?.isPremium || (profile as unknown as { ceo?: boolean })?.ceo);
-  // P64R — Premium-only catalog picks (id keys of PROFILE_BACKGROUNDS)
-  const VIP_BACKGROUNDS: string[] = ["skywalker", "knight"];
+  // P172 — unlock rules live in shared/cosmetics.ts: Embers is the only FREE
+  // pick, ten are LEVEL-reward gifts (VIP status alone never opens them), the
+  // rest are Premium-only.
+  const { level } = useTheme();
   const [busy, setBusy] = useState<string | null>(null);
-  const [customUrl, setCustomUrl] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const fileInput = useRef<HTMLInputElement | null>(null);
 
   const current = profile?.background ?? null;
 
@@ -107,11 +107,12 @@ export function BackgroundPickerDialog({
             )}
           </button>
 
-          {/* P64R user request — Skywalker and Knight are VIP-only now: the
-              tile shows a lock and a click routes to the Premium page instead
-              of applying. Admins/CEO keep access. */}
+          {/* P172 (owner) — per-item gate: Embers free, ten level gifts unlock
+              at their level, the rest are Premium. Locked tiles show a lock;
+              a click explains where the unlock comes from. */}
           {PROFILE_BACKGROUNDS.map((bg: ProfileBackground) => {
-            const bgLocked = VIP_BACKGROUNDS.includes(bg.id) && !isVip;
+            const acc = profileBgAccess(bg.id, { isVip, level });
+            const bgLocked = !acc.allowed;
             return (
             <motion.button
               key={bg.id}
@@ -119,8 +120,13 @@ export function BackgroundPickerDialog({
               whileHover={{ scale: busy || bgLocked ? 1 : 1.02 }}
               onClick={() => {
                 if (bgLocked) {
-                  toast({ title: "VIP background", description: `${bg.name} is part of Premium — unlock it on the Premium page.` });
-                  navigate("/premium");
+                  if (acc.status === "vip") {
+                    toast({ title: "VIP background", description: `${bg.name} is part of Premium — unlock it on the Premium page.` });
+                    navigate("/premium");
+                  } else {
+                    toast({ title: "Level reward", description: `${bg.name} unlocks as a Level ${acc.minLevel} reward.` });
+                    navigate("/levels");
+                  }
                   return;
                 }
                 apply(bg.id);
@@ -167,91 +173,6 @@ export function BackgroundPickerDialog({
           })}
         </div>
 
-        {/* owner-only: upload a real video/image FILE (stored content-addressed
-            server-side, served publicly) — the old link-only flow stays too */}
-        {(isAdmin || isVip) && (
-          <div className="mt-4 space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-amber-400">{isAdmin ? "Owner" : "VIP"} — upload video / image</div>
-            <p className="text-[11px] text-muted-foreground">
-              Pick an MP4 video or image (up to 6 MB) — it uploads to the site and becomes your profile background. No link needed.
-            </p>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="video/mp4,image/png,image/jpeg,image/webp,image/gif"
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = ""; // allow re-picking the same file
-                if (!file || uploading || busy) return;
-                if (file.size > 6 * 1024 * 1024) {
-                  toast({ title: t("error"), description: "File must be 6 MB or smaller.", variant: "destructive" });
-                  return;
-                }
-                setUploading(true);
-                try {
-                  const dataUrl: string = await new Promise((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.onload = () => resolve(String(reader.result || ""));
-                    reader.onerror = () => reject(new Error("read failed"));
-                    reader.readAsDataURL(file);
-                  });
-                  const res = await authedFetch<{ ok?: boolean; id?: string; error?: string }>("/api/admin?action=media-upload", { data: dataUrl });
-                  if (!res?.ok || !res.id) throw new Error(res?.error || "upload failed");
-                  await apply(`media:${res.id}`);
-                } catch (err) {
-                  toast({
-                    title: t("error"),
-                    description: err instanceof Error ? err.message : "Upload failed — try a smaller file.",
-                    variant: "destructive",
-                  });
-                } finally {
-                  setUploading(false);
-                }
-              }}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full gap-2 border-amber-500/40 bg-transparent font-semibold text-amber-400 hover:bg-amber-500/10"
-              disabled={uploading || !!busy}
-              onClick={() => fileInput.current?.click()}
-            >
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-              {uploading ? "Uploading…" : "Choose file…"}
-            </Button>
-            {current && current.startsWith("media:") && (
-              <p className="text-[10px] text-emerald-400">An uploaded video is active.</p>
-            )}
-          </div>
-        )}
-
-        {/* owner-only: ANY image/video URL as profile background */}
-        {isAdmin && (
-          <div className="mt-4 space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-            <div className="text-xs font-bold uppercase tracking-widest text-amber-400">Owner — custom background</div>
-            <p className="text-[11px] text-muted-foreground">Paste any image or video URL — it becomes your profile background.</p>
-            <div className="flex gap-2">
-              <input
-                value={customUrl}
-                onChange={(e) => setCustomUrl(e.target.value)}
-                placeholder="https://… (.mp4 / .png / .gif)"
-                className="num-input h-8 flex-1 text-[11px]"
-              />
-              <Button
-                size="sm"
-                className="bg-amber-500 font-semibold text-black hover:bg-amber-400"
-                disabled={!/^https?:\/\//i.test(customUrl.trim()) || !!busy}
-                onClick={() => apply(customUrl.trim())}
-              >
-                {busy === customUrl.trim() ? <Loader2 className="h-4 w-4 animate-spin" /> : "Apply"}
-              </Button>
-            </div>
-            {current && current.startsWith("http") && (
-              <p className="text-[10px] text-emerald-400">Current custom URL is active.</p>
-            )}
-          </div>
-        )}
       </DialogContent>
     </Dialog>
   );
