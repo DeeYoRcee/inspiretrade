@@ -25,7 +25,7 @@ import { loadSyncSettings, saveSyncSettings, type SyncSettings } from "@/lib/cha
 import { WorkspaceDialog } from "@/components/terminal/chart/WorkspaceDialog";
 import type { WorkspacePreset } from "@/lib/workspace-presets";
 import type { ChartType } from "@/lib/chart-types";
-import type { Timeframe } from "@shared/terminal";
+import { displaySymbol, type Timeframe } from "@shared/terminal";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 
@@ -313,6 +313,11 @@ export function MultiChartWorkspace({
           "relative min-h-0 min-w-0 overflow-hidden rounded-md border border-slate-800 bg-[#0b1220]",
           !narrow && "hover:border-slate-600",
           narrow && !isActive && "hidden",
+          /* P106 — on phones the container is display:block (P94), so the
+             panel loses its grid-cell height and the chart collapsed to 0px
+             (toolbar + TF bar stacked at the top, Retry hidden behind the TF
+             row). The one visible panel now fills the definite flex-1 height. */
+          narrow && isActive && "h-full",
         )}
         style={{
           gridColumn: `${cell.c + 1} / span ${cell.cs ?? 1}`,
@@ -383,7 +388,7 @@ export function MultiChartWorkspace({
               onClick={() => setMobilePanel(i)}
               className={cn("shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold", mobilePanel === i ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200")}
             >
-              {i + 1} · {p.symbol}
+              {i + 1} · {displaySymbol(p.symbol)}
             </button>
           ))}
         </div>

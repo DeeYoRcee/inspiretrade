@@ -200,15 +200,16 @@ export function sellerReceives(price: number): number {
 
 // ---- Referral milestones (Phase 32) ----------------------------------------
 // One-time rewards for reaching an invited count, claimed from the Wallet.
-// 3→1 InspireCase · 10→3 InspireCase · 25→5 InspireCase+1 GoldCase ·
-// 50→7 InspireCase+3 GoldCase+5 INSP · 100→10 InspireCase+5 GoldCase+10 INSP.
-export interface ReferralMilestoneTier { invited: number; cases: number; goldCases: number; insp: number }
+// 3→1 InspireCase · 10→3 InspireCase+1 GoldCase · 25→5 InspireCase+1
+// GoldCase+1 TradingCase · 50→7+3+1+5 INSP · 100→10+5+2+10 INSP (P84.1 —
+// the owner added Gold at 10 and Trading at 25 on top of the old tiers).
+export interface ReferralMilestoneTier { invited: number; cases: number; goldCases: number; insp: number; /** P84.1 — Trading Case (25k$) bonus */ tradingCases?: number }
 export const REFERRAL_MILESTONES: ReferralMilestoneTier[] = [
   { invited: 3,   cases: 1,  goldCases: 0, insp: 0 },
-  { invited: 10,  cases: 3,  goldCases: 0, insp: 0 },
-  { invited: 25,  cases: 5,  goldCases: 1, insp: 0 },
-  { invited: 50,  cases: 7,  goldCases: 3, insp: 5 },
-  { invited: 100, cases: 10, goldCases: 5, insp: 10 },
+  { invited: 10,  cases: 3,  goldCases: 1, insp: 0 },
+  { invited: 25,  cases: 5,  goldCases: 1, insp: 0, tradingCases: 1 },
+  { invited: 50,  cases: 7,  goldCases: 3, insp: 5, tradingCases: 1 },
+  { invited: 100, cases: 10, goldCases: 5, insp: 10, tradingCases: 2 },
 ];
 
 /** Cycle day (1…7) for a given streak count AFTER the claim. */

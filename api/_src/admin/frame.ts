@@ -23,7 +23,9 @@
  */
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { getAdminRole, writeAdminAlert } from "../lib/platform";
-import { FRAMES } from "../../../shared/frames";
+import { vipEntitlement } from "../lib/vip";
+import { FRAMES, frameLockedForLevel } from "../../../shared/frames";
+import { levelForXp } from "../../../shared/xp";
 
 function safeParse(raw: string): any {
   try {
@@ -72,6 +74,39 @@ const frame_default = handle(async (req, res) => {
     const id = String(body?.frame || "");
     const def = FRAMES.find((f) => f.id === id);
     if (!def) throw new HttpError(400, "BAD_FRAME", "Unknown frame");
+    // P112 — milestone frames (rookie/contender/apex/expert/pro) are locked
+    // behind their trader level. The level is NEVER taken from the request:
+    // it is re-derived here from the server-only economy/{uid} xp with the
+    // same shared math the XP engine uses, so editing browser state, the
+    // payload or RTDB directly cannot unlock a frame (rules deny client
+    // writes to economy/). Equipped frames are not swept retroactively.
+    if (frameLockedForLevel(def, levelForXp(Number((await rtdb().ref(`economy/${user.uid}`).get()).val()?.xp) || 0))) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Below-level attempt to equip the level-${def.minLevel} "${def.id}" frame`,
+        },
+        `frame-${def.id}-${user.uid}`,
+      );
+      throw new HttpError(403, "FRAME_LOCKED", `This frame unlocks at trader level ${def.minLevel}`);
+    }
+    // P89 — the VIP frame requires an ACTIVE premium membership (server
+    // truth via the same entitlement every VIP gate uses); the membership
+    // expiry sweeps remove it automatically, this gate closes the loop
+    if (def.vipOnly && !(await vipEntitlement(user.uid))) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Non-VIP attempted to equip the membership-only "${def.id}" frame`,
+        },
+        `frame-${def.id}-${user.uid}`,
+      );
+      throw new HttpError(403, "FRAME_FORBIDDEN", "This frame requires an active Premium membership");
+    }
     if (def.exclusive) {
       const role = await getAdminRole(user);
       if (role !== "super_admin") {
@@ -86,6 +121,25 @@ const frame_default = handle(async (req, res) => {
           `frame-${def.id}-${user.uid}`,
         );
         throw new HttpError(403, "FRAME_FORBIDDEN", "This frame is exclusive to the InspireTrade CEO account");
+      }
+    }
+    // P121 — AWARD frames (Trader of the Week/Month/Year): previewable in the
+    // gallery, equippable ONLY after the OWNER granted the award explicitly
+    // (RTDB awards/<uid>/<frameId> = true — written by the admin SDK, no
+    // client write path). Nothing grants them automatically.
+    if (def.award) {
+      const granted = (await rtdb().ref(`awards/${user.uid}/${def.id}`).get()).val();
+      if (!granted) {
+        await writeAdminAlert(
+          {
+            type: "suspicious_activity",
+            severity: "warning",
+            uid: user.uid,
+            text: `Non-granted attempt to equip the award "${def.id}" frame`,
+          },
+          `frame-${def.id}-${user.uid}`,
+        );
+        throw new HttpError(403, "AWARD_NOT_GRANTED", "This award frame has not been granted to your account");
       }
     }
     await rtdb().ref(`frames/${user.uid}`).set({ frame: def.id, updatedAt: Date.now() });

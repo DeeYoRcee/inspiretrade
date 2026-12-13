@@ -3,20 +3,34 @@
  *
  * Sources (all free, no key, REAL data — the engine never invents prices):
  *  - crypto      : Binance public REST ticker (live), mirror host failover
- *  - gold/silver : gold-api.com spot (live, seconds-fresh)
- *  - fx/indices  : Yahoo Finance chart meta (delayed by source, cached 45s)
+ *  - gold/silver : gold-api.com spot (live, seconds-fresh) — the SAME source
+ *                  the chart's live tail paints, so XAUUSD/XAGUSD execution
+ *                  prices and chart prices cannot drift (Phase 18: Yahoo's
+ *                  GC=F COMEX futures are no longer an execution source for
+ *                  spot metals — if the spot provider is down there is NO
+ *                  quote and orders fail loudly with 503, never silently
+ *                  against delayed futures prices)
+ *  - fx majors   : TrueFX genuine bid/ask (live) → mid = (bid+ask)/2, the
+ *                  real interbank spread is preserved (× platform multiplier)
+ *  - fx crosses,
+ *    indices     : Yahoo Finance chart meta (delayed by source, cached 45s,
+ *                  live:false — the honest badge reports it)
  *
  * Short in-memory TTLs per lambda instance keep repeated evaluator calls cheap
  * without ever executing against stale crypto/gold prices.
  */
 import { getInstrument, INSTRUMENTS } from "../../../shared/terminal";
-import { quoteFromMid } from "../../../shared/trading-engine";
+import { quoteFromMid, quoteFromTwoSided } from "../../../shared/trading-engine";
+import { getPlatformSettings } from "../lib/platform";
+import { truefxQuotes } from "../lib/truefx";
+import { createCryptoPriceService } from "./price-crypto";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-const BINANCE_HOSTS = ["api.binance.com", "data-api.binance.vision"];
 const CRYPTO_TTL = 3000;
 const SPOT_TTL = 5000;
 const YAHOO_TTL = 45000;
 const cache = new Map();
+// P111 — Binance fetch with a ban-aware circuit breaker (pure, unit-tested)
+const cryptoPrices = createCryptoPriceService(fetchJson);
 async function fetchJson(url, timeoutMs = 6000, headers = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -30,25 +44,15 @@ async function fetchJson(url, timeoutMs = 6000, headers = {}) {
         clearTimeout(timer);
     }
 }
-async function fetchCryptoMids(binanceSyms) {
-    let lastErr;
-    for (let i = 0; i < BINANCE_HOSTS.length; i++) {
-        try {
-            const host = BINANCE_HOSTS[i];
-            const q = encodeURIComponent(JSON.stringify(binanceSyms));
-            const arr = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-            const out = {};
-            for (const row of arr)
-                if (Number.isFinite(+row.price))
-                    out[row.symbol] = +row.price;
-            return out;
-        }
-        catch (e) {
-            lastErr = e;
-        }
-    }
-    throw lastErr ?? new Error("binance unreachable");
-}
+// (P111 — the fetch + ban-aware circuit breaker moved to price-crypto.ts,
+// pure and unit-tested; the crypto branch of getMids below now CATCHES its
+// throw and serves the last-known cached mid flagged stale, so a Binance
+// outage/ban can never 5xx accounts/evaluate/quotes again.)
+// XAUUSD AND XAGUSD price from gold-api spot (the catalog feed stays
+// "quotes" — this map routes the execution mid to the same spot source the
+// chart paints). Tokenized gold (PAXG/XAUT) and COMEX futures (GC=F) are
+// deliberately NOT used: different instruments, different prices/delays —
+// they must never silently stand in for physical spot gold.
 const GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
 async function fetchSpot(code) {
     const res = await fetchJson(`https://api.gold-api.com/price/${code}`);
@@ -90,12 +94,32 @@ export async function getMids(symbols) {
                 if (!crypto.length)
                     return;
                 const binanceSyms = crypto.map((s) => getInstrument(s).binance);
-                const byBinance = await fetchCryptoMids(binanceSyms);
-                for (const s of crypto) {
-                    const p = byBinance[getInstrument(s).binance];
-                    if (Number.isFinite(p)) {
-                        out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
-                        cache.set(s, out[s]);
+                const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+                const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+                try {
+                    const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
+                    for (const s of crypto) {
+                        const p = byBinance[getInstrument(s).binance];
+                        if (Number.isFinite(p)) {
+                            out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
+                            cache.set(s, out[s]);
+                        }
+                    }
+                }
+                catch {
+                    // P111 — Binance unreachable / IP-banned: degrade, never 5xx. Serve
+                    // the LAST-KNOWN cached mid flagged stale (original source+time
+                    // preserved so the UI reports it honestly). The execution gate
+                    // (Phase 64 §9) refuses stale quotes for SL/TP/stop-out and
+                    // requireQuote 503s orders — nothing ever executes on it; reads
+                    // (accounts / evaluate / challenges) keep working instead of
+                    // failing the whole trading API.
+                    for (const s of crypto) {
+                        if (out[s])
+                            continue;
+                        const last = cache.get(s);
+                        if (last)
+                            out[s] = { ...last, live: false, stale: true };
                     }
                 }
             })(),
@@ -106,25 +130,61 @@ export async function getMids(symbols) {
                         out[s] = { mid: p, source: "gold-api", live: true, time: Date.now() };
                         cache.set(s, out[s]);
                     }
-                    catch { /* spot down — Yahoo fallback below will fill it if listed */ }
+                    catch { /* spot down → NO quote: orders fail loudly (503) rather than executing against a different instrument */ }
                 }
             })(),
             (async () => {
-                for (const s of yahoo) {
-                    const inst = getInstrument(s);
-                    if (!inst?.yahoo)
-                        continue;
+                // Phase 18: forex majors first from TrueFX's GENUINE bid/ask (one
+                // anonymous request prices all covered pairs in real time). Only a
+                // fresh tick (≤90s) counts as live — a weekend-stale stamp must fall
+                // through to Yahoo's delayed meta, never pose as real-time. Symbols
+                // TrueFX does not carry (NZDUSD, crosses outside its 10 majors) and
+                // indices go straight to the Yahoo meta path as before.
+                const fxSyms = yahoo.filter((s) => getInstrument(s)?.assetClass === "forex");
+                const rest = yahoo.filter((s) => !fxSyms.includes(s));
+                let tfx = {};
+                if (fxSyms.length) {
                     try {
-                        const p = await fetchYahooMid(inst.yahoo);
-                        out[s] = { mid: p, source: "yahoo", live: false, time: Date.now() };
-                        cache.set(s, out[s]);
+                        tfx = await truefxQuotes();
                     }
-                    catch { /* leave missing — caller treats as unavailable */ }
+                    catch { /* empty → all fall back to Yahoo */ }
                 }
+                for (const s of fxSyms) {
+                    const bare = s.replace(/=X$/i, "");
+                    const t = tfx[bare];
+                    // only a fresh tick (≤90s) with a sane two-sided quote counts as live
+                    if (t && t.ts > 0 && Date.now() - t.ts < 90000 && t.ask > t.bid && t.bid > 0) {
+                        out[s] = { mid: t.mid, bid: t.bid, ask: t.ask, source: "truefx", live: true, time: Date.now() };
+                        cache.set(s, out[s]);
+                        continue;
+                    }
+                    // PHASE 64 §9 — an FX major whose real-time provider is DOWN falls
+                    // back to the DELAYED Yahoo feed; that price must never drive an
+                    // execution (SL/TP/stop-out/breach). Flagged `stale` so the store's
+                    // execution gate treats the symbol as unquotable (positions are
+                    // skipped + alerted, not executed on 15-minute-old prices).
+                    await fetchYahooFor(s, out, true);
+                }
+                for (const s of rest)
+                    await fetchYahooFor(s, out);
             })(),
         ]);
     }
     return out;
+}
+/** Yahoo chart-meta mid (delayed by source, honest live:false) — the fallback
+ *  execution path for instruments TrueFX does not carry. */
+async function fetchYahooFor(sym, out, stale = false) {
+    const inst = getInstrument(sym);
+    if (!inst?.yahoo)
+        return;
+    try {
+        const p = await fetchYahooMid(inst.yahoo);
+        const info = { mid: p, source: "yahoo", live: false, stale, time: Date.now() };
+        out[sym] = info;
+        cache.set(sym, info);
+    }
+    catch { /* leave missing — caller treats as unavailable */ }
 }
 /**
  * Symbols whose quote currency is not USD need a conversion instrument live
@@ -150,15 +210,32 @@ export function withConversionSymbols(symbols) {
     }
     return [...set];
 }
-/** Two-sided executable quotes (bid/ask around the mid, spread by instrument). */
+/** Two-sided executable quotes. Phase 18: when the feed supplies GENUINE two
+ *  sides (TrueFX bid/ask) the real interbank spread is kept and only widened
+ *  by the platform spreadMultiplier around the true mid; synthetic spreads
+ *  (SPREAD_PIPS around the mid) remain the fallback for mid-only feeds. */
 export async function getQuotes(symbols) {
     const mids = await getMids(withConversionSymbols(symbols));
+    const settings = await getPlatformSettings();
+    const mult = settings.spreadMultiplier || 1;
     const out = {};
     for (const [sym, info] of Object.entries(mids)) {
         const inst = getInstrument(sym);
         if (!inst)
             continue;
-        out[sym] = quoteFromMid(info.mid, inst, info.source, info.live, info.time);
+        let q;
+        if (info.bid != null && info.ask != null && info.ask > info.bid) {
+            q = quoteFromTwoSided(info.bid, info.ask, mult, info.source, info.live, info.time);
+        }
+        else {
+            q = quoteFromMid(info.mid, inst, info.source, info.live, info.time);
+            if (mult !== 1) {
+                const spread = (q.ask - q.bid) * mult;
+                q.bid = q.mid - spread / 2;
+                q.ask = q.mid + spread / 2;
+            }
+        }
+        out[sym] = q;
     }
     return out;
 }

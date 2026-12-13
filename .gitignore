@@ -17,5 +17,9 @@ scripts/phase30-cursor-*.json
 .env.local
 upload/
 *.env
+.secrets/
 .git-credentials
 .netrc
+
+# P172: user deliverables stay out of git (a 107MB staging zip blocked pushes)
+download/

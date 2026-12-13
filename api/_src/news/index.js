@@ -159,34 +159,154 @@ function parseFeed(xml, feed) {
     return items;
 }
 // ---- in-memory caches -------------------------------------------------------
+// P159D1 — these Maps are PER WARM INSTANCE, never shared across Vercel
+// instances. The cross-instance shared cache is the Vercel edge itself:
+// the handler sets `s-maxage` + `stale-while-revalidate`, so at most one
+// invocation per TTL window worldwide re-collects the feeds. What changed in
+// P159: the edge TTL now matches the feed TTL (5 min each), conditional
+// requests (ETag/Last-Modified) let UNCHANGED feeds skip the download and
+// the parse entirely, a single-flight map collapses concurrent misses into
+// one fetch per feed, and failed feeds back off for 60s instead of being
+// re-hit on every request.
 const FEED_TTL = 5 * 60 * 1000;
+const FEED_FAIL_TTL = 60 * 1000; // P159D6 — backoff for dead providers
 const feedCache = new Map();
+const inflightFeeds = new Map(); // P159D1 — single-flight
 async function fetchFeed(url, feed) {
     const hit = feedCache.get(url);
     if (hit && Date.now() - hit.at < FEED_TTL)
         return hit.items;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-        const res = await fetch(url, {
-            headers: { "User-Agent": UA, Accept: "application/rss+xml, application/xml, text/xml, */*" },
-            signal: controller.signal,
-        });
-        if (!res.ok)
-            throw new Error(`HTTP ${res.status}`);
-        const xml = await res.text();
-        const items = parseFeed(xml, feed);
-        feedCache.set(url, { at: Date.now(), items });
-        return items;
-    }
-    finally {
-        clearTimeout(timer);
-    }
+    // P159D6 — a feed that just failed serves its previous items for 60s
+    if (hit && hit.failedAt && Date.now() - hit.failedAt < FEED_FAIL_TTL)
+        return hit.items;
+    // P159D1 — concurrent misses share ONE fetch per feed per instance
+    const inflight = inflightFeeds.get(url);
+    if (inflight)
+        return inflight;
+    const task = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+            const headers = {
+                "User-Agent": UA,
+                Accept: "application/rss+xml, application/xml, text/xml, */*",
+            };
+            // P159D2 — revalidate conditionally when the provider advertised validators
+            if (hit?.etag)
+                headers["If-None-Match"] = hit.etag;
+            if (hit?.lastModified)
+                headers["If-Modified-Since"] = hit.lastModified;
+            const res = await fetch(url, { headers, signal: controller.signal });
+            if (res.status === 304 && hit) {
+                // P159D3 — unchanged source: keep the parsed items, refresh the TTL,
+                // skip the download-body parse entirely (the incremental path)
+                hit.at = Date.now();
+                hit.failedAt = 0;
+                return hit.items;
+            }
+            if (!res.ok)
+                throw new Error(`HTTP ${res.status}`);
+            const xml = await res.text();
+            const items = parseFeed(xml, feed);
+            feedCache.set(url, {
+                at: Date.now(),
+                items,
+                etag: res.headers.get("etag"),
+                lastModified: res.headers.get("last-modified"),
+                failedAt: 0,
+            });
+            return items;
+        }
+        catch (e) {
+            // P159D6 — degrade to the previous items instead of blanking the source
+            if (hit && hit.items.length > 0) {
+                hit.failedAt = Date.now();
+                return hit.items;
+            }
+            throw e;
+        }
+        finally {
+            clearTimeout(timer);
+        }
+    })().finally(() => inflightFeeds.delete(url));
+    inflightFeeds.set(url, task);
+    return task;
 }
 // ---- translation (public Google translate endpoint, batched + cached) ------
+// P159D4 — translations now survive cold instances: every translated text is
+// mirrored to RTDB `newsTrans/{lang}` (server-written via the Admin SDK,
+// never read by clients), keyed by an FNV-1a hash of the source text. The
+// per-instance in-memory cache stays first; the shadow map is loaded once
+// per instance per language (30-min revalidation) and new translations are
+// persisted in ONE batched update per request. Cap 600 entries/language
+// (oldest pruned) keeps the node ~120 KB. Originals are always the fallback
+// when translation or persistence fails. No paid APIs.
 const TRANSLATE_LANGS = new Set(["ru", "uz", "ar"]);
 const TRANS_CACHE_TTL = 6 * 60 * 60 * 1000;
 const transCache = new Map();
+const TRANS_RDB_TTL = 7 * 24 * 60 * 60 * 1000;
+const TRANS_RDB_MAX = 600;
+const transShadow = new Map();
+const transShadowAt = new Map();
+const transShadowInflight = new Map();
+/** FNV-1a 32-bit → 8-hex key (stable article/content identifier for D3/D4). */
+function textHash(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, "0");
+}
+async function loadTransShadow(lang) {
+    const cached = transShadow.get(lang);
+    const at = transShadowAt.get(lang) || 0;
+    if (cached && Date.now() - at < 30 * 60 * 1000)
+        return cached;
+    const inflight = transShadowInflight.get(lang);
+    if (inflight)
+        return inflight;
+    const task = (async () => {
+        try {
+            const snap = await rtdb().ref(`newsTrans/${lang}`).get();
+            const val = (snap.val() || {});
+            const map = new Map();
+            for (const [k, v] of Object.entries(val)) {
+                if (v && typeof v.t === "string" && Date.now() - (v.at || 0) < TRANS_RDB_TTL)
+                    map.set(k, { t: v.t, at: v.at || 0 });
+            }
+            transShadow.set(lang, map);
+        }
+        catch {
+            transShadow.set(lang, cached || new Map()); // rules/DB hiccup — memory only
+        }
+        transShadowAt.set(lang, Date.now());
+        return transShadow.get(lang);
+    })().finally(() => transShadowInflight.delete(lang));
+    transShadowInflight.set(lang, task);
+    return task;
+}
+async function persistTrans(lang, entries) {
+    if (entries.length === 0)
+        return;
+    try {
+        const shadow = await loadTransShadow(lang);
+        for (const [h, e] of entries)
+            shadow.set(h, e);
+        if (shadow.size > TRANS_RDB_MAX) {
+            // prune oldest beyond the cap — rewrite the (bounded) node
+            const keep = [...shadow.entries()].sort((a, b) => a[1].at - b[1].at).slice(-500);
+            shadow.clear();
+            for (const [k, v] of keep)
+                shadow.set(k, v);
+            await rtdb().ref(`newsTrans/${lang}`).set(Object.fromEntries(shadow));
+        }
+        else {
+            await rtdb().ref(`newsTrans/${lang}`).update(Object.fromEntries(entries));
+        }
+    }
+    catch { /* persistence is best-effort — the in-memory cache still works */ }
+}
 async function translateBatch(texts, lang) {
     const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=${lang}` +
         texts.map((t) => `&q=${encodeURIComponent(t)}`).join("");
@@ -236,11 +356,35 @@ async function translateTexts(texts, lang) {
     });
     if (pending.length === 0)
         return results;
+    // P159D4 — second layer: translations persisted by ANY instance. Fills the
+    // in-memory cache so subsequent requests hit layer 1 again.
+    try {
+        const shadow = await loadTransShadow(lang);
+        const stillPending = [];
+        for (const p of pending) {
+            const hit = shadow.get(textHash(p.text));
+            if (hit) {
+                results[p.idx] = hit.t;
+                if (transCache.size > 5000)
+                    transCache.clear();
+                transCache.set(`${lang}:${p.text}`, { at: now, text: hit.t });
+            }
+            else {
+                stillPending.push(p);
+            }
+        }
+        pending.length = 0;
+        pending.push(...stillPending);
+    }
+    catch { /* shadow lookup is optional — translate everything pending */ }
+    if (pending.length === 0)
+        return results;
     // Batch: titles are short (8/batch), summaries longer (4/batch).
     const batchSize = Math.max(...pending.map((p) => p.text.length)) > 140 ? 4 : 8;
     const batches = [];
     for (let i = 0; i < pending.length; i += batchSize)
         batches.push(pending.slice(i, i + batchSize));
+    const fresh = [];
     await mapLimit(batches, 4, async (batch) => {
         try {
             const out = await translateBatch(batch.map((b) => b.text), lang);
@@ -249,12 +393,15 @@ async function translateTexts(texts, lang) {
                 if (transCache.size > 5000)
                     transCache.clear();
                 transCache.set(`${lang}:${b.text}`, { at: Date.now(), text: out[i] });
+                // D4 — only genuinely NEW translations are persisted (retries reuse)
+                fresh.push([textHash(b.text), { t: out[i], at: Date.now() }]);
             });
         }
         catch {
             batch.forEach((b) => (results[b.idx] = b.text)); // English fallback
         }
     });
+    void persistTrans(lang, fresh); // one batched RTDB write per request
     return results;
 }
 // ---- economic calendar (ForexFactory weekly JSON, high impact only) --------
@@ -420,6 +567,7 @@ async function extractArticle(rawUrl) {
     }
 }
 import { musicSearch, musicStream } from "../music/index";
+import { rtdb } from "../lib/firebase";
 /**
  * Cron hook (alerts-cron): one UNCACHED fetch of every feed + the calendar,
  * deduped the same way the public handler does — English titles only (push
@@ -449,6 +597,98 @@ export async function collectNewsCron() {
         .sort((a, b) => b.publishedAt - a.publishedAt)
         .slice(0, 300);
     return { items, calendar: calendar.events || [], ok: !!calendar.ok };
+}
+// ---- full economic calendar (?econ=calendar&range=thisweek|nextweek|thismonth)
+// Phase 5 fundamental suite: ALL impact levels (Low/Medium/High/Holiday) with
+// forecast/previous/actual for the whole week/month — the legacy `calendar`
+// field above stays HIGH-impact-only for the alert engine. Server-side fetch
+// avoids CORS, caches 10 min and falls back to stale copies when the mirror
+// rate-limits (stale:true tells the UI to say so).
+//
+// Upstream reality (verified 2026-11): the mirror hosts ONLY
+// ff_calendar_thisweek.json — the nextweek/thismonth/nextmonth files are 404.
+// So every range is served from that single weekly export, filtered into the
+// requested window, and the response flags `limited` so the UI can state the
+// honest scope instead of implying missing data.
+import { normalizeFfCalendar } from "../../../shared/econ";
+const FF_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
+const ECON_TTL = 10 * 60 * 1000;
+let econRaw = null;
+/** Filter the weekly export into the requested calendar window (UTC). */
+function filterRange(events, range) {
+    const now = new Date();
+    if (range === "nextweek") {
+        // NEXT Monday 00:00 UTC … +7d (Sunday → tomorrow, otherwise Monday+7)
+        const day = now.getUTCDay(); // 0 Sun … 6 Sat
+        const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day === 0 ? now.getUTCDate() + 1 : now.getUTCDate() - day + 8);
+        const end = monday + 7 * 86400000;
+        return events.filter((e) => e.date >= monday && e.date < end);
+    }
+    if (range === "thismonth") {
+        const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+        const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+        return events.filter((e) => e.date >= start && e.date < end);
+    }
+    return events;
+}
+async function fetchEconWeek() {
+    const hit = econRaw;
+    if (hit && Date.now() - hit.at < ECON_TTL)
+        return { events: hit.events, ok: hit.ok, stale: false };
+    // one retry with a short backoff — the mirror sometimes answers an HTML
+    // rate-limit page on the first hit, then succeeds
+    for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0)
+            await new Promise((r) => setTimeout(r, 1500));
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+            const res = await fetch(FF_URL, {
+                headers: {
+                    "User-Agent": UA,
+                    Accept: "application/json, text/plain, */*",
+                    Referer: "https://www.forexfactory.com/calendar",
+                },
+                signal: controller.signal,
+            });
+            clearTimeout(timer);
+            if (!res.ok)
+                throw new Error(`HTTP ${res.status}`);
+            const body = await res.text();
+            if (!body.trim().startsWith("["))
+                throw new Error("rate-limit page");
+            const { events, ok } = normalizeFfCalendar(JSON.parse(body));
+            if (!ok)
+                throw new Error("unusable payload");
+            econRaw = { at: Date.now(), events, ok };
+            // persist for every future cold instance — the admin SDK bypasses RTDB
+            // rules, and clients never read this node directly
+            try {
+                rtdb().ref("econCache/thisweek").set({ at: Date.now(), events: events.slice(0, 400) });
+            }
+            catch { /* mirror cache is best-effort */ }
+            return { events, ok, stale: false };
+        }
+        catch {
+            // fall through to the retry, then to the caches
+        }
+    }
+    // Rate-limited / unreachable — in-memory stale first, then the RTDB mirror
+    if (hit)
+        return { events: hit.events, ok: hit.ok, stale: true };
+    try {
+        const snap = await rtdb().ref("econCache/thisweek").get();
+        if (snap.exists()) {
+            const data = snap.val();
+            const events = Array.isArray(data?.events) ? data.events : [];
+            if (events.length > 0) {
+                econRaw = { at: data.at ?? Date.now(), events, ok: true };
+                return { events, ok: true, stale: true };
+            }
+        }
+    }
+    catch { /* no persisted copy either */ }
+    return { events: [], ok: false, stale: false };
 }
 // ---- handler ----------------------------------------------------------------
 export default async function handler(req, res) {
@@ -500,6 +740,39 @@ export default async function handler(req, res) {
         res.setHeader("Cache-Control", "public, max-age=600, s-maxage=600");
         return res.status(200).json(out);
     }
+    // full economic calendar mode — ?econ=calendar&range=thisweek|nextweek|thismonth
+    // (all impact levels + actual values; ?lang=ru|uz|ar translates titles)
+    const econParam = url.searchParams.get("econ");
+    if (econParam === "calendar") {
+        const range = url.searchParams.get("range") || "thisweek";
+        if (!["thisweek", "nextweek", "thismonth"].includes(range)) {
+            return res.status(400).json({ error: "BAD_RANGE", message: "range must be thisweek | nextweek | thismonth" });
+        }
+        const data = await fetchEconWeek();
+        let events = filterRange(data.events, range);
+        if (TRANSLATE_LANGS.has(lang) && events.length > 0) {
+            const titles = await translateTexts(events.map((e) => e.title), lang);
+            events = events.map((e, i) => ({ ...e, title: titles[i], titleEn: e.title }));
+        }
+        res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
+        return res.status(200).json({
+            ok: data.ok,
+            stale: data.stale,
+            range,
+            // the upstream publishes only the current-week export — non-week ranges
+            // are windowed views of the same real data, never fabricated
+            limited: range !== "thisweek",
+            note: range === "nextweek"
+                ? "The free upstream publishes only the current week — next week's schedule appears once ForexFactory rolls the calendar (Sunday)."
+                : range === "thismonth"
+                    ? "Monthly view covers the current-week export of the free upstream — past and upcoming events of this calendar week."
+                    : undefined,
+            updatedAt: Date.now(),
+            count: events.length,
+            events,
+            source: "ForexFactory weekly calendar (nfs.faireconomy.media)",
+        });
+    }
     const [settled, calendar] = await Promise.all([
         Promise.allSettled(FEEDS.map((f) => fetchFeed(f.url, f))),
         fetchCalendar(),
@@ -549,7 +822,22 @@ export default async function handler(req, res) {
         const calTitles = await translateTexts(outCalendar.map((e) => e.title), lang);
         outCalendar = outCalendar.map((e, i) => ({ ...e, title: calTitles[i], titleEn: e.title }));
     }
-    res.setHeader("Cache-Control", "s-maxage=120, stale-while-revalidate=300");
+    // P159D5 — MEASURED on this deployment (P159): Vercel strips `s-maxage`
+    // from serverless-function responses (live check: /api/news and even the
+    // P148 /api/payout-stats answer `max-age=…` only), so responses are NOT
+    // edge-cached across instances here. The effective sharing therefore comes
+    // from, in order: (1) the CLIENT caches — React Query staleness and the
+    // 45s alerts poll mean each signed-in browser issues at most ~1 request
+    // per 45s; (2) THIS instance's in-memory feed cache (5 min TTL) + the
+    // single-flight map collapse concurrent misses into ONE collection pass
+    // per warm instance per TTL window; (3) conditional requests mean a
+    // re-collect that finds no changes costs only lightweight 304 round-trips.
+    // KNOWN LIMITATION, documented rather than hidden: two cold instances can
+    // each collect once per 5-min window. A true cross-instance cache would
+    // need a shared store (e.g. the RTDB mirror pattern used for the econ
+    // calendar) — deliberately NOT built in this phase to keep the news path
+    // Firebase-free.
+    res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
     res.status(200).json({
         ok: true,
         updatedAt: Date.now(),

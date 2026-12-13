@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MagneticButton } from "@/components/ui/motion-primitives";
 import {
   signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signInWithPopup, signInWithRedirect, sendPasswordResetEmail, sendEmailVerification,
@@ -8,9 +9,14 @@ import { applySeo } from "@/lib/seo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight } from "lucide-react";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import PayoutCounter from "@/components/PayoutCounter";
+import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
+import { checkPromoCode } from "@/lib/partner-api";
+import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
 
 /**
  * Phase 32 — premium entry redesign. Visual shell only: every auth handler
@@ -53,6 +59,109 @@ const LANDING_FAQ = [
     a: "Yes. The trade journal and prop firm tools are built to help you track challenges, measure win rate and P&L, and keep a consistent trading routine.",
   },
 ];
+
+/** P78 — the eight real platform surfaces, one compact card each. Every card
+    maps to a shipped feature; nothing invented. */
+const FEATURES = [
+  { id: "terminal", icon: TerminalSquare, title: "Professional Trading Terminal", desc: "Multi-chart workspaces, drawing tools, indicators and order execution." },
+  { id: "journal", icon: BookOpen, title: "Free Trade Journal", desc: "Log trades, track win rate, P&L and streaks automatically." },
+  { id: "prop", icon: Briefcase, title: "Custom Prop Challenges", desc: "Build your own challenge — size, rules and payout split." },
+  { id: "calendar", icon: CalendarDays, title: "Economic Calendar", desc: "Live macro events with impact filters for your sessions." },
+  { id: "news", icon: Newspaper, title: "Live Market News", desc: "Market headlines inside the terminal workspace." },
+  { id: "rewards", icon: Gift, title: "Trader Levels & Rewards", desc: "Earn XP, unlock titles, frames and case rewards." },
+  { id: "profile", icon: UserRound, title: "Public Trading Profile", desc: "A shareable profile of your stats and achievements." },
+  { id: "wallet", icon: Wallet, title: "Wallet & Payments", desc: "USD balance with deposits, withdrawals and prop checkout." },
+];
+
+/** P150 (owner) — clicking one of the eight cards opens a SMALL PREVIEW of
+    that part of the site: a lightweight mock of the real section (pure CSS/
+    SVG, no data, no fake numbers beyond illustrative rows). The full surface
+    ships with the free account — the dialog says so honestly. */
+function FeaturePreviewArt({ id }: { id: string }) {
+  if (id === "terminal") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3">
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span className="font-bold text-foreground">XAUUSD · M15</span>
+        <span>4,391.20 <span className="text-success">+0.84%</span></span>
+      </div>
+      <svg viewBox="0 0 150 52" className="mt-2 h-20 w-full" aria-hidden>
+        {[{ x: 8, o: 40, c: 26, up: true }, { x: 28, o: 26, c: 34, up: false }, { x: 48, o: 34, c: 20, up: true }, { x: 68, o: 20, c: 30, up: false }, { x: 88, o: 30, c: 16, up: true }, { x: 108, o: 16, c: 24, up: false }, { x: 128, o: 24, c: 12, up: true }].map((k, i) => (
+          <g key={i}>
+            <line x1={k.x + 5} y1={k.c - 8} x2={k.x + 5} y2={(k.o + k.c) / 2 + 10} stroke={k.up ? "#22c55e" : "#ef4444"} strokeWidth="1" />
+            <rect x={k.x} y={Math.min(k.o, k.c)} width="10" height={Math.abs(k.o - k.c) + 6} fill={k.up ? "#22c55e" : "#ef4444"} opacity="0.85" rx="1" />
+          </g>
+        ))}
+      </svg>
+      <div className="mt-2 flex gap-1.5">
+        {["M5", "M15", "H1", "H4"].map((tf) => <span key={tf} className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${tf === "M15" ? "bg-primary text-primary-foreground" : "border border-border/60 text-muted-foreground"}`}>{tf}</span>)}
+      </div>
+    </div>
+  );
+  if (id === "journal") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["EURUSD", "Long", "+$42.10"], ["GBPJPY", "Short", "-$18.40"], ["BTCUSD", "Long", "+$96.75"], ["XAUUSD", "Short", "+$23.05"]].map(([s, d, pnl]) => (
+        <div key={s} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+          <span className="font-bold">{s}</span><span className="text-muted-foreground">{d}</span>
+          <span className={pnl.startsWith("+") ? "font-number font-bold text-success" : "font-number font-bold text-destructive"}>{pnl}</span>
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "prop") return (
+    <div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["Profit target", 72], ["Max daily loss", 34], ["Max total drawdown", 18], ["Trading days", 55]].map(([label, pct]) => (
+        <div key={label as string}>
+          <div className="flex justify-between"><span className="text-muted-foreground">{label}</span><span className="font-number font-bold">{pct}%</span></div>
+          <div className="mt-1 h-1.5 rounded-full bg-secondary"><div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "calendar") return (
+    <div className="space-y-1.5 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["USD", "Non-Farm Payrolls", "high"], ["EUR", "ECB Rate Decision", "high"], ["GBP", "CPI y/y", "medium"], ["JPY", "BoJ Statement", "medium"]].map(([cur, ev, imp]) => (
+        <div key={ev} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+          <span className="font-bold">{cur}</span><span className="flex-1 px-2 text-muted-foreground">{ev}</span>
+          <span className={`h-2 w-2 rounded-full ${imp === "high" ? "bg-destructive" : "bg-amber-400"}`} />
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "news") return (
+    <div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {["Fed minutes signal patience on rate path", "Gold holds gains as dollar slips", "Oil extends rally on supply report", "Bitcoin ETF inflows hit weekly record"].map((h, i) => (
+        <div key={h} className="flex items-start gap-2">
+          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" />
+          <p className="leading-snug">{h}<span className="ml-1.5 text-muted-foreground">{["2m", "18m", "41m", "1h"][i]} ago</span></p>
+        </div>
+      ))}
+    </div>
+  );
+  if (id === "rewards") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <div className="flex items-center justify-between"><span className="font-bold">Level 7 · Gold Trader</span><span className="text-muted-foreground">2,140 / 3,000 XP</span></div>
+      <div className="mt-1.5 h-2 rounded-full bg-secondary"><div className="h-full w-[71%] rounded-full bg-gradient-to-r from-primary to-amber-400" /></div>
+      <div className="mt-3 flex gap-1.5">{["Gold", "Diamond", "Frame", "Case"].map((b) => <span key={b} className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-bold text-amber-300">{b}</span>)}</div>
+    </div>
+  );
+  if (id === "profile") return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 font-bold text-primary">IT</span><div><p className="font-bold">@traderpro</p><p className="text-muted-foreground">Public trading profile</p></div></div>
+      <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">{[["Win rate", "68%"], ["Trades", "214"], ["Best streak", "9"]].map(([l, v]) => <div key={l} className="rounded-lg border border-border/50 bg-card/60 py-1.5"><p className="font-number font-bold text-foreground">{v}</p><p className="text-[9px] text-muted-foreground">{l}</p></div>)}</div>
+    </div>
+  );
+  return (
+    <div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <p className="text-muted-foreground">USD balance</p>
+      <p className="font-number text-lg font-bold">$1,240.80</p>
+      <div className="mt-2 flex gap-1.5">
+        <span className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">Deposit</span>
+        <span className="rounded-lg border border-border/60 px-2.5 py-1 font-bold">Withdraw</span>
+        <span className="rounded-lg border border-border/60 px-2.5 py-1 font-bold">Prop checkout</span>
+      </div>
+    </div>
+  );
+}
 
 /** Official four-color Google G — inline SVG, no extra dependency. */
 function GoogleG() {
@@ -135,12 +244,65 @@ function Particles({ reduced }: { reduced: boolean }) {
 
 export default function AuthPage() {
   const [mode, setMode] = useState<Mode>("signin");
+  // P150 — the small feature preview dialog (owner request: clicking one of
+  // the eight "One platform, every tool" cards shows that part of the site)
+  const [preview, setPreview] = useState<(typeof FEATURES)[number] | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  // P153 (owner) — the two small auth-footer links open these texts
+  const [legal, setLegal] = useState<"terms" | "privacy" | null>(null);
   const [resetSent, setResetSent] = useState(false);
+  // P175 — optional Partner / Promo Code field (signup only). The typed code
+  // rides the EXISTING referral pipeline (stored ref → ReferralApplier →
+  // /api/referral?action=apply) — no separate attribution path exists.
+  const [promoCode, setPromoCode] = useState("");
+  const [promoState, setPromoState] = useState<{ kind: "idle" | "checking" | "valid" | "invalid"; name?: string | null; msg?: string }>({ kind: "idle" });
+
+  // P175 — prefill from a captured ?ref= link when entering signup: the user
+  // sees the code that came with the link and may keep or replace it (the
+  // field is optional either way; the first-wins capture rule still guards).
+  useEffect(() => {
+    if (mode !== "signup") return;
+    const stored = peekStoredRef();
+    if (stored?.code) setPromoCode((cur) => cur || stored.code);
+  }, [mode]);
+
+  // P175 — debounced backend availability check. A local-format or reserved
+  // word failure answers instantly; a network failure degrades to idle and
+  // NEVER blocks the signup (the field is optional).
+  useEffect(() => {
+    const code = normalizePromoCode(promoCode);
+    if (mode !== "signup" || !code) {
+      setPromoState({ kind: "idle" });
+      return;
+    }
+    const local = validatePromoCode(code);
+    if (!local.ok) {
+      setPromoState({
+        kind: "invalid",
+        msg: local.error === "RESERVED"
+          ? "This code is reserved — try another one."
+          : local.error === "OFFENSIVE"
+            ? "This code is not allowed."
+            : "Use 4–10 letters and numbers (A–Z, 0–9).",
+      });
+      return;
+    }
+    setPromoState({ kind: "checking" });
+    const id = setTimeout(() => {
+      checkPromoCode(code)
+        .then((r) => {
+          if (r.valid) setPromoState({ kind: "valid", name: r.name ?? null });
+          else setPromoState({ kind: "invalid", msg: r.error === "NOT_FOUND" ? "Code not found — check the spelling." : "This code is not available." });
+        })
+        .catch(() => setPromoState({ kind: "idle" }));
+    }, 400);
+    return () => clearTimeout(id);
+  }, [promoCode, mode]);
+
   const { toast } = useToast();
   const reduced = useReducedMotion() ?? false;
 
@@ -172,6 +334,15 @@ export default function AuthPage() {
         await signInWithEmailAndPassword(auth, email, password);
       } else {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
+        // P175 — the promo field's explicit code wins over a captured ?ref=
+        // link (the user's deliberate last choice). Attribution itself runs
+        // through the existing ReferralApplier pipeline; invalid/empty codes
+        // never touch the stored ref (the field stays optional).
+        const chosen = normalizePromoCode(promoCode);
+        if (chosen && validatePromoCode(chosen).ok) {
+          clearStoredRef();
+          setStoredRef(chosen);
+        }
         // Phase 32: mandatory email verification — the app stays gated
         // (AppLayout → VerifyEmailScreen) until the address is confirmed.
         await sendEmailVerification(cred.user);
@@ -224,6 +395,18 @@ export default function AuthPage() {
       <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
         Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
       </p>
+      {/* P78 — the two primary landing CTAs sit right in the hero */}
+      <div className="mt-7 flex flex-wrap items-center gap-3">
+        <MagneticButton className="mt-2 w-full"><Button size="lg" className="h-12 rounded-xl px-6 font-semibold hover-glow" onClick={() => setMode("signup")}>
+          Get Started Free <ArrowRight className="ml-1 h-4 w-4" />
+        </Button></MagneticButton>
+        <Button
+          size="lg" variant="outline" className="h-12 rounded-xl px-6 font-semibold"
+          onClick={() => document.getElementById("features")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })}
+        >
+          Explore Platform
+        </Button>
+      </div>
     </>
   );
 
@@ -248,7 +431,7 @@ export default function AuthPage() {
     <div className="min-h-dvh w-full bg-background text-foreground grid lg:grid-cols-[1.15fr_1fr]">
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-12"
+        className="relative hidden min-h-dvh lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-12"
         onMouseMove={onHeroMove}
         style={{
           background:
@@ -279,6 +462,11 @@ export default function AuthPage() {
             <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-10 w-auto object-contain" />
           </div>
           {heroHeadline}
+          {/* P148 — LIVE PAYOUT COUNTER: visible without scrolling on the
+              desktop hero, real aggregate from /api/payout-stats */}
+          <div className="mt-8 max-w-2xl">
+            <PayoutCounter variant="compact" />
+          </div>
           <div className="mt-10 max-w-xl">
             <CandleScene reduced={reduced} />
           </div>
@@ -290,7 +478,7 @@ export default function AuthPage() {
       </div>
 
       {/* ================= AUTH PANEL (right) ================================ */}
-      <div className="relative flex items-center justify-center p-4 sm:p-8 min-h-dvh lg:min-h-0"
+      <div className="relative flex items-center justify-center p-4 sm:p-8 min-h-dvh"
         style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
       >
         <Particles reduced={reduced} />
@@ -306,6 +494,12 @@ export default function AuthPage() {
             {/* P73 SEO: the page has ONE h1 (the desktop hero) — this mobile
                 branding line is a heading of the auth panel, not of the page */}
             <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
+          </div>
+
+          {/* P148 — compact LIVE PAYOUT COUNTER for mobile (the desktop hero
+              carries the same component) — same authoritative totals */}
+          <div className="mb-6 lg:hidden">
+            <PayoutCounter variant="compact" />
           </div>
 
           <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
@@ -400,6 +594,46 @@ export default function AuthPage() {
                   </div>
                 )}
 
+                {/* P175 — optional Partner / Promo Code field (signup only).
+                    Confirmed codes show the partner's public name; invalid
+                    ones show a helpful hint; the field never blocks signup. */}
+                {mode === "signup" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="promo">Partner / Promo Code</Label>
+                    <div className="relative">
+                      <Ticket className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        id="promo"
+                        type="text"
+                        name="promotion"
+                        autoComplete="off"
+                        placeholder="Enter partner promo code"
+                        value={promoCode}
+                        onChange={(e) => setPromoCode(e.target.value)}
+                        maxLength={12}
+                        className="pl-9 bg-background/50 border-border/50 focus:border-primary transition-colors h-10 uppercase"
+                      />
+                    </div>
+                    {promoState.kind === "checking" && (
+                      <p className="text-[11px] text-muted-foreground">Checking code…</p>
+                    )}
+                    {promoState.kind === "valid" && (
+                      <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
+                        <BadgeCheck className="h-3.5 w-3.5 shrink-0" />
+                        {promoState.name
+                          ? `Partner code confirmed — ${promoState.name}'s code will be applied.`
+                          : "Partner code confirmed — it will be applied to your registration."}
+                      </p>
+                    )}
+                    {promoState.kind === "invalid" && (
+                      <p className="text-[11px] text-amber-400">{promoState.msg}</p>
+                    )}
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      Have a partner code? Enter it here to support your favorite trading partner.
+                    </p>
+                  </div>
+                )}
+
                 <Button type="submit" className="w-full h-11 hover-glow font-semibold" disabled={loading}>
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -470,16 +704,33 @@ export default function AuthPage() {
           </div>
 
           <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
-            By continuing you agree to the InspireTrade terms and fair-use policy.
+            By continuing you agree to the InspireTrade{" "}
+            <button
+              type="button"
+              onClick={() => setLegal("terms")}
+              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none"
+            >
+              terms of service
+            </button>{" "}
+            and{" "}
+            <button
+              type="button"
+              onClick={() => setLegal("privacy")}
+              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none"
+            >
+              privacy policy
+            </button>
+            .
           </p>
         </motion.div>
       </div>
 
-      {/* ================= P73 — genuine indexable landing content ==========
-          Real product copy below the auth fold: what InspireTrade is, for
-          people (and Googlebot) arriving from search. Every claim maps to an
-          existing feature; no invented statistics or ratings. */}
-      <section className="lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-12">
+      {/* ================= P78 — compact landing body =======================
+          The Phase-73 long-copy paragraphs are GONE: the landing body is now
+          an icon feature grid, a real-UI preview strip, one final CTA and a
+          compact FAQ accordion. The FAQPage JSON-LD below still carries the
+          full answers for search engines — visible copy stays short. */}
+      <section className="lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-14">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -494,38 +745,188 @@ export default function AuthPage() {
             }),
           }}
         />
-        <div className="mx-auto max-w-3xl space-y-10">
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">A professional trading terminal in your browser</h2>
-            <p className="mt-3 text-sm lg:text-base leading-relaxed text-muted-foreground">
-              InspireTrade brings a professional trading terminal to the web: multi-chart workspaces, advanced drawing and position-sizing tools, an economic calendar and live market news for forex and crypto. Nothing to download — open it in a browser on any device, or install it as an app.
+
+        <div className="mx-auto max-w-5xl">
+          {/* ---- 1. feature grid — eight compact cards, one line each ---- */}
+          <div id="features" className="scroll-mt-24">
+            <h2 className="text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">One platform, every tool</h2>
+            <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
+              Free to start. Everything below ships with your account today.
             </p>
-          </div>
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">A free trade journal for forex and prop firm traders</h2>
-            <p className="mt-3 text-sm lg:text-base leading-relaxed text-muted-foreground">
-              Log every trade and let the journal do the math: win rate, net P&amp;L, streaks and per-instrument stats. Whether you trade a personal account or you are working through a prop firm challenge, the journal keeps your performance and your rules in one place — free to start.
-            </p>
-          </div>
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">Prop firm tools, rewards and a trader community</h2>
-            <p className="mt-3 text-sm lg:text-base leading-relaxed text-muted-foreground">
-              Track prop firm challenges, earn rewards, collect titles and share a public trading profile. InspireTrade turns trading analysis into a routine you can actually keep.
-            </p>
-          </div>
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
-            <dl className="mt-4 space-y-4">
-              {LANDING_FAQ.map((f) => (
-                <div key={f.q}>
-                  <dt className="font-medium text-foreground">{f.q}</dt>
-                  <dd className="mt-1 text-sm leading-relaxed text-muted-foreground">{f.a}</dd>
-                </div>
+            <div className="mt-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              {FEATURES.map(({ id, icon: Icon, title, desc }) => (
+                <button
+                  key={title}
+                  type="button"
+                  onClick={() => setPreview(FEATURES.find((f) => f.id === id) || null)}
+                  aria-haspopup="dialog"
+                  className="group cursor-pointer rounded-2xl border border-border/50 bg-card/40 p-4 text-left transition-colors hover:border-primary/40 hover:bg-card/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
+                  <Icon className="h-5 w-5 text-primary/80 transition-colors group-hover:text-primary" />
+                  <p className="mt-2.5 text-sm font-semibold leading-tight">{title}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{desc}</p>
+                </button>
               ))}
-            </dl>
+            </div>
+          </div>
+
+          {/* P150 — the small preview dialog: a lightweight mock of the exact
+              section the card stands for; nothing is fetched or faked */}
+          <Dialog open={!!preview} onOpenChange={(o) => { if (!o) setPreview(null); }}>
+            <DialogContent className="max-w-sm rounded-2xl border-border/50 bg-card/95">
+              {preview && (
+                <>
+                  <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2 text-base">
+                      <preview.icon className="h-4 w-4 text-primary" />
+                      {preview.title}
+                    </DialogTitle>
+                    <DialogDescription>{preview.desc}</DialogDescription>
+                  </DialogHeader>
+                  <FeaturePreviewArt id={preview.id} />
+                  <p className="text-[10px] leading-relaxed text-muted-foreground">
+                    A quick look at this section — the full surface ships free with your account.
+                  </p>
+                  <Button className="rounded-xl" onClick={() => setPreview(null)}>Got it</Button>
+                </>
+              )}
+            </DialogContent>
+          </Dialog>
+
+          {/* ---- 2. platform preview — the real terminal look, styled ---- */}
+          <div id="preview" className="mt-16 scroll-mt-24">
+            <div className="relative overflow-hidden rounded-3xl border border-border/50 bg-card/40 p-6 sm:p-10">
+              <Particles reduced={reduced} />
+              <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">Platform preview</p>
+                  <h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">A serious terminal — right in your browser</h3>
+                  <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
+                    {[
+                      "Multi-chart workspaces with drawing tools and indicators",
+                      "Live forex, gold and crypto spot data",
+                      "Journal, economic calendar and market news in one shell",
+                    ].map((line) => (
+                      <li key={line} className="flex items-start gap-2">
+                        <LineChart className="mt-0.5 h-4 w-4 shrink-0 text-primary/70" />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="relative">
+                  <CandleScene reduced={reduced} />
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {SYMBOLS.map((s) => (
+                      <span key={s.name} className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
+                        <span className="text-[10px] font-bold tracking-wide">{s.name}</span>
+                        <span className="font-number text-[10px] text-muted-foreground">{s.price}</span>
+                        <span className={`text-[10px] font-medium ${s.up ? "text-success" : "text-destructive"}`}>{s.delta}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ---- 3. final CTA ---- */}
+          <div className="mt-16 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-10 text-center sm:px-10">
+            <h3 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Start your trading journey today</h3>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              Create a free account — journal, terminal and rewards included.
+            </p>
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button size="lg" className="h-12 w-full rounded-xl px-8 font-semibold hover-glow sm:w-auto" onClick={() => setMode("signup")}>
+                Create Free Account
+              </Button>
+              <Button
+                size="lg" variant="ghost" className="h-12 rounded-xl px-6 font-medium text-muted-foreground"
+                onClick={() => { setMode("signin"); window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); }}
+              >
+                I already have an account
+              </Button>
+            </div>
+          </div>
+
+          {/* ---- 4. FAQ — compact accordion near the footer ---- */}
+          <div id="faq" className="mt-14 scroll-mt-24">
+            <h2 className="text-center font-display text-xl font-semibold tracking-tight">Frequently asked questions</h2>
+            <div className="mx-auto mt-6 max-w-2xl space-y-2">
+              {LANDING_FAQ.map((f) => (
+                <details key={f.q} className="group rounded-xl border border-border/50 bg-card/40 px-4 py-3 open:bg-card/70">
+                  <summary className="cursor-pointer list-none text-sm font-medium text-foreground marker:hidden [&::-webkit-details-marker]:hidden">
+                    <span className="flex items-center justify-between gap-3">
+                      {f.q}
+                      <span className="text-muted-foreground transition-transform duration-200 group-open:rotate-45">+</span>
+                    </span>
+                  </summary>
+                  <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">{f.a}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </div>
       </section>
+
+      {/* P153 (owner) — the auth-footer terms / privacy links open these texts */}
+      <LegalDialog kind={legal} onClose={() => setLegal(null)} />
     </div>
+  );
+}
+
+/**
+ * P153 (owner) — compact, honest Terms of Service and Privacy Policy shown
+ * from the small auth-footer links ("terms of service" / "privacy policy").
+ * Nothing here invents legal entities or jurisdictions: the service is
+ * described exactly as it works (a simulated-trading practice platform with
+ * platform-issued rewards), support runs through the in-app Support chat.
+ */
+function LegalDialog({ kind, onClose }: { kind: "terms" | "privacy" | null; onClose: () => void }) {
+  const terms = kind === "terms";
+  return (
+    <Dialog open={kind !== null} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-h-[82vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{terms ? "Terms of Service" : "Privacy Policy"}</DialogTitle>
+          <DialogDescription>InspireTrade · last updated December 2026</DialogDescription>
+        </DialogHeader>
+        {terms ? (
+          <div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">1. The service</p>
+            <p>InspireTrade provides an educational, simulated-trading environment: a market terminal, a trade journal, practice challenges with demo capital, and platform-issued rewards. Trading here is simulated — no real brokerage account is opened and no real market orders are placed.</p>
+            <p className="font-medium text-foreground">2. Your account</p>
+            <p>Sign in with an email or Google account. Keep your credentials private; you are responsible for activity under your account. One person may hold one main account — duplicate or colluding accounts can be removed.</p>
+            <p className="font-medium text-foreground">3. Fair use</p>
+            <p>Do not exploit bugs, automate requests against the APIs, manipulate leaderboards or reward systems, or interfere with other users. Fair-use violations can lead to challenge invalidation, reward cancellation or account suspension.</p>
+            <p className="font-medium text-foreground">4. Rewards and payouts</p>
+            <p>Rewards shown in the app are platform-issued and are processed for approved requests after a review. Requests tied to cheating, exploit abuse or false identity are void. Reward rules per challenge are shown before you start.</p>
+            <p className="font-medium text-foreground">5. No financial advice</p>
+            <p>Nothing in InspireTrade is investment advice. Markets shown are for practice and education; real-money trading decisions remain your own responsibility.</p>
+            <p className="font-medium text-foreground">6. Availability and changes</p>
+            <p>The service evolves: features, reward rules and these terms can change. Material changes are announced in the app. Continued use after a change means acceptance.</p>
+            <p className="font-medium text-foreground">7. Contact</p>
+            <p>Questions, account deletion or complaints — open the Support chat inside the app; the team answers there.</p>
+          </div>
+        ) : (
+          <div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">1. What we collect</p>
+            <p>Your sign-in identity (email, or the basic Google profile), your trading-journal and challenge data that you create, and minimal technical data needed to run the service securely (session, device/browser type, error logs).</p>
+            <p className="font-medium text-foreground">2. How it is used</p>
+            <p>To provide the terminal, journal, challenges and rewards; to secure accounts; to answer support requests; and to improve the product. We do not sell your personal data.</p>
+            <p className="font-medium text-foreground">3. Where it lives</p>
+            <p>Data is stored on managed infrastructure (Google Firebase) with access restricted to what the service needs. Traffic runs over HTTPS.</p>
+            <p className="font-medium text-foreground">4. Cookies and local storage</p>
+            <p>Essential cookies and browser local storage keep you signed in and remember preferences (theme, language, terminal settings). No third-party advertising trackers are used for your personal profile.</p>
+            <p className="font-medium text-foreground">5. Sharing</p>
+            <p>Your data is not shared with third parties except infrastructure providers needed to run the service, or when the law requires it. Public pages (leaderboards, public profiles) show only the data you choose to publish.</p>
+            <p className="font-medium text-foreground">6. Retention and deletion</p>
+            <p>Journal and challenge data are kept while your account is active. You can request account and data deletion at any time via the in-app Support chat.</p>
+            <p className="font-medium text-foreground">7. Your rights</p>
+            <p>You can access, correct or export your journal data in the app, and ask for deletion through Support. We answer every request personally.</p>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

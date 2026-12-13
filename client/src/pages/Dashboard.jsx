@@ -1,0 +1,519 @@
+import { StatsCards } from "@/components/dashboard/StatsCards";
+import { TradeTable } from "@/components/trades/TradeTable";
+import { AddTradeDialog } from "@/components/trades/AddTradeDialog";
+import { DailyPnLChart } from "@/components/dashboard/DailyPnLChart";
+import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog";
+import { Leaderboard } from "@/components/dashboard/Leaderboard";
+import { SessionTracker } from "@/components/dashboard/SessionTracker";
+import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
+import PayoutCounter from "@/components/PayoutCounter";
+import { useState, useEffect } from "react";
+import { Calendar } from "@/components/ui/calendar";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useTrades, useGlobalStats, useSyncUserStats } from "@/hooks/use-trades";
+import { computeSourceStats, sourceFilterPredicate, tradeSource } from "@/lib/trade-source";
+import { SourceDots } from "@/components/trades/SourceBadge";
+import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, isWithinInterval, isSameDay, format, addDays, isToday } from "date-fns";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Camera, ChevronLeft, ChevronRight, Globe, Plus, Users } from "lucide-react";
+import { useLanguage } from "@/lib/language-context";
+import { scheduleChartWarmup } from "@/lib/chart-warmup";
+import { useDeferredMount, DeferredSlot } from "@/lib/use-deferred-mount";
+// rotating motivational quotes for the Overview header (30 items, 20s each)
+const MOTIVATIONAL_QUOTES = [
+    "Waiting for the right time is just another way of wasting time",
+    "Plan the trade. Trade the plan.",
+    "Cut your losses fast and let your winners run",
+    "The market is always right",
+    "Discipline beats motivation every single day",
+    "Small losses are tuition. Big losses are failure.",
+    "Trade what you see, not what you feel",
+    "Protect your capital first, profits second",
+    "Consistency compounds. Chasing does not.",
+    "A good trade can lose money. A bad trade can make it.",
+    "The best trade is often the one you don't take",
+    "Patience pays. Impulse costs.",
+    "Your edge means nothing without risk management",
+    "Focus on the process and the profits will follow",
+    "Every chart tells a story — learn to read it",
+    "Control your risk or the market will control you",
+    "Trade less, win more",
+    "The trend is your friend until the end when it bends",
+    "Amateurs want to be right. Professionals want to make money.",
+    "No plan, no trade",
+    "Losses are part of the business — manage them, don't fear them",
+    "Don't average down into a losing trade",
+    "Journal every trade or repeat every mistake",
+    "Boredom is expensive in the markets",
+    "Survival first, profits second",
+    "Overtrading is the fastest way to an empty account",
+    "Master yourself before you master the market",
+    "Trade the setup, not the outcome",
+    "One good trade a day keeps the margin call away",
+    "The market opens every day — so does a new chance",
+];
+function RotatingQuote() {
+    const [idx, setIdx] = useState(() => Math.floor(Math.random() * MOTIVATIONAL_QUOTES.length));
+    useEffect(() => {
+        const id = setInterval(() => setIdx((i) => (i + 1) % MOTIVATIONAL_QUOTES.length), 20000);
+        return () => clearInterval(id);
+    }, []);
+    return (<p key={idx} className="animate-in fade-in duration-700 text-sm md:text-base font-medium italic text-primary/80 font-display">
+      "{MOTIVATIONAL_QUOTES[idx]}"
+    </p>);
+}
+const EMOTION_MAP = {
+    happy: ":)",
+    neutral: ":|",
+    sad: ":(",
+};
+const EMOTION_COLOR = {
+    happy: "text-success",
+    neutral: "text-yellow-500",
+    sad: "text-destructive",
+};
+const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export default function Dashboard() {
+    const { t } = useLanguage();
+    // P75 — warm the chart data pipeline while the user is on the dashboard:
+    // after a short idle, loadFeed the last symbol/timeframe so terminal entry
+    // paints instantly, even in a completely fresh browser session
+    useEffect(() => { scheduleChartWarmup(); }, []);
+    const [selectedDate, setSelectedDate] = useState(new Date());
+    const [category, setCategory] = useState("ALL");
+    // Phase 57 — unified journal source filter (all / prop / external / manual / broker:NAME)
+    const [sourceFilter, setSourceFilter] = useState("all");
+    const [calendarView, setCalendarView] = useState("monthly");
+    // P166 — below-the-fold heavy widgets mount on the first idle slice AFTER
+    // the route wrapper finishes animating; the enter animation runs on a light
+    // tree and the open no longer stutters (their slots hold fixed heights).
+    const deferHeavy = useDeferredMount();
+    const [screenshotDate, setScreenshotDate] = useState(null);
+    const [weekOffset, setWeekOffset] = useState(0);
+    const [statsPeriod, setStatsPeriod] = useState("allTime");
+    const { data: trades } = useTrades();
+    const { data: globalStats } = useGlobalStats(statsPeriod);
+    const syncStats = useSyncUserStats(trades);
+    // Har safar tradelar yuklanganida user statistikasini siteStats/users ga yoz
+    useEffect(() => {
+        if (trades && trades.length >= 0) {
+            syncStats.mutate();
+        }
+    }, [trades?.length]);
+    const filteredTrades = (trades?.filter(t => category === "ALL" || t.category === category) || [])
+        .filter(sourceFilterPredicate(sourceFilter));
+    const sourceStats = computeSourceStats(trades || []);
+    const weeklyTrades = filteredTrades.filter(t => isWithinInterval(new Date(t.timestamp), {
+        start: startOfWeek(new Date(), { weekStartsOn: 1 }),
+        end: endOfWeek(new Date(), { weekStartsOn: 1 })
+    }));
+    const monthlyTrades = filteredTrades.filter(t => isWithinInterval(new Date(t.timestamp), {
+        start: startOfMonth(new Date()),
+        end: endOfMonth(new Date())
+    }));
+    const weeklyPnL = weeklyTrades.reduce((acc, t) => acc + t.profit, 0);
+    const monthlyPnL = monthlyTrades.reduce((acc, t) => acc + t.profit, 0);
+    const getDayEmotion = (date) => {
+        const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
+        if (dayTrades.length === 0)
+            return null;
+        const withEmotion = dayTrades.filter(t => t.emotion);
+        if (withEmotion.length === 0)
+            return null;
+        const counts = {};
+        for (const t of withEmotion) {
+            if (t.emotion)
+                counts[t.emotion] = (counts[t.emotion] || 0) + 1;
+        }
+        return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+    };
+    // Weekly view: 7 days starting from Monday of the offset week
+    const weekStart = addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), weekOffset * 7);
+    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+    const handleDayClick = (date) => {
+        if (!date)
+            return;
+        setSelectedDate(date);
+    };
+    return (<div className="container mx-auto px-4 py-8 max-w-7xl" id="dashboard-root">
+      {/* P77 — the top row is now 4/5 the forex SessionTracker + 1/5 the
+            Trader Level card (level number, style name, progress, total XP) */}
+      <div className="mb-6 grid gap-4 lg:grid-cols-5 items-stretch">
+        <div className="min-w-0 lg:col-span-4">
+          <SessionTracker />
+        </div>
+        <div className="min-w-0">
+          <TraderLevelCard />
+        </div>
+      </div>
+      {/* P172 (owner) — compact Overview on phones: smaller padding + title,
+            and the ALL/FOREX/CRYPTO pills sit INLINE to the right of the title
+            instead of a full-width stacked row that ate the first screen */}
+      <div className="mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
+        <div className="flex flex-row items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-gradient mb-0.5 leading-tight">{t("overview")}</h2>
+            {/* motivational quote sits right under the title (subtitle removed to save space) */}
+            <RotatingQuote />
+          </div>
+          <Tabs defaultValue="ALL" onValueChange={setCategory} className="shrink-0 md:w-auto">
+            <TabsList className="glass-panel border-border/50 origin-right scale-[0.85] sm:scale-100">
+              <TabsTrigger value="ALL">ALL</TabsTrigger>
+              <TabsTrigger value="FOREX">FOREX</TabsTrigger>
+              <TabsTrigger value="CRYPTO">CRYPTO</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+      </div>
+
+      <StatsCards category={category}/>
+
+      {/* Community stats — P101.3 user request: full width (Top Currencies
+            was removed in P101, leaving an empty right half in the old 2-col row).
+            P148/P149 — the LIVE PAYOUT TICKER (mechanical digit-cell odometer)
+            sits directly next to it (wide right column on xl, stacked below on
+            smaller screens; the stats card is untouched). */}
+      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] items-stretch">
+      <div className="min-w-0">
+      {(() => {
+            const PERIODS = [
+                { key: "daily", label: t("daily") },
+                { key: "weekly", label: t("weekly") },
+                { key: "monthly", label: t("monthly") },
+                { key: "yearly", label: t("yearly") },
+                { key: "allTime", label: t("allTime") },
+            ];
+            return (<div>
+            <Card className="bg-card/[0.08] border-primary/20">
+              <CardHeader className="pb-3 pt-4 px-5">
+                {/* P143 — the five period pills sit directly RIGHT of the
+                    title (left-aligned wrap row) so the far end of the header
+                    stays free for more widgets later */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="flex items-center gap-2 text-primary">
+                    <Globe className="w-5 h-5"/>
+                    <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>
+                  </div>
+                  {/* Period selector — PHASE 103 (phone): one nowrap swipe
+                    strip instead of wrapping onto two rows. PHASE 104 fix:
+                    `flex` was missing from the strip (flex-nowrap alone
+                    never sets display:flex) so the pills wrapped anyway and
+                    "All Time" dropped under "Yearly" — all five pills now
+                    share ONE row, All Time right beside Yearly. */}
+                  <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
+                    {PERIODS.map(({ key, label }) => (<button key={key} onClick={() => setStatsPeriod(key)} className={cn("shrink-0 whitespace-nowrap px-2 py-1 text-[11px] sm:px-2.5 sm:text-xs rounded-md font-medium transition-all", statsPeriod === key
+                        ? "bg-primary text-primary-foreground shadow"
+                        : "text-muted-foreground hover:text-foreground")}>
+                        {label}
+                      </button>))}
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="px-4 pb-3 pt-0 sm:px-5 sm:pb-4">
+                {/* PHASE 103 (phone) — the three stats share ONE row in a
+                    3-column grid with compact numbers instead of stacking
+                    three tall blocks; sm+ keeps the old wide layout. */}
+                <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
+                  {/* Win Rate */}
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("winRate")}</span>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className={cn("text-lg font-bold font-number sm:text-2xl", !globalStats || globalStats.totalTrades === 0
+                    ? "text-muted-foreground"
+                    : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive")}>
+                        {globalStats?.winRate ?? "—"}%
+                      </span>
+                    </div>
+                    {/* Win rate bar */}
+                    <div className="mt-1 h-1 w-full max-w-28 rounded-full bg-secondary overflow-hidden sm:mt-1.5 sm:h-1.5">
+                      <div className={cn("h-full rounded-full transition-all duration-500", parseFloat(globalStats?.winRate ?? "0") >= 50 ? "bg-success" : "bg-destructive")} style={{ width: `${globalStats?.winRate ?? 0}%` }}/>
+                    </div>
+                  </div>
+
+                  <div className="hidden w-px bg-border/40 sm:block"/>
+
+                  {/* Total Trades */}
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("totalTrades")}</span>
+                    <span className="text-lg font-bold font-number sm:text-2xl">
+                      {globalStats?.totalTrades?.toLocaleString() ?? "—"}
+                    </span>
+                    <div className="mt-1 flex flex-col gap-0.5 text-[10px] leading-tight sm:mt-1.5 sm:flex-row sm:gap-2 sm:text-xs">
+                      <span className="text-success font-number">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
+                      <span className="text-destructive font-number">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
+                    </div>
+                  </div>
+
+                  <div className="hidden w-px bg-border/40 sm:block"/>
+
+                  {/* Active Traders */}
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("activeTraders")}</span>
+                    <div className="flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5 text-muted-foreground sm:h-4 sm:w-4"/>
+                      <span className="text-lg font-bold font-number sm:text-2xl">
+                        {globalStats?.totalUsers ?? "—"}
+                      </span>
+                    </div>
+                    <span className="text-[10px] leading-tight text-muted-foreground mt-1 sm:mt-1.5 sm:text-xs truncate">
+                       {statsPeriod === "daily" && t("today")}
+                       {statsPeriod === "weekly" && t("thisWeek")}
+                       {statsPeriod === "monthly" && t("thisMonth")}
+                       {statsPeriod === "yearly" && t("thisYear")}
+                       {statsPeriod === "allTime" && t("allTimeLower")}
+                    </span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>);
+        })()}
+      </div>
+      <PayoutCounter variant="panel"/>
+      </div>
+
+      {/* Calendar — P150 (owner): the same transparent card treatment as the
+            Net PnL / Win Rate / Total Trades stat cards (bg-card/[0.08],
+            border-border/25) instead of the heavier glass-panel. */}
+      <div className="mt-8">
+        <Card className="w-full rounded-2xl border border-border/25 bg-card/[0.08] shadow-none">
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+             <CardTitle className="text-2xl">{t("tradeCalendar")}</CardTitle>
+            <div className="flex items-center gap-4 flex-wrap">
+              <div className="flex gap-1 bg-secondary/50 rounded-lg p-1">
+                <button onClick={() => setCalendarView("monthly")} className={cn("px-3 py-1 text-xs rounded-md transition-all font-medium", calendarView === "monthly"
+            ? "bg-primary text-primary-foreground shadow"
+            : "text-muted-foreground hover:text-foreground")}>
+                   {t("monthlyView")}
+                </button>
+                <button onClick={() => setCalendarView("weekly")} className={cn("px-3 py-1 text-xs rounded-md transition-all font-medium", calendarView === "weekly"
+            ? "bg-primary text-primary-foreground shadow"
+            : "text-muted-foreground hover:text-foreground")}>
+                   {t("weeklyView")}
+                </button>
+              </div>
+              <div className="flex gap-4">
+                <div className="text-right">
+                   <p className="text-xs text-muted-foreground">{t("weeklyPnl")}</p>
+                  <p className={`text-base font-bold ${weeklyPnL >= 0 ? 'text-success' : 'text-destructive'}`}>
+                    {weeklyPnL >= 0 ? '+' : ''}${weeklyPnL.toLocaleString()}
+                  </p>
+                </div>
+                <div className="text-right">
+                   <p className="text-xs text-muted-foreground">{t("monthlyPnl")}</p>
+                  <p className={`text-base font-bold ${monthlyPnL >= 0 ? 'text-success' : 'text-destructive'}`}>
+                    {monthlyPnL >= 0 ? '+' : ''}${monthlyPnL.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-4 sm:p-6">
+            {calendarView === "weekly" ? (
+        /* ── Custom Weekly View ── */
+        <div>
+                {/* Navigation */}
+                <div className="flex items-center justify-between mb-4">
+                  <Button variant="outline" size="sm" onClick={() => setWeekOffset(o => o - 1)} className="gap-1 border-border/50">
+                     <ChevronLeft className="w-4 h-4"/> {t("previous")}
+                  </Button>
+                  <div className="text-center">
+                    <p className="text-sm font-semibold">
+                      {format(weekStart, "MMM d")} – {format(addDays(weekStart, 6), "MMM d, yyyy")}
+                    </p>
+                    {weekOffset !== 0 && (<button onClick={() => setWeekOffset(0)} className="text-xs text-primary hover:underline mt-0.5">
+                         {t("backToThisWeek")}
+                      </button>)}
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setWeekOffset(o => o + 1)} disabled={weekOffset >= 0} className="gap-1 border-border/50">
+                     {t("next")} <ChevronRight className="w-4 h-4"/>
+                  </Button>
+                </div>
+
+                {/* Day headers */}
+                <div className="grid grid-cols-7 gap-2 mb-1.5">
+                  {DAY_LABELS.map(d => (<div key={d} className="text-center text-[10px] sm:text-xs font-medium text-muted-foreground py-1">
+                      {d}
+                    </div>))}
+                </div>
+
+                {/* Day cells */}
+                <div className="grid grid-cols-7 gap-2">
+                  {weekDays.map(date => {
+                const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
+                const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
+                const hasTrades = dayTrades.length > 0;
+                const emotion = getDayEmotion(date);
+                const todayDate = isToday(date);
+                const isSelected = selectedDate && isSameDay(date, selectedDate);
+                return (<button key={date.toISOString()} onClick={() => handleDayClick(date)} className={cn("relative h-14 sm:h-24 rounded-lg flex flex-col items-center justify-start p-1.5 sm:p-2 transition-all text-left", isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background", todayDate && !isSelected && "bg-accent/60", hasTrades && dayPnL > 0
+                        ? "border-[1.5px] border-success/80 shadow-[0_0_8px_rgba(34,197,94,0.25)]"
+                        : hasTrades && dayPnL < 0
+                            ? "border-[1.5px] border-destructive/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
+                            : "border border-border/30 hover:border-border/60")}>
+                        <div className="flex flex-col items-center gap-0.5 w-full">
+                          <span className={cn("text-[10px] font-medium", todayDate ? "text-primary" : "text-muted-foreground")}>
+                            {format(date, "d")}
+                          </span>
+                          {todayDate && (<span className="w-1 h-1 rounded-full bg-primary"/>)}
+                        </div>
+                        {hasTrades && (
+                    /* P/L amount: finer font, vertically centred — the
+                       mono/col-bold combo used to sink it to the bottom */
+                    <span className={cn("flex flex-1 items-end justify-center pb-0.5 text-[11px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums", dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground")}>
+                            {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
+                          </span>)}
+                        {hasTrades && (
+                    /* Phase 57: source presence dots (prop/external/manual) */
+                    <span className="pb-1"><SourceDots sources={dayTrades.map(t => tradeSource(t))}/></span>)}
+                        {!hasTrades && (<span className="text-[8px] text-muted-foreground/40">{format(date, "MMM")}</span>)}
+                        {emotion && (<span className={cn("absolute bottom-0.5 right-0.5 text-[9px] sm:text-[10px] font-bold font-mono", EMOTION_COLOR[emotion])}>
+                            {EMOTION_MAP[emotion]}
+                          </span>)}
+                      </button>);
+            })}
+                </div>
+
+                {/* Screenshot button */}
+                {selectedDate && (<div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <AddTradeDialog defaultDate={selectedDate} trigger={<Button variant="default" size="sm" className="gap-2">
+                          <Plus className="w-4 h-4"/>
+                          {t("logNewTrade")} — {format(selectedDate, "MMM d")}
+                        </Button>}/>
+                    <Button variant="outline" size="sm" onClick={() => setScreenshotDate(selectedDate)} className="gap-2 text-muted-foreground hover:text-foreground border-border/50">
+                      <Camera className="w-4 h-4"/>
+                       {format(selectedDate, "MMM d")} — {t("viewAddScreenshot")}
+                    </Button>
+                  </div>)}
+              </div>) : (
+        /* ── Monthly Calendar View ── */
+        <>
+                <Calendar mode="single" selected={selectedDate} onSelect={handleDayClick} className="w-full rounded-md border-none flex justify-center" classNames={{
+                months: "w-full space-y-4",
+                month: "w-full space-y-4",
+                // P64R2 — table-fixed + min-w-0: the 7 columns always split
+                // the card width evenly (long "+12000$" values used to inflate
+                // min-content and push the grid past the phone screen)
+                table: "w-full table-fixed border-collapse",
+                head_row: "flex w-full gap-1",
+                head_cell: "text-muted-foreground rounded-md w-full font-normal text-[0.8rem]",
+                row: "flex w-full min-w-0 mt-2 gap-1",
+                // P172 (owner) — phone cells are small (h-10) so a month
+                // fits ~4 rows on screen; md+ keeps the roomy h-20 cells
+                cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-10 sm:h-20",
+                day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
+                day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
+                day_today: "bg-accent text-accent-foreground",
+                day_outside: "text-muted-foreground opacity-50",
+                day_disabled: "text-muted-foreground opacity-50",
+                day_range_middle: "aria-selected:bg-accent aria-selected:text-accent-foreground",
+                day_hidden: "invisible",
+            }} modifiers={{
+                profit: (date) => {
+                    const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
+                    return dayTrades.length > 0 && dayTrades.reduce((acc, t) => acc + t.profit, 0) > 0;
+                },
+                loss: (date) => {
+                    const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
+                    return dayTrades.length > 0 && dayTrades.reduce((acc, t) => acc + t.profit, 0) < 0;
+                },
+            }} modifiersClassNames={{
+                profit: "font-bold",
+                loss: "font-bold",
+            }} components={{
+                DayContent: ({ date }) => {
+                    const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
+                    const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
+                    const hasTrades = dayTrades.length > 0;
+                    const emotion = getDayEmotion(date);
+                    return (<div className={cn("flex flex-col items-center justify-start h-full w-full py-1 rounded-md transition-colors relative", hasTrades && dayPnL > 0
+                            ? "border-[1.5px] border-success/80 shadow-[0_0_10px_rgba(34,197,94,0.3)]"
+                            : hasTrades && dayPnL < 0
+                                ? "border-[1.5px] border-destructive/80 shadow-[0_0_10px_rgba(239,68,68,0.3)]"
+                                : "border border-border/20")}>
+                          <span className="font-medium text-xs sm:text-sm">{format(date, "d")}</span>
+                          {hasTrades && (<span className={cn("flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden truncate px-0.5 pb-0.5 text-[10px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums", dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground")}>
+                              {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
+                            </span>)}
+                          {emotion && (<span className={cn("absolute bottom-0.5 right-0.5 text-[9px] sm:text-[10px] font-bold font-mono leading-none", EMOTION_COLOR[emotion])}>
+                              {EMOTION_MAP[emotion]}
+                            </span>)}
+                          {hasTrades && (<span className="absolute bottom-0.5 left-0.5"><SourceDots sources={dayTrades.map(t => tradeSource(t))}/></span>)}
+                        </div>);
+                },
+            }}/>
+
+                {selectedDate && (<div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <AddTradeDialog defaultDate={selectedDate} trigger={<Button variant="default" size="sm" className="gap-2">
+                          <Plus className="w-4 h-4"/>
+                          {t("logNewTrade")} — {format(selectedDate, "MMM d")}
+                        </Button>}/>
+                    <Button variant="outline" size="sm" onClick={() => setScreenshotDate(selectedDate)} className="gap-2 text-muted-foreground hover:text-foreground border-border/50">
+                      <Camera className="w-4 h-4"/>
+                       {format(selectedDate, "MMM d")} — {t("viewAddScreenshot")}
+                    </Button>
+                  </div>)}
+              </>)}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Daily PnL + Leaderboard */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+        <div className="lg:col-span-2">
+          {deferHeavy ? <DailyPnLChart category={category}/> : <DeferredSlot height={336}/>}
+        </div>
+        <div>
+          <Leaderboard />
+        </div>
+      </div>
+
+      {/* Trade History */}
+      <div className="w-full mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="text-2xl font-display font-bold text-foreground">{t("tradeHistory")}</h2>
+          <div className="flex items-center gap-2">
+            
+            <AddTradeDialog />
+          </div>
+        </div>
+        {/* Phase 57: journal source filter — All / Prop / External / Manual / broker */}
+        <div className="flex flex-wrap items-center gap-1.5 mb-4">
+          {[["all", "All"], ["prop", "Prop"], ["external", "External"], ["manual", "Manual"]].map(([key, label]) => (<button key={key} onClick={() => setSourceFilter(key)} className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-all", sourceFilter === key
+                ? "border-primary/60 bg-primary/15 text-primary"
+                : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground")}>
+              {label}
+              <span className="rounded-full bg-background/60 px-1.5 text-[10px] font-number text-muted-foreground">
+                {key === "all" ? sourceStats.all.count : sourceStats[key].count}
+              </span>
+            </button>))}
+          {sourceStats.brokers.map((b) => (<button key={b} onClick={() => setSourceFilter(`broker:${b}`)} className={cn("inline-flex h-7 max-w-[150px] items-center rounded-full border px-3 text-[11px] font-semibold transition-all", sourceFilter === `broker:${b}`
+                ? "border-sky-400/60 bg-sky-400/15 text-sky-300"
+                : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground")}>
+              <span className="truncate">{b}</span>
+            </button>))}
+        </div>
+        {/* Phase 57: per-source stats — official prop performance always comes
+            from the server-authoritative records; this strip classifies the
+            journal mirrors only */}
+        <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[["all", "All trades"], ["prop", "Prop account"], ["external", "External brokers"], ["manual", "Manual"]].map(([key, label]) => {
+            const st = sourceStats[key];
+            return (<div key={key} className="rounded-2xl border border-border/50 bg-card/50 p-3 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</p>
+                <p className={cn("mt-1 font-number text-lg font-bold", st.netPnl > 0 ? "text-success" : st.netPnl < 0 ? "text-destructive" : "text-foreground")}>
+                  {st.netPnl >= 0 ? "+" : ""}${st.netPnl.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                </p>
+                <p className="text-[10px] text-muted-foreground">{st.count} trades · {st.winRate.toFixed(0)}% win</p>
+              </div>);
+        })}
+        </div>
+        {deferHeavy ? <TradeTable category={category} sourceFilter={sourceFilter}/> : <DeferredSlot height={420}/>}
+      </div>
+
+      {/* Screenshot Dialog */}
+      <DayScreenshotDialog date={screenshotDate} onClose={() => setScreenshotDate(null)}/>
+    </div>);
+}

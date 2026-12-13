@@ -6,8 +6,12 @@ set -u
 DIR="/home/z/my-project"
 OUT="$DIR/download/p73_capitalcom"
 mkdir -p "$OUT"
-ENVF="$DIR/upload/capitalcom.env.txt"
-[ -s "$ENVF" ] || { echo "BLOCKED — credentials file missing: $ENVF"; exit 1; }
+# credential file resolution: .secrets/ (normal fs, real chmod 600) preferred;
+# upload/ fallback (FUSE ossfs mount forces mode 777 there, but it is gitignored)
+if [ -s "$DIR/.secrets/capitalcom.env" ]; then ENVF="$DIR/.secrets/capitalcom.env"
+elif [ -s "$DIR/upload/capitalcom.env.txt" ]; then ENVF="$DIR/upload/capitalcom.env.txt"
+else echo "BLOCKED — credentials file missing: .secrets/capitalcom.env or upload/capitalcom.env.txt"; exit 1; fi
+chmod 600 "$ENVF" 2>/dev/null || true
 
 echo "== STEP 1: REST battery (session/search/snapshots/resolutions) =="
 bash "$DIR/scripts/p73-capital-rest.sh" || { echo "REST battery failed — stopping"; exit 1; }
@@ -18,10 +22,9 @@ bash "$DIR/scripts/p73-capital-depth.sh" || echo "depth probe failed (continuing
 echo; echo "== STEP 3: WebSocket (fresh session, 120s) =="
 set -a; . "$ENVF"; set +a
 B="https://demo-api-capital.backend-capital.com/api/v1"
-hdr=$(curl -sS -D - -o "$OUT/w-session.json" -w '' --max-time 30 \
-  -H "X-CAP-API-KEY: $CAPITAL_API_KEY" -H "Content-Type: application/json" \
-  -d "{\"identifier\":\"$CAPITAL_IDENTIFIER\",\"password\":\"$CAPITAL_API_PASSWORD\",\"encryptedPassword\":false}" \
-  "$B/session")
+hdr=$({ P73_CST="" P73_SEC="" P73_JSON_ID="$CAPITAL_IDENTIFIER" P73_JSON_PW="$CAPITAL_API_PASSWORD" \
+        python3 -I "$DIR/scripts/p73-curl-config.py" POST "$B/session" \
+      | curl -sS -D - -o "$OUT/w-session.json" -w '' --max-time 30 --config -; } 2>"$OUT/w-session.err")
 CST=$(printf '%s' "$hdr" | sed -n 's/^[Cc][Ss][Tt]:[[:space:]]*//p' | tr -d '\r' | head -1)
 SEC=$(printf '%s' "$hdr" | sed -n 's/^X-SECURITY-TOKEN:[[:space:]]*//p' | tr -d '\r' | head -1)
 EPIC=$(python3 -I -c "
@@ -40,7 +43,6 @@ fi
 echo; echo "== STEP 4: candle analysis =="
 python3 -I "$DIR/scripts/p73-candles-analysis.py"
 
-echo; echo "== STEP 5: credential leak sweep (must print CLEAN) =="
-if grep -rqf "$ENVF" "$DIR" --exclude-dir=upload --exclude-dir=node_modules --exclude-dir=.git 2>/dev/null; then
-  echo "!! LEAK DETECTED — check download/ files"; else echo "CLEAN: 0 files contain credentials"; fi
+echo; echo "== STEP 5: credential leak sweep (values only; values are never printed) =="
+python3 -I "$DIR/scripts/p73-leak-sweep.py" || echo "!! LEAK DETECTED — see paths above (values suppressed)"
 echo "ORCHESTRATOR DONE"

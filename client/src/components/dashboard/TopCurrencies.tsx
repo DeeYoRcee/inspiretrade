@@ -24,7 +24,7 @@ export function TopCurrencies({ category = "ALL" }: { category?: string }) {
         count: v.count,
       }))
       .sort((a, b) => b.profit - a.profit)
-      .slice(0, 6);
+      .slice(0, 3); // P82 §3e — the owner wants the top 3 only
   }, [allTrades, category]);
 
   const maxAbs = Math.max(...data.map(d => Math.abs(d.profit)), 1);

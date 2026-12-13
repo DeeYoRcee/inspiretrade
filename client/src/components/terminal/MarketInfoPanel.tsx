@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, RotateCcw, Settings2 } from "lucide-react";
-import { getInstrument, TF_SECONDS, type Timeframe, type Bar } from "@shared/terminal";
+import { displaySymbol, getInstrument, TF_SECONDS, type Timeframe, type Bar } from "@shared/terminal";
 import { bucketStart } from "@shared/feed-validation";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { useServerQuote, type ServerQuote } from "@/hooks/use-server-quote";
@@ -200,7 +200,7 @@ export function MarketInfoPanel({ symbol, timeframe }: { symbol: string; timefra
     <div className="space-y-1.5 p-2 text-[11px]">
       {/* header: symbol + connection status (§9) */}
       <div className="flex items-center gap-2">
-        <p className="text-sm font-bold text-slate-100">{symbol}</p>
+        <p className="text-sm font-bold text-slate-100">{displaySymbol(symbol)}</p>
         <span className={cn(
           "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase",
           connTone === "live" && "bg-emerald-500/15 text-emerald-400",

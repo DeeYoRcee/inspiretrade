@@ -17,9 +17,13 @@ export function InstallPrompt() {
   const { t } = useLanguage();
 
   useEffect(() => {
-    const alreadyDismissed = localStorage.getItem("pwa-install-dismissed");
-    if (alreadyDismissed) return;
-
+    // PHASE 104 (owner) — the install offer is shown on EVERY site entry:
+    // the old 14-day dismissal memory ("pwa-install-dismissed") kept the
+    // banner away for two weeks after one "Not now", so users never saw it
+    // again. Nothing is persisted anymore — a fresh visit always offers the
+    // install (the native browser event still decides availability; iOS gets
+    // the share-to-home-screen hint). Once INSTALLED (standalone) it never
+    // nags — an installed app has nothing to offer.
     const isIOSDevice = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const isInStandaloneMode =
       ("standalone" in window.navigator && (window.navigator as any).standalone) ||
@@ -54,9 +58,10 @@ export function InstallPrompt() {
   };
 
   const handleDismiss = () => {
+    // PHASE 104 — no persistence: closing the banner only closes THIS visit's
+    // offer; the next site entry asks again (owner request).
     setShow(false);
     setDismissed(true);
-    localStorage.setItem("pwa-install-dismissed", "true");
   };
 
   if (!show) return null;

@@ -6,13 +6,21 @@
  */
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { MultiChartWorkspace } from "@/components/terminal/MultiChartWorkspace";
+import { queryClient } from "@/lib/queryClient";
+import { LayoutPicker } from "@/components/terminal/MultiChartWorkspace";
+import type { LayoutId } from "@/lib/chart-layouts";
 import type { Timeframe } from "@shared/terminal";
 import "./index.css";
 
 function Harness() {
   const [symbol, setSymbol] = useState("BTCUSD");
   const [tf, setTf] = useState<Timeframe>("1h");
+  // P77 — replicate the REAL TerminalPage wiring: the page owns the layout
+  // state and passes it down controlled (layout + onLayoutChange), the same
+  // props the toolbar picker drives.
+  const [mcLayout, setMcLayout] = useState<LayoutId>("1");
   const [log, setLog] = useState<string[]>(["boot"]);
   const push = (m: string) => setLog((p) => [...p.slice(-6), m]);
 
@@ -26,9 +34,12 @@ function Harness() {
         <button id="h-xcross" onClick={() => { document.querySelector<HTMLButtonElement>('[title="Synchronize crosshair across panels"]')?.click(); push("sync crosshair"); }} className="rounded bg-slate-700 px-2 py-1 text-white">XSync</button>
         <button id="h-tsync" onClick={() => { document.querySelector<HTMLButtonElement>('[title="Synchronize time axis / visible range across panels"]')?.click(); push("sync time"); }} className="rounded bg-slate-700 px-2 py-1 text-white">TSync</button>
         <span data-testid="sym">{symbol}@{tf}</span>
+        <LayoutPicker layout={mcLayout} onChange={(id) => { setMcLayout(id); push(`layout → ${id}`); }} />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden rounded border border-slate-800 bg-[#0b1220]">
         <MultiChartWorkspace
+          layout={mcLayout}
+          onLayoutChange={(id) => { setMcLayout(id); push(`layout → ${id}`); }}
           symbol={symbol}
           timeframe={tf}
           onSymbolChange={(s) => { setSymbol(s); push(`primary symbol → ${s}`); }}
@@ -47,4 +58,8 @@ function Harness() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={queryClient}>
+    <Harness />
+  </QueryClientProvider>,
+);

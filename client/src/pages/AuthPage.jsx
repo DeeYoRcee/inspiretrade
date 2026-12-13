@@ -1,0 +1,625 @@
+import { useEffect, useState } from "react";
+import { MagneticButton } from "@/components/ui/motion-primitives";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithRedirect, sendPasswordResetEmail, sendEmailVerification, } from "firebase/auth";
+import { auth, googleProvider } from "@/lib/firebase";
+import { applySeo } from "@/lib/seo";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound } from "lucide-react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import PayoutCounter from "@/components/PayoutCounter";
+const ECOSYSTEM = [
+    { icon: TerminalSquare, label: "Trading Terminal" },
+    { icon: BookOpen, label: "Trade Journal" },
+    { icon: Briefcase, label: "Prop Firm Tools" },
+    { icon: Newspaper, label: "Market News" },
+    { icon: CalendarDays, label: "Economic Calendar" },
+    { icon: Gift, label: "Rewards & Marketplace" },
+];
+/** P73 — landing FAQ. Visible copy AND the FAQPage JSON-LD both render from
+    this single list, so they can never drift apart. Facts only. */
+const LANDING_FAQ = [
+    {
+        q: "What is InspireTrade?",
+        a: "InspireTrade is a web-based trading platform for retail traders. It combines a professional trading terminal, a trade journal, prop firm tools, market news and an economic calendar in one account.",
+    },
+    {
+        q: "Is InspireTrade free?",
+        a: "You can create an account and use the trading journal and terminal for free. An optional Premium subscription adds extra features for traders who want more.",
+    },
+    {
+        q: "Which markets does InspireTrade support?",
+        a: "Forex and crypto markets with live spot data, including popular instruments such as EURUSD, XAUUSD and BTC.",
+    },
+    {
+        q: "Do I need to install anything?",
+        a: "No. InspireTrade runs in the browser on any device, and you can optionally install it as an app on Android, iOS and desktop.",
+    },
+    {
+        q: "Is InspireTrade useful for prop firm traders?",
+        a: "Yes. The trade journal and prop firm tools are built to help you track challenges, measure win rate and P&L, and keep a consistent trading routine.",
+    },
+];
+/** P78 — the eight real platform surfaces, one compact card each. Every card
+    maps to a shipped feature; nothing invented. */
+const FEATURES = [
+    { id: "terminal", icon: TerminalSquare, title: "Professional Trading Terminal", desc: "Multi-chart workspaces, drawing tools, indicators and order execution." },
+    { id: "journal", icon: BookOpen, title: "Free Trade Journal", desc: "Log trades, track win rate, P&L and streaks automatically." },
+    { id: "prop", icon: Briefcase, title: "Custom Prop Challenges", desc: "Build your own challenge — size, rules and payout split." },
+    { id: "calendar", icon: CalendarDays, title: "Economic Calendar", desc: "Live macro events with impact filters for your sessions." },
+    { id: "news", icon: Newspaper, title: "Live Market News", desc: "Market headlines inside the terminal workspace." },
+    { id: "rewards", icon: Gift, title: "Trader Levels & Rewards", desc: "Earn XP, unlock titles, frames and case rewards." },
+    { id: "profile", icon: UserRound, title: "Public Trading Profile", desc: "A shareable profile of your stats and achievements." },
+    { id: "wallet", icon: Wallet, title: "Wallet & Payments", desc: "USD balance with deposits, withdrawals and prop checkout." },
+];
+/** P150 (owner) — clicking one of the eight cards opens a SMALL PREVIEW of
+    that part of the site: a lightweight mock of the real section (pure CSS/
+    SVG, no data, no fake numbers beyond illustrative rows). The full surface
+    ships with the free account — the dialog says so honestly. */
+function FeaturePreviewArt({ id }) {
+    if (id === "terminal")
+        return (<div className="rounded-xl border border-border/60 bg-card/60 p-3">
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span className="font-bold text-foreground">XAUUSD · M15</span>
+        <span>4,391.20 <span className="text-success">+0.84%</span></span>
+      </div>
+      <svg viewBox="0 0 150 52" className="mt-2 h-20 w-full" aria-hidden>
+        {[{ x: 8, o: 40, c: 26, up: true }, { x: 28, o: 26, c: 34, up: false }, { x: 48, o: 34, c: 20, up: true }, { x: 68, o: 20, c: 30, up: false }, { x: 88, o: 30, c: 16, up: true }, { x: 108, o: 16, c: 24, up: false }, { x: 128, o: 24, c: 12, up: true }].map((k, i) => (<g key={i}>
+            <line x1={k.x + 5} y1={k.c - 8} x2={k.x + 5} y2={(k.o + k.c) / 2 + 10} stroke={k.up ? "#22c55e" : "#ef4444"} strokeWidth="1"/>
+            <rect x={k.x} y={Math.min(k.o, k.c)} width="10" height={Math.abs(k.o - k.c) + 6} fill={k.up ? "#22c55e" : "#ef4444"} opacity="0.85" rx="1"/>
+          </g>))}
+      </svg>
+      <div className="mt-2 flex gap-1.5">
+        {["M5", "M15", "H1", "H4"].map((tf) => <span key={tf} className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${tf === "M15" ? "bg-primary text-primary-foreground" : "border border-border/60 text-muted-foreground"}`}>{tf}</span>)}
+      </div>
+    </div>);
+    if (id === "journal")
+        return (<div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["EURUSD", "Long", "+$42.10"], ["GBPJPY", "Short", "-$18.40"], ["BTCUSD", "Long", "+$96.75"], ["XAUUSD", "Short", "+$23.05"]].map(([s, d, pnl]) => (<div key={s} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+          <span className="font-bold">{s}</span><span className="text-muted-foreground">{d}</span>
+          <span className={pnl.startsWith("+") ? "font-number font-bold text-success" : "font-number font-bold text-destructive"}>{pnl}</span>
+        </div>))}
+    </div>);
+    if (id === "prop")
+        return (<div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["Profit target", 72], ["Max daily loss", 34], ["Max total drawdown", 18], ["Trading days", 55]].map(([label, pct]) => (<div key={label}>
+          <div className="flex justify-between"><span className="text-muted-foreground">{label}</span><span className="font-number font-bold">{pct}%</span></div>
+          <div className="mt-1 h-1.5 rounded-full bg-secondary"><div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }}/></div>
+        </div>))}
+    </div>);
+    if (id === "calendar")
+        return (<div className="space-y-1.5 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {[["USD", "Non-Farm Payrolls", "high"], ["EUR", "ECB Rate Decision", "high"], ["GBP", "CPI y/y", "medium"], ["JPY", "BoJ Statement", "medium"]].map(([cur, ev, imp]) => (<div key={ev} className="flex items-center justify-between border-b border-border/40 py-1.5 last:border-0">
+          <span className="font-bold">{cur}</span><span className="flex-1 px-2 text-muted-foreground">{ev}</span>
+          <span className={`h-2 w-2 rounded-full ${imp === "high" ? "bg-destructive" : "bg-amber-400"}`}/>
+        </div>))}
+    </div>);
+    if (id === "news")
+        return (<div className="space-y-2 rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      {["Fed minutes signal patience on rate path", "Gold holds gains as dollar slips", "Oil extends rally on supply report", "Bitcoin ETF inflows hit weekly record"].map((h, i) => (<div key={h} className="flex items-start gap-2">
+          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70"/>
+          <p className="leading-snug">{h}<span className="ml-1.5 text-muted-foreground">{["2m", "18m", "41m", "1h"][i]} ago</span></p>
+        </div>))}
+    </div>);
+    if (id === "rewards")
+        return (<div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <div className="flex items-center justify-between"><span className="font-bold">Level 7 · Gold Trader</span><span className="text-muted-foreground">2,140 / 3,000 XP</span></div>
+      <div className="mt-1.5 h-2 rounded-full bg-secondary"><div className="h-full w-[71%] rounded-full bg-gradient-to-r from-primary to-amber-400"/></div>
+      <div className="mt-3 flex gap-1.5">{["Gold", "Diamond", "Frame", "Case"].map((b) => <span key={b} className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-bold text-amber-300">{b}</span>)}</div>
+    </div>);
+    if (id === "profile")
+        return (<div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <div className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 font-bold text-primary">IT</span><div><p className="font-bold">@traderpro</p><p className="text-muted-foreground">Public trading profile</p></div></div>
+      <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">{[["Win rate", "68%"], ["Trades", "214"], ["Best streak", "9"]].map(([l, v]) => <div key={l} className="rounded-lg border border-border/50 bg-card/60 py-1.5"><p className="font-number font-bold text-foreground">{v}</p><p className="text-[9px] text-muted-foreground">{l}</p></div>)}</div>
+    </div>);
+    return (<div className="rounded-xl border border-border/60 bg-card/60 p-3 text-[10px]">
+      <p className="text-muted-foreground">USD balance</p>
+      <p className="font-number text-lg font-bold">$1,240.80</p>
+      <div className="mt-2 flex gap-1.5">
+        <span className="rounded-lg bg-emerald-600 px-2.5 py-1 font-bold text-white">Deposit</span>
+        <span className="rounded-lg border border-border/60 px-2.5 py-1 font-bold">Withdraw</span>
+        <span className="rounded-lg border border-border/60 px-2.5 py-1 font-bold">Prop checkout</span>
+      </div>
+    </div>);
+}
+/** Official four-color Google G — inline SVG, no extra dependency. */
+function GoogleG() {
+    return (<svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.57 5.57 0 0 1-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09A11.99 11.99 0 0 0 12 24z"/>
+      <path fill="#FBBC05" d="M5.27 14.29A7.2 7.2 0 0 1 4.89 12c0-.8.14-1.57.38-2.29V6.62H1.29a11.99 11.99 0 0 0 0 10.76l3.98-3.09z"/>
+      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.69 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"/>
+    </svg>);
+}
+const SYMBOLS = [
+    { name: "XAUUSD", price: "4,391.20", delta: "+0.84%", up: true, top: "12%", left: "8%", dur: 7 },
+    { name: "EURUSD", price: "1.0842", delta: "-0.12%", up: false, top: "30%", left: "58%", dur: 8.5 },
+    { name: "BTCUSD", price: "96,410", delta: "+2.31%", up: true, top: "70%", left: "55%", dur: 9.5 },
+];
+/** Floating candlestick cluster — lightweight SVG + transform animations. */
+function CandleScene({ reduced }) {
+    const candles = [
+        { x: 10, o: 46, c: 30, wick: [22, 54], up: true },
+        { x: 34, o: 34, c: 42, wick: [28, 50], up: false },
+        { x: 58, o: 40, c: 22, wick: [16, 48], up: true },
+        { x: 82, o: 26, c: 38, wick: [20, 46], up: false },
+        { x: 106, o: 36, c: 16, wick: [10, 42], up: true },
+        { x: 130, o: 20, c: 32, wick: [14, 40], up: false },
+    ];
+    return (<svg viewBox="0 0 150 70" className="w-full max-w-md h-auto" aria-hidden>
+      <defs>
+        <linearGradient id="hero-line" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="hsl(142 71% 45%)" stopOpacity="0.1"/>
+          <stop offset="100%" stopColor="hsl(142 71% 45%)" stopOpacity="0.9"/>
+        </linearGradient>
+      </defs>
+      {/* subtle animated price path behind the candles */}
+      <path d="M0,58 L18,50 L36,54 L54,38 L72,44 L90,28 L108,33 L126,18 L150,22" fill="none" stroke="url(#hero-line)" strokeWidth="1.6" strokeLinecap="round" strokeDasharray="240" className="hero-dash" opacity={reduced ? 0.5 : 0.9}/>
+      {candles.map((cd, i) => (<motion.g key={i} animate={reduced ? undefined : { y: [0, i % 2 ? 5 : -5, 0] }} transition={{ duration: 5 + i * 0.7, repeat: Infinity, ease: "easeInOut", delay: i * 0.35 }}>
+          <line x1={cd.x + 7} y1={cd.wick[0]} x2={cd.x + 7} y2={cd.wick[1]} stroke={cd.up ? "hsl(142 71% 45%)" : "hsl(348 83% 55%)"} strokeWidth="1.4" opacity="0.85"/>
+          <rect x={cd.x} y={Math.min(cd.o, cd.c)} width="14" height={Math.abs(cd.o - cd.c) + 3} rx="2" fill={cd.up ? "hsl(142 71% 45% / 0.28)" : "hsl(348 83% 55% / 0.28)"} stroke={cd.up ? "hsl(142 71% 45%)" : "hsl(348 83% 55%)"} strokeWidth="1.2"/>
+        </motion.g>))}
+    </svg>);
+}
+/** Glowing data particles (few, cheap). */
+function Particles({ reduced }) {
+    const dots = Array.from({ length: 9 }, (_, i) => ({
+        left: `${6 + (i * 11) % 88}%`, top: `${12 + (i * 27) % 74}%`,
+        dur: 6 + (i % 4) * 2, delay: i * 0.6, size: i % 3 === 0 ? 5 : 3,
+    }));
+    return (<div className="absolute inset-0 pointer-events-none" aria-hidden>
+      {dots.map((d, i) => (<motion.span key={i} className="absolute rounded-full bg-primary/40 blur-[1px]" style={{ left: d.left, top: d.top, width: d.size, height: d.size }} animate={reduced ? undefined : { y: [0, -14, 0], opacity: [0.25, 0.7, 0.25] }} transition={{ duration: d.dur, repeat: Infinity, ease: "easeInOut", delay: d.delay }}/>))}
+    </div>);
+}
+export default function AuthPage() {
+    const [mode, setMode] = useState("signin");
+    // P150 — the small feature preview dialog (owner request: clicking one of
+    // the eight "One platform, every tool" cards shows that part of the site)
+    const [preview, setPreview] = useState(null);
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [googleLoading, setGoogleLoading] = useState(false);
+    // P153 (owner) — the two small auth-footer links open these texts
+    const [legal, setLegal] = useState(null);
+    const [resetSent, setResetSent] = useState(false);
+    const { toast } = useToast();
+    const reduced = useReducedMotion() ?? false;
+    // P69 SEO: every gated app URL (dashboard, wallet, terminal, …) renders this
+    // landing/auth view for anonymous visitors — keep the landing metadata and
+    // the canonical "/" here so those URLs consolidate to the homepage instead
+    // of becoming duplicate documents.
+    useEffect(() => {
+        applySeo({ path: "/" });
+    }, []);
+    // light parallax on the hero visual (pointer-only devices, motion allowed)
+    const [tilt, setTilt] = useState({ x: 0, y: 0 });
+    const onHeroMove = (e) => {
+        if (reduced)
+            return;
+        const r = e.currentTarget.getBoundingClientRect();
+        setTilt({ x: ((e.clientX - r.left) / r.width - 0.5) * 10, y: ((e.clientY - r.top) / r.height - 0.5) * -10 });
+    };
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        try {
+            if (mode === "forgot") {
+                await sendPasswordResetEmail(auth, email);
+                setResetSent(true);
+                toast({ title: "Reset email sent", description: "Check your inbox for the password reset link." });
+            }
+            else if (mode === "signin") {
+                await signInWithEmailAndPassword(auth, email, password);
+            }
+            else {
+                const cred = await createUserWithEmailAndPassword(auth, email, password);
+                // Phase 32: mandatory email verification — the app stays gated
+                // (AppLayout → VerifyEmailScreen) until the address is confirmed.
+                await sendEmailVerification(cred.user);
+                toast({ title: "Verify your email", description: "We sent a confirmation link to your inbox." });
+            }
+        }
+        catch (error) {
+            const code = String(error?.code || "");
+            const friendly = code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found"
+                ? "Incorrect email or password."
+                : code === "auth/email-already-in-use"
+                    ? "An account with this email already exists — sign in instead."
+                    : code === "auth/weak-password"
+                        ? "Password must be at least 6 characters."
+                        : code === "auth/too-many-requests"
+                            ? "Too many attempts — please wait a moment and try again."
+                            : error?.message || "An error occurred during authentication";
+            toast({ title: "Authentication Failed", description: friendly, variant: "destructive" });
+        }
+        finally {
+            setLoading(false);
+        }
+    };
+    const handleGoogleSignIn = async () => {
+        setGoogleLoading(true);
+        try {
+            await signInWithPopup(auth, googleProvider);
+        }
+        catch (error) {
+            if (error?.code === "auth/popup-blocked") {
+                await signInWithRedirect(auth, googleProvider);
+                return;
+            }
+            if (error?.code === "auth/popup-closed-by-user")
+                return;
+            toast({
+                title: "Google Sign-In Failed",
+                description: error.message || "Could not sign in with Google",
+                variant: "destructive",
+            });
+        }
+        finally {
+            setGoogleLoading(false);
+        }
+    };
+    const heroHeadline = (<>
+      <h1 className="font-display text-4xl lg:text-5xl xl:text-6xl font-semibold leading-[1.08] tracking-tight text-foreground">
+        Everything About Trading.
+        <span className="block text-muted-foreground">All in One Place.</span>
+      </h1>
+      <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
+        Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
+      </p>
+      {/* P78 — the two primary landing CTAs sit right in the hero */}
+      <div className="mt-7 flex flex-wrap items-center gap-3">
+        <MagneticButton className="mt-2 w-full"><Button size="lg" className="h-12 rounded-xl px-6 font-semibold hover-glow" onClick={() => setMode("signup")}>
+          Get Started Free <ArrowRight className="ml-1 h-4 w-4"/>
+        </Button></MagneticButton>
+        <Button size="lg" variant="outline" className="h-12 rounded-xl px-6 font-semibold" onClick={() => document.getElementById("features")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })}>
+          Explore Platform
+        </Button>
+      </div>
+    </>);
+    const ecosystemGrid = (<div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-w-2xl">
+      {ECOSYSTEM.map(({ icon: Icon, label }, i) => (<motion.div key={label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 + i * 0.06, duration: 0.4 }} className="group flex items-center gap-2.5 rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-3.5 py-2.5 transition-all duration-300 hover:border-primary/40 hover:bg-card/70 hover:-translate-y-0.5">
+          <Icon className="h-4 w-4 shrink-0 text-primary/80 transition-colors group-hover:text-primary"/>
+          <span className="text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground whitespace-nowrap">{label}</span>
+        </motion.div>))}
+    </div>);
+    return (<div className="min-h-dvh w-full bg-background text-foreground grid lg:grid-cols-[1.15fr_1fr]">
+      {/* ================= HERO — trading universe (desktop left) ============ */}
+      <div className="relative hidden min-h-dvh lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-12" onMouseMove={onHeroMove} style={{
+            background: "radial-gradient(1100px 500px at 20% 10%, hsl(210 40% 98% / 0.05), transparent 60%), radial-gradient(900px 600px at 85% 85%, hsl(142 71% 45% / 0.06), transparent 55%), linear-gradient(160deg, hsl(240 10% 5%) 0%, hsl(240 10% 3%) 100%)",
+        }}>
+        <Particles reduced={reduced}/>
+        {/* floating symbol chips */}
+        {!reduced && SYMBOLS.map((s) => (<motion.div key={s.name} className="absolute z-10 flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/60 backdrop-blur-md px-3 py-2 shadow-lg shadow-black/30" style={{ top: s.top, left: s.left }} animate={{ y: [0, -10, 0] }} transition={{ duration: s.dur, repeat: Infinity, ease: "easeInOut" }}>
+            <span className="text-[11px] font-semibold tracking-wide text-foreground">{s.name}</span>
+            <span className="font-number text-[11px] text-muted-foreground">{s.price}</span>
+            <span className={`text-[11px] font-medium ${s.up ? "text-success" : "text-destructive"}`}>{s.delta}</span>
+          </motion.div>))}
+
+        <motion.div style={reduced ? undefined : { transform: `perspective(900px) rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)` }} className="relative z-10 transition-transform duration-200 ease-out will-change-transform">
+          <div className="mb-10 flex items-center gap-3">
+            <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-10 w-auto object-contain"/>
+          </div>
+          {heroHeadline}
+          {/* P148 — LIVE PAYOUT COUNTER: visible without scrolling on the
+            desktop hero, real aggregate from /api/payout-stats */}
+          <div className="mt-8 max-w-2xl">
+            <PayoutCounter variant="compact"/>
+          </div>
+          <div className="mt-10 max-w-xl">
+            <CandleScene reduced={reduced}/>
+          </div>
+          <div className="mt-10">{ecosystemGrid}</div>
+          <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
+            Real spot data · Professional charts · Prop-account rewards — one serious platform.
+          </p>
+        </motion.div>
+      </div>
+
+      {/* ================= AUTH PANEL (right) ================================ */}
+      <div className="relative flex items-center justify-center p-4 sm:p-8 min-h-dvh" style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}>
+        <Particles reduced={reduced}/>
+        <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: "easeOut" }} className="w-full max-w-md relative z-10">
+          {/* mobile compact branding */}
+          <div className="flex flex-col items-center mb-6 lg:hidden">
+            <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-12 w-auto object-contain mb-3"/>
+            {/* P73 SEO: the page has ONE h1 (the desktop hero) — this mobile
+            branding line is a heading of the auth panel, not of the page */}
+            <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
+          </div>
+
+          {/* P148 — compact LIVE PAYOUT COUNTER for mobile (the desktop hero
+            carries the same component) — same authoritative totals */}
+          <div className="mb-6 lg:hidden">
+            <PayoutCounter variant="compact"/>
+          </div>
+
+          <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
+            <div className="p-6 sm:p-8">
+              <div className="hidden lg:flex items-center gap-2.5 mb-6">
+                <img src="/logo.png" alt="InspireTrade" draggable={false} className="select-none h-8 w-auto object-contain"/>
+              </div>
+
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={mode} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -14 }} transition={{ duration: 0.22, ease: "easeOut" }}>
+                  <h2 className="font-display text-2xl font-semibold tracking-tight">
+                    {mode === "signin" ? "Welcome Back" : mode === "signup" ? "Create Your Account" : "Reset Password"}
+                  </h2>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    {mode === "signin"
+            ? "Sign in to continue your trading journey."
+            : mode === "signup"
+                ? "Start tracking your performance — it takes a minute."
+                : "Enter your email and we'll send you a reset link."}
+                  </p>
+                </motion.div>
+              </AnimatePresence>
+
+              {resetSent && (<div className="mt-4 rounded-lg border border-success/40 bg-success/10 px-3.5 py-2.5 text-sm text-success">
+                  Reset link sent — check your inbox (and spam folder).
+                </div>)}
+
+              <form onSubmit={handleSubmit} className="space-y-4 mt-6">
+                <div className="space-y-1.5">
+                  <Label htmlFor="email">Email</Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/>
+                    <Input id="email" type="email" name="email" autoComplete="email" placeholder="trader@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="pl-9 bg-background/50 border-border/50 focus:border-primary transition-colors h-10" required/>
+                  </div>
+                </div>
+
+                {mode !== "forgot" && (<div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="password">Password</Label>
+                      {mode === "signin" && (<button type="button" onClick={() => { setMode("forgot"); setResetSent(false); }} className="text-xs text-muted-foreground hover:text-primary transition-colors">
+                          Forgot password?
+                        </button>)}
+                    </div>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/>
+                      <Input id="password" type={showPassword ? "text" : "password"} name="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="pl-9 pr-10 bg-background/50 border-border/50 focus:border-primary transition-colors h-10" minLength={6} required/>
+                      <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-2.5 top-2 text-muted-foreground hover:text-foreground transition-colors">
+                        {showPassword ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
+                      </button>
+                    </div>
+                  </div>)}
+
+                <Button type="submit" className="w-full h-11 hover-glow font-semibold" disabled={loading}>
+                  {loading ? (<span className="flex items-center gap-2">
+                      <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"/>
+                      Please wait…
+                    </span>) : mode === "signin" ? (<span className="flex items-center gap-2">Sign In <ArrowRight className="h-4 w-4"/></span>) : mode === "signup" ? ("Create Account") : ("Send Reset Link")}
+                </Button>
+              </form>
+
+              {mode === "forgot" ? (<div className="text-center text-sm mt-5">
+                  <button type="button" onClick={() => setMode("signin")} className="text-primary hover:underline font-medium">
+                    Back to sign in
+                  </button>
+                </div>) : (<>
+                  {/* Google */}
+                  <div className="relative mt-6">
+                    <div className="absolute inset-0 flex items-center">
+                      <span className="w-full border-t border-border/40"/>
+                    </div>
+                    <div className="relative flex justify-center text-xs">
+                      <span className="px-3 bg-card text-muted-foreground">or</span>
+                    </div>
+                  </div>
+                  {/* Phase 32b: premium trading-grade Google button */}
+                  <button type="button" onClick={handleGoogleSignIn} disabled={googleLoading} className="group relative mt-4 flex h-12 w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] font-medium text-foreground transition-all duration-300 hover:border-primary/40 hover:from-white/[0.1] hover:shadow-[0_0_28px_-8px_hsl(var(--primary)/0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60">
+                    <span className="absolute inset-x-10 -top-px h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-all duration-300 group-hover:via-primary/60" aria-hidden/>
+                    {googleLoading ? (<span className="h-5 w-5 border-2 border-current border-t-transparent rounded-full animate-spin"/>) : (<span className="flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 group-hover:scale-105">
+                        <GoogleG />
+                      </span>)}
+                    <span>{googleLoading ? "Signing in…" : "Continue with Google"}</span>
+                    <ArrowRight className="h-4 w-4 -translate-x-1 text-muted-foreground opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden/>
+                  </button>
+
+                  <div className="text-center text-sm mt-6">
+                    <span className="text-muted-foreground">
+                      {mode === "signin" ? "New to InspireTrade? " : "Already have an account? "}
+                    </span>
+                    <button type="button" onClick={() => setMode(mode === "signin" ? "signup" : "signin")} className="text-primary hover:underline font-medium focus:outline-none">
+                      {mode === "signin" ? "Create an account" : "Sign in"}
+                    </button>
+                  </div>
+                </>)}
+            </div>
+          </div>
+
+          <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
+            By continuing you agree to the InspireTrade{" "}
+            <button type="button" onClick={() => setLegal("terms")} className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none">
+              terms of service
+            </button>{" "}
+            and{" "}
+            <button type="button" onClick={() => setLegal("privacy")} className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none">
+              privacy policy
+            </button>
+            .
+          </p>
+        </motion.div>
+      </div>
+
+      {/* ================= P78 — compact landing body =======================
+            The Phase-73 long-copy paragraphs are GONE: the landing body is now
+            an icon feature grid, a real-UI preview strip, one final CTA and a
+            compact FAQ accordion. The FAQPage JSON-LD below still carries the
+            full answers for search engines — visible copy stays short. */}
+      <section className="lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-14">
+        <script type="application/ld+json" dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "FAQPage",
+                mainEntity: LANDING_FAQ.map((f) => ({
+                    "@type": "Question",
+                    name: f.q,
+                    acceptedAnswer: { "@type": "Answer", text: f.a },
+                })),
+            }),
+        }}/>
+
+        <div className="mx-auto max-w-5xl">
+          {/* ---- 1. feature grid — eight compact cards, one line each ---- */}
+          <div id="features" className="scroll-mt-24">
+            <h2 className="text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">One platform, every tool</h2>
+            <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
+              Free to start. Everything below ships with your account today.
+            </p>
+            <div className="mt-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              {FEATURES.map(({ id, icon: Icon, title, desc }) => (<button key={title} type="button" onClick={() => setPreview(FEATURES.find((f) => f.id === id) || null)} aria-haspopup="dialog" className="group cursor-pointer rounded-2xl border border-border/50 bg-card/40 p-4 text-left transition-colors hover:border-primary/40 hover:bg-card/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
+                  <Icon className="h-5 w-5 text-primary/80 transition-colors group-hover:text-primary"/>
+                  <p className="mt-2.5 text-sm font-semibold leading-tight">{title}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{desc}</p>
+                </button>))}
+            </div>
+          </div>
+
+          {/* P150 — the small preview dialog: a lightweight mock of the exact
+            section the card stands for; nothing is fetched or faked */}
+          <Dialog open={!!preview} onOpenChange={(o) => { if (!o)
+        setPreview(null); }}>
+            <DialogContent className="max-w-sm rounded-2xl border-border/50 bg-card/95">
+              {preview && (<>
+                  <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2 text-base">
+                      <preview.icon className="h-4 w-4 text-primary"/>
+                      {preview.title}
+                    </DialogTitle>
+                    <DialogDescription>{preview.desc}</DialogDescription>
+                  </DialogHeader>
+                  <FeaturePreviewArt id={preview.id}/>
+                  <p className="text-[10px] leading-relaxed text-muted-foreground">
+                    A quick look at this section — the full surface ships free with your account.
+                  </p>
+                  <Button className="rounded-xl" onClick={() => setPreview(null)}>Got it</Button>
+                </>)}
+            </DialogContent>
+          </Dialog>
+
+          {/* ---- 2. platform preview — the real terminal look, styled ---- */}
+          <div id="preview" className="mt-16 scroll-mt-24">
+            <div className="relative overflow-hidden rounded-3xl border border-border/50 bg-card/40 p-6 sm:p-10">
+              <Particles reduced={reduced}/>
+              <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">Platform preview</p>
+                  <h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">A serious terminal — right in your browser</h3>
+                  <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
+                    {[
+            "Multi-chart workspaces with drawing tools and indicators",
+            "Live forex, gold and crypto spot data",
+            "Journal, economic calendar and market news in one shell",
+        ].map((line) => (<li key={line} className="flex items-start gap-2">
+                        <LineChart className="mt-0.5 h-4 w-4 shrink-0 text-primary/70"/>
+                        {line}
+                      </li>))}
+                  </ul>
+                </div>
+                <div className="relative">
+                  <CandleScene reduced={reduced}/>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {SYMBOLS.map((s) => (<span key={s.name} className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
+                        <span className="text-[10px] font-bold tracking-wide">{s.name}</span>
+                        <span className="font-number text-[10px] text-muted-foreground">{s.price}</span>
+                        <span className={`text-[10px] font-medium ${s.up ? "text-success" : "text-destructive"}`}>{s.delta}</span>
+                      </span>))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ---- 3. final CTA ---- */}
+          <div className="mt-16 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-10 text-center sm:px-10">
+            <h3 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Start your trading journey today</h3>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              Create a free account — journal, terminal and rewards included.
+            </p>
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button size="lg" className="h-12 w-full rounded-xl px-8 font-semibold hover-glow sm:w-auto" onClick={() => setMode("signup")}>
+                Create Free Account
+              </Button>
+              <Button size="lg" variant="ghost" className="h-12 rounded-xl px-6 font-medium text-muted-foreground" onClick={() => { setMode("signin"); window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); }}>
+                I already have an account
+              </Button>
+            </div>
+          </div>
+
+          {/* ---- 4. FAQ — compact accordion near the footer ---- */}
+          <div id="faq" className="mt-14 scroll-mt-24">
+            <h2 className="text-center font-display text-xl font-semibold tracking-tight">Frequently asked questions</h2>
+            <div className="mx-auto mt-6 max-w-2xl space-y-2">
+              {LANDING_FAQ.map((f) => (<details key={f.q} className="group rounded-xl border border-border/50 bg-card/40 px-4 py-3 open:bg-card/70">
+                  <summary className="cursor-pointer list-none text-sm font-medium text-foreground marker:hidden [&::-webkit-details-marker]:hidden">
+                    <span className="flex items-center justify-between gap-3">
+                      {f.q}
+                      <span className="text-muted-foreground transition-transform duration-200 group-open:rotate-45">+</span>
+                    </span>
+                  </summary>
+                  <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">{f.a}</p>
+                </details>))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* P153 (owner) — the auth-footer terms / privacy links open these texts */}
+      <LegalDialog kind={legal} onClose={() => setLegal(null)}/>
+    </div>);
+}
+/**
+ * P153 (owner) — compact, honest Terms of Service and Privacy Policy shown
+ * from the small auth-footer links ("terms of service" / "privacy policy").
+ * Nothing here invents legal entities or jurisdictions: the service is
+ * described exactly as it works (a simulated-trading practice platform with
+ * platform-issued rewards), support runs through the in-app Support chat.
+ */
+function LegalDialog({ kind, onClose }) {
+    const terms = kind === "terms";
+    return (<Dialog open={kind !== null} onOpenChange={(o) => { if (!o)
+        onClose(); }}>
+      <DialogContent className="max-h-[82vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{terms ? "Terms of Service" : "Privacy Policy"}</DialogTitle>
+          <DialogDescription>InspireTrade · last updated December 2026</DialogDescription>
+        </DialogHeader>
+        {terms ? (<div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">1. The service</p>
+            <p>InspireTrade provides an educational, simulated-trading environment: a market terminal, a trade journal, practice challenges with demo capital, and platform-issued rewards. Trading here is simulated — no real brokerage account is opened and no real market orders are placed.</p>
+            <p className="font-medium text-foreground">2. Your account</p>
+            <p>Sign in with an email or Google account. Keep your credentials private; you are responsible for activity under your account. One person may hold one main account — duplicate or colluding accounts can be removed.</p>
+            <p className="font-medium text-foreground">3. Fair use</p>
+            <p>Do not exploit bugs, automate requests against the APIs, manipulate leaderboards or reward systems, or interfere with other users. Fair-use violations can lead to challenge invalidation, reward cancellation or account suspension.</p>
+            <p className="font-medium text-foreground">4. Rewards and payouts</p>
+            <p>Rewards shown in the app are platform-issued and are processed for approved requests after a review. Requests tied to cheating, exploit abuse or false identity are void. Reward rules per challenge are shown before you start.</p>
+            <p className="font-medium text-foreground">5. No financial advice</p>
+            <p>Nothing in InspireTrade is investment advice. Markets shown are for practice and education; real-money trading decisions remain your own responsibility.</p>
+            <p className="font-medium text-foreground">6. Availability and changes</p>
+            <p>The service evolves: features, reward rules and these terms can change. Material changes are announced in the app. Continued use after a change means acceptance.</p>
+            <p className="font-medium text-foreground">7. Contact</p>
+            <p>Questions, account deletion or complaints — open the Support chat inside the app; the team answers there.</p>
+          </div>) : (<div className="space-y-3 text-[13px] leading-relaxed text-muted-foreground">
+            <p className="font-medium text-foreground">1. What we collect</p>
+            <p>Your sign-in identity (email, or the basic Google profile), your trading-journal and challenge data that you create, and minimal technical data needed to run the service securely (session, device/browser type, error logs).</p>
+            <p className="font-medium text-foreground">2. How it is used</p>
+            <p>To provide the terminal, journal, challenges and rewards; to secure accounts; to answer support requests; and to improve the product. We do not sell your personal data.</p>
+            <p className="font-medium text-foreground">3. Where it lives</p>
+            <p>Data is stored on managed infrastructure (Google Firebase) with access restricted to what the service needs. Traffic runs over HTTPS.</p>
+            <p className="font-medium text-foreground">4. Cookies and local storage</p>
+            <p>Essential cookies and browser local storage keep you signed in and remember preferences (theme, language, terminal settings). No third-party advertising trackers are used for your personal profile.</p>
+            <p className="font-medium text-foreground">5. Sharing</p>
+            <p>Your data is not shared with third parties except infrastructure providers needed to run the service, or when the law requires it. Public pages (leaderboards, public profiles) show only the data you choose to publish.</p>
+            <p className="font-medium text-foreground">6. Retention and deletion</p>
+            <p>Journal and challenge data are kept while your account is active. You can request account and data deletion at any time via the in-app Support chat.</p>
+            <p className="font-medium text-foreground">7. Your rights</p>
+            <p>You can access, correct or export your journal data in the app, and ask for deletion through Support. We answer every request personally.</p>
+          </div>)}
+      </DialogContent>
+    </Dialog>);
+}

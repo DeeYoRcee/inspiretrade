@@ -11,7 +11,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { propApi, type LeaderboardRow } from "@/lib/trading-api";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
+import { pushSyncedNotif } from "@/lib/notification-center";
+import { useEffect, useRef } from "react";
+import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { TraderIdentity, handleFromName } from "@/components/leaderboard/TraderIdentity";
 
 const PERIODS = ["daily", "weekly", "monthly", "all"] as const;
 type Period = (typeof PERIODS)[number];
@@ -42,6 +46,40 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
   const label: Record<Period, string> = {
     daily: t("lbDaily"), weekly: t("lbWeekly"), monthly: t("lbMonthly"), all: t("lbAll"),
   };
+
+  // P155 — COMMUNITY: a significant leaderboard-rank movement becomes a real
+  // notification (computed from the VERIFIED rows, never fabricated). The
+  // viewer's row is matched by their exact display name and only when the
+  // name is unambiguous on the board; the notification is a rolling record
+  // per period+day (idempotent — a rank wiggle never floods the bell).
+  const myName = (user?.displayName || user?.email?.split("@")[0] || "").toLowerCase();
+  const rankSeen = useRef<{ key: string; rank: number | null }>({ key: "", rank: null });
+  useEffect(() => {
+    if (!myName || rows.length === 0) return;
+    const matches = rows.filter((r) => r.name?.toLowerCase() === myName);
+    if (matches.length !== 1) return; // ambiguous or absent — stay silent
+    const rank = matches[0].rank;
+    const key = String(period);
+    const prev = rankSeen.current;
+    if (prev.key === key && prev.rank != null && prev.rank !== rank) {
+      const delta = prev.rank - rank; // positive = improved
+      const crossedTop10 = (rank <= 10 && prev.rank > 10) || (rank > 10 && prev.rank <= 10);
+      if (Math.abs(delta) >= 3 || crossedTop10) {
+        const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+        void pushSyncedNotif({
+          id: `rank_${period}_${day}`,
+          category: "community",
+          priority: "normal",
+          title: delta > 0
+            ? `Leaderboard: up ${delta} place${delta === 1 ? "" : "s"} — now #${rank}`
+            : `Leaderboard: down ${Math.abs(delta)} — now #${rank}`,
+          body: `#${prev.rank} → #${rank} on the ${label[period].toLowerCase()} leaderboard.`,
+          url: "/leaderboard",
+        });
+      }
+    }
+    rankSeen.current = { key, rank };
+  }, [rows, period, myName]);
 
   if (!user) {
     return (
@@ -101,8 +139,16 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
                   </tr>
                 </thead>
                 <tbody className="font-number">
-                  {rows.map((r) => (
-                    <tr key={r.rank} className="border-t border-border/40">
+                {/* P160 #10 — rows glide to their new position when the
+                    ranking changes; the trader name is the stable key so
+                    React reorders instead of remounting. */}
+                {rows.map((r) => (
+                    <motion.tr
+                      key={r.name ?? `#${r.rank}`}
+                      layout="position"
+                      transition={{ type: "spring", stiffness: 380, damping: 30, mass: 0.9 }}
+                      className="border-t border-border/40"
+                    >
                       <td className="py-2.5 pl-2 pr-2">
                         {r.rank <= 3 ? (
                           <span className={cn(
@@ -116,8 +162,9 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
                         )}
                       </td>
                       <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-foreground">{r.name}</p>
-                        {r.challengeName && <p className="text-[11px] text-muted-foreground">{r.challengeName} · ${r.size.toLocaleString("en-US")}</p>}
+                        {/* avatar + @handle — click opens the public profile */}
+                        <TraderIdentity username={handleFromName(r.name)} fallback={r.name} />
+                        {r.challengeName && <p className="mt-0.5 text-[11px] text-muted-foreground">{r.challengeName} · ${r.size.toLocaleString("en-US")}</p>}
                       </td>
                       <td className={cn("py-2.5 pr-3 font-bold", r.profitPct >= 0 ? "text-emerald-400" : "text-red-400")}>
                         <span className="inline-flex items-center gap-1">
@@ -129,7 +176,7 @@ export function LeaderboardPanel({ compact = false }: { compact?: boolean }) {
                       <td className="py-2.5 pr-3">{r.winRate != null ? `${r.winRate}%` : "—"}</td>
                       <td className="py-2.5 pr-3">{r.trades}</td>
                       <td className="py-2.5 pr-2"><StatusIcon status={r.status} /></td>
-                    </tr>
+                    </motion.tr>
                   ))}
                 </tbody>
               </table>

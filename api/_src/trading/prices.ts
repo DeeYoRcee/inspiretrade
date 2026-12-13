@@ -23,9 +23,9 @@ import { getInstrument, INSTRUMENTS } from "../../../shared/terminal";
 import { quoteFromMid, quoteFromTwoSided, type Quote } from "../../../shared/trading-engine";
 import { getPlatformSettings } from "../lib/platform";
 import { truefxQuotes } from "../lib/truefx";
+import { createCryptoPriceService } from "./price-crypto";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-const BINANCE_HOSTS = ["api.binance.com", "data-api.binance.vision"];
 const CRYPTO_TTL = 3000;
 const SPOT_TTL = 5000;
 const YAHOO_TTL = 45000;
@@ -34,6 +34,8 @@ type MidInfo = { mid: number; source: string; live: boolean; time: number; bid?:
   /** PHASE 64 §9 — true when a real-time FX provider is down and this is the
    *  delayed Yahoo fallback; the execution gate refuses to act on it */ stale?: boolean };
 const cache = new Map<string, MidInfo>();
+// P111 — Binance fetch with a ban-aware circuit breaker (pure, unit-tested)
+const cryptoPrices = createCryptoPriceService(fetchJson);
 
 async function fetchJson(url: string, timeoutMs = 6000, headers: Record<string, string> = {}): Promise<any> {
   const controller = new AbortController();
@@ -47,20 +49,10 @@ async function fetchJson(url: string, timeoutMs = 6000, headers: Record<string, 
   }
 }
 
-async function fetchCryptoMids(binanceSyms: string[]): Promise<Record<string, number>> {
-  let lastErr: unknown;
-  for (let i = 0; i < BINANCE_HOSTS.length; i++) {
-    try {
-      const host = BINANCE_HOSTS[i];
-      const q = encodeURIComponent(JSON.stringify(binanceSyms));
-      const arr: any[] = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-      const out: Record<string, number> = {};
-      for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-      return out;
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr ?? new Error("binance unreachable");
-}
+// (P111 — the fetch + ban-aware circuit breaker moved to price-crypto.ts,
+// pure and unit-tested; the crypto branch of getMids below now CATCHES its
+// throw and serves the last-known cached mid flagged stale, so a Binance
+// outage/ban can never 5xx accounts/evaluate/quotes again.)
 
 // XAUUSD AND XAGUSD price from gold-api spot (the catalog feed stays
 // "quotes" — this map routes the execution mid to the same spot source the
@@ -106,10 +98,27 @@ export async function getMids(symbols: string[]): Promise<Record<string, MidInfo
       (async () => {
         if (!crypto.length) return;
         const binanceSyms = crypto.map((s) => getInstrument(s)!.binance!);
-        const byBinance = await fetchCryptoMids(binanceSyms);
-        for (const s of crypto) {
-          const p = byBinance[getInstrument(s)!.binance!];
-          if (Number.isFinite(p)) { out[s] = { mid: p, source: "binance", live: true, time: Date.now() }; cache.set(s, out[s]); }
+        const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+        const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+        try {
+          const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
+          for (const s of crypto) {
+            const p = byBinance[getInstrument(s)!.binance!];
+            if (Number.isFinite(p)) { out[s] = { mid: p, source: "binance", live: true, time: Date.now() }; cache.set(s, out[s]); }
+          }
+        } catch {
+          // P111 — Binance unreachable / IP-banned: degrade, never 5xx. Serve
+          // the LAST-KNOWN cached mid flagged stale (original source+time
+          // preserved so the UI reports it honestly). The execution gate
+          // (Phase 64 §9) refuses stale quotes for SL/TP/stop-out and
+          // requireQuote 503s orders — nothing ever executes on it; reads
+          // (accounts / evaluate / challenges) keep working instead of
+          // failing the whole trading API.
+          for (const s of crypto) {
+            if (out[s]) continue;
+            const last = cache.get(s);
+            if (last) out[s] = { ...last, live: false, stale: true };
+          }
         }
       })(),
       (async () => {

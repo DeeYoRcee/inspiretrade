@@ -228,10 +228,20 @@ export default handle(async (req, res) => {
   if ((req.method || "").toUpperCase() === "POST") return pushRegistration(req, res);
 
   const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    if (got !== secret) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
-  }
+  const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const authed = !!secret && got === secret;
+  // P111.2 — the heavy daily floor (full trading sweep + alert evaluation)
+  // runs ONLY for the REAL scheduler (Vercel Cron marks scheduled invocations
+  // with the x-vercel-cron header) or an explicitly authed caller. An OPEN GET
+  // used to run the ENTIRE collectionGroup scan + per-account evaluate on
+  // every ping — an uptime monitor / stray bot invoked it ~77×/6h, each run
+  // burned minutes of reads until the 300s timeout, the Firestore free quota
+  // (8 RESOURCE_EXHAUSTED) went to zero, and every user read (accounts,
+  // challenges, evaluate, leaderboard) started failing. Everyone else gets a
+  // cheap no-op that touches NO database at all.
+  const isScheduler = req.headers["x-vercel-cron"] === "1";
+  if (!isScheduler && !authed) return res.status(200).json({ ok: true, skipped: "cron-only" });
+  if (secret && !authed) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
 
   // PHASE 62 §3 — the daily Vercel cron is the guaranteed catch-up floor:
   // evaluate every account's SL/TP/pending/stop-out/swap/challenge rules

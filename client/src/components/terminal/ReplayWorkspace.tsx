@@ -450,7 +450,7 @@ async function saveClosedTrade(
     if (seen.includes(key)) return;
     const spec = (await import("@shared/terminal")).getInstrument(t.symbol);
     const screenshot = captureChart(chartBox);
-    await push(dbRef(db, `trades/${uid}`), {
+    const pushed = await push(dbRef(db, `trades/${uid}`), {
       assetName: spec?.name ?? t.symbol,
       instrumentSymbol: t.symbol,
       instrumentName: spec?.name ?? t.symbol,
@@ -470,6 +470,7 @@ async function saveClosedTrade(
       replaySessionId: ev.sessionId,
       imageBase64: screenshot ?? undefined,
     });
+    // P77 — journal XP was retired; the journal save itself is unchanged
     seen.push(key);
     try { localStorage.setItem(lsKey, JSON.stringify(seen.slice(-500))); } catch { /* quota */ }
     toast({ title: "Replay trade saved to journal", description: `${t.side.toUpperCase()} ${t.symbol} ${t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)} USD` });

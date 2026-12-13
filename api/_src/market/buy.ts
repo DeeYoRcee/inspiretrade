@@ -93,7 +93,7 @@ export default handle(async (req, res) => {
   if (!payTx?.committed || coinsAfter >= before) {
     // Could not pay — revert the listing reservation.
     await revertListing();
-    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough INSP coins");
+    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough USD on the balance");
   }
 
   // 3) Credit seller and deliver the item (cent-accurate fee, 2-decimal prices).

@@ -10,6 +10,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { tradingApi, type ServerAccount, type ServerTrade, type TradingMetrics, type CreateAccountArgs } from "@/lib/trading-api";
+import { queryClient } from "@/lib/queryClient";
 import type { Side, OrderKind } from "@shared/trading-engine";
 import { useAuth } from "./use-auth";
 
@@ -59,6 +60,18 @@ function storageKey(uid: string) {
   return `it_terminal_account_${uid}`;
 }
 
+/** P115-CPU §2 — the accounts-application logic shared by refresh() and the
+ *  merged heartbeat tick (activeId resolution + patch, verbatim from the
+ *  old refresh body). */
+function applyAccounts(accounts: ServerAccount[]) {
+  const stored = currentUid ? localStorage.getItem(storageKey(currentUid)) : null;
+  const activeId = accounts.some((a) => a.id === state.activeId)
+    ? state.activeId
+    : accounts.some((a) => a.id === stored) ? stored
+    : accounts[0]?.id ?? null;
+  patch({ accounts, activeId, loading: false, error: null, lastSync: Date.now() });
+}
+
 async function refresh(silent = true) {
   if (inFlight) return;
   inFlight = true;
@@ -69,12 +82,7 @@ async function refresh(silent = true) {
       const acc = await tradingApi.createAccount({ label: "DEMO", startingBalance: 100000 });
       accounts = [acc];
     }
-    const stored = currentUid ? localStorage.getItem(storageKey(currentUid)) : null;
-    const activeId = accounts.some((a) => a.id === state.activeId)
-      ? state.activeId
-      : accounts.some((a) => a.id === stored) ? stored
-      : accounts[0]?.id ?? null;
-    patch({ accounts, activeId, loading: false, error: null, lastSync: Date.now() });
+    applyAccounts(accounts);
   } catch (e: any) {
     // polling failures surface as syncError — "Order failed" stays reserved
     // for real order actions so a terminal-mount hiccup never fakes one
@@ -92,8 +100,18 @@ function startHeartbeat() {
     const acc = activeAccount();
     if (!acc || document.hidden) return;
     try {
-      await tradingApi.evaluate(acc.id); // SL/TP / pending / stop-out run server-side
-      await refresh();
+      // P115-CPU §2 — ONE round trip per tick: the 10s risk evaluation (the
+      // cadence is UNCHANGED) now also returns the accounts payload, so the
+      // separate GET accounts request runs only as a fallback (older server
+      // / missing merged payload / transient partial failure). The evaluate
+      // contract itself — SL/TP, pending fills, stop-out, drawdown checks —
+      // is byte-identical.
+      const out = await tradingApi.evaluate(acc.id, true);
+      if (out?.accounts?.length) {
+        applyAccounts(out.accounts);
+      } else {
+        await refresh();
+      }
     } catch { /* transient — next tick retries */ }
   }, 10_000);
 }
@@ -131,6 +149,57 @@ async function run<T>(fn: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/**
+ * P99.2 — like run(), but the server's REAL error message propagates to the
+ * caller. The modify actions use this: a rejected SL/TP previously surfaced
+ * only as a generic "server validation failed" toast (the message was
+ * swallowed into state.error), so users could never see WHY the level was
+ * rejected ("For a BUY, Stop Loss must be below the current Bid price").
+ */
+async function runThrow<T>(fn: () => Promise<T>): Promise<T> {
+  patch({ busy: true, error: null });
+  try {
+    const out = await fn();
+    await refresh();
+    return out;
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    patch({ error: msg });
+    throw e instanceof Error ? e : new Error(msg);
+  } finally {
+    patch({ busy: false });
+  }
+}
+
+/**
+ * P110 (owner) — the chart's SELL/BUY overlay and the mobile ExecutionBar call
+ * tradingApi.placeOrder DIRECTLY (they need the raw fill receipt for their
+ * toasts), which bypassed the store's optimistic append: the new position
+ * appeared only when the next heartbeat refresh landed (~5-10s). They adopt
+ * the server's response into the store here — the blotter shows the position
+ * instantly and the authoritative refresh finalizes in the background.
+ */
+export function adoptPlacedOrder(
+  accountId: string,
+  result: { position?: ServerAccount["positions"][number] | null; order?: ServerAccount["orders"][number] | null } | null,
+) {
+  if (!result?.position && !result?.order) return;
+  const accounts = state.accounts.map((a) => {
+    if (a.id !== accountId) return a;
+    const positions = [
+      ...asArray<ServerAccount["positions"][number]>(a.positions).filter((p) => p.id !== result.position?.id),
+      ...(result.position ? [result.position] : []),
+    ];
+    const orders = [
+      ...asArray<ServerAccount["orders"][number]>(a.orders).filter((o) => o.id !== result.order?.id),
+      ...(result.order ? [result.order] : []),
+    ];
+    return { ...a, positions, orders };
+  });
+  patch({ accounts });
+  void refresh();
+}
+
 export const tradingActions = {
   setActiveId(id: string) {
     patch({ activeId: id });
@@ -142,27 +211,82 @@ export const tradingActions = {
     // PHASE 61 §3 — every submit carries an idempotency key unless the caller
     // supplied one; the server rejects an exact duplicate with 409.
     const requestId = args.requestId ?? (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-    return run(() => tradingApi.placeOrder({ accountId: acc.id, requestId, ...args }));
+    // P99.3 — the API roundtrip IS the critical path: the optimistic patch
+    // (P90.5) already shows the position/order, so the caller's filled-toast
+    // resolves as soon as the server confirms — the authoritative accounts
+    // refresh finalizes in the BACKGROUND instead of blocking the response.
+    const exec = (async () => {
+      patch({ busy: true, error: null });
+      try {
+        const out = await tradingApi.placeOrder({ accountId: acc.id, requestId, ...args });
+        if (out?.position || out?.order) {
+          const accounts = state.accounts.map((a) => {
+            if (a.id !== acc.id) return a;
+            const positions = [
+              ...asArray<ServerAccount["positions"][number]>(a.positions),
+              ...(out.position ? [out.position] : []),
+            ];
+            const orders = [
+              ...asArray<ServerAccount["orders"][number]>(a.orders),
+              ...(out.order ? [out.order] : []),
+            ];
+            return { ...a, positions, orders };
+          });
+          patch({ accounts });
+        }
+        return out;
+      } catch (e: any) {
+        patch({ error: String(e?.message || e) });
+        return null;
+      } finally {
+        patch({ busy: false });
+      }
+    })();
+    void exec.then(() => refresh()).catch(() => { /* refresh failures surface via syncError on the next poll */ });
+    return exec;
   },
   closePosition(positionId: string, lots?: number) {
     const acc = activeAccount();
     if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.closePosition(acc.id, positionId, lots));
+    // P112 — a closed trade must hit the trade journal IMMEDIATELY: the
+    // journal surfaces (AnalyticsWorkspace, dashboard, TradeTable) read the
+    // one-shot ["trades"] cache, and the auto-sync's push() bypassed
+    // react-query, so the row only appeared after a manual reload.
+    return run(() => tradingApi.closePosition(acc.id, positionId, lots)).then((out) => {
+      void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      return out;
+    });
   },
   closeAll() {
     const acc = activeAccount();
     if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.closeAll(acc.id));
+    return run(() => tradingApi.closeAll(acc.id)).then((out) => {
+      void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      return out;
+    });
   },
   modifyPosition(positionId: string, patchValues: { sl?: number | null; tp?: number | null; tsPct?: number }) {
     const acc = activeAccount();
-    if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.modifyPosition(acc.id, positionId, patchValues));
+    if (!acc) return Promise.reject(new Error("No active trading account"));
+    // P99.2 — rethrows with the server's real reason (chart/blotter toasts it)
+    return runThrow(() => tradingApi.modifyPosition(acc.id, positionId, patchValues));
+  },
+  /** P99.4 — custom account name: metadata only; the refresh carries the new
+   *  name into every surface (selector, lists, Prop Firm) in one pass. */
+  renameAccount(accountId: string, name: string | null) {
+    if (!currentUid) return Promise.reject(new Error("Not signed in"));
+    return run(async () => {
+      const out = await tradingApi.renameAccount(accountId, name);
+      // optimistic patch — the name shows immediately, refresh confirms
+      const accounts = state.accounts.map((a) => (a.id === accountId ? { ...a, customName: out.customName } : a));
+      patch({ accounts });
+      return out;
+    });
   },
   modifyOrder(orderId: string, patchValues: { price?: number; lots?: number; sl?: number | null; tp?: number | null; tsPct?: number; expiryAt?: number | null }) {
     const acc = activeAccount();
-    if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.modifyOrder(acc.id, orderId, patchValues));
+    if (!acc) return Promise.reject(new Error("No active trading account"));
+    return runThrow(() => tradingApi.modifyOrder(acc.id, orderId, patchValues));
   },
   cancelOrder(orderId: string) {
     const acc = activeAccount();
@@ -199,6 +323,16 @@ function subscribe(cb: () => void) {
   return () => listeners.delete(cb);
 }
 
+/**
+ * P159A — one-shot accounts refresh for callers outside the hook. The Prop
+ * Firm page used to ALSO poll GET /api/trading?action=accounts every 30s on
+ * top of the 10s heartbeat payload (the same data, twice); that duplicate
+ * poll is removed and action handlers just refresh the singleton store.
+ */
+export function refreshTradingAccounts(): Promise<void> {
+  return refresh();
+}
+
 export interface UseTrading extends TradingState {
   account: ServerAccount | null;
   metrics: TradingMetrics | null;
@@ -210,6 +344,7 @@ export interface UseTrading extends TradingState {
   closePosition: typeof tradingActions.closePosition;
   closeAll: typeof tradingActions.closeAll;
   modifyPosition: typeof tradingActions.modifyPosition;
+  renameAccount: typeof tradingActions.renameAccount;
   modifyOrder: typeof tradingActions.modifyOrder;
   cancelOrder: typeof tradingActions.cancelOrder;
   createAccount: typeof tradingActions.createAccount;
@@ -242,6 +377,7 @@ export function useTrading(): UseTrading {
     closePosition: tradingActions.closePosition,
     closeAll: tradingActions.closeAll,
     modifyPosition: tradingActions.modifyPosition,
+  renameAccount: tradingActions.renameAccount,
     modifyOrder: tradingActions.modifyOrder,
     cancelOrder: tradingActions.cancelOrder,
     createAccount: tradingActions.createAccount,

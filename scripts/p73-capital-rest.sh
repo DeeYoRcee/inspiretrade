@@ -1,43 +1,49 @@
 #!/usr/bin/env bash
 # P73-C — Capital.com DEMO REST connectivity test (read-only; NO trading requests).
-# Reads credentials from upload/capitalcom.env.txt (gitignored). Tokens are held in
-# shell memory only — never written to disk, never printed. Fail-closed on any sign
-# of a LIVE account. Outputs sanitized evidence to download/p73_capitalcom/.
+# Credentials live only in upload/capitalcom.env.txt (gitignored, mode 600). They NEVER
+# appear in process command-line arguments: every curl call reads a config stream from
+# stdin (curl --config -) built in memory from environment variables by
+# scripts/p73-curl-config.py. CST/X-SECURITY-TOKEN stay in shell/process memory only —
+# never written to disk, never printed. Fail-closed on any sign of a LIVE account.
+# Outputs sanitized evidence to download/p73_capitalcom/.
 set -u
 DIR="/home/z/my-project"
-ENVF="$DIR/upload/capitalcom.env.txt"
 OUT="$DIR/download/p73_capitalcom"
 mkdir -p "$OUT"
-[ -s "$ENVF" ] || { echo "BLOCKED — no credentials file (run scripts/p73-enter-credentials.sh first)"; exit 1; }
+# credential file resolution: .secrets/ (normal fs, real chmod 600) preferred;
+# upload/ fallback (FUSE ossfs mount forces mode 777 there, but it is gitignored)
+if [ -s "$DIR/.secrets/capitalcom.env" ]; then ENVF="$DIR/.secrets/capitalcom.env"
+elif [ -s "$DIR/upload/capitalcom.env.txt" ]; then ENVF="$DIR/upload/capitalcom.env.txt"
+else echo "BLOCKED — no credentials file (.secrets/capitalcom.env or upload/capitalcom.env.txt)"; exit 1; fi
+chmod 600 "$ENVF" 2>/dev/null || true
 set -a; . "$ENVF"; set +a
 for v in CAPITAL_IDENTIFIER CAPITAL_API_KEY CAPITAL_API_PASSWORD; do
-  [ -n "${!v:-}" ] || { echo "BLOCKED — $v empty"; exit 1; }
+  [ -n "${!v:-}" ] || { echo "BLOCKED — $v empty (template not filled yet?)"; exit 1; }
 done
 
 BASE="https://demo-api-capital.backend-capital.com"   # official Demo base URL
 B="${BASE}/api/v1"
 N=0
-KEY="$CAPITAL_API_KEY"   # local alias; never printed
+REQ_PAYLOAD=""   # set to 1 only for POST /session (payload travels via env -> stdin, never argv)
+CST=""           # session tokens; filled from response headers, memory only
+SEC=""
 
-req() { # name method path [json-body]
-  local n="$1" m="$2" p="$3" body="${4:-}" code hdr
+req() { # name method path — all secrets via stdin curl-config; argv carries method/URL only
+  local n="$1" m="$2" p="$3" code hdr
   N=$((N+1))
-  if [ "$m" = POST ]; then
-    hdr=$(curl -sS -D - -o "$OUT/$n.json" -w '\n%{http_code} %{time_total}' --max-time 30 \
-      -H "X-CAP-API-KEY: $KEY" -H "Content-Type: application/json" ${CST:+-H "CST: $CST"} \
-      ${SEC:+-H "X-SECURITY-TOKEN: $SEC"} -d "${body:-{}}" "$B$p" 2>"$OUT/$n.err")
-  else
-    hdr=$(curl -sS -D - -o "$OUT/$n.json" -w '\n%{http_code} %{time_total}' --max-time 30 \
-      -H "X-CAP-API-KEY: $KEY" ${CST:+-H "CST: $CST"} ${SEC:+-H "X-SECURITY-TOKEN: $SEC"} \
-      "$B$p" 2>"$OUT/$n.err")
-  fi
+  hdr=$({ P73_CST="${CST:-}" P73_SEC="${SEC:-}" \
+          P73_JSON_ID="${REQ_PAYLOAD:+$CAPITAL_IDENTIFIER}" \
+          P73_JSON_PW="${REQ_PAYLOAD:+$CAPITAL_API_PASSWORD}" \
+          python3 -I "$DIR/scripts/p73-curl-config.py" "$m" "$B$p" \
+        | curl -sS -D - -o "$OUT/$n.json" -w '\n%{http_code} %{time_total}' --max-time 30 --config -; } 2>"$OUT/$n.err")
+  REQ_PAYLOAD=""
   code=$(echo "$hdr" | tail -1)
   echo "[$N] $n -> $code"
   # token extraction (in-memory only)
   CST=$(printf '%s' "$hdr" | sed -n 's/^[Cc][Ss][Tt]:[[:space:]]*//p' | tr -d '\r' | head -1)
   SEC=$(printf '%s' "$hdr" | sed -n 's/^X-SECURITY-TOKEN:[[:space:]]*//p' | tr -d '\r' | head -1)
-  # LIVE guard: demo host must not redirect to live host
-  printf '%s' "$hdr" | grep -qi "api-capital.backend-capital.com" && { echo "STOP — redirected to LIVE host"; exit 4; }
+  # LIVE guard: a redirect to the live host must never be followed
+  printf '%s' "$hdr" | grep -qi '^location: *https\?://api-capital\.backend-capital\.com' && { echo "STOP — redirected to LIVE host"; exit 4; }
   case "$code" in
     *401*|*403*) echo "STOP — auth failure ($code) after $N requests"; exit 2;;
     *000*) echo "NETSTOP"; exit 3;;
@@ -47,8 +53,9 @@ req() { # name method path [json-body]
 
 # 1) server time (no session needed)
 req "01-servertime" GET "/time"
-# 2) create session (1 req/s limit respected)
-req "02-session" POST "/session" "{\"identifier\":\"$CAPITAL_IDENTIFIER\",\"password\":\"$CAPITAL_API_PASSWORD\",\"encryptedPassword\":false}"
+# 2) create session (1 req/s limit respected); payload assembled in-memory, sent via stdin config
+REQ_PAYLOAD=1
+req "02-session" POST "/session"
 python3 -I -c "
 import json
 d = json.load(open('$OUT/02-session.json'))

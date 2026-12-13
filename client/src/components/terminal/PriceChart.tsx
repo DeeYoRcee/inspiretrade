@@ -14,17 +14,20 @@
  * heartbeat and every live tick cause ZERO React re-renders here.
  * Real feeds only: on failure an error state with retry is shown, never fake data.
  */
-import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-  createChart, ColorType, CrosshairMode, LineStyle, PriceScaleMode,
+  createChart, ColorType, CrosshairMode, LineStyle, PriceScaleMode, TrackingModeExitMode,
+  CandlestickSeries, BarSeries, LineSeries, AreaSeries, BaselineSeries, HistogramSeries,
+  createSeriesMarkers, type ISeriesMarkersPluginApi,
   type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import {
-  loadFeed, subscribeFeed, binanceProvider, getConnectionState, markChartUpdate,
+import { spotActiveSource, spotSanityRejects,
+  loadFeed, subscribeFeed, binanceProviderFor, getConnectionState, markChartUpdate,
   getSpotState, spotMeasuredUpdateSec,
   type FeedStatus,
 } from "@/lib/market-data";
-import { getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
+import { displaySymbol, getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
+import { findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { loadChartType, saveChartType, type ChartType } from "@/lib/chart-types";
 import { useInstrumentSettings, getInstrumentSettings } from "@/lib/instrument-settings";
@@ -33,7 +36,9 @@ import { authedFetch } from "@/lib/api";
 import { priceBusUpdate, usePrices } from "@/lib/price-store";
 import { useTrading } from "@/hooks/use-trading";
 import { useToast } from "@/hooks/use-toast";
-import { quoteFromMid, exitPriceFor, positionPnlUsd } from "@shared/trading-engine";
+import { tradingActions } from "@/hooks/use-trading";
+import { quoteFromMid, exitPriceFor, positionPnlUsd, roundToTick } from "@shared/trading-engine";
+import { parsePriceDraft } from "@/lib/price-input";
 import { tradingApi, type ServerPosition, ServerOrder, type ServerTrade } from "@/lib/trading-api";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -51,6 +56,7 @@ import {
   reorderDrawing, effectiveName, isVisibleOnTf, __sanitizeDrawingList,
   mergeDrawingLists, stampChangedDrawings, newDrawingId, magnetSnapTime, type Drawing, type DrawingType, type DrawingRenderEnv } from "@/lib/drawings";
 import { readFavoritesLocal, toggleFavorite, reorderFavorites } from "@/lib/drawing-favorites";
+import { anchorLogical } from "@/lib/chart-coords";
 import { saveFavorites, subscribeFavorites } from "@/lib/chart-persistence";
 import { saveDrawingDefaults, subscribeDrawingDefaults } from "@/lib/chart-persistence";
 import { styleForTool, newDefaultFromStyle, type DrawingDefaultsMap } from "@/lib/drawing-defaults";
@@ -63,7 +69,7 @@ import {
   subscribeIndicators, saveIndicators, clearIndicators as clearIndicatorsRemote,
   type LayoutSnapshot, recordDrawingTombstones, flushPendingDrawingWrites } from "@/lib/chart-persistence";
 import {
-  DrawingCanvas, type ChartConverter, type DrawingCanvasHandle, type TradeLine,
+  DrawingCanvas, type ChartConverter, type DrawingCanvasHandle, type TradeLine, type TwoFingerGesture,
 } from "@/components/terminal/chart/DrawingCanvas";
 import { ChartToolbar } from "@/components/terminal/chart/ChartToolbar";
 import { InstrumentExplorer } from "@/components/terminal/InstrumentExplorer";
@@ -80,10 +86,13 @@ import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDi
 import { TradingAlertDialog } from "@/components/terminal/TradingAlertDialog";
 import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publishRange, isApplyingSync, markApplyingSync } from "@/lib/chart-sync";
 import { publishChartSnapshot } from "@/components/terminal/TradingAlertsEngine";
-import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History } from "lucide-react";
+import { Eye, EyeOff, X, Lock, Unlock, ChevronUp, ChevronDown, History, Palette, Check, Trash2, PencilLine, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { resolveProfileMediaSrc } from "@/lib/profile-media";
 import { useServerQuote } from "@/hooks/use-server-quote";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { ChartTradeOverlay } from "@/components/terminal/chart/ChartTradeOverlay";
+import { chartOrderLines, ORDER_LINE_COLORS, ORDER_LINE_LABELS, type OrderLineField } from "@/lib/chart-order-lines";
 
 /** PHASE 63 §3 — small numeric field for the position panel: follows the
  *  server value while unfocused, commits on blur/Enter (null clears). */
@@ -97,9 +106,9 @@ function TradeNumberInput({ value, placeholder, onCommit }: {
   useEffect(() => { if (!focused) setDraft(value === "" ? "" : String(value)); }, [value, focused]);
   return (
     <input
-      type="number"
-      step="any"
+      type="text"
       inputMode="decimal"
+      autoComplete="off" spellCheck={false}
       className="num-input w-full bg-transparent px-0.5 py-0 text-right text-[10px]"
       placeholder={placeholder}
       value={draft}
@@ -107,8 +116,11 @@ function TradeNumberInput({ value, placeholder, onCommit }: {
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         setFocused(false);
-        const v = draft.trim() === "" ? null : Number(draft);
-        onCommit(v != null && Number.isFinite(v) ? v : null);
+        // P99.2 — comma decimals parse ("4180,5"); garbage restores the
+        // previous value instead of silently clearing the level
+        const parsed = parsePriceDraft(draft);
+        if (parsed.kind === "invalid") { setDraft(value === "" ? "" : String(value)); return; }
+        onCommit(parsed.kind === "ok" ? parsed.value : null);
       }}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); e.stopPropagation(); }}
     />
@@ -181,14 +193,71 @@ function safeColor(v: string | undefined | null, fallback: string): string {
   return fallback;
 }
 
-// P78 — chart background picks: the static "/backgrounds/{skywalker,knight}.jpg"
-// entries are retired. Old persisted ids remap onto the animated CSS
-// replacements so no user sees a broken-image layer; arbitrary URLs still work.
+// P84.1 — chart background picks: the P83 CSS-art sets are retired; the
+// picker now offers VIDEO loops + the VIP custom image.
+// P84.2 — owner trimmed the set to TWO seamless loops: Rain (slowed and
+// clarified) and Snow (matching the site's snow theme); knight and aurora
+// removed. EVERY legacy id (P78 images, P83 CSS art, P84.1 knight/aurora)
+// remaps onto Rain so nobody sees an empty layer.
+/** video id → served loop (all seamless, muted, poster-free) */
+const CHART_BG_VIDEO: Record<string, string> = {
+  "video:rain": "/videos/rain.mp4",
+  "video:storm": "/videos/rain.mp4",
+  "video:snow": "/videos/snow.mp4",
+  // P143 — the owner's VANQUISHED KNIGHT live clip (kneeling knight under
+  // storm clouds) is the Knight loop now; the sword slot keeps the
+  // procedural crossed-swords loop as "Sword Girl"
+  "video:knight": "/videos/knight.mp4",
+  "video:sword": "/videos/sword.mp4",
+  "video:rain-traffic": "/videos/rain-traffic.mp4",
+  "video:silver-surfer": "/videos/silver-surfer.mp4",
+  "video:porsche": "/videos/porsche-rs.mp4",
+  // P146 — the owner's three new clips (the files now actually SHIP — the
+  // pre-P146 entries pointed at videos that were never published)
+  "video:blindfold": "/videos/blindfold.mp4",
+  "video:cs2-nuke": "/videos/cs2-nuke.mp4",
+  "video:liquid": "/videos/liquid.mp4",
+  // P150/P152 — the four newest owner clips (without these map entries a
+  // fresh pick would normalize fine but render an EMPTY layer)
+  "video:seamless": "/videos/seamless.mp4",
+  "video:lake": "/videos/lake.mp4",
+  "video:queen": "/videos/queen.mp4",
+  "video:moonlight": "/videos/moonlight.mp4",
+  // P157 — the four newest owner clips
+  "video:campfire": "/videos/campfire.mp4",
+  "video:mountains": "/videos/mountains.mp4",
+  "video:rainy-city": "/videos/rainy-city.mp4",
+  "video:fallen-knight-hd": "/videos/fallen-knight-hd.mp4",
+};
+
+
 function normalizeChartBg(id: string | undefined | null): string {
   if (!id) return "";
-  if (id.includes("skywalker")) return "fx:aurora";
-  if (id.includes("knight")) return "fx:forge";
-  return id;
+  if (id === "video:rain" || id === "video:snow" || id === "video:storm") return id;
+  if (id === "video:knight") return id;
+  // P143 — the owner video set passes through; the retired P135 wallpaper
+  // ids fall through to the legacy remap below (the wallpapers live in the
+  // profile-background catalog only now)
+  if (id === "video:sword" || id === "video:rain-traffic" || id === "video:silver-surfer" || id === "video:porsche" || id === "video:blindfold" || id === "video:cs2-nuke" || id === "video:liquid") return id;
+  // P150/P152 — the four newest owner clips pass through too (otherwise a
+  // fresh pick would instantly "become Rain" via the legacy remap below)
+  if (id === "video:seamless" || id === "video:lake" || id === "video:queen" || id === "video:moonlight") return id;
+  // P157 — the four newest owner clips pass through too
+  if (id === "video:campfire" || id === "video:mountains" || id === "video:rainy-city" || id === "video:fallen-knight-hd") return id;
+  // P118 (owner) — IDs that must SURVIVE normalization: custom uploads persist
+  // as `media:{hash}` and legacy custom images as raw https/data URLs. The old
+  // whitelist remapped EVERY unknown id onto Rain — a freshly applied custom
+  // image instantly "became rain". (P119: the `bg:{car}` static picks were
+  // removed at the owner's request — any stale saved id falls back to Rain.)
+  if (id.startsWith("media:")) return id;
+  // P133 — the anim: canvas library (P124 15 + P125 10 scenes) is REMOVED
+  // at the owner's direction: any stale saved anim id remaps onto Rain so
+  // no preference can reference a missing scene (never a blank layer)
+  if (id.startsWith("anim:")) return "video:rain";
+  if (/^(https?:|data:image\/)/i.test(id)) return id;
+  // remaining legacy ids (P78 images, P83 CSS art, P84.1 knight/aurora,
+  // P118 car picks) remap onto Rain so nobody sees an empty layer
+  return "video:rain";
 }
 
 /**
@@ -243,22 +312,22 @@ export class ChartErrorBoundary extends Component<
 
 function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: string; downColor: string }): { series: MainSeriesApi; kind: MainKind } {
   if (type === "line") {
-    return { kind: "line", series: chart.addLineSeries({ color: s.upColor, lineWidth: 2, priceLineVisible: true, lastValueVisible: true }) as MainSeriesApi };
+    return { kind: "line", series: chart.addSeries(LineSeries, { color: s.upColor, lineWidth: 2, priceLineVisible: true, lastValueVisible: true }) as MainSeriesApi };
   }
   if (type === "area") {
     return {
       kind: "area",
-      series: chart.addAreaSeries({
+      series: chart.addSeries(AreaSeries, {
         lineColor: s.upColor, topColor: hexAlpha(s.upColor, 0.26), bottomColor: "rgba(0,0,0,0)",
         lineWidth: 2, priceLineVisible: true, lastValueVisible: true,
       }) as MainSeriesApi,
     };
   }
   if (type === "bars") {
-    // Phase 34: OHLC bars — native v4 series, genuine OHLC preserved
+    // Phase 34: OHLC bars — native series, genuine OHLC preserved
     return {
       kind: "bars",
-      series: chart.addBarSeries({
+      series: chart.addSeries(BarSeries, {
         upColor: s.upColor, downColor: s.downColor, thinBars: false,
         priceLineVisible: true, lastValueVisible: true,
       }) as unknown as MainSeriesApi,
@@ -268,7 +337,7 @@ function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: strin
     // base value is re-anchored to the first loaded close in setMainData
     return {
       kind: "baseline",
-      series: chart.addBaselineSeries({
+      series: chart.addSeries(BaselineSeries, {
         baseValue: { type: "price", price: 0 },
         topLineColor: s.upColor, topFillColor1: hexAlpha(s.upColor, 0.28), topFillColor2: hexAlpha(s.upColor, 0.05),
         bottomLineColor: s.downColor, bottomFillColor1: "rgba(0,0,0,0)", bottomFillColor2: hexAlpha(s.downColor, 0.22),
@@ -279,7 +348,7 @@ function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: strin
   const hollow = type === "hollow";
   return {
     kind: type === "heikin" ? "heikin" : hollow ? "hollow" : "candle",
-    series: chart.addCandlestickSeries({
+    series: chart.addSeries(CandlestickSeries, {
       // hollow: rising candles transparent with a colored border, falling filled
       upColor: hollow ? "rgba(0,0,0,0)" : s.upColor,
       downColor: s.downColor,
@@ -288,6 +357,20 @@ function createMainSeries(chart: IChartApi, type: ChartType, s: { upColor: strin
       priceLineVisible: true, priceLineWidth: 1, lastValueVisible: true,
     }) as MainSeriesApi,
   };
+}
+
+// P74 v5 migration: series.setMarkers() moved into the createSeriesMarkers
+// plugin. Series are rebuilt on chart-type/replay changes, so one plugin is
+// kept PER SERIES INSTANCE (WeakMap — an old series never leaks markers into
+// a new one).
+const markersPlugins = new WeakMap<object, ISeriesMarkersPluginApi<Time>>();
+function setSeriesMarkers(series: ISeriesApi<any>, markers: SeriesMarker<Time>[]): void {
+  let plugin = markersPlugins.get(series);
+  if (!plugin) {
+    plugin = createSeriesMarkers(series, []);
+    markersPlugins.set(series, plugin);
+  }
+  plugin.setMarkers(markers);
 }
 
 /** Theme the main series from user settings (per kind). P55 §7: the border
@@ -411,6 +494,237 @@ interface PaneHandle {
 
 /** minimal shape we rely on from crosshair params */
 interface MouseEventParamsLite { time?: Time; point?: { x: number; y: number } }
+
+
+/* P92 — WeatherOverlay: a canvas particle layer that makes the terminal
+ * rain/snow backdrops read as real weather (depth-varied streaks with
+ * splashes, wind-swayed flakes) and adds the STORM look (heavy rain +
+ * lightning flashes). Purely decorative, pointer-transparent, pauses when
+ * the tab is hidden, respects prefers-reduced-motion. */
+function WeatherOverlay({ kind }: { kind: "rain" | "snow" | "storm" }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    // P96 perf: a hidden tab must not burn frames — the rAF loop parks itself
+    // on visibilitychange and resumes when the tab is seen again.
+    type Drop = { x: number; y: number; len: number; spd: number; a: number; drift: number; ph: number };
+    let raf = 0; let w = 0; let h = 0; const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const count = kind === "storm" ? 220 : kind === "rain" ? 150 : 90;
+    const resize = () => {
+      const r = canvas.getBoundingClientRect();
+      w = r.width; h = r.height;
+      canvas.width = Math.max(1, Math.round(w * dpr)); canvas.height = Math.max(1, Math.round(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const ro = new ResizeObserver(resize); ro.observe(canvas);
+    const mk = (): Drop => ({
+      x: Math.random() * w, y: Math.random() * h,
+      len: kind === "snow" ? 1.2 + Math.random() * 1.8 : 8 + Math.random() * 18,
+      spd: kind === "snow" ? 0.35 + Math.random() * 0.9 : (kind === "storm" ? 7 : 3) + Math.random() * (kind === "storm" ? 5 : 2.5), // P96: gentle rain — the old 9-15px/frame read as a downpour
+      a: 0.3 + Math.random() * 0.55, drift: (Math.random() - 0.5) * (kind === "snow" ? 1.4 : 0.6),
+      ph: Math.random() * Math.PI * 2,
+    });
+    const drops: Drop[] = Array.from({ length: count }, mk);
+    const splashes: Array<{ x: number; y: number; r: number; a: number }> = [];
+    let flash = 0; let nextBolt = 120 + Math.random() * 400;
+    let bolt: Array<{ x: number; y: number }> | null = null;
+    const step = () => {
+      ctx.clearRect(0, 0, w, h);
+      const snowy = kind === "snow";
+      for (const d of drops) {
+        d.y += d.spd; d.ph += 0.03;
+        if (!snowy) d.x += d.drift + (kind === "storm" ? 2.2 : 0.8);
+        else d.x += Math.sin(d.ph) * 0.6 + d.drift;
+        if (d.y > h || d.x > w + 20 || d.x < -20) { Object.assign(d, mk(), { y: -10 }); }
+        ctx.globalAlpha = d.a;
+        if (snowy) {
+          // P93 theme — flakes read as real snow: soft glow + crystalline core
+          const r = Math.max(1.2, d.len * (0.8 + 0.6 * Math.sin(d.ph)));
+          ctx.fillStyle = "rgba(220,235,255,0.14)";
+          ctx.beginPath(); ctx.arc(d.x, d.y, r * 2.1, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#f4f9ff";
+          ctx.beginPath(); ctx.arc(d.x, d.y, r, 0, Math.PI * 2); ctx.fill();
+          if (r > 2.2) {
+            ctx.strokeStyle = "rgba(244,249,255,0.85)"; ctx.lineWidth = 0.7;
+            for (let k = 0; k < 3; k++) {
+              const ang = d.ph * 0.2 + (k * Math.PI) / 3;
+              ctx.beginPath(); ctx.moveTo(d.x - Math.cos(ang) * r * 2, d.y - Math.sin(ang) * r * 2);
+              ctx.lineTo(d.x + Math.cos(ang) * r * 2, d.y + Math.sin(ang) * r * 2); ctx.stroke();
+            }
+          }
+        } else {
+          ctx.strokeStyle = "rgba(214, 231, 255, 1)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - (kind === "storm" ? 2.4 : 1), d.y - d.len); ctx.stroke();
+          if (d.y > h - 2 && Math.random() < 0.12) splashes.push({ x: d.x, y: h - 2, r: 0.5, a: 0.5 });
+        }
+      }
+      for (let i = splashes.length - 1; i >= 0; i--) {
+        const sp = splashes[i]; sp.r += 0.7; sp.a -= 0.05;
+        if (sp.a <= 0) { splashes.splice(i, 1); continue; }
+        ctx.globalAlpha = sp.a; ctx.strokeStyle = "rgba(200,220,255,0.8)";
+        ctx.beginPath(); ctx.ellipse(sp.x, sp.y, sp.r * 2.2, sp.r * 0.7, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (kind === "storm") {
+        if (--nextBolt <= 0) {
+          flash = 1; nextBolt = 160 + Math.random() * 500;
+          bolt = []; let bx = Math.random() * w; let by = 0;
+          while (by < h * (0.4 + Math.random() * 0.3)) { bolt.push({ x: bx, y: by }); by += 18 + Math.random() * 30; bx += (Math.random() - 0.5) * 60; }
+        }
+        if (flash > 0) {
+          ctx.globalAlpha = flash * 0.22; ctx.fillStyle = "#dfe9ff"; ctx.fillRect(0, 0, w, h);
+          if (bolt) {
+            ctx.globalAlpha = Math.min(1, flash * 1.4); ctx.strokeStyle = "#eef4ff"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); bolt.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+          }
+          flash -= 0.06; if (flash <= 0) bolt = null;
+        }
+      }
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(step);
+    };
+    if (document.hidden) {
+      const onVis = () => { if (!document.hidden) { raf = requestAnimationFrame(step); document.removeEventListener("visibilitychange", onVis); } };
+      document.addEventListener("visibilitychange", onVis);
+      return () => { ro.disconnect(); document.removeEventListener("visibilitychange", onVis); };
+    }
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+  }, [kind]);
+  return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-[1] h-full w-full select-none" />;
+}
+
+// ---------------------------------------------------------------------------
+// P112 — MT5-style draggable SL/TP order lines. The order surfaces (chart
+// ticket, order panel, blotter) start a session in chart-order-lines.ts; the
+// chart renders the lines as draggable horizontals — DRAG sets the level, and
+// a modify-session commits to the server on drop (ticket sessions feed the
+// order's sl/tp at submit).
+// ---------------------------------------------------------------------------
+function OrderLinesOverlay({
+  symbol, accountId, yOf, priceAt, hostEl, lastClose,
+}: {
+  symbol: string;
+  accountId: string;
+  yOf: (price: number) => number | null;
+  priceAt: (y: number) => number | null;
+  hostEl: () => HTMLElement | null;
+  lastClose: () => number | null;
+}) {
+  const { toast } = useToast();
+  const session = useSyncExternalStore(chartOrderLines.subscribe, chartOrderLines.get);
+  const [, tick] = useState(0);
+  const dragging = useRef<OrderLineField | null>(null);
+  const digits = getInstrument(symbol)?.digits ?? 2;
+
+  // keep the pixel position glued to the price while the user pans/zooms
+  useEffect(() => {
+    if (!session || session.symbol !== symbol) return;
+    let raf = 0;
+    const loop = () => { tick((n) => n + 1); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [session, symbol]);
+
+  // seed an unplaced line at a sensible MT5-like offset from the last close
+  useEffect(() => {
+    if (!session || session.symbol !== symbol) return;
+    for (const l of session.lines) {
+      if (l.price != null) continue;
+      const close = lastClose();
+      if (!close || close <= 0) continue;
+      const seed = l.field === "sl" ? close * 0.99 : close * 1.01;
+      chartOrderLines.setPrice(l.field, Math.round(seed * 10 ** digits) / 10 ** digits);
+    }
+  }, [session, symbol, digits, lastClose]);
+
+  if (!session || session.symbol !== symbol || !accountId) return null;
+
+  const commitModify = async (field: OrderLineField) => {
+    const s = chartOrderLines.get();
+    const price = s?.lines.find((l) => l.field === field)?.price ?? null;
+    chartOrderLines.stop();
+    if (!s || s.scope !== "modify" || !s.targetId || price == null) return;
+    try {
+      if (s.kind === "position") await tradingActions.modifyPosition(s.targetId, { [field]: price });
+      else await tradingActions.modifyOrder(s.targetId, { [field]: price });
+      toast({ title: `${ORDER_LINE_LABELS[field]} updated`, description: `${displaySymbol(s.symbol)} → ${price.toFixed(getInstrument(s.symbol)?.digits ?? 2)}` });
+    } catch (err) {
+      toast({ title: `${ORDER_LINE_LABELS[field]} rejected`, description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    }
+  };
+
+  const onPointerDown = (field: OrderLineField) => (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+    dragging.current = field;
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const field = dragging.current;
+    if (!field) return;
+    const host = hostEl();
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    const price = priceAt(e.clientY - rect.top);
+    if (price != null && Number.isFinite(price) && price > 0) chartOrderLines.setPrice(field, Math.round(price * 10 ** digits) / 10 ** digits);
+  };
+  const onPointerUp = (field: OrderLineField) => () => {
+    if (dragging.current !== field) return;
+    dragging.current = null;
+    void commitModify(field);
+  };
+
+  return (
+    <>
+      {session.lines.map((l) => {
+        if (l.price == null) return null;
+        const y = yOf(l.price);
+        if (y == null || !Number.isFinite(y)) return null;
+        const color = ORDER_LINE_COLORS[l.field];
+        return (
+          <div
+            key={l.field}
+            onPointerDown={onPointerDown(l.field)}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp(l.field)}
+            className="absolute left-0 right-0 z-[26] flex h-7 -translate-y-1/2 cursor-ns-resize items-center"
+            style={{ top: y, pointerEvents: "auto", touchAction: "none" }}
+            title={`Drag to set ${ORDER_LINE_LABELS[l.field]}`}
+          >
+            <span
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white shadow"
+              style={{ background: color }}
+            >
+              {ORDER_LINE_LABELS[l.field]} {l.price.toFixed(digits)}
+              <button
+                onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (session.scope === "ticket") chartOrderLines.setTicketLine(symbol, l.field, false, null);
+                  else { chartOrderLines.stop(); toast({ title: "Editing cancelled", description: `The ${ORDER_LINE_LABELS[l.field]} level stays as it was — remove it via the line\'s confirm bubble or the details panel.` }); }
+                }}
+                className="ml-0.5 rounded px-1 py-0.5 text-[10px] hover:bg-black/40"
+                aria-label={session.scope === "ticket" ? `Remove ${ORDER_LINE_LABELS[l.field]} line` : `Cancel editing the ${ORDER_LINE_LABELS[l.field]} line`}
+                title={session.scope === "ticket" ? "Remove this line" : "Cancel editing — the saved level stays"}
+              >
+                ✕
+              </button>
+            </span>
+            {/* the line body itself carries the drag — grab it anywhere */}
+            <div className="h-[3px] flex-1 rounded-full" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
+          </div>
+        );
+      })}
+    </>
+  );
+}
 
 export function PriceChart({
   symbol,
@@ -566,6 +880,25 @@ export function PriceChart({
   drawingsRef.current = drawings;
   const [indicators, setIndicators] = useState<IndicatorConfig[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  // PHASE 94 — coarse-pointer (touch) detection: gates every mobile-only UI
+  // bit (selection action chip) INSIDE this component; mouse paths unaffected
+  const coarseUI = useCoarsePointer();
+  // PHASE 100 — phones get the shell's ExecutionBar instead of the floating
+  // quick-trade card; the same max-width breakpoint as useIsMobile keeps the
+  // two decisions consistent (emulated/touch-laptop coarse mismatches aside)
+  const [phoneViewport, setPhoneViewport] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767.98px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767.98px)");
+    const sync = () => setPhoneViewport(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+  // PHASE 102 — the drawing rail is HIDDEN on phones (chart-first): a compact
+  // pencil FAB floats on the chart's left edge; tapping it slides the FULL
+  // tool rail out as an absolute overlay that never consumes chart width and
+  // closes again on a tool pick (LeftRail floatingMode).
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [editingDrawing, setEditingDrawing] = useState<Drawing | null>(null);
   const [editingIndicator, setEditingIndicator] = useState<IndicatorConfig | null>(null);
   /** Phase 36 §7 — searchable indicator library */
@@ -758,6 +1091,11 @@ export function PriceChart({
 
   // ---- P44 §5 — per-tool drawing style defaults (LS mirror + RTDB) -------
   const [toolDefaultMap, setToolDefaultMap] = useState<DrawingDefaultsMap>({});
+  // P121.3 — ref mirror so the props-bar callbacks always persist against the
+  // FRESHEST map (a stale closure could resurrect an old default over a
+  // newer user change — the exact race the owner's audit bans).
+  const toolDefaultMapRef = useRef<DrawingDefaultsMap>({});
+  toolDefaultMapRef.current = toolDefaultMap;
   useEffect(() => {
     setToolDefaultMap({});
     if (!uid) return;
@@ -843,12 +1181,14 @@ export function PriceChart({
     }
   }, [convPrices]);
   // P54 §6 — one in-flight order action at a time: a double-click must never
-  // submit the same modification twice; released shortly after the call ends
+  // submit the same modification twice; released shortly after the call ends.
+  // P99.3 — returns whether the action RAN: a busy lock must be observable by
+  // the caller (the confirm bubble toasts instead of silently dropping).
   const tradeBusyRef = useRef(false);
-  const withTradeLock = useCallback(async (fn: () => Promise<unknown>) => {
-    if (tradeBusyRef.current) return;
+  const withTradeLock = useCallback(async (fn: () => Promise<unknown>): Promise<boolean> => {
+    if (tradeBusyRef.current) return false;
     tradeBusyRef.current = true;
-    try { await fn(); } finally { setTimeout(() => { tradeBusyRef.current = false; }, 400); }
+    try { await fn(); return true; } finally { setTimeout(() => { tradeBusyRef.current = false; }, 400); }
   }, []);
   const onModifyRef = useRef(onModifyPosition);
   onModifyRef.current = onModifyPosition;
@@ -1074,7 +1414,7 @@ export function PriceChart({
     const main = createMainSeries(chart, chartType, { upColor: settingsRef.current.upColor, downColor: settingsRef.current.downColor });
     candleRef.current = main.series;
     mainKindRef.current = main.kind;
-    const volume2 = chart.addHistogramSeries({
+    const volume2 = chart.addSeries(HistogramSeries, {
       priceScaleId: "vol",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
@@ -1115,6 +1455,10 @@ export function PriceChart({
       // the hood, only the presentation is local
       timeScale: {
         borderVisible: false, timeVisible: true, secondsVisible: TF_SECONDS[timeframe] < 60, visible: true, rightOffset: 8,
+        // PHASE 94 — sane zoom envelope: candles never shrink below LC's own
+        // 0.5px floor nor stretch past 150px/bar (wheel + pinch + our 2-finger
+        // pinch all clamp), so candles never distort into slivers or blobs
+        maxBarSpacing: 150,
         tickMarkFormatter: (t: number, kind: number) => {
           const d = new Date(t * 1000);
           if (kind <= 1) return fmtMY(d);
@@ -1132,12 +1476,17 @@ export function PriceChart({
         vertLine: { color: safeColor(s0.crosshairColor, "rgba(224,229,237,0.35)"), width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2e39", labelVisible: true, visible: true },
         horzLine: { color: safeColor(s0.crosshairColor, "rgba(224,229,237,0.35)"), width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2e39", labelVisible: true, visible: true },
       },
+      // PHASE 94 — touch: LC's built-in long-tap (~240ms) shows the crosshair
+      // + OHLC legend and tracks the finger; it must HIDE on finger release
+      // (the default OnNextTap leaves it stuck on the chart until the next tap).
+      // Mouse paths never enter tracking mode — desktop is unaffected.
+      trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
     });
     chartRef.current = chart;
     const main = createMainSeries(chart, chartTypeRef.current, { upColor: settingsRef.current.upColor, downColor: settingsRef.current.downColor });
     candleRef.current = main.series;
     mainKindRef.current = main.kind;
-    const volume = chart.addHistogramSeries({
+    const volume = chart.addSeries(HistogramSeries, {
       priceScaleId: "vol",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
@@ -1190,7 +1539,7 @@ export function PriceChart({
           // next live delivery must carry the same extended series, or the
           // freshly loaded history is wiped 1-2s later and every scroll
           // re-fetches in a loop
-          if (instNow.feed === "binance") binanceProvider.prependHistory(symNow, tfNow, older);
+          if (instNow.feed === "binance") binanceProviderFor(symNow).prependHistory(symNow, tfNow, older);
           else quotesPrependHistory(symNow, tfNow, older);
           // preserve the user's zoom: shift the logical window right by the
           // number of prepended bars (the old full-series setVisibleRange
@@ -1209,7 +1558,7 @@ export function PriceChart({
         setOlderLoading(true);
         const oldest = data[0].time;
         const job = instNow.feed === "binance"
-          ? binanceProvider.loadOlder(symNow, tfNow, oldest, 1000)      // native kline pagination
+          ? binanceProviderFor(symNow).loadOlder(symNow, tfNow, oldest, 1000)      // native kline pagination
           : quotesHistOlder(symNow, tfNow, oldest, 3000);               // Phase 23 day-shard store (stooq/Dukascopy/TD)
         job
           .then(prependOlder)
@@ -1235,13 +1584,24 @@ export function PriceChart({
     };
     chart.subscribeCrosshairMove(onCross as any);
 
-    const ro = new ResizeObserver(() => { canvasRef.current?.redraw(); });
+    // PHASE 94 — rAF-debounced redraw: a bottom sheet animating open/close
+    // fires this observer every frame; one coalesced redraw per frame keeps
+    // the drawing overlay glued to the chart without redraw storms
+    let redrawRaf = 0;
+    const ro = new ResizeObserver(() => {
+      if (redrawRaf) return;
+      redrawRaf = requestAnimationFrame(() => {
+        redrawRaf = 0;
+        canvasRef.current?.redraw();
+      });
+    });
     // Phase 59: a pending rAF must not fire into a torn-down chart
     ro.observe(el);
     return () => {
       // order matters: kill every handle that could touch the chart AFTER remove()
       converterRef.current = null;
       if (redrawRafRef.current) { cancelAnimationFrame(redrawRafRef.current); redrawRafRef.current = 0; }
+      if (redrawRaf) { cancelAnimationFrame(redrawRaf); redrawRaf = 0; }
       ro.disconnect();
       el.removeEventListener("dblclick", onDbl);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRangeChange);
@@ -1338,7 +1698,9 @@ export function PriceChart({
         const ts = chart.timeScale();
         const direct = ts.timeToCoordinate(time as UTCTimestamp);
         if (direct != null) return direct;
-        const logical = timeToLogical(barsRef.current, tfSecRef.current, time);
+        // P99.8 — left-edge pinning for anchors older than the loaded series
+        // (the stretched-trendline bug; see chart-coords.anchorLogical)
+        const logical = anchorLogical(barsRef.current, tfSecRef.current, time);
         if (logical == null) return null;
         return ts.logicalToCoordinate(logical as any);
       },
@@ -1361,6 +1723,33 @@ export function PriceChart({
     converterRef.current = conv;
   }, []);
   useEffect(() => { updateConverter(); }, [updateConverter]);
+
+  // ---- PHASE 94 — two-finger pinch (candle spacing) + two-finger pan ---------
+  // DrawingCanvas measures the gesture and gates lightweight-charts' own touch
+  // handlers; this applies it to the time scale. Zoom anchors at the gesture
+  // midpoint, pans by the midpoint travel, and clamps the resulting span so
+  // bar spacing stays inside [0.5, 150] px — candles never distort.
+  const handleTwoFingerGesture = useCallback((g: TwoFingerGesture) => {
+    const chart = chartRef.current;
+    const el = mainHostRef.current;
+    if (!chart || !el || g.type === "end") return;
+    const ts = chart.timeScale();
+    let range: { from: number; to: number } | null = null;
+    try { range = ts.getVisibleLogicalRange() as { from: number; to: number } | null; } catch { return; }
+    if (!range) return;
+    const w = el.clientWidth || 1;
+    const span = range.to - range.from;
+    if (!(span > 0) || !Number.isFinite(span)) return;
+    // clamp: barSpacing = w / span → keep it within [0.5 … 150] px
+    let newSpan = span / g.scale;
+    newSpan = Math.min(Math.max(newSpan, w / 150), w / 0.5);
+    const midLogical = range.from + (g.midX / w) * span;
+    let from = midLogical - (midLogical - range.from) * (newSpan / span);
+    from += (g.dx / w) * newSpan;
+    const to = from + newSpan;
+    try { ts.setVisibleLogicalRange({ from, to }); } catch { /* teardown race */ }
+    // sub-panes + synced panels follow via their own range subscriptions
+  }, []);
 
   // ---- indicator computation + application -----------------------------------
   const computeIndicator = useCallback((cfg: IndicatorConfig, bars: Bar[]): Map<string, Point[]> => {
@@ -1525,7 +1914,7 @@ export function PriceChart({
           if (!seriesMap.has(id)) {
             const style = metaC.keyStyle?.[key];
             const st = cfg.style;
-            const s = chartRef.current!.addLineSeries({
+            const s = chartRef.current!.addSeries(LineSeries, {
               color: withAlpha(metaC.keyColors?.[key] || color, st?.opacity),
               lineWidth: (st?.width ? Math.min(4, Math.max(1, Math.round(st.width))) : style?.lineWidth ?? 1) as 1 | 2 | 3 | 4,
               lineStyle: (st?.dash === "dashed" ? LineStyle.Dashed : st?.dash === "dotted" ? LineStyle.Dotted : style?.lineStyle ?? LineStyle.Solid) as LineStyle,
@@ -1647,7 +2036,7 @@ export function PriceChart({
     try {
       candleRef.current?.setData([]);
       volumeRef.current?.setData([]);
-      candleRef.current?.setMarkers([]);
+      if (candleRef.current) setSeriesMarkers(candleRef.current, []);
     } catch { /* series not created yet (first mount) */ }
     // instrument switch: the previous symbol's mid must NEVER leak into the
     // new instrument's bid/ask lines or the price bus (§3 identity guard)
@@ -1806,7 +2195,12 @@ export function PriceChart({
           updateLegend(null);
           updateBidAsk(lastBar.close);
           canvasRef.current?.redraw();
-          priceBusUpdate(symbol, lastBar.close); // panels read live prices from the store
+          // P123 (owner) — publish LIVE prices only: in replay mode lastBar is
+          // a HISTORICAL bar and pushing its close poisoned the shared price
+          // bus, so the blotter/ticket computed the REAL positions' floating
+          // P/L from replayed candles. Replay prices stay inside the replay
+          // hook (r.currentPrice) — the bus keeps real quotes only.
+          if (!replayModeRef.current) priceBusUpdate(symbol, lastBar.close);
         });
       } catch (e: any) {
         if (disposed) return;
@@ -1850,8 +2244,10 @@ export function PriceChart({
     }
     updateLegend(null);
     canvasRef.current?.redraw();
-    const last = next[next.length - 1];
-    if (last) priceBusUpdate(symbol, last.close); // ticket/blotter read live prices
+    // P123 (owner) — NO priceBusUpdate here: this effect runs in replay mode
+    // and `last` is a historical bar; replay prices must never reach the
+    // shared live-price bus (real-position P/L reads it). The replay ticket,
+    // book and chart all read the price from the replay hook itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayCursor, replayForming]);
 
@@ -1893,12 +2289,15 @@ export function PriceChart({
         grid: { vertLines: { color: COLORS.grid }, horzLines: { color: COLORS.grid } },
         crosshair: { mode: CrosshairMode.Normal },
         rightPriceScale: { borderVisible: false },
-        timeScale: { borderVisible: false, timeVisible: true, secondsVisible: TF_SECONDS[timeframe] < 60, visible: cfg.id === subList[subList.length - 1]?.id },
+        // PHASE 94 — same touch envelope as the main pane (panes are directly
+        // pannable/pinchable and long-tap here too)
+        timeScale: { borderVisible: false, timeVisible: true, secondsVisible: TF_SECONDS[timeframe] < 60, visible: cfg.id === subList[subList.length - 1]?.id, maxBarSpacing: 150 },
+        trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
       });
       const series: ISeriesApi<"Line" | "Histogram">[] = [];
       const addLine = (key: string, color: string, lineWidth: 1 | 2, opts: Record<string, unknown> = {}) => {
         const st = cfg.style;
-        const s = chart.addLineSeries({
+        const s = chart.addSeries(LineSeries, {
           color: withAlpha(color, st?.opacity),
           lineWidth: (st?.width ? Math.min(4, Math.max(1, Math.round(st.width))) : lineWidth) as 1 | 2,
           lineStyle: (st?.dash === "dashed" ? LineStyle.Dashed : st?.dash === "dotted" ? LineStyle.Dotted : LineStyle.Solid) as LineStyle,
@@ -1913,7 +2312,7 @@ export function PriceChart({
       if (cfg.type === "macd") {
         addLine("macd", "#38bdf8", 1);
         addLine("signal", "#f59e0b", 1);
-        const hist = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+        const hist = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
         (hist as any).__key = "hist";
         series.push(hist);
       }
@@ -1928,7 +2327,7 @@ export function PriceChart({
       if (cfg.type === "obv") addLine("obv", "#38bdf8", 2);
       if (cfg.type === "trix") addLine("trix", "#e879f9", 2);
       if (cfg.type === "ao") {
-        const hist = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false, color: "#f59e0b" });
+        const hist = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false, color: "#f59e0b" });
         (hist as any).__key = "ao";
         series.push(hist);
       }
@@ -2020,7 +2419,7 @@ export function PriceChart({
         });
       }
     }
-    candle.setMarkers(list);
+    setSeriesMarkers(candle, list);
   }, []);
   useEffect(() => { applyMarkers(); }, [symbol, applyMarkers]);
 
@@ -2149,6 +2548,25 @@ export function PriceChart({
   const safeOrders = Array.isArray(orders) ? orders : [];
   // PHASE 63 §6 — selected position/pending-order (click on a line or chip)
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
+  // P99.3 — the SL/TP edit lifecycle: drag → RELEASE → confirm bubble
+  // (exact price + USD estimate + Confirm/Cancel) → server commit. Nothing is
+  // sent while the user is still positioning; the preview is drawn dashed and
+  // can never be mistaken for a confirmed level. `fresh` = drag-to-create
+  // (no server level existed when armed); `prev` = the last CONFIRMED value
+  // so Cancel restores it exactly.
+  interface SltpEdit {
+    positionId: string; symbol: string;
+    kind: "sl" | "tp";
+    isOrder: boolean;
+    price: number;
+    prev: number | null;
+    fresh: boolean;
+    armed: boolean;   // armed but not yet re-dragged (show drag instructions)
+    paneY: number;    // release point in pane coordinates (−1 = unknown)
+  }
+  const [sltpEdit, setSltpEdit] = useState<SltpEdit | null>(null);
+  const sltpEditRef = useRef<SltpEdit | null>(null);
+  sltpEditRef.current = sltpEdit;
   // PHASE 63 §4/§7 — a rejected modification flashes its line red until the
   // next authoritative sync restores the real levels.
   const [tradeLineError, setTradeLineError] = useState<{ id: string; kind: string } | null>(null);
@@ -2157,6 +2575,17 @@ export function PriceChart({
     const t = setTimeout(() => setTradeLineError(null), 3000);
     return () => clearTimeout(t);
   }, [tradeLineError]);
+  // P99.2 — the USD result AT a level for one position (risk on the SL side,
+  // profit on the TP side): real entry/direction/volume/contract size/quote
+  // conversion via the shared engine — never a hardcoded per-symbol formula.
+  const pnlAtFor = useCallback((p: ServerPosition) => (price: number): number | null => {
+    const inst = getInstrument(p.symbol);
+    if (!inst || !Number.isFinite(price) || price <= 0) return null;
+    try {
+      return positionPnlUsd(inst, p.side, p.lots, p.entry, price, convPrices);
+    } catch { return null; }
+  }, [convPrices]);
+
   const tradeLines = useMemo<TradeLine[]>(() => {
     const out: TradeLine[] = [];
     // PHASE 63 §2 — MT5-style entry chips: BUY/SELL badge, symbol, lots,
@@ -2172,8 +2601,21 @@ export function PriceChart({
         symbol: p.symbol, side: p.side, lots: p.lots, pnl: livePnlOf(p),
         selected: sel, error: err,
       });
-      if (p.sl != null) out.push({ positionId: p.id, kind: "sl", price: p.sl, color: "#ef4444", label: "SL", digits, selected: sel, error: err && tradeLineError?.kind === "sl" });
-      if (p.tp != null) out.push({ positionId: p.id, kind: "tp", price: p.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "tp" });
+      // P99.3 — while an SL/TP edit is armed for this position it REPLACES
+      // the existing level's line with the PREVIEW (one draggable line, no
+      // duplicate); a fresh drag-to-create renders even without a level
+      const edit = sltpEdit && !sltpEdit.isOrder && sltpEdit.positionId === p.id ? sltpEdit : null;
+      if (p.sl != null && edit?.kind !== "sl") out.push({ positionId: p.id, kind: "sl", price: p.sl, color: "#ef4444", label: "SL", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "sl" });
+      if (p.tp != null && edit?.kind !== "tp") out.push({ positionId: p.id, kind: "tp", price: p.tp, color: "#22c55e", label: "TP", digits, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, pnlAt: pnlAtFor(p), selected: sel, error: err && tradeLineError?.kind === "tp" });
+      if (edit) {
+        out.push({
+          positionId: edit.positionId, kind: edit.kind, price: edit.price,
+          color: edit.kind === "sl" ? "#ef4444" : "#22c55e",
+          label: edit.kind === "sl" ? "SL" : "TP", digits,
+          symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry,
+          pnlAt: pnlAtFor(p), selected: true, pending: true,
+        });
+      }
     }
     // P54 §3 — pending orders: draggable entry (→ modify-order price), SL/TP
     for (const o of safeOrders) {
@@ -2184,40 +2626,171 @@ export function PriceChart({
         label: `${o.kind === "limit" ? "LIMIT" : "STOP"} ${o.side.toUpperCase()} ${o.lots}`, digits,
         symbol: o.symbol, side: o.side, lots: o.lots, selected: sel, error: err,
       });
-      if (o.sl != null) out.push({ positionId: o.id, kind: "order-sl", price: o.sl, color: "#ef4444", label: "SL", digits, selected: sel, error: err && tradeLineError?.kind === "order-sl" });
-      if (o.tp != null) out.push({ positionId: o.id, kind: "order-tp", price: o.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "order-tp" });
+      // P99.3 — order SL/TP also go through the confirm bubble (isOrder edit)
+      const oedit = sltpEdit && sltpEdit.isOrder && sltpEdit.positionId === o.id ? sltpEdit : null;
+      if (o.sl != null && oedit?.kind !== "sl") out.push({ positionId: o.id, kind: "order-sl", price: o.sl, color: "#ef4444", label: "SL", digits, selected: sel, error: err && tradeLineError?.kind === "order-sl" });
+      if (o.tp != null && oedit?.kind !== "tp") out.push({ positionId: o.id, kind: "order-tp", price: o.tp, color: "#22c55e", label: "TP", digits, selected: sel, error: err && tradeLineError?.kind === "order-tp" });
+      if (oedit) {
+        out.push({
+          positionId: oedit.positionId, kind: oedit.kind === "sl" ? "order-sl" : "order-tp",
+          price: oedit.price, color: oedit.kind === "sl" ? "#ef4444" : "#22c55e",
+          label: oedit.kind === "sl" ? "SL" : "TP", digits,
+          symbol: o.symbol, side: o.side, lots: o.lots, selected: true, pending: true,
+        });
+      }
     }
     return out;
-  }, [safePositions, safeOrders, digits, plTick, livePnlOf, selectedTradeId, tradeLineError]);
+  }, [safePositions, safeOrders, digits, plTick, livePnlOf, selectedTradeId, tradeLineError, sltpEdit, pnlAtFor]);
   // PHASE 63 — open/close/cancel re-renders the candle markers immediately
   useEffect(() => { applyMarkers(); }, [safePositions, safeOrders, applyMarkers]);
 
+  // P99.3 — Esc (or the bubble's Cancel) aborts an SL/TP edit; a preview that
+  // was never confirmed never reaches the server
+  useEffect(() => {
+    if (!sltpEdit) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSltpEdit(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sltpEdit]);
+  // P99.3 — "Set SL line / Set TP line" from the details panel: spawn a
+  // draggable PREVIEW line at a VALID default (1% on the correct side of the
+  // CURRENT price, snapped to the instrument's precision); the user drags it,
+  // releases, then confirms in the bubble
+  const beginPendingTradeLine = useCallback((pos: ServerPosition, kind: "sl" | "tp") => {
+    const inst = getInstrument(pos.symbol);
+    const mid = barsRef.current?.at(-1)?.close ?? convPrices[pos.symbol] ?? null;
+    if (!inst || mid == null || mid <= 0) {
+      toast({ title: "No live price", description: "Wait for a live quote before arming an SL/TP line.", variant: "destructive" });
+      return;
+    }
+    const dist = Math.max(mid * 0.01, inst.pipSize * 25);
+    const raw = kind === "sl"
+      ? (pos.side === "buy" ? mid - dist : mid + dist)
+      : (pos.side === "buy" ? mid + dist : mid - dist);
+    setSltpEdit({
+      positionId: pos.id, symbol: pos.symbol, kind,
+      isOrder: false,
+      price: roundToTick(inst, raw),
+      prev: kind === "sl" ? pos.sl ?? null : pos.tp ?? null,
+      fresh: kind === "sl" ? pos.sl == null : pos.tp == null,
+      armed: true, paneY: -1,
+    });
+    setSelectedTradeId(pos.id);
+  }, [convPrices, toast]);
+
   const handleTradeLineMove = useCallback((positionId: string, kind: TradeLine["kind"], price: number) => {
-    // PHASE 63 §4/§7 — the drag preview IS the proposed price; the release is
-    // the confirmation. Rejections now surface: red flash on the line + a
-    // toast, and the next authoritative sync restores the real levels.
-    const fail = () => {
+    // P63 §4/§7 — the direct-commit fallback path (order-entry price drags).
+    const inst = getInstrument(String(tradeLines.find((t) => t.positionId === positionId)?.symbol ?? symbolRef.current ?? ""));
+    // P99.2 — send the SAME value the preview showed: snap the drag float to
+    // the instrument's tradable precision before it reaches the server
+    const snapped = inst ? roundToTick(inst, price) : price;
+    const fail = (msg?: string) => {
       setTradeLineError({ id: positionId, kind });
-      toast({ title: "Modification rejected", description: "The level was not applied — server validation failed. The line restores its real value.", variant: "destructive" });
+      toast({
+        title: "Modification rejected",
+        description: msg ? String(msg).slice(0, 160) : "The level was not applied — server validation failed. The line restores its real value.",
+        variant: "destructive",
+      });
     };
     const run = (): Promise<unknown> => {
-      if (kind === "order-entry") return Promise.resolve(onModifyOrderRef.current?.(positionId, { price }));
-      if (kind === "order-sl") return Promise.resolve(onModifyOrderRef.current?.(positionId, { sl: price }));
-      if (kind === "order-tp") return Promise.resolve(onModifyOrderRef.current?.(positionId, { tp: price }));
+      if (kind === "order-entry") return Promise.resolve(onModifyOrderRef.current?.(positionId, { price: snapped }));
+      if (kind === "order-sl") return Promise.resolve(onModifyOrderRef.current?.(positionId, { sl: snapped }));
+      if (kind === "order-tp") return Promise.resolve(onModifyOrderRef.current?.(positionId, { tp: snapped }));
       if (kind === "entry") return Promise.resolve();
-      return onModifyRef.current(positionId, kind === "sl" ? { sl: price } : { tp: price });
+      return onModifyRef.current(positionId, kind === "sl" ? { sl: snapped } : { tp: snapped });
     };
     void withTradeLock(async () => {
       try {
-        // useTrading.run() CATCHES errors and resolves null on failure — a
-        // silent null is exactly as failed as a rejection
         const res = await run();
-        if (res == null || (res as { ok?: boolean })?.ok === false) fail();
-      } catch {
-        fail();
+        if ((res as { ok?: boolean })?.ok === false) fail();
+      } catch (e) {
+        // P99.2 — modify actions rethrow with the server's real message
+        fail(e instanceof Error ? e.message : String(e));
       }
     });
-  }, [toast]);
+  }, [toast, tradeLines, withTradeLock]);
+
+  // P99.3 — drag RELEASED after real movement: SL/TP kinds arm the confirm
+  // bubble (exact price + USD + Confirm/Cancel); order-entry keeps its direct
+  // commit path (P63 semantics, out of this phase's scope)
+  const handleTradeLineDragEnd = useCallback((t: TradeLine, paneY: number) => {
+    if (t.kind === "entry") return;
+    if (t.kind === "order-entry") {
+      handleTradeLineMove(t.positionId, t.kind, t.price);
+      return;
+    }
+    const isOrder = t.kind === "order-sl" || t.kind === "order-tp";
+    const kind: "sl" | "tp" = t.kind === "sl" || t.kind === "order-sl" ? "sl" : "tp";
+    const prevPos = !isOrder ? safePositions.find((p) => p.id === t.positionId) : null;
+    const prevOrd = isOrder ? safeOrders.find((o) => o.id === t.positionId) : null;
+    const prev = isOrder
+      ? (kind === "sl" ? prevOrd?.sl ?? null : prevOrd?.tp ?? null)
+      : (kind === "sl" ? prevPos?.sl ?? null : prevPos?.tp ?? null);
+    setSltpEdit({
+      positionId: t.positionId, symbol: t.symbol ?? symbolRef.current ?? "",
+      kind, isOrder,
+      price: t.price,
+      prev,
+      fresh: prev == null,
+      armed: false,
+      paneY,
+    });
+    setSelectedTradeId(t.positionId);
+  }, [handleTradeLineMove, safePositions, safeOrders]);
+
+  // P99.3 — confirm bubble actions. The commit sends the EXACT snapped price
+  // through the same server path as every other modify; success clears the
+  // preview (the refreshed server state carries the confirmed level), failure
+  // keeps the bubble open so the user can reposition and retry.
+  const commitSltpEdit = useCallback(() => {
+    const c = sltpEditRef.current;
+    if (!c) return;
+    const inst = getInstrument(c.symbol);
+    if (!inst) { toast({ title: "Unknown instrument", variant: "destructive" }); setSltpEdit(null); return; }
+    const snapped = roundToTick(inst, c.price);
+    const run = c.isOrder
+      ? Promise.resolve(onModifyOrderRef.current?.(c.positionId, c.kind === "sl" ? { sl: snapped } : { tp: snapped }))
+      : onModifyRef.current(c.positionId, c.kind === "sl" ? { sl: snapped } : { tp: snapped });
+    void withTradeLock(() => run).then((ran) => {
+      if (ran === false) {
+        // P99.3 — the one-action-at-a-time lock must never SILENTLY drop a
+        // confirmed change (the old behavior left armed lines stuck forever)
+        toast({ title: "Still busy", description: "The previous modification is still in flight — confirm again in a moment.", variant: "destructive" });
+        return;
+      }
+      setSltpEdit((cur) => (cur && cur.positionId === c.positionId && cur.kind === c.kind ? null : cur));
+      toast({ title: `${c.kind === "sl" ? "Stop Loss" : "Take Profit"} saved`, description: `${displaySymbol(c.symbol)} @ ${snapped.toFixed(inst.digits)}` });
+    }).catch((e: any) => {
+      // P99.2 — the server's REAL reason is shown; the bubble stays open and
+      // the user can reposition the line and confirm again
+      toast({ title: `${c.kind === "sl" ? "Stop Loss" : "Take Profit"} rejected`, description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    });
+  }, [toast, withTradeLock]);
+
+  // P99.3 — Remove SL / Remove TP: two-step confirmation state (3s revert)
+  const [removeArm, setRemoveArm] = useState<string | null>(null);
+  const armRemove = useCallback((key: string) => {
+    setRemoveArm(key);
+    setTimeout(() => setRemoveArm((k) => (k === key ? null : k)), 3000);
+  }, []);
+  // removal = explicit null for ONE level only; the sibling level is never
+  // sent (the server leaves it untouched when absent from the patch)
+  const removeSltpLevel = useCallback((id: string, kind: "sl" | "tp", isOrder: boolean) => {
+    const run = isOrder
+      ? Promise.resolve(onModifyOrderRef.current?.(id, kind === "sl" ? { sl: null } : { tp: null }))
+      : onModifyRef.current(id, kind === "sl" ? { sl: null } : { tp: null });
+    void withTradeLock(() => run).then((ran) => {
+      if (ran === false) {
+        toast({ title: "Still busy", description: "The previous modification is still in flight — try again in a moment.", variant: "destructive" });
+        return;
+      }
+      // clear an open preview of the SAME line so no ghost stays armed
+      setSltpEdit((cur) => (cur && cur.positionId === id && cur.kind === kind ? null : cur));
+      toast({ title: `${kind === "sl" ? "Stop Loss" : "Take Profit"} removed`, description: "The chart line disappears after the server sync." });
+    }).catch((e: any) => {
+      toast({ title: `${kind === "sl" ? "Stop Loss" : "Take Profit"} removal rejected`, description: String(e?.message || e).slice(0, 160), variant: "destructive" });
+    });
+  }, [toast, withTradeLock]);
 
   // ---- P54 §3 — order/position details panel (click on a trade line) -------
   const [tradeDetails, setTradeDetails] = useState<{ kind: "position" | "order"; id: string } | null>(null);
@@ -2539,7 +3112,7 @@ export function PriceChart({
     const sp = fmtStampParts(ts2);
     const stamp = tfSec2 >= 86400 ? `${sp.day} ${sp.mon} ${sp.year}` : `${sp.day} ${sp.mon} ${sp.year} ${sp.hm}`;
     const instL2 = getInstrument(symbolRef.current);
-    let html = `<span class="font-bold text-slate-200">${symbolRef.current}</span> <span class="text-slate-400">— ${instL2?.name ?? ""}</span> · ${timeframeRef.current.toUpperCase()} <span class="text-slate-500">O</span> <span class="font-number ${cls}">${fmt(b.open)}</span> <span class="text-slate-500">H</span> <span class="font-number ${cls}">${fmt(b.high)}</span> <span class="text-slate-500">L</span> <span class="font-number ${cls}">${fmt(b.low)}</span> <span class="text-slate-500">C</span> <span class="font-number ${cls}">${fmt(b.close)}</span> <span class="font-number ${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span> <span class="text-slate-500 font-number">${stamp}</span>`;
+    let html = `<span class="font-bold text-slate-200">${displaySymbol(symbolRef.current)}</span> <span class="text-slate-400">— ${instL2?.name ?? ""}</span> · ${timeframeRef.current.toUpperCase()} <span class="text-slate-500">O</span> <span class="font-number ${cls}">${fmt(b.open)}</span> <span class="text-slate-500">H</span> <span class="font-number ${cls}">${fmt(b.high)}</span> <span class="text-slate-500">L</span> <span class="font-number ${cls}">${fmt(b.low)}</span> <span class="text-slate-500">C</span> <span class="font-number ${cls}">${fmt(b.close)}</span> <span class="font-number ${cls}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</span> <span class="text-slate-500 font-number">${stamp}</span>`;
     if (b.volume) html += ` <span class="text-slate-500">Vol</span> <span class="font-number text-slate-400">${compactNum(b.volume)}</span>`;
     if (settingsRef.current.bidAsk && lastMidRef.current != null) {
       const instL = getInstrument(symbolRef.current);
@@ -2618,13 +3191,19 @@ export function PriceChart({
         // provider cadence (mean interval between distinct prices). Binance
         // streams over WS (stamp = receipt); metals poll gold-api 1s and the
         // provider's own updatedAt lag is the honest upstream latency number.
-        const provName = inst?.spotCode ? "gold-api" : inst?.feed === "binance" ? "Binance WS" : "quotes-api";
+        // P90 — the chip reflects the ticker's REAL source (never a hardcoded
+        // one) and names the convention: metals paint the SPOT series
+        const provName = inst?.spotCode
+          ? `${spotActiveSource(inst.spotCode) ?? "gold-api"} spot`
+          : inst?.feed === "binance" ? "Binance WS" : "quotes-api";
+        const rejects = inst?.spotCode ? spotSanityRejects(inst.spotCode) : 0;
         const cadence = inst?.spotCode ? spotMeasuredUpdateSec(inst.spotCode) : null;
         tickEl.textContent = at
           ? `· upd ${new Date(at).toLocaleTimeString([], { hour12: false })} · ${age}s ago` +
             (inst?.spotCode && s.providerDelaySec != null && s.providerDelaySec > 15 ? ` · feed +${s.providerDelaySec}s` : "") +
             (cadence != null ? ` · Δ${cadence}s` : "") +
             ` · ${provName}` +
+            (rejects > 0 ? ` · off-level ${rejects}✕` : "") +
             healthTag
           : "";
         tickEl.style.color = health === "error" ? "#f87171" : health === "stale" ? "#f87171" : health === "delayed" ? "#fbbf24" : "";
@@ -2784,6 +3363,14 @@ export function PriceChart({
   }, [undoDrawings, redoDrawings, selectedIds, selectedDrawingId, timeframe, commitDrawings]);
 
   // ---- fullscreen ---------------------------------------------------------------------
+  // P96 (owner): TradingView-style fullscreen — the drawing rail is hidden
+  // while fullscreen is active, the favourites strip stays at the top.
+  const [isChartFs, setIsChartFs] = useState(false);
+  useEffect(() => {
+    const onFs = () => setIsChartFs(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
   const toggleFullscreen = useCallback(() => {
     const el = wrapperRef.current;
     if (!el) return;
@@ -2835,6 +3422,52 @@ export function PriceChart({
   // and the gold-api poller lives in market-data (independent of React).
   // The last-tick span is gone with it; the imperative updater guards null.
 
+  // PHASE 102 — the drawing rail node shared by the desktop inline mount and
+  // the phone floating overlay (identical props, floatingMode only engages
+  // the full-rail + close-on-pick behavior which is harmless on desktop).
+  const railNode = (
+    <LeftRail
+      activeTool={activeTool}
+          favs={favTools}
+          onToggleFav={toggleFavTool}
+          onToolSelect={(t) => setActiveTool((cur) => (cur === t ? "cursor" : t))}
+          magnetMode={magnetModeOf(settings)}
+          onMagnetCycle={() => setSettings((s) => {
+            const next = ((magnetModeOf(s) + 1) % 3) as 0 | 1 | 2;
+            return { ...s, magnetMode: next, magnet: next > 0 }; // keep the legacy boolean in sync
+          })}
+          locked={locked}
+          onLockToggle={() => setLocked((v) => { try { localStorage.setItem("it_chart_lock", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
+          hiddenAll={hiddenAll}
+          onHideAllToggle={() => setHiddenAll((v) => { try { localStorage.setItem("it_chart_hideall", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
+          drawingsCount={drawings.length}
+          stayDrawing={stayDrawing}
+          onStayDrawingToggle={onStayDrawingToggle}
+          hasSelected={!!selectedDrawingId || selectedIds.length > 0}
+          onDeleteSelected={() => {
+            // P38 §3 — toolbar Delete for the SELECTED drawing (mouse-first;
+            // the keyboard Delete path already existed). Phase 59: routed
+            // through the canonical locked-aware delete.
+            const ids = selectedIds.length ? selectedIds : (selectedDrawingId ? [selectedDrawingId] : []);
+            if (!ids.length) return;
+            deleteManyTree(ids);
+          }}
+          onDeleteAll={() => {
+            if (!drawingsRef.current.length) return;
+            if (!window.confirm(`Delete all ${drawingsRef.current.length} drawings on ${symbolRef.current}?`)) return;
+            commitDrawings([]);
+            setSelectedDrawingId(null);
+            if (uid) clearDrawingsRemote(uid, symbolRef.current);
+          }}
+
+      objectsOpen={objectsOpen}
+      onObjectsToggle={() => setObjectsOpen((v) => !v)}
+      cursorMode={cursorMode}
+      onCursorMode={setCursorMode}
+      floatingMode={phoneViewport}
+      onFloatingPick={() => setMobileRailOpen(false)}
+    />
+  );
   return (
     <div ref={wrapperRef} data-chart-dark="1" className={cn("relative flex h-full w-full min-h-0 flex-col bg-[#0b1220]", className)} style={height ? { height } : undefined}>
       {olderLoading && (
@@ -2868,45 +3501,39 @@ export function PriceChart({
         onScreenshot={screenshot}
       />
 
-      <div className="flex min-h-0 min-w-0 flex-1">
-        <LeftRail
-          activeTool={activeTool}
-          favs={favTools}
-          onToggleFav={toggleFavTool}
-          onToolSelect={(t) => setActiveTool((cur) => (cur === t ? "cursor" : t))}
-          magnetMode={magnetModeOf(settings)}
-          onMagnetCycle={() => setSettings((s) => {
-            const next = ((magnetModeOf(s) + 1) % 3) as 0 | 1 | 2;
-            return { ...s, magnetMode: next, magnet: next > 0 }; // keep the legacy boolean in sync
-          })}
-          locked={locked}
-          onLockToggle={() => setLocked((v) => { try { localStorage.setItem("it_chart_lock", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
-          hiddenAll={hiddenAll}
-          onHideAllToggle={() => setHiddenAll((v) => { try { localStorage.setItem("it_chart_hideall", v ? "0" : "1"); } catch { /* private mode */ } return !v; })}
-          drawingsCount={drawings.length}
-          stayDrawing={stayDrawing}
-          onStayDrawingToggle={onStayDrawingToggle}
-          hasSelected={!!selectedDrawingId || selectedIds.length > 0}
-          onDeleteSelected={() => {
-            // P38 §3 — toolbar Delete for the SELECTED drawing (mouse-first;
-            // the keyboard Delete path already existed). Phase 59: routed
-            // through the canonical locked-aware delete.
-            const ids = selectedIds.length ? selectedIds : (selectedDrawingId ? [selectedDrawingId] : []);
-            if (!ids.length) return;
-            deleteManyTree(ids);
-          }}
-          onDeleteAll={() => {
-            if (!drawingsRef.current.length) return;
-            if (!window.confirm(`Delete all ${drawingsRef.current.length} drawings on ${symbolRef.current}?`)) return;
-            commitDrawings([]);
-            setSelectedDrawingId(null);
-            if (uid) clearDrawingsRemote(uid, symbolRef.current);
-          }}
-          objectsOpen={objectsOpen}
-          onObjectsToggle={() => setObjectsOpen((v) => !v)}
-          cursorMode={cursorMode}
-          onCursorMode={setCursorMode}
-        />
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {/* PHASE 102 — phones: floating tools instead of the permanent 48px
+            column (spec D): a compact pencil FAB floats mid-left; tapping it
+            slides the FULL tool rail out as an absolute overlay that never
+            consumes chart width; a pick closes it again (LeftRail
+            floatingMode). Desktop keeps the exact inline rail layout. */}
+        {!isChartFs && !phoneViewport && railNode}
+        {!isChartFs && phoneViewport && mobileRailOpen && (
+          <div className="absolute inset-y-0 left-0 z-30 flex w-12 flex-col border-r border-slate-800 bg-[#0b1220] shadow-xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-1 py-0.5">
+              <span className="pl-1 text-[8px] font-bold uppercase tracking-wider text-slate-500">tools</span>
+              <button onClick={() => setMobileRailOpen(false)} aria-label="Close drawing tools" className="rounded p-1 text-slate-400 hover:text-slate-200">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {railNode}
+            </div>
+          </div>
+        )}
+        {!isChartFs && phoneViewport && !mobileRailOpen && (
+          <button
+            onClick={() => setMobileRailOpen(true)}
+            aria-label="Open drawing tools"
+            /* PHASE 103 — the pencil FAB sits at the chart's BOTTOM-LEFT, above
+               the TF row: mid-left used to float over the candles the user is
+               reading; the corner is dead space and the thumb naturally rests
+               there. */
+            className="absolute bottom-9 left-1.5 z-30 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/85 text-slate-300 shadow-lg backdrop-blur transition-colors active:bg-slate-800"
+          >
+            <PencilLine className="h-5 w-5" />
+          </button>
+        )}
         <div ref={chartAreaRef} className="relative min-h-0 min-w-0 flex-1">
         {/* P76 — replay selection mode hint (candle click → session start) */}
         {replaySelect && (
@@ -2930,21 +3557,52 @@ export function PriceChart({
         {(() => {
           const bg = mergedSettings.bgImage;
           if (!bg) return null;
-          const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.45));
-          if (bg.startsWith("fx:")) {
-            const fx = bg === "fx:forge" ? "it-bgfx-forge" : bg === "fx:aurora" ? "it-bgfx-aurora" : "";
-            if (!fx) return null;
+          const opacity = Math.min(1, Math.max(0, mergedSettings.bgOpacity ?? 0.78)); // P152 — clarity pass default (owner: videos were too dim); the user slider still wins
+          // P84.1 — seamless VIDEO loops behind the candles (rain / knight
+          // swords / aurora); muted + playsInline so mobile never blocks
+          const videoSrc = CHART_BG_VIDEO[bg];
+          // P92 — canvas weather on top of the video loop (rain/snow/storm)
+          // P146 — CS2 Nuke keeps its VIDEO and gets the snow canvas layered
+          // over it (the canvas-only branch below must NOT swallow it)
+          const weather = bg === "video:storm" ? "storm" : bg === "video:rain" ? "rain" : bg === "video:snow" ? "snow" : bg === "video:cs2-nuke" ? "snow" : null;
+          const canvasOnly = weather !== null && bg !== "video:cs2-nuke";
+          // P93 theme (owner) — the old dim video loops are REPLACED by the
+          // crisp canvas weather: canvas-only render for rain/snow/storm
+          if (canvasOnly) {
             return (
-              <div
+              <>
+                <div aria-hidden className="pointer-events-none absolute inset-0 z-0 h-full w-full"
+                  style={{ opacity, background: weather === "snow"
+                    ? "radial-gradient(120% 90% at 50% 0%, #16233a 0%, #070d16 70%)"
+                    : "radial-gradient(120% 90% at 50% 0%, #101a2b 0%, #05070f 70%)" }} />
+                <WeatherOverlay kind={weather} />
+              </>
+            );
+          }
+          if (videoSrc) {
+            return (
+              <>
+              <video
+                src={videoSrc}
                 aria-hidden
-                className={cn("it-bgfx pointer-events-none z-0 select-none", fx)}
+                autoPlay
+                loop
+                muted
+                playsInline
+                disablePictureInPicture
                 style={{ opacity }}
+                className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none object-cover"
               />
+              {weather ? <WeatherOverlay kind={weather} /> : null}
+              </>
             );
           }
           return (
             <img
-              src={bg}
+              // P84 — VIP custom uploads persist as `media:{hash}` ids; resolve
+              // them to the public streaming URL (direct https/data URLs pass
+              // through unchanged).
+              src={resolveProfileMediaSrc(bg) || undefined}
               alt=""
               aria-hidden
               draggable={false}
@@ -2953,15 +3611,22 @@ export function PriceChart({
             />
           );
         })()}
-        {/* main pane */}
-        <div ref={mainHostRef} className="absolute inset-x-0 top-0 z-10" style={{ bottom: subList.length * SUB_PANE_HEIGHT }} />
+        {/* main pane — PHASE 94: touch-action none so the browser NEVER
+            scrolls/zooms the page from the chart (LC's touch pan/pinch/long-tap
+            own every gesture here); user-select/callout off so a long-press on
+            a drawing never pops the text-selection callout */}
+        <div
+          ref={mainHostRef}
+          className="absolute inset-x-0 top-0 z-10"
+          style={{ bottom: subList.length * SUB_PANE_HEIGHT, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+        />
         {/* sub-panes */}
         {subList.map((cfg) => (
           <div
             key={cfg.id}
             ref={(el) => { if (el) paneHostRefs.current.set(cfg.id, el); else paneHostRefs.current.delete(cfg.id); }}
             className="absolute inset-x-0 border-t border-slate-800"
-            style={{ height: SUB_PANE_HEIGHT, bottom: (subList.length - 1 - subList.indexOf(cfg)) * SUB_PANE_HEIGHT }}
+            style={{ height: SUB_PANE_HEIGHT, bottom: (subList.length - 1 - subList.indexOf(cfg)) * SUB_PANE_HEIGHT, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
           >
             <div className="pointer-events-none absolute left-2 top-1 z-10 text-[10px] font-semibold text-slate-400">
               {/* P77 §4 — metals volume is the 1s sample count, label it honestly */}
@@ -2974,6 +3639,7 @@ export function PriceChart({
           ref={canvasRef}
           converterRef={converterRef}
           attachRef={chartAreaRef}
+          onTwoFingerGesture={handleTwoFingerGesture}
           drawings={drawings.filter((d) => isVisibleOnTf(d, timeframe))}
           onChange={(next) => {
             // the canvas sees only the TF-visible subset — merge back so
@@ -3005,6 +3671,10 @@ export function PriceChart({
           onContextMenu={(clientX, clientY, hitId) => {
             const conv = converterRef.current;
             const el = mainHostRef.current;
+            // P84 — TradingView behaviour: a right-click ALWAYS disarms the
+            // active drawing tool back to the cursor (the context menu opens
+            // as usual — the two are not exclusive).
+            setActiveTool((cur) => (cur === "cursor" ? cur : "cursor"));
             if (!conv || !el) return;
             const rect = el.getBoundingClientRect();
             const time = conv.time(clientX - rect.left);
@@ -3014,6 +3684,7 @@ export function PriceChart({
           }}
           tradeLines={tradeLines}
           onTradeLineMove={handleTradeLineMove}
+          onTradeLineDragEnd={handleTradeLineDragEnd}
           onTradeLineClick={handleTradeLineClick}
           tfSeconds={TF_SECONDS[timeframe] ?? 0}
           digits={digits}
@@ -3032,6 +3703,69 @@ export function PriceChart({
           onToggleFav={toggleFavTool}
           onReorder={reorderFavTools}
         />
+        {/* P99.3 — SL/TP edit bubble: while ARMED it shows drag instructions;
+            after a drag RELEASE it shows the exact price + USD result with
+            Confirm/Cancel. The preview line is dashed until confirmed. */}
+        {sltpEdit && (() => {
+          const inst = getInstrument(sltpEdit.symbol);
+          const dg = inst?.digits ?? digits;
+          const pos = !sltpEdit.isOrder ? safePositions.find((p) => p.id === sltpEdit.positionId) : null;
+          const est = pos ? pnlAtFor(pos)(sltpEdit.price) : null;
+          const isSl = sltpEdit.kind === "sl";
+          const top = sltpEdit.paneY >= 0
+            ? Math.max(40, Math.min(sltpEdit.paneY - 16, Math.max(40, (typeof window !== "undefined" ? window.innerHeight : 900) - 170)))
+            : 40;
+          return (
+            <div data-chart-ui className="absolute left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-slate-700 bg-[#0d1526]/95 px-3 py-2 text-[11px] text-slate-300 shadow-2xl backdrop-blur" style={{ top }}>
+              {sltpEdit.armed ? (
+                <>
+                  <span>
+                    Drag the <b className={isSl ? "text-red-400" : "text-emerald-400"}>{isSl ? "red SL" : "green TP"}</b> line to the level, then release to confirm — Esc cancels
+                  </span>
+                  <button
+                    onClick={() => setSltpEdit(null)}
+                    className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
+                  >Cancel</button>
+                </>
+              ) : (
+                <>
+                  <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold text-white", isSl ? "bg-red-600" : "bg-emerald-600")}>{isSl ? "SL" : "TP"}</span>
+                  <span className="font-number text-slate-100">{sltpEdit.price.toFixed(dg)}</span>
+                  {est != null && Number.isFinite(est) && (
+                    <span className={cn("font-number font-semibold", est >= 0 ? "text-emerald-400" : "text-red-400")}>
+                      {est >= 0 ? "+$" : "−$"}{Math.abs(est).toFixed(2)}
+                    </span>
+                  )}
+                  <span className="text-slate-500">{sltpEdit.fresh ? "new level" : "was " + (sltpEdit.prev != null ? sltpEdit.prev.toFixed(dg) : "—")}</span>
+                  <button
+                    onClick={commitSltpEdit}
+                    className={cn("rounded-lg px-2.5 py-1 text-[11px] font-bold text-black", isSl ? "bg-red-500 hover:bg-red-400" : "bg-emerald-500 hover:bg-emerald-400")}
+                  >Confirm</button>
+                  {/* P113 — Remove lives IN the bubble now (owner: "ularni otmena
+                      qilib bolmayaptiku"): a confirmed level can be cleared right
+                      where the user lands after a drag, same two-step arm as the
+                      details panel, server null = removal of that ONE level */}
+                  {!sltpEdit.fresh && sltpEdit.prev != null && (() => {
+                    const key = `${sltpEdit.positionId}:${sltpEdit.kind}:bubble`;
+                    const armed = removeArm === key;
+                    return (
+                      <button
+                        onClick={() => { if (!armed) { armRemove(key); } else { setRemoveArm(null); setSltpEdit(null); removeSltpLevel(sltpEdit.positionId, sltpEdit.kind, sltpEdit.isOrder); } }}
+                        className={cn("rounded-lg border px-2 py-1 text-[10px] font-semibold disabled:opacity-40",
+                          armed ? "border-red-500 bg-red-500/20 text-red-300" : "border-border/60 text-slate-400 hover:bg-slate-800")}
+                        title={`Remove ONLY this ${isSl ? "Stop Loss" : "Take Profit"} — the sibling level is untouched`}
+                      >{armed ? "Confirm remove" : "Remove"}</button>
+                    );
+                  })()}
+                  <button
+                    onClick={() => setSltpEdit(null)}
+                    className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold text-slate-400 hover:text-foreground"
+                  >Cancel (Esc)</button>
+                </>
+              )}
+            </div>
+          );
+        })()}
         {/* P54 §3 — order/position details panel (opened by clicking a trade
             line on the chart; a drag still modifies through the backend) */}
         {tradeDetails && (() => {
@@ -3051,8 +3785,8 @@ export function PriceChart({
               <div className="mb-2 flex items-center justify-between">
                 <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-bold",
                   (pos?.side ?? ord?.side) === "buy" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")}>
-                  {ord ? `${ord.kind.toUpperCase()} ${ord.side.toUpperCase()} ${ord.lots.toFixed(2)} ${ord.symbol}`
-                       : `${pos!.side.toUpperCase()} ${pos!.lots.toFixed(2)} ${pos!.symbol}`}
+                  {ord ? `${ord.kind.toUpperCase()} ${ord.side.toUpperCase()} ${ord.lots.toFixed(2)} ${displaySymbol(ord.symbol)}`
+                       : `${pos!.side.toUpperCase()} ${pos!.lots.toFixed(2)} ${displaySymbol(pos!.symbol)}`}
                 </span>
                 <button onClick={() => { setTradeDetails(null); setSelectedTradeId(null); }} aria-label="Close details" className="rounded p-0.5 text-slate-500 hover:bg-slate-800 hover:text-slate-300"><X className="h-3 w-3" /></button>
               </div>
@@ -3066,7 +3800,7 @@ export function PriceChart({
                       <TradeNumberInput
                         value={ord.sl ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (ord.sl ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { sl: v })).catch(() => setTradeLineError({ id: ord.id, kind: "order-sl" }))); }}
+                        onCommit={(v) => { if (v !== (ord.sl ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { sl: v }))).catch((e: any) => { setTradeLineError({ id: ord.id, kind: "order-sl" }); toast({ title: "Order SL rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                     <label className="flex items-center gap-1 rounded border border-border/60 px-1 py-0.5">
@@ -3074,7 +3808,7 @@ export function PriceChart({
                       <TradeNumberInput
                         value={ord.tp ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (ord.tp ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { tp: v })).catch(() => setTradeLineError({ id: ord.id, kind: "order-tp" }))); }}
+                        onCommit={(v) => { if (v !== (ord.tp ?? null)) void withTradeLock(() => Promise.resolve(onModifyOrderRef.current?.(ord.id, { tp: v }))).catch((e: any) => { setTradeLineError({ id: ord.id, kind: "order-tp" }); toast({ title: "Order TP rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                   </div>
@@ -3098,14 +3832,15 @@ export function PriceChart({
                       </span>
                     </div>
                   )}
-                  {/* PHASE 63 §3 — add / modify / clear SL & TP inline */}
+                  {/* PHASE 63 §3 — add / modify / clear SL & TP inline.
+                      P99.2 — rejections toast the server's REAL reason. */}
                   <div className="grid grid-cols-2 gap-1 pt-1">
                     <label className="flex items-center gap-1 rounded border border-border/60 px-1 py-0.5">
                       <span className="text-[9px] font-bold uppercase text-red-400">SL</span>
                       <TradeNumberInput
                         value={pos!.sl ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (pos!.sl ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { sl: v }).then((r) => { if (r == null) { setTradeLineError({ id: pos!.id, kind: "sl" }); toast({ title: "Stop loss rejected", description: "The server did not accept this level — the previous value is kept.", variant: "destructive" }); } }).catch(() => setTradeLineError({ id: pos!.id, kind: "sl" }))); }}
+                        onCommit={(v) => { if (v !== (pos!.sl ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { sl: v })).catch((e: any) => { setTradeLineError({ id: pos!.id, kind: "sl" }); toast({ title: "Stop loss rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                     <label className="flex items-center gap-1 rounded border border-border/60 px-1 py-0.5">
@@ -3113,28 +3848,65 @@ export function PriceChart({
                       <TradeNumberInput
                         value={pos!.tp ?? ""}
                         placeholder="—"
-                        onCommit={(v) => { if (v !== (pos!.tp ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { tp: v }).then((r) => { if (r == null) { setTradeLineError({ id: pos!.id, kind: "tp" }); toast({ title: "Take profit rejected", description: "The server did not accept this level — the previous value is kept.", variant: "destructive" }); } }).catch(() => setTradeLineError({ id: pos!.id, kind: "tp" }))); }}
+                        onCommit={(v) => { if (v !== (pos!.tp ?? null)) void withTradeLock(() => onModifyRef.current(pos!.id, { tp: v })).catch((e: any) => { setTradeLineError({ id: pos!.id, kind: "tp" }); toast({ title: "Take profit rejected", description: String(e?.message || e).slice(0, 160), variant: "destructive" }); }); }}
                       />
                     </label>
                   </div>
-                  <div className="mt-2 grid grid-cols-3 gap-1">
+                  {/* P99.2 — MT5-style drag-to-create: arm a draggable SL/TP
+                      line even when the position has no level yet */}
+                  <div className="mt-1 grid grid-cols-2 gap-1">
                     <button
-                      disabled={busyTrade || (pos!.side === "buy" ? pos!.sl != null && pos!.sl >= pos!.entry : pos!.sl != null && pos!.sl <= pos!.entry)}
-                      onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { sl: pos!.entry }))}
-                      className="rounded border border-border/60 py-1 font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40"
-                      title="Breakeven — SL to entry"
-                    >BE</button>
-                    {([0.5, 1, 2] as const).map((v) => (
-                      <button
-                        key={v}
-                        disabled={busyTrade}
-                        onClick={() => void withTradeLock(() => onModifyRef.current(pos!.id, { tsPct: v }))}
-                        className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
-                          pos!.tsPct === v ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
-                        title={`Trailing stop ${v}%`}
-                      >TS {v}%</button>
-                    ))}
+                      disabled={busyTrade}
+                      onClick={() => beginPendingTradeLine(pos!, "sl")}
+                      className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
+                        sltpEdit?.positionId === pos!.id && sltpEdit.kind === "sl" && !sltpEdit.isOrder ? "border-red-500/60 text-red-400" : "border-border/60 text-slate-300")}
+                      title="Arm a draggable Stop Loss line on the chart — drag it, release, then confirm"
+                    >Set SL line</button>
+                    <button
+                      disabled={busyTrade}
+                      onClick={() => beginPendingTradeLine(pos!, "tp")}
+                      className={cn("rounded border py-1 font-semibold hover:bg-slate-800 disabled:opacity-40",
+                        sltpEdit?.positionId === pos!.id && sltpEdit.kind === "tp" && !sltpEdit.isOrder ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-slate-300")}
+                      title="Arm a draggable Take Profit line on the chart — drag it, release, then confirm"
+                    >Set TP line</button>
                   </div>
+                  {/* P99.3 — explicit Remove SL / Remove TP: only that ONE
+                      level is cleared (never its sibling), two-step confirm,
+                      server null = removal (0 is never valid) */}
+                  {(pos!.sl != null || pos!.tp != null) && (
+                    <div className="mt-1 grid grid-cols-2 gap-1">
+                      {pos!.sl != null && (() => {
+                        const key = `${pos!.id}:sl`;
+                        const armed = removeArm === key;
+                        return (
+                          <button
+                            disabled={busyTrade}
+                            onClick={() => { if (!armed) armRemove(key); else { setRemoveArm(null); removeSltpLevel(pos!.id, "sl", false); } }}
+                            className={cn("rounded border py-1 font-semibold disabled:opacity-40",
+                              armed ? "border-red-500 bg-red-500/20 text-red-300" : "border-border/60 text-slate-400 hover:bg-slate-800")}
+                            title="Remove ONLY this position's Stop Loss (Take Profit is untouched)"
+                          >{armed ? "Confirm remove SL" : "Remove SL"}</button>
+                        );
+                      })()}
+                      {pos!.tp != null && (() => {
+                        const key = `${pos!.id}:tp`;
+                        const armed = removeArm === key;
+                        return (
+                          <button
+                            disabled={busyTrade}
+                            onClick={() => { if (!armed) armRemove(key); else { setRemoveArm(null); removeSltpLevel(pos!.id, "tp", false); } }}
+                            className={cn("rounded border py-1 font-semibold disabled:opacity-40",
+                              armed ? "border-red-500 bg-red-500/20 text-red-300" : "border-border/60 text-slate-400 hover:bg-slate-800")}
+                            title="Remove ONLY this position's Take Profit (Stop Loss is untouched)"
+                          >{armed ? "Confirm remove TP" : "Remove TP"}</button>
+                        );
+                      })()}
+                    </div>
+                  )}
+                  {/* P101.3 user request — BE and TS 0.5/1/2% buttons removed
+                      from the trade details panel: SL/TP are edited with the
+                      draggable lines + confirm bubble or the Set SL/TP line
+                      buttons above */}
                   <div className="mt-1 flex items-center gap-1">
                     <input
                       type="number" step="0.01" min="0.01" inputMode="decimal"
@@ -3164,7 +3936,19 @@ export function PriceChart({
 
         {/* PHASE 61 §2/§3 — TradingView-style quick execution overlay:
             live server Bid/Ask + BUY/SELL with idempotent submit */}
-        {accountId && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
+        {/* PHASE 100 — phones get the MT5-style ExecutionBar in the shell
+            instead: the floating card duplicated SELL/BUY right where the
+            top toolbar already sits. Desktop/multi-chart keeps it. */}
+        {/* P112 — MT5-style draggable SL/TP order lines (ticket + modify) */}
+        <OrderLinesOverlay
+          symbol={symbol}
+          accountId={accountId ?? ""}
+          yOf={(price) => candleRef.current?.priceToCoordinate(price) ?? null}
+          priceAt={(y) => (candleRef.current?.coordinateToPrice(y) as number | null) ?? null}
+          hostEl={() => chartAreaRef.current}
+          lastClose={() => barsRef.current[barsRef.current.length - 1]?.close ?? null}
+        />
+        {accountId && !coarseUI && !phoneViewport && <ChartTradeOverlay symbol={symbol} accountId={accountId} />}
 
         {/* Phase 35 §6 — drawings restore feedback is now INVISIBLE per user
             request: the restore flow itself (subscribe → LWW merge) keeps
@@ -3179,7 +3963,10 @@ export function PriceChart({
               drawing={sel}
               positionEnv={renderEnv}
               onSetDefault={() => {
-                if (uid) saveDrawingDefaults(uid, { ...toolDefaultMap, [sel.type]: newDefaultFromStyle(sel.style, sel.riskPct) });
+                // P121.3 — the explicit "set as default" also works for GUESTS
+                // now (saveDrawingDefaults keeps a localStorage-only map when
+                // uid is empty — it never pretends to have saved remotely).
+                saveDrawingDefaults(uid ?? "", { ...(toolDefaultMapRef.current || {}), [sel.type]: newDefaultFromStyle(sel.style, sel.riskPct) });
               }}
               fibPresets={fibPresets}
               onSaveFibPreset={(name, lvls) => {
@@ -3188,7 +3975,26 @@ export function PriceChart({
               onDeleteFibPreset={(name) => {
                 if (uid) { deleteFibPreset(uid, name); void loadFibPresets(uid).then(setFibPresets); }
               }}
-              onChange={(patch) => commitDrawings(drawingsRef.current.map((d) => (d.id === sel.id ? { ...d, ...patch } : d)))}
+              onChange={(patch) => {
+                commitDrawings(drawingsRef.current.map((d) => (d.id === sel.id ? { ...d, ...patch } : d)));
+                // P121.3 — AUTO-PERSIST tool defaults (owner): every style or
+                // risk tweak in the properties bar now also updates that
+                // tool's saved default — saveDrawingDefaults debounces the
+                // remote write (600ms) and always mirrors localStorage, so
+                // remounts, navigation and browser refreshes restore the
+                // last-used look instead of falling back to the built-in
+                // default. Guests get the localStorage-only strategy; failed
+                // remote saves keep the LS mirror (never a silent lie).
+                const stylePatch = (patch as { style?: Partial<Drawing["style"]> }).style;
+                const riskPatch = (patch as { riskPct?: number }).riskPct;
+                if (sel?.type && (stylePatch || riskPatch !== undefined)) {
+                  const prev = toolDefaultMapRef.current || {};
+                  saveDrawingDefaults(uid ?? "", {
+                    ...prev,
+                    [sel.type]: newDefaultFromStyle({ ...sel.style, ...stylePatch }, riskPatch ?? sel.riskPct),
+                  });
+                }
+              }}
               onDuplicate={() => {
                 const dt = (TF_SECONDS[timeframe] || 3600) * 4;
                 const copy: Drawing = {
@@ -3209,6 +4015,45 @@ export function PriceChart({
                 if (cur) setEditingDrawing(cur);
               }}
             />
+          );
+        })()}
+
+        {/* PHASE 94 — touch: compact action chip for the SELECTED drawing.
+            ≥40px targets, docked top-right (the legend owns the top-left).
+            "Color" reuses the existing drawing properties dialog (color /
+            line style / annotation); desktop keeps the DrawingPropsBar above
+            untouched — this renders ONLY on pointer:coarse surfaces. */}
+        {coarseUI && !locked && (() => {
+          const sel = drawings.find((d) => d.id === selectedDrawingId);
+          if (!sel) return null;
+          return (
+            <div
+              data-chart-ui="touch-drawing-chip"
+              className="pointer-events-auto absolute right-2 top-2 z-30 flex items-center gap-0.5 rounded-xl border border-slate-700 bg-slate-900/95 p-1 shadow-2xl backdrop-blur"
+            >
+              <button
+                onClick={() => setEditingDrawing(drawingsRef.current.find((d) => d.id === sel.id) ?? sel)}
+                className="flex h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-200 active:bg-slate-800"
+              >
+                <Palette className="h-4 w-4 text-sky-300" />
+                Color
+              </button>
+              <span className="h-6 w-px bg-slate-700" />
+              <button
+                aria-label="Delete drawing"
+                onClick={() => deleteManyTree([sel.id])}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-red-400 active:bg-red-500/15"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => { setSelectedDrawingId(null); setSelectedIds([]); }}
+                className="flex h-10 items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-300 active:bg-emerald-500/25"
+              >
+                <Check className="h-4 w-4" />
+                Done
+              </button>
+            </div>
           );
         })()}
 
@@ -3363,15 +4208,18 @@ export function PriceChart({
       {/* bottom bar: timeframe shortcuts + scale mode (TV-style). The old
           1D/5D/5Y/All range buttons were replaced by the user's request with
           direct timeframe switching — same one-click row, real TF change.
-          pl-11 clears the left rail so the first TF button is never covered. */}
-      <div className="flex h-7 shrink-0 items-center gap-0.5 border-t border-slate-800 bg-slate-900/80 pl-11 pr-2">
+          pl-11 clears the left rail so the first TF button is never covered.
+          P78 — phones: the row is one hidden-scrollbar swipe strip so the
+          right-side Now/Auto/Log/% cluster stays reachable instead of being
+          clipped by the viewport. */}
+      <div className="flex h-7 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-slate-800 bg-slate-900/80 pl-11 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {(["1m", "5m", "15m", "1h", "4h", "1d", "1W"] as Timeframe[]).map((tf) => (
           <button
             key={tf}
             onClick={() => onTimeframeChange(tf)}
             title={`Switch the chart to the ${tf === "1W" ? "1 week" : tf} timeframe`}
             className={cn(
-              "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
+              "shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
               timeframe === tf
                 ? "bg-sky-600 text-white"
                 : "text-slate-400 hover:bg-slate-800 hover:text-slate-100",
@@ -3380,7 +4228,7 @@ export function PriceChart({
             {tf.toLowerCase()}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <button
             onClick={() => chartRef.current?.timeScale().scrollToRealTime()}
             title="Jump to the latest candle"
@@ -3402,6 +4250,23 @@ export function PriceChart({
               {label}
             </button>
           ))}
+          {/* P106 (owner) — a fullscreen toggle the phone user can actually
+              SEE: the toolbar's right cluster (where the existing Fullscreen
+              button lives) scrolls off-screen on phones. Same toggleFullscreen
+              as the toolbar — desktop is unchanged. */}
+          {phoneViewport && (
+            <>
+              <div className="mx-1 h-4 w-px bg-slate-800" />
+              <button
+                onClick={toggleFullscreen}
+                title={isChartFs ? "Exit fullscreen" : "Fullscreen chart"}
+                aria-label={isChartFs ? "Exit fullscreen" : "Fullscreen chart"}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                {isChartFs ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -3516,56 +4381,6 @@ function seriesToLineData(data: Bar[], values: Point[], asHistogram = false) {
       : { time: data[i].time as UTCTimestamp, value: v });
   }
   return out;
-}
-
-function findBarIndex(data: Bar[], ts: number): number | null {
-  return findBarIndexOpt(data, ts, false, 0);
-}
-
-/**
- * Binary search: last bar whose time <= ts. `strict` mode (PHASE 65 §1) is
- * for HISTORICAL MARKERS: a trade outside the loaded range (older than the
- * first bar, or newer than one bar past the newest) returns null instead of
- * being clamped to the edge — a clamped marker renders at a FALSE historical
- * position (bar 0 / last bar) and appears to "drift" as new bars arrive or
- * history loads. Strict markers are skipped until the range covers them
- * (applyMarkers re-runs on history growth and on every appended live bar),
- * never mispositioned.
- */
-function findBarIndexOpt(data: Bar[], ts: number, strict: boolean, tfSec: number): number | null {
-  if (!data.length) return null;
-  let lo = 0;
-  let hi = data.length - 1;
-  if (ts < data[0].time) return strict ? null : 0;
-  if (ts >= data[hi].time) {
-    // one bar of tolerance covers a still-open live candle forming "now";
-    // anything beyond that would be a false anchor
-    if (strict && tfSec > 0 && ts > data[hi].time + 1.5 * tfSec) return null;
-    return hi;
-  }
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (data[mid].time === ts) return mid;
-    if (data[mid].time < ts) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return Math.max(0, hi);
-}
-
-function timeToLogical(data: Bar[], tfSec: number, time: number): number | null {
-  if (!data.length || !tfSec) return null;
-  const idx = findBarIndex(data, time);
-  if (idx == null) return null;
-  return idx + (time - data[idx].time) / tfSec;
-}
-
-function logicalToTime(data: Bar[], tfSec: number, logical: number): number | null {
-  if (!data.length || !tfSec) return null;
-  const last = data.length - 1;
-  if (logical < 0) return data[0].time + logical * tfSec;
-  if (logical >= last) return data[last].time + (logical - last) * tfSec;
-  const i = Math.round(logical);
-  return data[i].time + (logical - i) * tfSec;
 }
 
 function upsertLocal(bars: Bar[], bar: Bar): Bar[] {
