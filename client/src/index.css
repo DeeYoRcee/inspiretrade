@@ -859,6 +859,26 @@ html.it-app-shell .app-shell-main .min-h-screen {
 /* P157 keep-alive layer: guaranteed out of flow (its child motion.div is
    absolute inset-0 and anchored to .app-shell-main either way) */
 .p153-news-layer { position: absolute; inset: 0; }
+/* P173 — ROOT-CAUSE SCROLL FIX. While hidden the layer was only opacity:0 +
+   pointer-events:none, but the NewsPage content inside kept its full layout
+   size and overflowed the inset-0 box — on EVERY route the overflowing
+   (invisible) news list + calendar iframe extended the scrollable area of
+   the nearest scroll container (the document on desktop, .app-shell-main on
+   phones) by the news page's own height (~600px at 1440×900, browser-
+   measured on /levels: document 3300px vs content 2643px). That was the
+   "page keeps scrolling when there is nothing left" bug. The fix clips the
+   layer to its box and removes it from hit-testing/paint entirely when
+   hidden; the visibility flip is delayed 300ms so the 220ms exit fade of
+   /news still plays out. Visibility never changes while /news is active. */
+.p153-news-layer[data-hidden="true"] {
+  overflow: hidden;
+  visibility: hidden;
+  transition: visibility 0s linear 0.3s;
+}
+.p153-news-layer[data-hidden="false"] {
+  overflow: visible;
+  visibility: visible;
+}
 
 /* safe-area helpers (viewport-fit=cover devices — iPhone notch / gesture bar) */
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }

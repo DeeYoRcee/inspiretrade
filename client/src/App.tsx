@@ -522,7 +522,11 @@ function AuthedPages() {
           the shell main). Enter/exit ride the SAME direction-aware variants as
           the page wrapper; while hidden it is inert (opacity 0, no pointer
           events, aria-hidden) and the calendar iframe keeps its state. */}
-      <div aria-hidden={!isNews} className={cn("p153-news-layer", isNews ? "pointer-events-auto" : "pointer-events-none")}>
+      {/* P173 — data-hidden drives the root-cause scroll fix in index.css:
+          while hidden the layer is clipped to its box (overflow:hidden) and
+          visibility:hidden, so the invisible NewsPage content can no longer
+          extend the page's scrollable area on any route. */}
+      <div aria-hidden={!isNews} data-hidden={String(!isNews)} className={cn("p153-news-layer", isNews ? "pointer-events-auto" : "pointer-events-none")}>
         <motion.div
           variants={reduced ? P153_VARIANTS_REDUCED : P153_VARIANTS}
           initial={false}
