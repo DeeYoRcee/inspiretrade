@@ -115,9 +115,18 @@ test("P101.1 withdrawal: pending-only reserve, minimum, owner transitions exactl
   const admin = readFileSync(new URL("../api/_src/admin/partners.ts", import.meta.url), "utf8");
   const wAct = admin.slice(admin.indexOf('if (action === "withdrawal")'));
   assert.ok(wAct.includes("cur.status !== \"pending\""), "owner decision applies to pending requests only (exactly-once)");
-  assert.ok(wAct.includes("ALREADY_PROCESSED"), "repeated owner clicks are 409");
-  assert.ok(wAct.includes("available: Math.round((b.available + amount) * 100) / 100"), "reject returns the reserve to Available");
-  assert.ok(wAct.includes("paid: Math.round((b.paid + amount) * 100) / 100"), "paid moves the reserve to the paid balance");
+  assert.ok(wAct.includes("ALREADY_PROCESSED"), "repeated owner clicks are 409 (until the money move resumes)");
+  // P179 — the money move is the stamped, unconditional settleBalanceMove:
+  // the old inline refund carried a nonsense `available < amount` abort that
+  // silently ATE refunds when concurrent withdrawals drained the bucket (P0)
+  assert.ok(wAct.includes("settleBalanceMove(db, uid, wid, act"), "the settlement calls the hardened money move");
+  assert.ok(wAct.includes("SETTLEMENT_RETRY"), "an unfinished settlement answers 503, never a fake success");
+  // the money-move body lives in the exported settleBalanceMove helper (module
+  // scope, above the handler) — assert against the whole file for it
+  assert.ok(admin.includes("next.available = Math.round((b.available + amount) * 100) / 100"), "reject returns the reserve to Available (unconditional refund)");
+  assert.ok(admin.includes("next.paid = Math.round((b.paid + amount) * 100) / 100"), "paid moves the reserve to the paid balance");
+  assert.ok(!/b\.available \+ 1e-9 < amount/.test(admin), "the P0 refund-refusal artifact is gone");
+  assert.ok(admin.includes("settled: { ...(b.settled || {})"), "the money move stamps settled/{wid} atomically (exactly once)");
 });
 
 // ---------------------------------------------------------------------------

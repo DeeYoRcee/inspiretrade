@@ -31,7 +31,7 @@
  *                                          reactivate/reset, audit log, leaderboard switch
  *   (no action)                           → health probe
  */
-import { handle, requireUser, json, assertPost, type AuthedUser, rtdb } from "../lib/firebase";
+import { handle, requireUser, json, assertPost, type AuthedUser, rtdb, safeSecretCompare } from "../lib/firebase";
 import { levelForXp } from "../../../shared/xp";
 import { getAdminRole, getPlatformSettings } from "../lib/platform";
 import { CHALLENGES_ENABLED } from "../../../shared/roles";
@@ -509,7 +509,7 @@ export default handle(async (req, res) => {
     }
     if (secret) {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (got !== secret) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+      if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
       const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
@@ -535,7 +535,7 @@ export default handle(async (req, res) => {
     }
     if (secret) {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (got !== secret) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+      if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
       const { recorderStep } = await import("../lib/spot-recorder");

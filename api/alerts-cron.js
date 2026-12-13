@@ -5543,12 +5543,12 @@ var require_jwa = __commonJS({
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto2 ? function timingSafeEqual2(a, b) {
+    var timingSafeEqual2 = "timingSafeEqual" in crypto2 ? function timingSafeEqual3(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
       return crypto2.timingSafeEqual(a, b);
-    } : function timingSafeEqual2(a, b) {
+    } : function timingSafeEqual3(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
       }
@@ -5557,7 +5557,7 @@ var require_jwa = __commonJS({
     function createHmacVerifier(bits) {
       return function verify(thing, signature, secret) {
         var computedSig = createHmacSigner(bits)(thing, secret);
-        return timingSafeEqual(Buffer2.from(signature), Buffer2.from(computedSig));
+        return timingSafeEqual2(Buffer2.from(signature), Buffer2.from(computedSig));
       };
     }
     function createKeySigner(bits) {
@@ -6446,6 +6446,16 @@ var init_owner = __esm({
 
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
+function safeSecretCompare(got, secret) {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -6933,13 +6943,13 @@ var init_spot_recorder = __esm({
 // node_modules/web-push/src/web-push-lib.js
 import https from "node:https";
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
 
-// node_modules/agent-base/dist/index.js
+// node_modules/web-push/node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
@@ -7056,10 +7066,10 @@ var Agent2 = class extends http.Agent {
   }
 };
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 import { URL as URL2 } from "url";
 
-// node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var import_debug = __toESM(require_src(), 1);
 var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
 function parseProxyResponse(socket) {
@@ -7174,7 +7184,7 @@ function createNegotiateAuth() {
   };
 }
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
   if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {
@@ -9621,7 +9631,7 @@ var alerts_cron_default = handle(async (req, res) => {
   if ((req.method || "").toUpperCase() === "POST") return pushRegistration(req, res);
   const secret = process.env.CRON_SECRET;
   const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const authed = !!secret && got === secret;
+  const authed = !!secret && safeSecretCompare(got, secret);
   const isScheduler = req.headers["x-vercel-cron"] === "1";
   if (!isScheduler && !authed) return res.status(200).json({ ok: true, skipped: "cron-only" });
   if (secret && !authed) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });

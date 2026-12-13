@@ -187,9 +187,20 @@ __export(firebase_exports, {
   requireAdmin: () => requireAdmin,
   requireUser: () => requireUser,
   resolveAdminRole: () => resolveAdminRole,
-  rtdb: () => rtdb
+  rtdb: () => rtdb,
+  safeSecretCompare: () => safeSecretCompare
 });
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
+function safeSecretCompare(got, secret) {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -1988,7 +1999,7 @@ async function quotesForState(state, extra = []) {
   return { quotes, prices };
 }
 function requireQuote(quotes, symbol) {
-  const q = quotes[symbol];
+  const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
   return q;
 }
@@ -4489,7 +4500,7 @@ var index_default = handle(async (req, res) => {
     }
     if (secret) {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (got !== secret) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+      if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
       const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
@@ -4507,7 +4518,7 @@ var index_default = handle(async (req, res) => {
     }
     if (secret) {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (got !== secret) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+      if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
       const { recorderStep: recorderStep2 } = await Promise.resolve().then(() => (init_spot_recorder(), spot_recorder_exports));

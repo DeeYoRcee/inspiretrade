@@ -56,10 +56,11 @@ function sanitizePlatformSettings(raw, current) {
     updatedBy: null
   };
 }
-var PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
+var ADMIN_ROLES, PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
 var init_roles = __esm({
   "shared/roles.ts"() {
     "use strict";
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
     PLATFORM_SETTINGS_DEFAULTS = {
       maintenanceMode: false,
       registrationOpen: true,
@@ -99,15 +100,65 @@ var init_roles = __esm({
 });
 
 // shared/owner.ts
+function resolveRoleFrom(uid, email, inputs) {
+  const em = String(email || "").trim().toLowerCase();
+  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
+    return inputs.rtdbRole;
+  }
+  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
+  if (inputs.adminsFlag === true) return "admin";
+  const listed = parseAdminEmails(inputs.adminEmails);
+  if (em) {
+    const at = listed.indexOf(em);
+    if (at >= 0) return at === 0 ? "super_admin" : "admin";
+  }
+  return null;
+}
+function parseAdminEmails(raw) {
+  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+var OWNER_UID, OWNER_EMAIL;
 var init_owner = __esm({
   "shared/owner.ts"() {
     "use strict";
     init_roles();
+    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
+    OWNER_EMAIL = "inspireisback7@gmail.com";
   }
 });
 
 // api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  indexReadyError: () => indexReadyError,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  resolveAdminRole: () => resolveAdminRole,
+  rtdb: () => rtdb,
+  safeSecretCompare: () => safeSecretCompare
+});
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
+function safeSecretCompare(got, secret) {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -170,9 +221,47 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
+async function resolveAdminRole(user) {
+  let rtdbRole = null;
+  let adminsFlag = null;
+  try {
+    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
+  } catch {
+  }
+  try {
+    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  return resolveRoleFrom(user.uid, String(user.email || ""), {
+    rtdbRole,
+    adminsFlag,
+    adminEmails: process.env.ADMIN_EMAILS || ""
+  });
+}
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const role = await resolveAdminRole(user);
+  if (!role) {
+    try {
+      await logLedger({
+        type: "admin_forbidden",
+        target: user.uid,
+        email: String(user.email || "").slice(0, 120),
+        adminEmailsConfigured: parseAdminEmails(process.env.ADMIN_EMAILS).length > 0,
+        adminsFlag: false
+      });
+    } catch {
+    }
+    throw new HttpError(403, "FORBIDDEN", "Owner access required");
+  }
+  return user;
+}
 function rtdb() {
   ensureApp();
   return admin.database();
+}
+function json(res, status, data) {
+  res.status(status).json(data);
 }
 function handle(fn) {
   return async (req, res) => {
@@ -208,6 +297,43 @@ function handle(fn) {
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
 }
+function indexReadyError(e) {
+  const msg = String(e?.message || e || "");
+  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
+    const pid = adminNamespace.apps?.[0]?.options?.projectId || "inspiretrade";
+    return new HttpError(
+      503,
+      "INDEX_BUILDING",
+      `Firestore single-field COLLECTION_GROUP index missing \u2014 create it: Firebase console \u2192 Firestore \u2192 Indexes \u2192 Single-field \u2192 Add exemption \u2192 https://console.firebase.google.com/project/${pid}/firestore/indexes (or deploy firestore.indexes.json). Retries are fine while it builds.`
+    );
+  }
+  return e;
+}
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
+async function decrementAmount(ref, amount, insufficientError) {
+  if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= amount ? v - amount : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
 function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
   return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
 }
@@ -225,6 +351,10 @@ async function logLedger(entry) {
 function firestore() {
   ensureApp();
   return admin.firestore();
+}
+function adminAuth() {
+  ensureApp();
+  return admin.auth();
 }
 var admin, HttpError, app;
 var init_firebase = __esm({
@@ -1093,8 +1223,8 @@ async function fetchSpot(code) {
 }
 async function fetchYahooMid(yahooSym) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
-  const json = await fetchJson(url, 8e3, { "User-Agent": UA2 });
-  const meta = json?.chart?.result?.[0]?.meta;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
   const price = Number(meta?.regularMarketPrice);
   if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
   return price;
@@ -1613,7 +1743,7 @@ async function quotesForState(state, extra = []) {
   return { quotes, prices };
 }
 function requireQuote(quotes, symbol) {
-  const q = quotes[symbol];
+  const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
   return q;
 }
@@ -3023,6 +3153,16 @@ function isVipActive(p) {
   const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
   return until === 0 || until > Date.now();
 }
+async function vipEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  return isAdmin || isVipActive(profile);
+}
 
 // api/_src/rewards/claim.ts
 init_store();
@@ -3164,6 +3304,11 @@ var XP_RULES = {
   referral: { xp: 20 }
   // per valid completed referral (once per referred user)
 };
+var VIP_XP_MULTIPLIER = 1.5;
+function boostedXp(baseXp, isVip) {
+  const base = Math.max(0, Math.round(Number(baseXp) || 0));
+  return isVip ? Math.round(base * VIP_XP_MULTIPLIER) : base;
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -3214,7 +3359,13 @@ function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCase
 // api/_src/lib/xp-server.ts
 init_firebase();
 async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
-  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  let isVip = false;
+  try {
+    isVip = await vipEntitlement(uid);
+  } catch {
+    isVip = false;
+  }
+  const gained = boostedXp(xp, isVip);
   const ref = db2.ref(`economy/${uid}`);
   const result = await ref.transaction((eco) => {
     const e = eco || {};
@@ -3233,7 +3384,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     const levelRewardMarkers = bundles.markers;
     const levelRewards = bundles.levelRewards;
     const nextGrants = { ...grants };
-    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult: isVip ? VIP_XP_MULTIPLIER : 1 } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
     return {
       ...e,
@@ -3300,9 +3451,11 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
 var FREE_PROP_LEVEL = 30;
 async function grantFreePropLevel(db2, uid, now) {
   const markerRef = db2.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const existing = await markerRef.get();
-  if (existing.exists()) return;
-  await markerRef.set({ at: now, pending: true });
+  const claimTx = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
   try {
     const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const account = await createAccount2(uid, "Level 30 Reward", 1e4, {
@@ -3409,6 +3562,11 @@ var TASKS = { seed: SEED_TASK };
 // api/_src/rewards/claim.ts
 var AUTO_PROP_REWARDS = [
   { id: "prop5000", minLevel: 20, weekly: false, label: "2-Step $5,000", size: 5e3, ledger: "reward_prop5000_granted" },
+  // P172 (owner) — the roadmap grows: a one-ever $25,000 2-Step at level 40
+  // and a one-ever $50,000 2-Step at level 50 (same idempotent mechanism).
+  // The level-30 $10,000 grant stays in xp-server.ts grantFreePropLevel.
+  { id: "prop25000", minLevel: 40, weekly: false, label: "2-Step $25,000", size: 25e3, ledger: "reward_prop25000_granted" },
+  { id: "prop50000", minLevel: 50, weekly: false, label: "2-Step $50,000", size: 5e4, ledger: "reward_prop50000_granted" },
   { id: "prop_weekly", minLevel: 100, weekly: true, label: "2-Step $5,000", size: 5e3, ledger: "reward_prop_weekly_granted" }
 ];
 function weeklyScopeId(now) {
@@ -3429,7 +3587,7 @@ async function autoGrantPropReward(uid, def, economy, now) {
   try {
     const account = await createAccount(uid, def.label, def.size, {
       rules: { ...DEFAULT_PROP_RULES },
-      challengeName: def.weekly ? `Weekly Reward \u2014 ${def.label}` : `Level-20 Reward \u2014 ${def.label}`,
+      challengeName: def.weekly ? `Weekly Reward \u2014 ${def.label}` : `Level-${def.minLevel} Reward \u2014 ${def.label}`,
       burnAfterPayout: true,
       orderId: null
     });
@@ -3448,7 +3606,7 @@ async function autoGrantPropReward(uid, def, economy, now) {
       reference: makePaymentReference("PROP"),
       createdAt: now,
       paidAt: now,
-      note: def.weekly ? `weekly reward (auto-granted, ${scopedId})` : "level-20 reward (auto-granted)"
+      note: def.weekly ? `weekly reward (auto-granted, ${scopedId})` : `level-${def.minLevel} reward (auto-granted)`
     });
     await logLedger({ type: def.ledger, uid, level, accountId: account.id, scopedId });
     return account.id;
@@ -3602,7 +3760,7 @@ var claim_default = handle(async (req, res) => {
     }
     const prevXp = Number(eco.xp) || 0;
     const prevLevel = levelForXp(prevXp);
-    const gainedXp = XP_RULES.dailyClaim.xp;
+    const gainedXp = boostedXp(XP_RULES.dailyClaim.xp, isVip);
     const newXp = prevXp + gainedXp;
     return {
       ...eco,
@@ -3614,7 +3772,7 @@ var claim_default = handle(async (req, res) => {
       totalClaimed: (eco.totalClaimed || 0) + 1,
       xp: newXp,
       level: levelForXp(newXp),
-      xpGrants: { ...eco.xpGrants || {}, daily: { ...eco.xpGrants?.daily || {}, [today]: { xp: gainedXp, at: now, day: today } } },
+      xpGrants: { ...eco.xpGrants || {}, daily: { ...eco.xpGrants?.daily || {}, [today]: { xp: gainedXp, at: now, day: today, mult: isVip ? VIP_XP_MULTIPLIER : 1 } } },
       // P84 — the daily counter MUST fall back to 0 before incrementing:
       // Number(undefined) + 1 = NaN, and the RTDB rejects NaN on write —
       // the whole claim transaction threw and surfaced as "Unexpected

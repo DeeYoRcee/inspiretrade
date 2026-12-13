@@ -178,9 +178,16 @@ const FREE_PROP_LEVEL = 30;
 
 async function grantFreePropLevel(db: any, uid: string, now: number) {
   const markerRef = db.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const existing = await markerRef.get();
-  if (existing.exists()) return;
-  await markerRef.set({ at: now, pending: true });
+  // P179 (audit P2) — the marker claim is now a TRANSACTION: the old
+  // check-then-set (`get` then `set`) let two concurrent level-up grants both
+  // pass the existence check and create TWO free $10,000 accounts. The
+  // transaction commits the pending marker exactly once — the loser re-reads
+  // the committed marker and exits.
+  const claimTx = await markerRef.transaction((cur: any) => {
+    if (cur) return; // already claimed (pending or done) — abort (P119: value-return via undefined abort is intended here, the marker is presence-only)
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
   try {
     const { createAccount } = await import("../trading/store");
     const account = await createAccount(uid, "Level 30 Reward", 10000, {

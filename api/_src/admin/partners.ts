@@ -38,6 +38,50 @@ function safeParse(raw: any): any {
   try { return typeof raw === "string" ? JSON.parse(raw) : raw || {}; } catch { return {}; }
 }
 
+/**
+ * P179 — the WITHDRAWAL SETTLEMENT MONEY MOVE, made safe.
+ *
+ * The old code ran two transactions: the status claim, then a balance move
+ * whose reject-refund path carried a nonsense solvency guard
+ * (`available < amount → abort`) — a refund ADDS money that was already
+ * reserved at request time and must never be refused for "insufficient
+ * funds". When concurrent withdrawals had drained the available bucket, the
+ * refund silently aborted while the row already read `rejected` and the
+ * endpoint answered 200 — a permanent, invisible fund loss (P0).
+ *
+ * Now ONE idempotent transaction on partners/{uid}/balances applies the move
+ * (paid += amount, or the UNCONDITIONAL refund available += amount) and
+ * records the exactly-once stamp settled/{wid} ATOMICALLY — the money move
+ * and its stamp can never diverge, a replay is a no-op, and a settlement
+ * killed between the old two writes is resumable (the caller re-invokes).
+ * Every transaction arm returns a VALUE (the P119 never-return-undefined
+ * rule), so a fresh function instance always reaches the server round.
+ *
+ * Exported for the P179 behavioral tests (tests/p179-partner-settlement.test.ts)
+ * which drive this exact money move against a fake admin-SDK transaction.
+ */
+export async function settleBalanceMove(db: any, uid: string, wid: string, act: "paid" | "rejected", amount: number): Promise<boolean> {
+  const tx = await db.ref(`partners/${uid}/balances`).transaction((cur: any) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, settled: {}, ...(cur || {}) };
+    if (b.settled?.[wid]) return cur ?? b; // exactly once — the stamp is present
+    const next = { ...b, settled: { ...(b.settled || {}), [wid]: act } };
+    if (act === "paid") {
+      next.paid = Math.round((b.paid + amount) * 100) / 100;
+    } else {
+      // P0 fix — the refund is UNCONDITIONAL: the reserve was debited at
+      // request time, so it goes back regardless of the current available.
+      next.available = Math.round((b.available + amount) * 100) / 100;
+    }
+    return next;
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  // Return is stamp-based (not tx.committed): a replay of an already-settled
+  // withdrawal reaches the server round, sees the stamp and must report
+  // settled=true WITHOUT moving money again — across both the real SDK (an
+  // unchanged value commits) and test harnesses (they report committed=false).
+  return !!after && after?.settled?.[wid] === act;
+}
+
 /** Guarantees the caller has a permanent, collision-free referral code. */
 async function ensurePartnerCode(db: any, uid: string): Promise<string> {
   const node = (await db.ref(`referrals/${uid}`).get()).val() as any;
@@ -248,27 +292,29 @@ export default handle(async (req: any, res: any) => {
       });
       const after = tx?.snapshot?.val?.() || null;
       if (!tx.committed || after?.reviewToken !== token) {
-        throw new HttpError(409, "ALREADY_PROCESSED", "This withdrawal was already processed");
+        // P179 — RESUME PATH: the old two-write settlement could flip the row
+        // and then die before the balance move (or silently abort the reject
+        // refund — the P0 fund-loss bug). If the row is settled but its
+        // balance stamp is missing, FINISH the money move instead of
+        // answering 409 forever.
+        const settled = after && (after.status === "paid" || after.status === "rejected") ? after : null;
+        if (!settled) throw new HttpError(409, "ALREADY_PROCESSED", "This withdrawal was already processed");
+        const amount = Math.round(Number(settled.amount) * 100) / 100;
+        if (!Number.isFinite(amount) || amount <= 0) {
+          throw new HttpError(400, "BAD_AMOUNT", "Withdrawal row carries an invalid amount");
+        }
+        const moved = await settleBalanceMove(db, uid, wid, settled.status as "paid" | "rejected", amount);
+        if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished — retry in a moment");
+        await logLedger({ type: `partner_withdrawal_${settled.status}`, uid, requestId: wid, amount, resumed: true });
+        return res.status(200).json({ ok: true, status: settled.status, resumed: true });
       }
       const amount = Math.round(Number(after.amount) * 100) / 100;
-      // move the reserved money: paid → paid balance, rejected → back to available (exactly once)
-      const balTx = await db.ref(`partners/${uid}/balances`).transaction((cur: any) => {
-        const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
-        if (act === "paid") {
-          return { ...b, paid: Math.round((b.paid + amount) * 100) / 100 };
-        }
-        // P119 — never return undefined (the firebase.ts gotcha): a locally-null
-        // speculative pass must yield a VALUE so the server round happens; the
-        // insufficient case then re-runs against the REAL balances and returns
-        // them unchanged → honest abort. The old `return;` aborted instantly on
-        // fresh instances even when the server balance was sufficient.
-        if (b.available + 1e-9 < amount) return cur ?? b; // unchanged-value → abort on the server round
-        return { ...b, available: Math.round((b.available + amount) * 100) / 100 };
-      });
-      await logLedger({
-        type: `partner_withdrawal_${act}`, uid, requestId: wid, amount,
-        balanceCommitted: balTx.committed,
-      });
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new HttpError(400, "BAD_AMOUNT", "Withdrawal row carries an invalid amount");
+      }
+      const moved = await settleBalanceMove(db, uid, wid, act as "paid" | "rejected", amount);
+      if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished — retry in a moment");
+      await logLedger({ type: `partner_withdrawal_${act}`, uid, requestId: wid, amount, resumed: false });
       return res.status(200).json({ ok: true, status: act });
     }
 
@@ -305,6 +351,16 @@ export default handle(async (req: any, res: any) => {
   const applications: any[] = [];
   const approvedRows: any[] = [];
   const uidList: string[] = [];
+  // P179 (audit P2) — the real referral count lives in referrals/{uid}/count
+  // (incremented at the atomic attribution claim); partners/{uid}/counters/
+  // registered has NO writer, so the owner panel always showed 0. Fetch the
+  // authoritative count per approved partner (bounded set, one read each).
+  const referralCounts = new Map<string, number>();
+  await Promise.all(Object.entries(partnersVal).filter(([, p]) => (p as any).status === "approved" || (p as any).status === "suspended").map(async ([rUid]) => {
+    const c = await db.ref(`referrals/${rUid}/count`).get().catch(() => null);
+    const n = Number(c?.val()) || 0;
+    if (n > 0) referralCounts.set(rUid, n);
+  }));
   for (const [uid, p] of Object.entries(partnersVal)) {
     uidList.push(uid);
     const row = {
@@ -318,7 +374,11 @@ export default handle(async (req: any, res: any) => {
       appliedAt: p.appliedAt ?? null, reviewedAt: p.reviewedAt ?? null,
       rejectionReason: p.rejectionReason ?? null, allowReapply: p.allowReapply === true,
       referralCode: p.approvedCode ?? null,
-      counters: { clicks: Number(p.counters?.clicks) || 0, registered: Number(p.counters?.registered) || 0, purchases: Number(p.counters?.purchases) || 0 },
+      counters: {
+        clicks: Number(p.counters?.clicks) || 0,
+        registered: Math.max(Number(p.counters?.registered) || 0, referralCounts.get(uid) || 0),
+        purchases: Number(p.counters?.purchases) || 0,
+      },
       balances: { pending: Number(p.balances?.pending) || 0, available: Number(p.balances?.available) || 0, paid: Number(p.balances?.paid) || 0, reversed: Number(p.balances?.reversed) || 0 },
     };
     if (p.status === "approved" || p.status === "suspended") approvedRows.push(row);

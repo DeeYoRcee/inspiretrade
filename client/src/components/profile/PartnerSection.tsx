@@ -651,7 +651,13 @@ function PromoEditor({ current, onDone }: { current: string | null; onDone: () =
   const { t } = useLanguage();
   const { toast } = useToast();
   const [value, setValue] = useState("");
-  const [state, setState] = useState<{ kind: "idle" | "checking" | "ok" | "error"; msg?: string }>({ kind: "idle" });
+  // P179 — "warn" = the availability check itself failed (network/401): the
+  // editor SURFACES it instead of silently idling (the old catch reset to
+  // "idle", which kept the Create button disabled forever with NO feedback —
+  // the exact owner-reported symptom on the stale API deployment). The button
+  // stays ENABLED in warn: the server owns the hard rules and answers
+  // CODE_TAKEN / CODE_RESERVED / BAD_CODE atomically on save.
+  const [state, setState] = useState<{ kind: "idle" | "checking" | "ok" | "error" | "warn"; msg?: string }>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
 
   // A code NOT found in refCodes is AVAILABLE for claiming here (unlike the
@@ -676,7 +682,7 @@ function PromoEditor({ current, onDone }: { current: string | null; onDone: () =
           else if (r.error === "NOT_FOUND") setState({ kind: "ok", msg: t("promoAvailable") });
           else setState({ kind: "error", msg: r.error === "RESERVED" ? t("promoReserved") : r.error === "OFFENSIVE" ? t("promoOffensive") : t("promoBadFormat") });
         })
-        .catch(() => setState({ kind: "idle" }));
+        .catch(() => setState({ kind: "warn", msg: t("promoCheckFailed") }));
     }, 400);
     return () => clearTimeout(id);
   }, [value, current, t]);
@@ -716,7 +722,7 @@ function PromoEditor({ current, onDone }: { current: string | null; onDone: () =
           aria-label={t("promoSectionTitle")}
           className="font-mono font-bold uppercase tracking-[0.2em]"
         />
-        <Button onClick={save} disabled={busy || state.kind !== "ok" || normalizePromoCode(value) === current}>
+        <Button onClick={save} disabled={busy || state.kind === "checking" || state.kind === "error" || (state.kind === "idle" && !normalizePromoCode(value))}>
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
           {current ? t("promoChange") : t("promoCreate")}
         </Button>
@@ -725,7 +731,7 @@ function PromoEditor({ current, onDone }: { current: string | null; onDone: () =
       {state.kind === "ok" && state.msg && (
         <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400"><BadgeCheck className="h-3.5 w-3.5 shrink-0" />{state.msg}</p>
       )}
-      {state.kind === "error" && state.msg && <p className="text-[11px] text-amber-400">{state.msg}</p>}
+      {(state.kind === "error" || state.kind === "warn") && state.msg && <p className={state.kind === "warn" ? "text-[11px] text-amber-300" : "text-[11px] text-amber-400"}>{state.msg}</p>}
       <p className="text-[11px] leading-relaxed text-muted-foreground">{t("promoRules")}</p>
     </div>
   );

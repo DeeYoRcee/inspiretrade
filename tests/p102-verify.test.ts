@@ -130,7 +130,10 @@ test("P102 level-30 prop: $10,000 official 2-Step, marker-first idempotency", ()
   const createPos = fnBody.indexOf("createAccount");
   assert.ok(markerPos > 0 && createPos > markerPos, "marker set BEFORE account creation");
   assert.ok(fnBody.includes("markerRef.set(null)"), "failed creation releases the marker for retry");
-  assert.ok(fnBody.includes("if (existing.exists()) return;"), "existing marker never re-grants");
+  // P179 — the marker claim is now a TRANSACTION: the old check-then-set let
+  // two concurrent grants both pass and create two free $10,000 accounts
+  assert.ok(fnBody.includes("markerRef.transaction("), "the marker claim is transactional (race-safe)");
+  assert.ok(fnBody.includes("if (cur) return;"), "an existing marker aborts a concurrent claim (never re-grants)");
 });
 
 // ---------------------------------------------------------------------------

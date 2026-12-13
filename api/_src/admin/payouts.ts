@@ -36,6 +36,29 @@ let payoutsCache: { at: number; payload: any } | null = null;
 const kindLabel = (k: string | null | undefined) =>
   k === "instant" ? "Instant" : k === "1step" ? "1-Step" : k === "2step" ? "2-Step" : "Custom";
 
+/**
+ * P179 — the payout → site-balance CREDIT, exactly once and RESUMABLE.
+ * The old credit was a bare economy transaction: if the function died after
+ * the Firestore status claim (payout already `paid`) but before the credit,
+ * every retry hit 409 ALREADY_PROCESSED and the trader's money sat stranded
+ * in a paid row with no resume path. Now the coins and the
+ * payoutCredits/{payoutId} stamp land in the SAME economy transaction (they
+ * share one node), so a replay is a no-op and a crashed settlement can be
+ * finished by re-invoking the approve action (see the resume branch below).
+ */
+async function creditPayoutOnce(db: any, uid: string, payoutId: string, amountUsd: number): Promise<boolean> {
+  const tx = await db.ref(`economy/${uid}`).transaction((eco: any) => {
+    const e = { ...(eco || { coins: 0, cases: 0 }) };
+    if (e.payoutCredits?.[payoutId]) return e; // exactly once — stamp present
+    e.coins = Math.round(((Number(e.coins) || 0) + amountUsd) * 100) / 100;
+    e.payoutCredits = { ...(e.payoutCredits || {}), [payoutId]: { amountUsd, at: Date.now() } };
+    e.updatedAt = Date.now();
+    return e;
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  return !!(tx.committed && after?.payoutCredits?.[payoutId]);
+}
+
 export default handle(async (req, res) => {
   const admin = await requireAdmin(req);
   const db = rtdb();
@@ -89,7 +112,13 @@ export default handle(async (req, res) => {
   const accRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid);
 
   // ---- atomic status claim ------------------------------------------------
-  const claim = await fdb.runTransaction(async (tx: any) => {
+  // P179 — the claim is wrapped so an approve that hits ALREADY_PROCESSED can
+  // RESUME a crashed settlement: if the row is already "paid" but the
+  // economy credit stamp is missing (the old crash window), the credit is
+  // finished now instead of stranding the payout at 409 forever.
+  let claim: any;
+  try {
+    claim = await fdb.runTransaction(async (tx: any) => {
     const snap = await tx.get(payoutRef);
     if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
     const payout = { id: payoutId, ...(snap.data() as Omit<PayoutDoc, "id">) } as PayoutDoc;
@@ -112,7 +141,11 @@ export default handle(async (req, res) => {
       });
       if (!res.ok) throw new HttpError(409, res.error || "BAD_TRANSITION", "Payout cannot be paid");
       tx.set(payoutRef, res.payout);
-      const patch: Record<string, any> = { payoutReservation: null };
+      // P179 — apply the REDUCER's account patch (lastPayoutAt → the 14-day
+      // cooldown, payoutSettled, keep-accounts back to "active") instead of
+      // only clearing the reservation — the old hand-built patch silently
+      // dropped the cooldown and the keep-account lifecycle.
+      const patch: Record<string, any> = { payoutReservation: null, ...(res.accountPatch || {}) };
       if (acc.burnAfterPayout) patch.status = "payout_burned"; // burn ONLY after a successful payout
       tx.update(accRef, patch);
       return { payout, account: acc, next: res.payout };
@@ -124,6 +157,22 @@ export default handle(async (req, res) => {
     if (res.accountPatch) tx.update(accRef, res.accountPatch);
     return { payout, account: null, next: res.payout };
   });
+  } catch (e: any) {
+    const isAlready = e instanceof HttpError
+      ? e.code === "ALREADY_PROCESSED"
+      : String(e?.message || e).includes("ALREADY_PROCESSED");
+    if (!(action === "approve" && isAlready)) throw e;
+    const snap = await payoutRef.get().catch(() => null);
+    const row = (snap?.exists ? snap.data() : null) as PayoutDoc | null;
+    if (!row || row.status !== "paid") throw e;
+    const stamped = (await db.ref(`economy/${uid}/payoutCredits/${payoutId}`).get().catch(() => null))?.val();
+    if (stamped) throw e; // genuinely settled — keep the honest 409
+    const amount = Math.round((Number(row.amountUsd) || 0) * 100) / 100;
+    if (!(await creditPayoutOnce(db, uid, payoutId, amount))) {
+      throw new HttpError(503, "CREDIT_RETRY", "Credit unfinished — retry in a moment");
+    }
+    return res.status(200).json({ ok: true, status: "paid", resumed: true });
+  }
 
   const { payout, account, next } = claim;
   const amountUsd = Number(next.amountUsd) || 0;
@@ -131,12 +180,12 @@ export default handle(async (req, res) => {
   if (action === "approve") {
     // Credit the site balance atomically, exactly once (claim winner only).
     // economy/{uid}.coins is the USD-pegged site balance (shared/wallet.ts) —
-    // the same balance the user asked the payout to land on.
-    await db.ref(`economy/${uid}`).transaction((eco: any) => ({
-      ...(eco || { coins: 0, cases: 0 }),
-      coins: Math.round(((eco?.coins || 0) + amountUsd) * 100) / 100,
-      updatedAt: Date.now(),
-    }));
+    // the same balance the user asked the payout to land on. P179: the credit
+    // now carries the payoutCredits/{payoutId} stamp INSIDE the same
+    // transaction (money + stamp atomically) — a crash after the paid-claim
+    // but before this credit is RESUMABLE below instead of stranding the
+    // trader's money in a `paid` row that every retry 409s.
+    await creditPayoutOnce(db, uid, payoutId, amountUsd);
   }
 
   // ---- notify the trader (site notification + automatic email) ------------

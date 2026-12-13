@@ -138,7 +138,15 @@ async function quotesForState(state: { positions: { symbol: string }[]; orders: 
 }
 
 function requireQuote(quotes: Record<string, Quote>, symbol: string): Quote {
-  const q = quotes[symbol];
+  // P179 (forensic audit P1) — the Phase-64 execution gate now covers EVERY
+  // execution path, not only the automated evaluator: the order and manual
+  // paths used to fill on stale-flagged Binance last-known quotes (served
+  // during a circuit-open outage at unbounded age) and on 15-minute-delayed
+  // FX fallbacks, while SL/TP/stop-out correctly refused the very same
+  // prices. One gate here protects order entry, manual close, modify,
+  // order-modify and closeAll with the documented "nothing ever executes on
+  // a stale quote" contract (503 NO_QUOTE — the caller retries fresh).
+  const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now — try again`);
   return q;
 }

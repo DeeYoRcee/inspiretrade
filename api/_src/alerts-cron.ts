@@ -34,7 +34,7 @@
 // node_modules, which is why it only broke in production). esbuild inlines the
 // CJS package into the bundled output.
 import * as webpush from "web-push";
-import { rtdb, handle, requireUser, assertPost, HttpError } from "./lib/firebase";
+import { rtdb, handle, requireUser, assertPost, HttpError, safeSecretCompare } from "./lib/firebase";
 import { runTradingCron } from "./trading/cron";
 import { rateLimit } from "./lib/rate-limit";
 import { INSTRUMENTS, getInstrument } from "../../shared/terminal";
@@ -229,7 +229,8 @@ export default handle(async (req, res) => {
 
   const secret = process.env.CRON_SECRET;
   const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const authed = !!secret && got === secret;
+  // P179 — constant-time compare (was `got === secret`, time-probeable)
+  const authed = !!secret && safeSecretCompare(got, secret);
   // P111.2 — the heavy daily floor (full trading sweep + alert evaluation)
   // runs ONLY for the REAL scheduler (Vercel Cron marks scheduled invocations
   // with the x-vercel-cron header) or an explicitly authed caller. An OPEN GET

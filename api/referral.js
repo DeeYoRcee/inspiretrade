@@ -56,10 +56,11 @@ function sanitizePlatformSettings(raw, current) {
     updatedBy: null
   };
 }
-var PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
+var ADMIN_ROLES, PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
 var init_roles = __esm({
   "shared/roles.ts"() {
     "use strict";
+    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
     PLATFORM_SETTINGS_DEFAULTS = {
       maintenanceMode: false,
       registrationOpen: true,
@@ -99,15 +100,65 @@ var init_roles = __esm({
 });
 
 // shared/owner.ts
+function resolveRoleFrom(uid, email, inputs) {
+  const em = String(email || "").trim().toLowerCase();
+  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
+    return inputs.rtdbRole;
+  }
+  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
+  if (inputs.adminsFlag === true) return "admin";
+  const listed = parseAdminEmails(inputs.adminEmails);
+  if (em) {
+    const at = listed.indexOf(em);
+    if (at >= 0) return at === 0 ? "super_admin" : "admin";
+  }
+  return null;
+}
+function parseAdminEmails(raw) {
+  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+}
+var OWNER_UID, OWNER_EMAIL;
 var init_owner = __esm({
   "shared/owner.ts"() {
     "use strict";
     init_roles();
+    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
+    OWNER_EMAIL = "inspireisback7@gmail.com";
   }
 });
 
 // api/_src/lib/firebase.ts
+var firebase_exports = {};
+__export(firebase_exports, {
+  HttpError: () => HttpError,
+  adminAuth: () => adminAuth,
+  assertPost: () => assertPost,
+  decrementAmount: () => decrementAmount,
+  decrementCounter: () => decrementCounter,
+  firestore: () => firestore,
+  handle: () => handle,
+  indexReadyError: () => indexReadyError,
+  json: () => json,
+  localDate: () => localDate,
+  logLedger: () => logLedger,
+  previousDate: () => previousDate,
+  requireAdmin: () => requireAdmin,
+  requireUser: () => requireUser,
+  resolveAdminRole: () => resolveAdminRole,
+  rtdb: () => rtdb,
+  safeSecretCompare: () => safeSecretCompare
+});
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
+function safeSecretCompare(got, secret) {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -170,9 +221,47 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
+async function resolveAdminRole(user) {
+  let rtdbRole = null;
+  let adminsFlag = null;
+  try {
+    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
+  } catch {
+  }
+  try {
+    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {
+  }
+  return resolveRoleFrom(user.uid, String(user.email || ""), {
+    rtdbRole,
+    adminsFlag,
+    adminEmails: process.env.ADMIN_EMAILS || ""
+  });
+}
+async function requireAdmin(req) {
+  const user = await requireUser(req);
+  const role = await resolveAdminRole(user);
+  if (!role) {
+    try {
+      await logLedger({
+        type: "admin_forbidden",
+        target: user.uid,
+        email: String(user.email || "").slice(0, 120),
+        adminEmailsConfigured: parseAdminEmails(process.env.ADMIN_EMAILS).length > 0,
+        adminsFlag: false
+      });
+    } catch {
+    }
+    throw new HttpError(403, "FORBIDDEN", "Owner access required");
+  }
+  return user;
+}
 function rtdb() {
   ensureApp();
   return admin.database();
+}
+function json(res, status, data) {
+  res.status(status).json(data);
 }
 function handle(fn) {
   return async (req, res) => {
@@ -208,6 +297,30 @@ function handle(fn) {
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
 }
+function indexReadyError(e) {
+  const msg = String(e?.message || e || "");
+  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
+    const pid = adminNamespace.apps?.[0]?.options?.projectId || "inspiretrade";
+    return new HttpError(
+      503,
+      "INDEX_BUILDING",
+      `Firestore single-field COLLECTION_GROUP index missing \u2014 create it: Firebase console \u2192 Firestore \u2192 Indexes \u2192 Single-field \u2192 Add exemption \u2192 https://console.firebase.google.com/project/${pid}/firestore/indexes (or deploy firestore.indexes.json). Retries are fine while it builds.`
+    );
+  }
+  return e;
+}
+async function decrementCounter(ref, insufficientError) {
+  const before = (await ref.get()).val() || 0;
+  const tx = await ref.transaction((c) => {
+    const v = c || 0;
+    return v >= 1 ? v - 1 : v;
+  });
+  const after = tx?.snapshot?.val?.() ?? 0;
+  if (!tx?.committed || after >= before) {
+    throw insufficientError;
+  }
+  return after;
+}
 async function decrementAmount(ref, amount, insufficientError) {
   if (!Number.isFinite(amount) || amount <= 0) throw insufficientError;
   const before = (await ref.get()).val() || 0;
@@ -220,6 +333,13 @@ async function decrementAmount(ref, amount, insufficientError) {
     throw insufficientError;
   }
   return after;
+}
+function localDate(offsetHours = 5, d = /* @__PURE__ */ new Date()) {
+  return new Date(d.getTime() + offsetHours * 3600 * 1e3).toISOString().slice(0, 10);
+}
+function previousDate(dateStr) {
+  const d = /* @__PURE__ */ new Date(dateStr + "T00:00:00Z");
+  return new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
 }
 async function logLedger(entry) {
   try {
@@ -1093,8 +1213,8 @@ async function fetchSpot(code) {
 }
 async function fetchYahooMid(yahooSym) {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
-  const json = await fetchJson(url, 8e3, { "User-Agent": UA2 });
-  const meta = json?.chart?.result?.[0]?.meta;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
   const price = Number(meta?.regularMarketPrice);
   if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
   return price;
@@ -1613,7 +1733,7 @@ async function quotesForState(state, extra = []) {
   return { quotes, prices };
 }
 function requireQuote(quotes, symbol) {
-  const q = quotes[symbol];
+  const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
   return q;
 }
@@ -3130,6 +3250,11 @@ var XP_RULES = {
   referral: { xp: 20 }
   // per valid completed referral (once per referred user)
 };
+var VIP_XP_MULTIPLIER = 1.5;
+function boostedXp(baseXp, isVip) {
+  const base = Math.max(0, Math.round(Number(baseXp) || 0));
+  return isVip ? Math.round(base * VIP_XP_MULTIPLIER) : base;
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -3176,8 +3301,35 @@ function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCase
 
 // api/_src/lib/xp-server.ts
 init_firebase();
+
+// api/_src/lib/vip.ts
+function isVipActive(p) {
+  if (!p) return false;
+  if (p.ceo === true) return true;
+  if (p.isPremium !== true) return false;
+  const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
+  return until === 0 || until > Date.now();
+}
+async function vipEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  return isAdmin || isVipActive(profile);
+}
+
+// api/_src/lib/xp-server.ts
 async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
-  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  let isVip = false;
+  try {
+    isVip = await vipEntitlement(uid);
+  } catch {
+    isVip = false;
+  }
+  const gained = boostedXp(xp, isVip);
   const ref = db2.ref(`economy/${uid}`);
   const result = await ref.transaction((eco) => {
     const e = eco || {};
@@ -3196,7 +3348,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     const levelRewardMarkers = bundles.markers;
     const levelRewards = bundles.levelRewards;
     const nextGrants = { ...grants };
-    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult: isVip ? VIP_XP_MULTIPLIER : 1 } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
     return {
       ...e,
@@ -3263,9 +3415,11 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
 var FREE_PROP_LEVEL = 30;
 async function grantFreePropLevel(db2, uid, now) {
   const markerRef = db2.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const existing = await markerRef.get();
-  if (existing.exists()) return;
-  await markerRef.set({ at: now, pending: true });
+  const claimTx = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
   try {
     const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const account = await createAccount2(uid, "Level 30 Reward", 1e4, {
@@ -3457,6 +3611,76 @@ async function promotePartnerPending(uid) {
   }
 }
 
+// shared/partner-codes.ts
+var PROMO_CODE_RE = /^[A-Z0-9]{4,10}$/;
+var RESERVED_EXACT = /* @__PURE__ */ new Set([
+  "ADMIN",
+  "ADMINISTRATOR",
+  "ADMINPANEL",
+  "INSPIRETRADE",
+  "INSPIRETRADE1",
+  "SUPPORT",
+  "HELPDESK",
+  "OFFICIAL",
+  "STAFF",
+  "OWNER",
+  "SYSTEM",
+  "API",
+  "ROOT",
+  "MODERATOR",
+  "MODERATORS",
+  "TEAM",
+  "SECURITY",
+  "HELP",
+  "MOD",
+  "WALLET",
+  "DEPOSIT",
+  "WITHDRAW",
+  "PREMIUM",
+  "LOGIN",
+  "SIGNIN",
+  "SIGNUP",
+  "REGISTER",
+  "REGISTRATION",
+  "ACCOUNT",
+  "TERMINAL",
+  "DASHBOARD",
+  "PARTNERS",
+  "PARTNERPROGRAM",
+  "REWARDS",
+  "MARKET",
+  "NEWS",
+  "REFERRAL"
+]);
+var RESERVED_SUBSTRING = ["INSPIRETRADE", "ADMIN", "ADMINISTRAT", "MODERATOR", "OFFICIAL"];
+var OFFENSIVE_SUBSTRING = [
+  "FUCK",
+  "SHIT",
+  "CUNT",
+  "NIGGER",
+  "NIGGA",
+  "ASSHOLE",
+  "BITCH",
+  "DICK",
+  "PUSSY",
+  "PORN",
+  "NAZI",
+  "RAPE",
+  "WHORE",
+  "SLUT"
+];
+function normalizePromoCode(v) {
+  return String(v ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function validatePromoCode(raw) {
+  const code = normalizePromoCode(raw);
+  if (!PROMO_CODE_RE.test(code)) return { ok: false, error: "BAD_FORMAT" };
+  if (RESERVED_EXACT.has(code)) return { ok: false, error: "RESERVED" };
+  if (RESERVED_SUBSTRING.some((w) => code.includes(w))) return { ok: false, error: "RESERVED" };
+  if (OFFENSIVE_SUBSTRING.some((w) => code.includes(w))) return { ok: false, error: "OFFENSIVE" };
+  return { ok: true, code };
+}
+
 // api/_src/referral/partner.ts
 function safeParse2(raw) {
   try {
@@ -3485,6 +3709,8 @@ async function recordPartnerClick(req, res) {
     ownerUid: String(owner)
     // server-side fact — the client can never set it
   }));
+  await rtdb().ref(`partners/${owner}/counters/clicks`).transaction((c) => (Number(c) || 0) + 1).catch(() => {
+  });
   return res.status(200).json({ ok: true });
 }
 async function partnerInfo(_req, res, user) {
@@ -3541,11 +3767,17 @@ async function partnerInfo(_req, res, user) {
     // collision-free); only APPROVED partners may DISPLAY or monetize it
     referralCode: approved ? String(codeNode || "") : null,
     referralLink: approved && codeNode ? `https://inspiretrade.site/?ref=${String(codeNode)}` : null,
+    // P175 — the partner's CUSTOM promo code (case-insensitive by storage
+    // design: refCodes keys are always uppercase)
+    promoCode: approved ? String(fresh.promoCode?.code || "") || null : null,
     commissionPct: 7,
     stats: approved ? {
       clicks: Number(fresh.counters?.clicks) || 0,
       registered: Math.max(Number(fresh.counters?.registered) || 0, Number(referredCount) || 0),
-      purchases: Number(fresh.counters?.purchases) || 0
+      purchases: Number(fresh.counters?.purchases) || 0,
+      // P175 — registrations that came in through the CUSTOM promo code
+      // specifically (the generic "registered" counter includes link + promo)
+      promoRegistrations: Number(fresh.counters?.promoRegistrations) || 0
     } : null,
     balances: approved ? {
       pending: Number(fresh.balances?.pending) || 0,
@@ -3634,6 +3866,65 @@ async function partnerWithdraw(req, res, user, dbOverride) {
   await requestRef.set(request);
   await logLedger({ type: "partner_withdraw_request", uid: user.uid, amount, method, requestId: requestRef.key });
   return res.status(200).json({ ok: true, request });
+}
+async function promoCheck(req, res, dbOverride) {
+  const url = new URL(req.url || "/", "http://localhost");
+  const body = safeParse2(req.body);
+  const check = validatePromoCode(String(body?.code || url.searchParams.get("code") || ""));
+  if (!check.ok) return res.status(200).json({ ok: true, valid: false, error: check.error });
+  const db2 = dbOverride ?? rtdb();
+  const owner = (await db2.ref(`refCodes/${check.code}`).get()).val();
+  if (!owner || typeof owner !== "string") {
+    return res.status(200).json({ ok: true, valid: false, error: "NOT_FOUND" });
+  }
+  const partner = (await db2.ref(`partners/${owner}`).get()).val();
+  const isPartner = partner?.status === "approved";
+  const isPromo = isPartner && partner?.promoCode?.code === check.code;
+  return res.status(200).json({
+    ok: true,
+    valid: true,
+    kind: isPromo ? "partner-promo" : isPartner ? "partner-link" : "referral",
+    name: isPartner ? String(partner?.name || "").slice(0, 60) || null : null
+  });
+}
+async function partnerPromoSet(req, res, user, dbOverride) {
+  await assertPost(req);
+  const db2 = dbOverride ?? rtdb();
+  const partner = (await db2.ref(`partners/${user.uid}`).get()).val();
+  if (partner?.status !== "approved") {
+    throw new HttpError(403, "NOT_A_PARTNER", "Partner program membership required");
+  }
+  const body = safeParse2(req.body);
+  const check = validatePromoCode(String(body?.code || ""));
+  if (!check.ok) {
+    if (check.error === "RESERVED") throw new HttpError(400, "CODE_RESERVED", "This code is reserved \u2014 pick another one");
+    if (check.error === "OFFENSIVE") throw new HttpError(400, "CODE_OFFENSIVE", "This code is not allowed");
+    throw new HttpError(400, "BAD_CODE", "Use 4\u201310 letters and numbers (A\u2013Z, 0\u20139)");
+  }
+  const code = check.code;
+  const current = String(partner?.promoCode?.code || "") || null;
+  if (code === current) {
+    return res.status(200).json({ ok: true, code, changed: false });
+  }
+  const autoCode = String((await db2.ref(`referrals/${user.uid}/code`).get()).val() || "");
+  if (code === autoCode) {
+    throw new HttpError(400, "IS_AUTO_CODE", "This is already your referral-link code \u2014 pick a different custom code");
+  }
+  const claim = await db2.ref(`refCodes/${code}`).transaction((cur) => {
+    if (cur && cur !== user.uid) return;
+    return user.uid;
+  });
+  if (!claim.committed) {
+    throw new HttpError(409, "CODE_TAKEN", "This code is already taken \u2014 pick another one");
+  }
+  const now = Date.now();
+  if (current && current !== autoCode) {
+    await db2.ref(`refCodes/${current}`).transaction((cur) => cur === user.uid ? null : cur);
+  }
+  await db2.ref(`partners/${user.uid}/promoCode`).set({ code, at: now });
+  await db2.ref(`partners/${user.uid}/promoHistory`).push({ code, previous: current, at: now, action: current ? "changed" : "created" });
+  await logLedger({ type: "partner_promo_set", uid: user.uid, code, previous: current });
+  return res.status(200).json({ ok: true, code, changed: !!current });
 }
 
 // api/_src/referral/index.ts
@@ -3730,6 +4021,12 @@ var index_default = handle(async (req, res) => {
     }
     return recordPartnerClick(req, res);
   }
+  if (action === "promo-check") {
+    if (req.method !== "GET" && req.method !== "POST") {
+      throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET or POST only");
+    }
+    return promoCheck(req, res);
+  }
   if (req.method !== "GET" && req.method !== "POST") {
     throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET or POST only");
   }
@@ -3812,12 +4109,20 @@ var index_default = handle(async (req, res) => {
     });
     await grantXpOnce(rtdb(), referrerUid, "referral", user.uid, XP_RULES.referral.xp, Date.now(), (e) => logLedger(e)).catch(() => {
     });
+    try {
+      const promo = (await rtdb().ref(`partners/${referrerUid}/promoCode`).get()).val();
+      if (promo?.code === code) {
+        await rtdb().ref(`partners/${referrerUid}/counters/promoRegistrations`).transaction((c) => (Number(c) || 0) + 1);
+      }
+    } catch {
+    }
     return res.status(200).json({ ok: true, bonusNew: BONUS_NEW, referralCases: REFERRAL_CASES });
   }
   if (action === "partner-info") return partnerInfo(req, res, user);
   if (action === "partner-apply") return partnerApply(req, res, user);
   if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|partner-info|partner-apply|partner-withdraw)");
+  if (action === "partner-promo-set") return partnerPromoSet(req, res, user);
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set)");
 });
 export {
   index_default as default,

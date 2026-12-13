@@ -145,9 +145,20 @@ __export(firebase_exports, {
   requireAdmin: () => requireAdmin,
   requireUser: () => requireUser,
   resolveAdminRole: () => resolveAdminRole,
-  rtdb: () => rtdb
+  rtdb: () => rtdb,
+  safeSecretCompare: () => safeSecretCompare
 });
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
+function safeSecretCompare(got, secret) {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -1735,7 +1746,7 @@ async function quotesForState(state, extra = []) {
   return { quotes, prices };
 }
 function requireQuote(quotes, symbol) {
-  const q = quotes[symbol];
+  const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
   return q;
 }
@@ -3245,6 +3256,11 @@ var PROP_PURCHASE_XP_MULTIPLIER = 1.2;
 function propXpForPurchase(size) {
   return Math.round(propXpForSize(size) * PROP_PURCHASE_XP_MULTIPLIER);
 }
+var VIP_XP_MULTIPLIER = 1.5;
+function boostedXp(baseXp, isVip) {
+  const base = Math.max(0, Math.round(Number(baseXp) || 0));
+  return isVip ? Math.round(base * VIP_XP_MULTIPLIER) : base;
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -3291,8 +3307,35 @@ function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCase
 
 // api/_src/lib/xp-server.ts
 init_firebase();
+
+// api/_src/lib/vip.ts
+function isVipActive(p) {
+  if (!p) return false;
+  if (p.ceo === true) return true;
+  if (p.isPremium !== true) return false;
+  const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
+  return until === 0 || until > Date.now();
+}
+async function vipEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  return isAdmin || isVipActive(profile);
+}
+
+// api/_src/lib/xp-server.ts
 async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
-  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  let isVip = false;
+  try {
+    isVip = await vipEntitlement(uid);
+  } catch {
+    isVip = false;
+  }
+  const gained = boostedXp(xp, isVip);
   const ref = db2.ref(`economy/${uid}`);
   const result = await ref.transaction((eco) => {
     const e = eco || {};
@@ -3311,7 +3354,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     const levelRewardMarkers = bundles.markers;
     const levelRewards = bundles.levelRewards;
     const nextGrants = { ...grants };
-    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult: isVip ? VIP_XP_MULTIPLIER : 1 } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
     return {
       ...e,
@@ -3378,9 +3421,11 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
 var FREE_PROP_LEVEL = 30;
 async function grantFreePropLevel(db2, uid, now) {
   const markerRef = db2.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const existing = await markerRef.get();
-  if (existing.exists()) return;
-  await markerRef.set({ at: now, pending: true });
+  const claimTx = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
   try {
     const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const account = await createAccount2(uid, "Level 30 Reward", 1e4, {

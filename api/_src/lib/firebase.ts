@@ -7,9 +7,25 @@
 // Use namespace import + default fallback for max compatibility across
 // Node ESM/CJS runtimes (Vercel runs Node 26 with strict ESM interop).
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
 import { resolveRoleFrom, parseAdminEmails, type RoleInputs } from "../../../shared/owner.ts";
 import type { AdminRole } from "../../../shared/roles.ts";
 const admin: any = (adminNamespace as any).default ?? adminNamespace;
+
+/** P179 (audit P3) — constant-time Bearer-secret comparison for the CRON
+ * guards. The payment webhooks already compare via timingSafeEqual; the cron
+ * paths used the plain `!==`, letting an attacker time-probe CRON_SECRET.
+ * Length-guarded so timingSafeEqual (which throws on length mismatch) stays
+ * safe. */
+export function safeSecretCompare(got: string, secret: string): boolean {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 
 export class HttpError extends Error {
   status: number;

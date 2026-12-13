@@ -56,6 +56,11 @@ export async function recordPartnerClick(req: any, res: any) {
     lastAt: now,
     ownerUid: String(owner), // server-side fact — the client can never set it
   }));
+  // P179 (audit P2) — mirror the click onto the OWNER's dashboard counter.
+  // The stats card read partners/{uid}/counters/clicks while the click
+  // recorder only ever wrote partnerClicks/{code} — the partner's "clicks"
+  // stat was permanently 0. Best-effort: a failed mirror never breaks the ping.
+  await rtdb().ref(`partners/${owner}/counters/clicks`).transaction((c: any) => (Number(c) || 0) + 1).catch(() => {});
   return res.status(200).json({ ok: true });
 }
 

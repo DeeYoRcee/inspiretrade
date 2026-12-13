@@ -219,9 +219,20 @@ __export(firebase_exports, {
   requireAdmin: () => requireAdmin,
   requireUser: () => requireUser,
   resolveAdminRole: () => resolveAdminRole,
-  rtdb: () => rtdb
+  rtdb: () => rtdb,
+  safeSecretCompare: () => safeSecretCompare
 });
 import * as adminNamespace from "firebase-admin";
+import { timingSafeEqual } from "node:crypto";
+function safeSecretCompare(got, secret) {
+  try {
+    const a = Buffer.from(got);
+    const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -1809,7 +1820,7 @@ async function quotesForState(state, extra = []) {
   return { quotes, prices };
 }
 function requireQuote(quotes, symbol) {
-  const q = quotes[symbol];
+  const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
   return q;
 }
@@ -3335,6 +3346,11 @@ var PROP_PURCHASE_XP_MULTIPLIER = 1.2;
 function propXpForPurchase(size) {
   return Math.round(propXpForSize(size) * PROP_PURCHASE_XP_MULTIPLIER);
 }
+var VIP_XP_MULTIPLIER = 1.5;
+function boostedXp(baseXp, isVip) {
+  const base = Math.max(0, Math.round(Number(baseXp) || 0));
+  return isVip ? Math.round(base * VIP_XP_MULTIPLIER) : base;
+}
 function rewardsForLevel(level) {
   const l = Math.floor(Number(level) || 0);
   if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
@@ -3381,8 +3397,35 @@ function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCase
 
 // api/_src/lib/xp-server.ts
 init_firebase();
+
+// api/_src/lib/vip.ts
+function isVipActive(p) {
+  if (!p) return false;
+  if (p.ceo === true) return true;
+  if (p.isPremium !== true) return false;
+  const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
+  return until === 0 || until > Date.now();
+}
+async function vipEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  return isAdmin || isVipActive(profile);
+}
+
+// api/_src/lib/xp-server.ts
 async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
-  const gained = Math.max(0, Math.round(Number(xp) || 0));
+  let isVip = false;
+  try {
+    isVip = await vipEntitlement(uid);
+  } catch {
+    isVip = false;
+  }
+  const gained = boostedXp(xp, isVip);
   const ref = db3.ref(`economy/${uid}`);
   const result = await ref.transaction((eco) => {
     const e = eco || {};
@@ -3401,7 +3444,7 @@ async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
     const levelRewardMarkers = bundles.markers;
     const levelRewards = bundles.levelRewards;
     const nextGrants = { ...grants };
-    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now } };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult: isVip ? VIP_XP_MULTIPLIER : 1 } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
     return {
       ...e,
@@ -3468,9 +3511,11 @@ async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
 var FREE_PROP_LEVEL = 30;
 async function grantFreePropLevel(db3, uid, now) {
   const markerRef = db3.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const existing = await markerRef.get();
-  if (existing.exists()) return;
-  await markerRef.set({ at: now, pending: true });
+  const claimTx = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
   try {
     const { createAccount: createAccount3 } = await Promise.resolve().then(() => (init_store(), store_exports));
     const account = await createAccount3(uid, "Level 30 Reward", 1e4, {
@@ -4287,6 +4332,18 @@ init_mail();
 var PAYOUTS_TTL_MS = 45e3;
 var payoutsCache = null;
 var kindLabel = (k) => k === "instant" ? "Instant" : k === "1step" ? "1-Step" : k === "2step" ? "2-Step" : "Custom";
+async function creditPayoutOnce(db3, uid, payoutId, amountUsd) {
+  const tx = await db3.ref(`economy/${uid}`).transaction((eco) => {
+    const e = { ...eco || { coins: 0, cases: 0 } };
+    if (e.payoutCredits?.[payoutId]) return e;
+    e.coins = Math.round(((Number(e.coins) || 0) + amountUsd) * 100) / 100;
+    e.payoutCredits = { ...e.payoutCredits || {}, [payoutId]: { amountUsd, at: Date.now() } };
+    e.updatedAt = Date.now();
+    return e;
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  return !!(tx.committed && after?.payoutCredits?.[payoutId]);
+}
 var payouts_default = handle(async (req, res) => {
   const admin2 = await requireAdmin(req);
   const db3 = rtdb();
@@ -4335,48 +4392,60 @@ var payouts_default = handle(async (req, res) => {
   }
   const payoutRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid).collection("payouts").doc(payoutId);
   const accRef = fdb.collection("users").doc(uid).collection("accounts").doc(aid);
-  const claim = await fdb.runTransaction(async (tx) => {
-    const snap = await tx.get(payoutRef);
-    if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
-    const payout2 = { id: payoutId, ...snap.data() };
-    const to = action === "approve" ? "paid" : "rejected";
-    if (payout2.status === to) throw new HttpError(409, "ALREADY_PROCESSED", `Already ${to}`);
-    if (!canTransition(payout2.status, to)) {
-      throw new HttpError(409, "BAD_TRANSITION", `Cannot go ${payout2.status} \u2192 ${to}`);
+  let claim;
+  try {
+    claim = await fdb.runTransaction(async (tx) => {
+      const snap = await tx.get(payoutRef);
+      if (!snap.exists) throw new HttpError(404, "NO_PAYOUT", "Payout not found");
+      const payout2 = { id: payoutId, ...snap.data() };
+      const to = action === "approve" ? "paid" : "rejected";
+      if (payout2.status === to) throw new HttpError(409, "ALREADY_PROCESSED", `Already ${to}`);
+      if (!canTransition(payout2.status, to)) {
+        throw new HttpError(409, "BAD_TRANSITION", `Cannot go ${payout2.status} \u2192 ${to}`);
+      }
+      if (action === "approve") {
+        const accSnap = await tx.get(accRef);
+        if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
+        const acc = accSnap.data();
+        const res3 = transitionPayout(payout2, "paid", {
+          by: admin2.email || admin2.uid,
+          now: Date.now(),
+          // the payout is credited internally — the reference IS the credit
+          reference: `site-balance:${payoutId}`,
+          note: note ?? "Credited to the trader's InspireTrade balance",
+          account: acc
+        });
+        if (!res3.ok) throw new HttpError(409, res3.error || "BAD_TRANSITION", "Payout cannot be paid");
+        tx.set(payoutRef, res3.payout);
+        const patch = { payoutReservation: null, ...res3.accountPatch || {} };
+        if (acc.burnAfterPayout) patch.status = "payout_burned";
+        tx.update(accRef, patch);
+        return { payout: payout2, account: acc, next: res3.payout };
+      }
+      const res2 = transitionPayout(payout2, "rejected", { by: admin2.email || admin2.uid, now: Date.now(), note });
+      if (!res2.ok) throw new HttpError(409, res2.error || "BAD_TRANSITION", "Payout cannot be rejected");
+      tx.set(payoutRef, res2.payout);
+      if (res2.accountPatch) tx.update(accRef, res2.accountPatch);
+      return { payout: payout2, account: null, next: res2.payout };
+    });
+  } catch (e) {
+    const isAlready = e instanceof HttpError ? e.code === "ALREADY_PROCESSED" : String(e?.message || e).includes("ALREADY_PROCESSED");
+    if (!(action === "approve" && isAlready)) throw e;
+    const snap = await payoutRef.get().catch(() => null);
+    const row = snap?.exists ? snap.data() : null;
+    if (!row || row.status !== "paid") throw e;
+    const stamped = (await db3.ref(`economy/${uid}/payoutCredits/${payoutId}`).get().catch(() => null))?.val();
+    if (stamped) throw e;
+    const amount = Math.round((Number(row.amountUsd) || 0) * 100) / 100;
+    if (!await creditPayoutOnce(db3, uid, payoutId, amount)) {
+      throw new HttpError(503, "CREDIT_RETRY", "Credit unfinished \u2014 retry in a moment");
     }
-    if (action === "approve") {
-      const accSnap = await tx.get(accRef);
-      if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
-      const acc = accSnap.data();
-      const res3 = transitionPayout(payout2, "paid", {
-        by: admin2.email || admin2.uid,
-        now: Date.now(),
-        // the payout is credited internally — the reference IS the credit
-        reference: `site-balance:${payoutId}`,
-        note: note ?? "Credited to the trader's InspireTrade balance",
-        account: acc
-      });
-      if (!res3.ok) throw new HttpError(409, res3.error || "BAD_TRANSITION", "Payout cannot be paid");
-      tx.set(payoutRef, res3.payout);
-      const patch = { payoutReservation: null };
-      if (acc.burnAfterPayout) patch.status = "payout_burned";
-      tx.update(accRef, patch);
-      return { payout: payout2, account: acc, next: res3.payout };
-    }
-    const res2 = transitionPayout(payout2, "rejected", { by: admin2.email || admin2.uid, now: Date.now(), note });
-    if (!res2.ok) throw new HttpError(409, res2.error || "BAD_TRANSITION", "Payout cannot be rejected");
-    tx.set(payoutRef, res2.payout);
-    if (res2.accountPatch) tx.update(accRef, res2.accountPatch);
-    return { payout: payout2, account: null, next: res2.payout };
-  });
+    return res.status(200).json({ ok: true, status: "paid", resumed: true });
+  }
   const { payout, account, next } = claim;
   const amountUsd = Number(next.amountUsd) || 0;
   if (action === "approve") {
-    await db3.ref(`economy/${uid}`).transaction((eco) => ({
-      ...eco || { coins: 0, cases: 0 },
-      coins: Math.round(((eco?.coins || 0) + amountUsd) * 100) / 100,
-      updatedAt: Date.now()
-    }));
+    await creditPayoutOnce(db3, uid, payoutId, amountUsd);
   }
   const kind = next.kind;
   const kindL = kindLabel(kind);
@@ -4682,27 +4751,6 @@ function safeParse9(raw) {
 // api/_src/admin/media.ts
 init_firebase();
 import { createHash } from "crypto";
-
-// api/_src/lib/vip.ts
-function isVipActive(p) {
-  if (!p) return false;
-  if (p.ceo === true) return true;
-  if (p.isPremium !== true) return false;
-  const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
-  return until === 0 || until > Date.now();
-}
-async function vipEntitlement(uid) {
-  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
-  const [profileSnap, adminSnap] = await Promise.all([
-    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
-    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
-  ]);
-  const profile = profileSnap?.val?.() ?? null;
-  const isAdmin = (adminSnap?.val?.() ?? null) === true;
-  return isAdmin || isVipActive(profile);
-}
-
-// api/_src/admin/media.ts
 var MAX_BYTES = 6 * 1024 * 1024;
 var MIME_ALLOWED = /* @__PURE__ */ new Set(["video/mp4", "image/png", "image/jpeg", "image/webp", "image/gif"]);
 var DATAURL_RE = /^data:([a-z0-9/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/i;
@@ -5225,16 +5273,29 @@ var FRAMES_LIST = [
     vipOnly: true
   },
   // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
+  // P178 (owner) — LUXURY REDESIGN, the frame only: layered engraved gold over
+  // deep graphite. THREE CSS layers paint the metal — a repeating-conic
+  // micro-facet engraving over a 12-stop deep-gold/anthracite conic — plus a
+  // graphite engraved hairline (innerRing) and a bright champagne bezel
+  // (innerRing2, the trader-year 2+2+1+9 footprint — sizing unchanged), the
+  // masked championship sheen (shimmer) for the slow metallic reflections, a
+  // warmer outer glow and near-white gold corner brackets. The CEO-only CSS
+  // layer in index.css adds the band engraving on the card variant and the
+  // occasional four-point gold glint on both variants. Ownership, gating and
+  // the exclusive flag are untouched.
   {
     id: "ceo",
     name: "CEO",
-    desc: "Official InspireTrade CEO frame \u2014 black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #0b0b0d 12%, #fde68a 26%, #111114 40%, #d4af37 52%, #0b0b0d 64%, #facc15 78%, #111114 90%, #facc15 100%)",
-    edge: "#0a0a0c",
-    glow: "rgba(250, 204, 21, 0.30)",
+    desc: "Official InspireTrade CEO frame \u2014 engraved 24k gold over deep black graphite, ornamental corners and a slow champagne gleam. Exclusive to the platform's CEO account.",
+    ring: "repeating-conic-gradient(from 0deg, rgba(255, 243, 199, 0.14) 0deg 2deg, rgba(52, 38, 6, 0.32) 2deg 4deg), conic-gradient(from 90deg, #fff7cf 0%, #d4af37 7%, #6b5313 14%, #0b0b0d 22%, #f6e2a0 33%, #d4af37 41%, #4a3a10 50%, #0b0b0d 58%, #facc15 67%, #7c611c 75%, #fde68a 84%, #14120c 92%, #fff7cf 100%)",
+    innerRing: "conic-gradient(from 60deg, #2b2b30 0%, #0b0b0d 25%, #3d3524 50%, #0b0b0d 75%, #2b2b30 100%)",
+    innerRing2: "conic-gradient(from 30deg, #fde68a 0%, #8a6a1f 30%, #fff3c4 55%, #a5791c 80%, #fde68a 100%)",
+    edge: "#120f08",
+    glow: "rgba(250, 204, 21, 0.38)",
+    shimmer: true,
     labelText: "#ffd66b",
-    labelBorder: "rgba(255, 214, 107, 0.55)",
-    corners: "#fde68a",
+    labelBorder: "rgba(255, 214, 107, 0.65)",
+    corners: "#fef3c7",
     exclusive: true
   },
   // --- P121 — ELITE TRADER AWARDS (owner brief): three DISTINCT identities,
@@ -6471,6 +6532,21 @@ function safeParse16(raw) {
     return {};
   }
 }
+async function settleBalanceMove(db3, uid, wid, act, amount) {
+  const tx = await db3.ref(`partners/${uid}/balances`).transaction((cur) => {
+    const b = { pending: 0, available: 0, paid: 0, reversed: 0, settled: {}, ...cur || {} };
+    if (b.settled?.[wid]) return cur ?? b;
+    const next = { ...b, settled: { ...b.settled || {}, [wid]: act } };
+    if (act === "paid") {
+      next.paid = Math.round((b.paid + amount) * 100) / 100;
+    } else {
+      next.available = Math.round((b.available + amount) * 100) / 100;
+    }
+    return next;
+  });
+  const after = tx?.snapshot?.val?.() || null;
+  return !!after && after?.settled?.[wid] === act;
+}
 async function ensurePartnerCode(db3, uid) {
   const node = (await db3.ref(`referrals/${uid}`).get()).val();
   if (node?.code) return String(node.code);
@@ -6631,24 +6707,24 @@ var partners_default = handle(async (req, res) => {
       });
       const after = tx?.snapshot?.val?.() || null;
       if (!tx.committed || after?.reviewToken !== token) {
-        throw new HttpError(409, "ALREADY_PROCESSED", "This withdrawal was already processed");
+        const settled = after && (after.status === "paid" || after.status === "rejected") ? after : null;
+        if (!settled) throw new HttpError(409, "ALREADY_PROCESSED", "This withdrawal was already processed");
+        const amount2 = Math.round(Number(settled.amount) * 100) / 100;
+        if (!Number.isFinite(amount2) || amount2 <= 0) {
+          throw new HttpError(400, "BAD_AMOUNT", "Withdrawal row carries an invalid amount");
+        }
+        const moved2 = await settleBalanceMove(db3, uid, wid, settled.status, amount2);
+        if (!moved2) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished \u2014 retry in a moment");
+        await logLedger({ type: `partner_withdrawal_${settled.status}`, uid, requestId: wid, amount: amount2, resumed: true });
+        return res.status(200).json({ ok: true, status: settled.status, resumed: true });
       }
       const amount = Math.round(Number(after.amount) * 100) / 100;
-      const balTx = await db3.ref(`partners/${uid}/balances`).transaction((cur) => {
-        const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
-        if (act === "paid") {
-          return { ...b, paid: Math.round((b.paid + amount) * 100) / 100 };
-        }
-        if (b.available + 1e-9 < amount) return cur ?? b;
-        return { ...b, available: Math.round((b.available + amount) * 100) / 100 };
-      });
-      await logLedger({
-        type: `partner_withdrawal_${act}`,
-        uid,
-        requestId: wid,
-        amount,
-        balanceCommitted: balTx.committed
-      });
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new HttpError(400, "BAD_AMOUNT", "Withdrawal row carries an invalid amount");
+      }
+      const moved = await settleBalanceMove(db3, uid, wid, act, amount);
+      if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished \u2014 retry in a moment");
+      await logLedger({ type: `partner_withdrawal_${act}`, uid, requestId: wid, amount, resumed: false });
       return res.status(200).json({ ok: true, status: act });
     }
     throw new HttpError(400, "BAD_ACTION", "Unknown partners action");
@@ -6688,6 +6764,12 @@ var partners_default = handle(async (req, res) => {
   const applications = [];
   const approvedRows = [];
   const uidList = [];
+  const referralCounts = /* @__PURE__ */ new Map();
+  await Promise.all(Object.entries(partnersVal).filter(([, p]) => p.status === "approved" || p.status === "suspended").map(async ([rUid]) => {
+    const c = await db3.ref(`referrals/${rUid}/count`).get().catch(() => null);
+    const n = Number(c?.val()) || 0;
+    if (n > 0) referralCounts.set(rUid, n);
+  }));
   for (const [uid, p] of Object.entries(partnersVal)) {
     uidList.push(uid);
     const row = {
@@ -6705,7 +6787,11 @@ var partners_default = handle(async (req, res) => {
       rejectionReason: p.rejectionReason ?? null,
       allowReapply: p.allowReapply === true,
       referralCode: p.approvedCode ?? null,
-      counters: { clicks: Number(p.counters?.clicks) || 0, registered: Number(p.counters?.registered) || 0, purchases: Number(p.counters?.purchases) || 0 },
+      counters: {
+        clicks: Number(p.counters?.clicks) || 0,
+        registered: Math.max(Number(p.counters?.registered) || 0, referralCounts.get(uid) || 0),
+        purchases: Number(p.counters?.purchases) || 0
+      },
       balances: { pending: Number(p.balances?.pending) || 0, available: Number(p.balances?.available) || 0, paid: Number(p.balances?.paid) || 0, reversed: Number(p.balances?.reversed) || 0 }
     };
     if (p.status === "approved" || p.status === "suspended") approvedRows.push(row);
