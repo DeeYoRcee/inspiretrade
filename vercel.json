@@ -7,6 +7,10 @@
       "destination": "/api/alerts-cron"
     },
     {
+      "source": "/api/leaderboard",
+      "destination": "/api/trading?action=levels"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     },
@@ -21,6 +25,10 @@
     {
       "source": "/api/cron-trading",
       "destination": "/api/trading?action=cron-evaluate"
+    },
+    {
+      "source": "/api/payout-stats",
+      "destination": "/api/wallet?action=payout-stats"
     }
   ],
   "crons": [
@@ -36,5 +44,8 @@
     "api/trading.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "regions": [
+    "fra1"
+  ]
 }

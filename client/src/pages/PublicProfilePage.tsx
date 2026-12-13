@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button";
 import { ProfilePresentation } from "@/components/public-profile/ProfilePresentation";
 import { usePublicProfile } from "@/hooks/use-public-profile";
 import { useLanguage } from "@/lib/language-context";
+import { useAuth } from "@/hooks/use-auth";
 import { applySeo } from "@/lib/seo";
 
 export default function PublicProfilePage({ username, embedded = false }: { username: string; embedded?: boolean }) {
   const { t } = useLanguage();
+  const { user } = useAuth();
   const profileQuery = usePublicProfile(username);
 
   // P69 SEO: public profiles are real documents of their own — unique title
@@ -76,7 +78,14 @@ export default function PublicProfilePage({ username, embedded = false }: { user
             <Globe2 className="h-9 w-9 text-muted-foreground" />
             <h1 className="mt-4 text-xl font-semibold">{t("publicProfileNotFound")}</h1>
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">{t("publicProfileNotFoundDescription")}</p>
-            <Link href="/" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">
+            {/* P82 — a signed-in viewer can publish the profile they own from
+                Profile settings; signed-out visitors just get the back link */}
+            {user && (
+              <Link href="/profile" className="mt-5 inline-flex items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15">
+                {t("publicProfilePublishCta")}
+              </Link>
+            )}
+            <Link href="/" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">
               <ArrowLeft className="h-4 w-4" />
               {t("backToDashboard")}
             </Link>

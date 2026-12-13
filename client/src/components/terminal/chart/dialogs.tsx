@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Eye, EyeOff, X } from "lucide-react";
-import { INSTRUMENTS } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS as INSTRUMENTS } from "@shared/terminal";
 import {
   INDICATOR_CATALOG, INDICATOR_CATEGORY_LABELS, INDICATOR_CATEGORY_ORDER, indicatorLabel,
   sanitizeParams, sanitizeStyle, type IndicatorCategory, type IndicatorConfig, type IndicatorStyle, type IndicatorType,
@@ -13,6 +13,7 @@ import type { Drawing } from "@/lib/drawings";
 import type { LayoutSnapshot } from "@/lib/chart-persistence";
 import { loadLayouts, deleteLayout } from "@/lib/chart-persistence";
 import { cn } from "@/lib/utils";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { ColorPicker } from "./ColorPicker";
 import { TEXT_LIKE,  magnetModeOf } from "@/lib/drawings";
 export { magnetModeOf };
@@ -75,14 +76,18 @@ export interface ChartSettings {
 export const DEFAULT_SETTINGS: ChartSettings = {
   // the chart grid ships OFF for everyone — the background lines stay quiet
   // unless a user turns "Show grid" on in the settings.
-  // PHASE 65 (user request) — TradingView-style FIRST-VISIT defaults: clean
-  // white chart, classic green/red candles. Users who already saved settings
-  // (localStorage it_chart_settings) keep their own values.
+  // PHASE 65 set the FIRST-VISIT chart to clean white ("TradingView-style").
+  // PHASE 102 (owner report) — on the dark app that white canvas read as a
+  // broken render ("large white chart area" screenshot). ROOT CAUSE was this
+  // default, not a canvas failure: candles/data always rendered. The
+  // first-visit default now MATCHES THE APP THEME (#0b1220 family, the
+  // pre-P65 look); users who saved settings keep theirs, and the explicit
+  // white/ICT presets remain available in Terminal Settings → Appearance.
   // P64R4 user request — the magnet must NEVER turn itself on: ships OFF now,
   // user toggles it on (rail/settings) and it then stays until they turn it off.
   grid: false, countdown: true, legend: true, magnet: false, magnetMode: 0, bidAsk: true,
   upColor: "#22c55e", downColor: "#ef4444",
-  bgColor: "#ffffff", gridColor: "#e5e7eb", crosshairColor: "rgba(120,123,134,0.5)",
+  bgColor: "#0b1220", gridColor: "#16213a", crosshairColor: "rgba(120,123,134,0.5)",
   drawColor: "#2962ff", drawWidth: 2, drawDash: "solid", drawFontSize: 12,
   bgImage: "",
   bgOpacity: 0.45,
@@ -110,8 +115,9 @@ export function applyGridDefaultOff(s: ChartSettings): ChartSettings {
  *  one and the black-border candles read best on light. */
 export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSettings> }[] = [
   {
+    // PHASE 102 — "Default" resets to the app-matching dark theme (was white)
     id: "default", label: "Default",
-    s: { bgColor: "#ffffff", gridColor: "#e5e7eb", crosshairColor: "rgba(120,123,134,0.5)", upColor: "#22c55e", downColor: "#ef4444", borderUpColor: undefined, borderDownColor: undefined, wickUpColor: undefined, wickDownColor: undefined, borderColor: undefined, wickColor: undefined, bgImage: "" },
+    s: { bgColor: "#0b1220", gridColor: "#16213a", crosshairColor: "rgba(120,123,134,0.5)", upColor: "#22c55e", downColor: "#ef4444", borderUpColor: undefined, borderDownColor: undefined, wickUpColor: undefined, wickDownColor: undefined, borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
   {
     id: "inspire", label: "Inspire",
@@ -128,6 +134,17 @@ export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSe
   {
     id: "gold", label: "Gold",
     s: { bgColor: "#0c0c0c", gridColor: "#181818", crosshairColor: "rgba(156,156,156,0.45)", upColor: "#ffd63d", downColor: "#9c9c9c", borderUpColor: "#9c9c9c", wickUpColor: "#9c9c9c", borderDownColor: "#9c9c9c", wickDownColor: "#9c9c9c", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
+    // P96 (owner) — Eclipse: deep slate, periwinkle bulls, violet bears
+    id: "eclipse", label: "Eclipse",
+    s: { bgColor: "#11131a", gridColor: "#1c1f2a", crosshairColor: "rgba(98,105,151,0.55)", upColor: "#7379a4", downColor: "#5900ff", borderUpColor: "#626997", wickUpColor: "#626997", borderDownColor: "#626997", wickDownColor: "#626997", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
+    // P96 (owner) — Nero: light steel bulls, electric-blue bears (borders
+    // follow each candle's own color — none was specified)
+    id: "nero", label: "Nero",
+    s: { bgColor: "#11131a", gridColor: "#1a1d28", crosshairColor: "rgba(199,204,225,0.5)", upColor: "#c7cce1", downColor: "#0040f0", borderUpColor: "#c7cce1", wickUpColor: "#c7cce1", borderDownColor: "#0040f0", wickDownColor: "#0040f0", borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
   {
     id: "brown", label: "Brown",
@@ -704,10 +721,19 @@ export function ChartContextMenu({
 // ---------------------------------------------------------------------------
 
 function ChartDialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  // PHASE 94 — touch: chart dialogs dock to the BOTTOM (bottom-sheet feel,
+  // reachable thumb-zone, safe-area aware) with max-height + internal scroll
+  // so none of them can overflow a 360px / short viewport. Desktop stays
+  // exactly as before: centered, and the max-h guard only kicks in on short
+  // windows where the panel previously spilled off-screen.
+  const coarse = useCoarsePointer();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onPointerDown={onClose}>
+    <div
+      className={cn("fixed inset-0 z-50 flex bg-black/50", coarse ? "items-end justify-center pb-[max(env(safe-area-inset-bottom),1rem)]" : "items-center justify-center")}
+      onPointerDown={onClose}
+    >
       <div
-        className="w-[360px] max-w-[92vw] rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
+        className="max-h-[85dvh] w-[360px] max-w-[92vw] overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between">

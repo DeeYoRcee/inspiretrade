@@ -70,6 +70,10 @@ export default async function handler(req: any, res: any) {
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null, currentPeriodEnd: null, manageUrl: null,
       premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      // PHASE 103 — the owner-facing exact expiry: admin grants carry
+      // premiumUntil (30/365 days); surface it so Get Premium can show the
+      // precise date+time the VIP access ends.
+      premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
       source: profile.premiumSource === "whop" ? "whop" : "admin",
       configured: false,
     });
@@ -116,6 +120,7 @@ export default async function handler(req: any, res: any) {
         status: decision.status,
         premiumSince: since,
         currentPeriodEnd: best.renewal_period_end ?? null,
+        premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
         manageUrl: best.manage_url ?? null,
         source: "whop",
         configured: true,
@@ -140,6 +145,13 @@ export default async function handler(req: any, res: any) {
     const ownerUntil = typeof profile.premiumUntil === "number" ? profile.premiumUntil : 0;
     if (!whopOwned && profile.isPremium === true && ownerUntil > 0 && Date.now() > ownerUntil) {
       await db.ref(`users/${uid}/profile`).update({ isPremium: false, vip: false });
+      // P89 — the membership frame cannot outlive the membership: sweep it
+      // the moment the grant expires (read-own RTDB listener updates the
+      // client instantly; the publish path picks it up on the next save)
+      try {
+        const frSnap = await db.ref(`frames/${uid}`).get();
+        if (frSnap.val()?.frame === "vip") await db.ref(`frames/${uid}`).remove();
+      } catch { /* frame sweep is best-effort */ }
       await logLedger({ type: "owner_grant_expired", uid, at: Date.now() });
     }
 
@@ -148,6 +160,7 @@ export default async function handler(req: any, res: any) {
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null,
       currentPeriodEnd: null,
+      premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
       manageUrl: null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true,
@@ -159,6 +172,7 @@ export default async function handler(req: any, res: any) {
       isPremium: profile.isPremium === true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null, currentPeriodEnd: null, manageUrl: null,
+      premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true, degraded: true,
     });

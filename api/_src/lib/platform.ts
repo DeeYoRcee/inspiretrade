@@ -7,19 +7,18 @@
  * management is reachable without manual DB edits). Clients can neither read
  * nor write any of these nodes — every check happens here, server-side.
  */
-import { rtdb, firestore, type AuthedUser } from "./firebase";
+import { rtdb, firestore, resolveAdminRole, type AuthedUser } from "./firebase";
 import { ADMIN_ROLES, PLATFORM_SETTINGS_DEFAULTS, sanitizePlatformSettings, type AdminRole, type PlatformSettings } from "../../../shared/roles";
 
-/** Resolve the caller's admin role; null = not an admin. */
+/**
+ * Resolve the caller's admin role; null = not an admin.
+ * PHASE 98.6 — delegates to the UNIFIED resolver (shared/owner.ts
+ * precedence: RTDB adminRoles → owner bootstrap → legacy admins flag →
+ * ADMIN_EMAILS), the same chain requireAdmin uses — the two gates can no
+ * longer disagree.
+ */
 export async function getAdminRole(user: AuthedUser): Promise<AdminRole | null> {
-  try {
-    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
-    if (typeof role === "string" && (ADMIN_ROLES as string[]).includes(role)) return role as AdminRole;
-  } catch { /* fall through to env fallback */ }
-  const email = String(user.email || "").toLowerCase();
-  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
-  return null;
+  return resolveAdminRole(user);
 }
 
 // ---------------------------------------------------------------------------

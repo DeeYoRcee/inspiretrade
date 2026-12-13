@@ -60,13 +60,13 @@ var require_ms = __commonJS({
         "val is not a non-empty string or a valid number. val=" + JSON.stringify(val)
       );
     };
-    function parse(str) {
-      str = String(str);
-      if (str.length > 100) {
+    function parse(str2) {
+      str2 = String(str2);
+      if (str2.length > 100) {
         return;
       }
       var match = /^(-?(?:\d+)?\.?\d+) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i.exec(
-        str
+        str2
       );
       if (!match) {
         return;
@@ -667,7 +667,7 @@ var require_node = __commonJS({
     var { formatters } = module.exports;
     formatters.o = function(v) {
       this.inspectOpts.colors = this.useColors;
-      return util.inspect(v, this.inspectOpts).split("\n").map((str) => str.trim()).join(" ");
+      return util.inspect(v, this.inspectOpts).split("\n").map((str2) => str2.trim()).join(" ");
     };
     formatters.O = function(v) {
       this.inspectOpts.colors = this.useColors;
@@ -896,11 +896,11 @@ var require_bn = __commonJS({
         }
         this.strip();
       };
-      function parseBase(str, start, end, mul) {
+      function parseBase(str2, start, end, mul) {
         var r = 0;
-        var len = Math.min(str.length, end);
+        var len = Math.min(str2.length, end);
         for (var i = start; i < len; i++) {
-          var c = str.charCodeAt(i) - 48;
+          var c = str2.charCodeAt(i) - 48;
           r *= mul;
           if (c >= 49) {
             r += c - 49 + 10;
@@ -2739,9 +2739,9 @@ var require_bn = __commonJS({
         if (dm.mod.isZero()) return dm.div;
         var mod = dm.mod.abs();
         var half = num2.abs().iushrn(1);
-        var r2 = num2.words[0] & 1;
+        var r23 = num2.words[0] & 1;
         var cmp = mod.cmp(half);
-        if (cmp < 0 || r2 === 1 && cmp === 0) return dm.div;
+        if (cmp < 0 || r23 === 1 && cmp === 0) return dm.div;
         var up = new BN(1);
         up.negative = this.negative ^ num2.negative;
         return dm.div.iadd(up);
@@ -4380,11 +4380,11 @@ var require_node2 = __commonJS({
       else
         throw new Error("Unsupported tag: " + tag);
     };
-    Node.prototype._isNumstr = function isNumstr(str) {
-      return /^[0-9 ]*$/.test(str);
+    Node.prototype._isNumstr = function isNumstr(str2) {
+      return /^[0-9 ]*$/.test(str2);
     };
-    Node.prototype._isPrintstr = function isPrintstr(str) {
-      return /^[A-Za-z0-9 '()+,-./:=?]*$/.test(str);
+    Node.prototype._isPrintstr = function isPrintstr(str2) {
+      return /^[A-Za-z0-9 '()+,-./:=?]*$/.test(str2);
     };
   }
 });
@@ -4486,29 +4486,29 @@ var require_der2 = __commonJS({
         header[i] = j & 255;
       return this._createEncoderBuffer([header, content]);
     };
-    DERNode.prototype._encodeStr = function encodeStr(str, tag) {
+    DERNode.prototype._encodeStr = function encodeStr(str2, tag) {
       if (tag === "bitstr") {
-        return this._createEncoderBuffer([str.unused | 0, str.data]);
+        return this._createEncoderBuffer([str2.unused | 0, str2.data]);
       } else if (tag === "bmpstr") {
-        const buf = Buffer2.alloc(str.length * 2);
-        for (let i = 0; i < str.length; i++) {
-          buf.writeUInt16BE(str.charCodeAt(i), i * 2);
+        const buf = Buffer2.alloc(str2.length * 2);
+        for (let i = 0; i < str2.length; i++) {
+          buf.writeUInt16BE(str2.charCodeAt(i), i * 2);
         }
         return this._createEncoderBuffer(buf);
       } else if (tag === "numstr") {
-        if (!this._isNumstr(str)) {
+        if (!this._isNumstr(str2)) {
           return this.reporter.error("Encoding of string type: numstr supports only digits and space");
         }
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else if (tag === "printstr") {
-        if (!this._isPrintstr(str)) {
+        if (!this._isPrintstr(str2)) {
           return this.reporter.error("Encoding of string type: printstr supports only latin upper and lower case letters, digits, space, apostrophe, left and rigth parenthesis, plus sign, comma, hyphen, dot, slash, colon, equal sign, question mark");
         }
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else if (/str$/.test(tag)) {
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else if (tag === "objDesc") {
-        return this._createEncoderBuffer(str);
+        return this._createEncoderBuffer(str2);
       } else {
         return this.reporter.error("Encoding of string type: " + tag + " unsupported");
       }
@@ -4558,10 +4558,10 @@ var require_der2 = __commonJS({
         return num2;
     }
     DERNode.prototype._encodeTime = function encodeTime(time, tag) {
-      let str;
+      let str2;
       const date = new Date(time);
       if (tag === "gentime") {
-        str = [
+        str2 = [
           two(date.getUTCFullYear()),
           two(date.getUTCMonth() + 1),
           two(date.getUTCDate()),
@@ -4571,7 +4571,7 @@ var require_der2 = __commonJS({
           "Z"
         ].join("");
       } else if (tag === "utctime") {
-        str = [
+        str2 = [
           two(date.getUTCFullYear() % 100),
           two(date.getUTCMonth() + 1),
           two(date.getUTCDate()),
@@ -4583,7 +4583,7 @@ var require_der2 = __commonJS({
       } else {
         this.reporter.error("Encoding " + tag + " time is not supported yet");
       }
-      return this._encodeStr(str, "octstr");
+      return this._encodeStr(str2, "octstr");
     };
     DERNode.prototype._encodeNull = function encodeNull() {
       return this._createEncoderBuffer("");
@@ -4819,11 +4819,11 @@ var require_der3 = __commonJS({
         const raw = buffer.raw();
         if (raw.length % 2 === 1)
           return buffer.error("Decoding of string type: bmpstr length mismatch");
-        let str = "";
+        let str2 = "";
         for (let i = 0; i < raw.length / 2; i++) {
-          str += String.fromCharCode(raw.readUInt16BE(i * 2));
+          str2 += String.fromCharCode(raw.readUInt16BE(i * 2));
         }
-        return str;
+        return str2;
       } else if (tag === "numstr") {
         const numstr = buffer.raw().toString("ascii");
         if (!this._isNumstr(numstr)) {
@@ -4878,7 +4878,7 @@ var require_der3 = __commonJS({
       return result;
     };
     DERNode.prototype._decodeTime = function decodeTime(buffer, tag) {
-      const str = buffer.raw().toString();
+      const str2 = buffer.raw().toString();
       let year;
       let mon;
       let day;
@@ -4886,19 +4886,19 @@ var require_der3 = __commonJS({
       let min;
       let sec;
       if (tag === "gentime") {
-        year = str.slice(0, 4) | 0;
-        mon = str.slice(4, 6) | 0;
-        day = str.slice(6, 8) | 0;
-        hour = str.slice(8, 10) | 0;
-        min = str.slice(10, 12) | 0;
-        sec = str.slice(12, 14) | 0;
+        year = str2.slice(0, 4) | 0;
+        mon = str2.slice(4, 6) | 0;
+        day = str2.slice(6, 8) | 0;
+        hour = str2.slice(8, 10) | 0;
+        min = str2.slice(10, 12) | 0;
+        sec = str2.slice(12, 14) | 0;
       } else if (tag === "utctime") {
-        year = str.slice(0, 2) | 0;
-        mon = str.slice(2, 4) | 0;
-        day = str.slice(4, 6) | 0;
-        hour = str.slice(6, 8) | 0;
-        min = str.slice(8, 10) | 0;
-        sec = str.slice(10, 12) | 0;
+        year = str2.slice(0, 2) | 0;
+        mon = str2.slice(2, 4) | 0;
+        day = str2.slice(4, 6) | 0;
+        hour = str2.slice(6, 8) | 0;
+        min = str2.slice(8, 10) | 0;
+        sec = str2.slice(10, 12) | 0;
         if (year < 70)
           year = 2e3 + year;
         else
@@ -6348,6 +6348,102 @@ var require_ece = __commonJS({
   }
 });
 
+// shared/roles.ts
+function str(v, max) {
+  return String(typeof v === "string" ? v : "").trim().slice(0, max);
+}
+function sanitizePlatformSettings(raw, current) {
+  const base = current || PLATFORM_SETTINGS_DEFAULTS;
+  const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
+  const custom = Array.isArray(raw?.customSymbols) ? Array.from(new Set(raw.customSymbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean))).slice(0, 60) : base.customSymbols;
+  const dc = raw?.defaultChallenge || {};
+  return {
+    maintenanceMode: raw?.maintenanceMode === void 0 ? base.maintenanceMode : !!raw.maintenanceMode,
+    registrationOpen: raw?.registrationOpen === void 0 ? base.registrationOpen : !!raw.registrationOpen,
+    symbolsMode: raw?.symbolsMode === "custom" ? "custom" : raw?.symbolsMode === "all" ? "all" : base.symbolsMode,
+    customSymbols: custom,
+    defaultAccountBalance: num(raw?.defaultAccountBalance, 5e3, 1e6, base.defaultAccountBalance),
+    defaultChallenge: {
+      profitTargetPct: dc.profitTargetPct === void 0 ? base.defaultChallenge.profitTargetPct : optNum(dc.profitTargetPct, 0.5, 100),
+      dailyLossLimitPct: dc.dailyLossLimitPct === void 0 ? base.defaultChallenge.dailyLossLimitPct : optNum(dc.dailyLossLimitPct, 0.5, 50),
+      maxDrawdownPct: dc.maxDrawdownPct === void 0 ? base.defaultChallenge.maxDrawdownPct : optNum(dc.maxDrawdownPct, 0.5, 50),
+      minTradingDays: num(dc.minTradingDays, 0, 60, base.defaultChallenge.minTradingDays),
+      maxTradingDays: dc.maxTradingDays === void 0 ? base.defaultChallenge.maxTradingDays : optNum(dc.maxTradingDays, 0, 365),
+      maxOpenPositions: dc.maxOpenPositions === void 0 ? base.defaultChallenge.maxOpenPositions : optNum(dc.maxOpenPositions, 1, 30)
+    },
+    allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
+    defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
+    maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
+    propPayout: {
+      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 1e4, base.propPayout.minPayoutUsd),
+      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
+      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct)
+    },
+    commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
+    spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
+    // P134 — display strings only, trimmed + length-capped; a malformed
+    // patch can never inject markup beyond the cap or break the shape
+    p2pDeposit: {
+      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
+      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
+      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
+      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
+      instructions: str(raw?.p2pDeposit?.instructions, 500)
+    },
+    updatedAt: Date.now(),
+    updatedBy: null
+  };
+}
+var PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
+var init_roles = __esm({
+  "shared/roles.ts"() {
+    "use strict";
+    PLATFORM_SETTINGS_DEFAULTS = {
+      maintenanceMode: false,
+      registrationOpen: true,
+      symbolsMode: "all",
+      customSymbols: [],
+      defaultAccountBalance: 1e4,
+      defaultChallenge: {
+        profitTargetPct: 10,
+        dailyLossLimitPct: 5,
+        maxDrawdownPct: 10,
+        minTradingDays: 3,
+        maxTradingDays: 30,
+        maxOpenPositions: 10
+      },
+      propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
+      allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
+      defaultLeverage: 100,
+      maxLotPerOrder: null,
+      commissionPerLotUsd: 0,
+      spreadMultiplier: 1,
+      p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
+      updatedAt: null,
+      updatedBy: null
+    };
+    num = (v, lo, hi, fallback) => {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return fallback;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    optNum = (v, lo, hi) => {
+      const n = Number(v);
+      if (v == null || v === "" || !Number.isFinite(n)) return null;
+      return Math.min(hi, Math.max(lo, n));
+    };
+    KNOWN_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
+  }
+});
+
+// shared/owner.ts
+var init_owner = __esm({
+  "shared/owner.ts"() {
+    "use strict";
+    init_roles();
+  }
+});
+
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
 function getServiceAccount() {
@@ -6425,13 +6521,42 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
-        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        const msg = String(err?.message || err);
+        const quota = /RESOURCE_EXHAUSTED|Quota exceeded|resource-exhausted/i.test(msg) || err?.code === 8;
+        try {
+          await rtdb().ref("ledger").push({
+            type: quota ? "quota_blocked" : "api_unexpected_error",
+            path: String(req?.url || "").slice(0, 120),
+            message: msg.slice(0, 300),
+            stack: quota ? "" : String(err?.stack || "").slice(0, 600),
+            service: quota ? "firestore (gRPC code 8)" : null,
+            at: Date.now()
+          });
+        } catch {
+        }
+        if (quota) {
+          res.status(503).json({ error: "QUOTA_EXHAUSTED", message: "Firebase quota exceeded \u2014 operations will work again after the quota resets (or upgrade the Firebase plan)" });
+        } else {
+          res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
+        }
       }
     }
   };
 }
 function assertPost(req) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
+}
+function indexReadyError(e) {
+  const msg = String(e?.message || e || "");
+  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
+    const pid = adminNamespace.apps?.[0]?.options?.projectId || "inspiretrade";
+    return new HttpError(
+      503,
+      "INDEX_BUILDING",
+      `Firestore single-field COLLECTION_GROUP index missing \u2014 create it: Firebase console \u2192 Firestore \u2192 Indexes \u2192 Single-field \u2192 Add exemption \u2192 https://console.firebase.google.com/project/${pid}/firestore/indexes (or deploy firestore.indexes.json). Retries are fine while it builds.`
+    );
+  }
+  return e;
 }
 function firestore() {
   ensureApp();
@@ -6441,6 +6566,7 @@ var admin, HttpError, app;
 var init_firebase = __esm({
   "api/_src/lib/firebase.ts"() {
     "use strict";
+    init_owner();
     admin = adminNamespace.default ?? adminNamespace;
     HttpError = class extends Error {
       constructor(status, code, message) {
@@ -6457,7 +6583,7 @@ var init_firebase = __esm({
 function getInstrument(symbol) {
   return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
 }
-var INSTRUMENTS, SPOT_PRICE_BANDS;
+var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
 var init_terminal = __esm({
   "shared/terminal.ts"() {
     "use strict";
@@ -6468,8 +6594,20 @@ var init_terminal = __esm({
       // explicitly as futures. The live tail is gold-api's keyless spot feed.
       // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
       // deliberately NOT used — they are different financial instruments.
-      { symbol: "XAUUSD", name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
+      // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
+      // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
+      // entries still resolve and price — restore by deleting the hidden flag.
+      { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
+      // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
+      // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
+      // XAUUSD spot (different underlier, different price convention: Binance
+      // LAST price; gold-api spot keeps powering XAUUSD untouched). Simulated
+      // trading only — no orders ever reach Binance. contractSize 100 mirrors the
+      // XAUUSD lot convention so sizing/P&L feel identical to gold traders.
+      { symbol: "XAUUSDT", name: "Gold Perpetual / TetherUS (Binance Futures)", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USDT", feed: "binance", binance: "XAUUSDT", underlier: "futures", session: "24/7", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "Binance XAUUSDT Perpetual \xB7 LAST price (chart + execution)" },
+      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
       // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
       // the chart paints BID to match Dukascopy's BID-side history, execution
       // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
@@ -6495,6 +6633,7 @@ var init_terminal = __esm({
       { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
       { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
     ];
+    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
     SPOT_PRICE_BANDS = {
       XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
       XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
@@ -6543,6 +6682,12 @@ var init_sessions = __esm({
 });
 
 // shared/market-hours.ts
+function earlyCloseMin(symbol, w) {
+  const days = EARLY_CLOSES[symbol];
+  if (!days) return null;
+  const iso = `${String(w.y).padStart(4, "0")}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
+  return days[iso] ?? null;
+}
 function isHoliday(symbol, at) {
   const days = HOLIDAYS[symbol];
   if (!days || !days.length) return false;
@@ -6550,7 +6695,7 @@ function isHoliday(symbol, at) {
   const iso = `${String(d.y).padStart(4, "0")}-${String(d.mo).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
   return days.includes(iso);
 }
-function fxWindow(inst, at) {
+function fxWindow(symbol, inst, at) {
   const w = tzWallClock(NY, at);
   const mins = w.h * 60 + w.mi;
   const metal = inst.assetClass === "metal";
@@ -6559,6 +6704,10 @@ function fxWindow(inst, at) {
   if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
     return { open: false, reason: "weekend" };
   }
+  if (metal) {
+    const ec = earlyCloseMin(symbol, w);
+    if (ec != null && mins >= ec) return { open: false, reason: "holiday" };
+  }
   if (metal && w.weekday >= 1 && w.weekday <= 4 && mins >= METAL_BREAK_FROM && mins < METAL_BREAK_TO) {
     return { open: false, reason: "daily-break" };
   }
@@ -6566,6 +6715,7 @@ function fxWindow(inst, at) {
 }
 function windowAt(symbol, inst, at) {
   if (!inst) return { open: false, reason: "unknown" };
+  if (inst.session === "24/7") return { open: true, reason: "open" };
   if (inst.assetClass === "crypto") return { open: true, reason: "open" };
   if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
   if (inst.assetClass === "index") {
@@ -6576,7 +6726,7 @@ function windowAt(symbol, inst, at) {
     const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
     return { open, reason: open ? "open" : "weekend" };
   }
-  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(inst, at);
+  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(symbol, inst, at);
   return { open: true, reason: "open" };
 }
 function marketHours(symbol, at = Date.now()) {
@@ -6593,13 +6743,17 @@ function nextOpen(symbol, at = Date.now()) {
   }
   return null;
 }
-var HOLIDAYS, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
+var HOLIDAYS, EARLY_CLOSES, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
 var init_market_hours = __esm({
   "shared/market-hours.ts"() {
     "use strict";
     init_sessions();
     init_terminal();
     HOLIDAYS = {};
+    EARLY_CLOSES = {
+      XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
+      XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
+    };
     NY = "America/New_York";
     FX_OPEN_DOW = 0;
     FX_OPEN_MIN = 17 * 60;
@@ -6627,6 +6781,7 @@ function providerMinuteBucket(minute, nowSec, providerAtSec) {
     bucket = skewed ? Math.floor(Math.min(providerAtSec, nowSec + 5) / 60) * 60 : localBucket;
   }
   if (minute && bucket < minute.t) return null;
+  if (bucket < Math.floor(nowSec / 60) * 60 - 60) return null;
   return bucket;
 }
 function foldSample(cur, price, bucket, samples = 1) {
@@ -6778,13 +6933,13 @@ var init_spot_recorder = __esm({
 // node_modules/web-push/src/web-push-lib.js
 import https from "node:https";
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
 
-// node_modules/web-push/node_modules/agent-base/dist/index.js
+// node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
@@ -6901,10 +7056,10 @@ var Agent2 = class extends http.Agent {
   }
 };
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 import { URL as URL2 } from "url";
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var import_debug = __toESM(require_src(), 1);
 var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
 function parseProxyResponse(socket) {
@@ -7019,7 +7174,7 @@ function createNegotiateAuth() {
   };
 }
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
   if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {
@@ -7750,71 +7905,7 @@ init_firebase();
 
 // api/_src/lib/platform.ts
 init_firebase();
-
-// shared/roles.ts
-var PLATFORM_SETTINGS_DEFAULTS = {
-  maintenanceMode: false,
-  registrationOpen: true,
-  symbolsMode: "all",
-  customSymbols: [],
-  defaultAccountBalance: 1e4,
-  defaultChallenge: {
-    profitTargetPct: 10,
-    dailyLossLimitPct: 5,
-    maxDrawdownPct: 10,
-    minTradingDays: 3,
-    maxTradingDays: 30,
-    maxOpenPositions: 10
-  },
-  allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
-  defaultLeverage: 100,
-  maxLotPerOrder: null,
-  commissionPerLotUsd: 0,
-  spreadMultiplier: 1,
-  updatedAt: null,
-  updatedBy: null
-};
-var num = (v, lo, hi, fallback) => {
-  const n = Number(v);
-  if (v == null || v === "" || !Number.isFinite(n)) return fallback;
-  return Math.min(hi, Math.max(lo, n));
-};
-var optNum = (v, lo, hi) => {
-  const n = Number(v);
-  if (v == null || v === "" || !Number.isFinite(n)) return null;
-  return Math.min(hi, Math.max(lo, n));
-};
-var KNOWN_LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
-function sanitizePlatformSettings(raw, current) {
-  const base = current || PLATFORM_SETTINGS_DEFAULTS;
-  const allowed = Array.isArray(raw?.allowedLeverages) ? KNOWN_LEVERAGES.filter((l) => raw.allowedLeverages.includes(l)) : base.allowedLeverages;
-  const custom = Array.isArray(raw?.customSymbols) ? Array.from(new Set(raw.customSymbols.map((s) => String(s).trim().toUpperCase()).filter(Boolean))).slice(0, 60) : base.customSymbols;
-  const dc = raw?.defaultChallenge || {};
-  return {
-    maintenanceMode: raw?.maintenanceMode === void 0 ? base.maintenanceMode : !!raw.maintenanceMode,
-    registrationOpen: raw?.registrationOpen === void 0 ? base.registrationOpen : !!raw.registrationOpen,
-    symbolsMode: raw?.symbolsMode === "custom" ? "custom" : raw?.symbolsMode === "all" ? "all" : base.symbolsMode,
-    customSymbols: custom,
-    defaultAccountBalance: num(raw?.defaultAccountBalance, 5e3, 1e6, base.defaultAccountBalance),
-    defaultChallenge: {
-      profitTargetPct: dc.profitTargetPct === void 0 ? base.defaultChallenge.profitTargetPct : optNum(dc.profitTargetPct, 0.5, 100),
-      dailyLossLimitPct: dc.dailyLossLimitPct === void 0 ? base.defaultChallenge.dailyLossLimitPct : optNum(dc.dailyLossLimitPct, 0.5, 50),
-      maxDrawdownPct: dc.maxDrawdownPct === void 0 ? base.defaultChallenge.maxDrawdownPct : optNum(dc.maxDrawdownPct, 0.5, 50),
-      minTradingDays: num(dc.minTradingDays, 0, 60, base.defaultChallenge.minTradingDays),
-      maxTradingDays: dc.maxTradingDays === void 0 ? base.defaultChallenge.maxTradingDays : optNum(dc.maxTradingDays, 0, 365),
-      maxOpenPositions: dc.maxOpenPositions === void 0 ? base.defaultChallenge.maxOpenPositions : optNum(dc.maxOpenPositions, 1, 30)
-    },
-    allowedLeverages: allowed.length ? allowed : base.allowedLeverages,
-    defaultLeverage: allowed.includes(Number(raw?.defaultLeverage)) ? Number(raw.defaultLeverage) : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
-    maxLotPerOrder: raw?.maxLotPerOrder === void 0 ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
-    commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
-    spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    updatedAt: Date.now(),
-    updatedBy: null
-  };
-}
-
-// api/_src/lib/platform.ts
+init_roles();
 async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
   try {
     if (throttleKey) {
@@ -7850,6 +7941,50 @@ async function getPlatformSettings(force = false) {
 
 // api/_src/trading/store.ts
 init_firebase();
+
+// api/_src/lib/notify.ts
+function notifRecord(p) {
+  return {
+    category: p.category,
+    title: String(p.title).slice(0, 200),
+    body: p.body ? String(p.body).slice(0, 400) : null,
+    url: p.url || null,
+    priority: p.priority || "normal",
+    at: p.at ?? Date.now(),
+    readAt: null
+  };
+}
+async function pushNotif(db2, uid, notifId, p) {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db2.ref(`notifications/${uid}/${key}`).update(notifRecord(p)).catch(() => {
+  });
+}
+async function pushTradeDigestNotif(db2, uid, notifId, addCount, addNetUsd, url = "/prop-firm") {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db2.ref(`notifications/${uid}/${key}`).transaction((cur) => {
+    const base = notifRecord({ category: "trading", title: "", body: "", url, priority: "normal" });
+    const count = Math.max(0, Math.round(Number(cur?.count) || 0)) + Math.max(0, Math.round(Number(addCount) || 0));
+    const net3 = r2(Number(cur?.netUsd) || 0) + r2(Number(addNetUsd) || 0);
+    const sign = net3 >= 0 ? "+" : "-";
+    return {
+      ...base,
+      count,
+      netUsd: r2(net3),
+      title: `${count} trade${count === 1 ? "" : "s"} closed today`,
+      body: `Net PnL ${sign}$${Math.abs(net3).toFixed(2)} across ${count} closed trade${count === 1 ? "" : "s"} today (realized, prop account).`,
+      at: Date.now()
+    };
+  }).catch(() => {
+  });
+}
+function utcDayKey(now) {
+  return new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
+}
+function r2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+// api/_src/trading/store.ts
 init_terminal();
 init_market_hours();
 
@@ -7890,6 +8025,14 @@ function convQuoteToUsd(quoteCcy, prices) {
   if (!quoteCcy || quoteCcy === "USD") return 1;
   const px = (sym) => prices[sym] || 0;
   switch (quoteCcy) {
+    // P101.3 FIX — the Binance-feed instruments quote in USDT (XAUUSDT Gold
+    // Perpetual, crypto pairs): a stablecoin is 1:1 USD. Missing here, every
+    // XAUUSDT position fell to `default: return 0` → floating P/L stuck at
+    // +$0.00 while the price moved, USED MARGIN $0.00 and every chart trade
+    // line label (BUY/SL/TP) showed +$0.00.
+    case "USDT":
+    case "USDC":
+      return 1;
     case "JPY":
       return px("USDJPY") ? 1 / px("USDJPY") : 0;
     case "CHF":
@@ -7924,6 +8067,19 @@ function floatingPnlUsd(pos, q, prices) {
   if (!spec) return 0;
   return positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exitPriceFor(pos.side, q), prices);
 }
+function metricsWriteSkippable(prev, next, now, minWriteIntervalMs = 6e4) {
+  const same = (x, y) => Number.isNaN(x) && Number.isNaN(y) || x === y;
+  if (!prev || typeof prev.updatedAt !== "number") return false;
+  if (!same(prev.balance, next.balance)) return false;
+  if (!same(prev.floatingPnl, next.floatingPnl)) return false;
+  if (!same(prev.equity, next.equity)) return false;
+  if (!same(prev.usedMargin, next.usedMargin)) return false;
+  if (!same(prev.freeMargin, next.freeMargin)) return false;
+  if (!same(prev.openCount, next.openCount)) return false;
+  const pml = prev.marginLevel ?? null, nml = next.marginLevel ?? null;
+  if (!(Number.isNaN(pml) && Number.isNaN(nml)) && pml !== nml) return false;
+  return now - prev.updatedAt < minWriteIntervalMs;
+}
 function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_LEVERAGE) {
   let floating = 0;
   let used = 0;
@@ -7937,14 +8093,14 @@ function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_L
     if (q) floating += floatingPnlUsd(p, q, prices);
   }
   const equity = balance + floating;
-  const r2 = (x) => Math.round(x * 100) / 100;
+  const r23 = (x) => Math.round(x * 100) / 100;
   return {
-    balance: r2(balance),
-    floatingPnl: r2(floating),
-    equity: r2(equity),
-    usedMargin: r2(used),
-    freeMargin: r2(equity - used),
-    marginLevel: used > 0 ? r2(equity / used * 100) : null,
+    balance: r23(balance),
+    floatingPnl: r23(floating),
+    equity: r23(equity),
+    usedMargin: r23(used),
+    freeMargin: r23(equity - used),
+    marginLevel: used > 0 ? r23(equity / used * 100) : null,
     openCount
   };
 }
@@ -8039,7 +8195,7 @@ function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
 }
 function evaluatePropRules(args) {
   const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
-  const r2 = (x) => Math.round(x * 100) / 100;
+  const r23 = (x) => Math.round(x * 100) / 100;
   const peakEquity = Math.max(args.peakEquity, equity);
   const out = {
     status: args.status,
@@ -8055,15 +8211,15 @@ function evaluatePropRules(args) {
     maxDrawdownUsd: null,
     targetUsd: null,
     tradingDays,
-    peakEquity: r2(peakEquity),
+    peakEquity: r23(peakEquity),
     dailyLossUsed: 0,
     drawdownUsed: 0,
     targetProgress: 0
   };
   if (!rules) return out;
   if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
-    const limit = r2(dayStartBalance * (rules.dailyLossLimitPct / 100));
-    const loss = r2(dayStartBalance - equity);
+    const limit = r23(dayStartBalance * (rules.dailyLossLimitPct / 100));
+    const loss = r23(dayStartBalance - equity);
     out.dailyLossUsd = loss;
     out.dailyLossLimitUsd = limit;
     out.dailyLossUsed = limit > 0 ? Math.max(0, loss / limit) : 0;
@@ -8073,8 +8229,8 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
-    const limit = r2(startingBalance * (rules.maxDrawdownPct / 100));
-    const dd = r2(startingBalance - equity);
+    const limit = r23(startingBalance * (rules.maxDrawdownPct / 100));
+    const dd = r23(startingBalance - equity);
     out.drawdownUsd = dd;
     out.maxDrawdownUsd = limit;
     out.drawdownUsed = limit > 0 ? Math.max(0, dd / limit) : 0;
@@ -8084,10 +8240,11 @@ function evaluatePropRules(args) {
     }
   }
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const target = r2(startingBalance * (rules.profitTargetPct / 100));
+    const profitBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
+    const target = r23(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= startingBalance + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - startingBalance) / target) : 0;
+    out.targetReached = equity >= profitBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
     out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
   }
   if (args.periodExpired && !out.hardBreach) {
@@ -8104,7 +8261,7 @@ function evaluatePropRules(args) {
   } else if (out.canPass && args.status !== "failed") {
     out.status = "passed";
   } else if (args.status !== "failed") {
-    out.status = "active";
+    out.status = args.status === "passed" ? "passed" : "active";
   }
   return out;
 }
@@ -8188,13 +8345,61 @@ var truefxQuotes = async () => {
   return inflight;
 };
 
+// api/_src/trading/price-crypto.ts
+var SPOT_HOSTS = ["api.binance.com", "data-api.binance.vision"];
+function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
+  let circuitOpenUntil = 0;
+  let failStreak = 0;
+  return {
+    get circuitOpenUntil() {
+      return circuitOpenUntil;
+    },
+    async fetchMids(futSyms, spotSyms) {
+      if (now() < circuitOpenUntil) throw new Error("binance circuit-open");
+      const out = {};
+      let lastErr = null;
+      if (futSyms.length) {
+        try {
+          const arr = await fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price`);
+          for (const row of arr) {
+            if (futSyms.includes(row.symbol) && Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (spotSyms.length) {
+        const q = encodeURIComponent(JSON.stringify(spotSyms));
+        for (const host of SPOT_HOSTS) {
+          try {
+            const arr = await fetchJson2(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+            for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+            lastErr = null;
+            break;
+          } catch (e) {
+            lastErr = lastErr ?? e;
+          }
+        }
+      }
+      if (!Object.keys(out).length) {
+        failStreak += 1;
+        circuitOpenUntil = now() + Math.min(6e4 * 2 ** (failStreak - 1), 6e5);
+        throw lastErr ?? new Error("binance unreachable");
+      }
+      failStreak = 0;
+      circuitOpenUntil = 0;
+      return out;
+    }
+  };
+}
+
 // api/_src/trading/prices.ts
 var UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-var BINANCE_HOSTS = ["api.binance.com", "data-api.binance.vision"];
 var CRYPTO_TTL = 3e3;
 var SPOT_TTL = 5e3;
 var YAHOO_TTL = 45e3;
 var cache3 = /* @__PURE__ */ new Map();
+var cryptoPrices = createCryptoPriceService(fetchJson);
 async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -8205,22 +8410,6 @@ async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
   } finally {
     clearTimeout(timer);
   }
-}
-async function fetchCryptoMids(binanceSyms) {
-  let lastErr;
-  for (let i = 0; i < BINANCE_HOSTS.length; i++) {
-    try {
-      const host = BINANCE_HOSTS[i];
-      const q = encodeURIComponent(JSON.stringify(binanceSyms));
-      const arr = await fetchJson(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-      const out = {};
-      for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-      return out;
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr ?? new Error("binance unreachable");
 }
 var GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
 async function fetchSpot(code) {
@@ -8257,12 +8446,22 @@ async function getMids(symbols) {
       (async () => {
         if (!crypto2.length) return;
         const binanceSyms = crypto2.map((s) => getInstrument(s).binance);
-        const byBinance = await fetchCryptoMids(binanceSyms);
-        for (const s of crypto2) {
-          const p = byBinance[getInstrument(s).binance];
-          if (Number.isFinite(p)) {
-            out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
-            cache3.set(s, out[s]);
+        const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+        const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+        try {
+          const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
+          for (const s of crypto2) {
+            const p = byBinance[getInstrument(s).binance];
+            if (Number.isFinite(p)) {
+              out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
+              cache3.set(s, out[s]);
+            }
+          }
+        } catch {
+          for (const s of crypto2) {
+            if (out[s]) continue;
+            const last = cache3.get(s);
+            if (last) out[s] = { ...last, live: false, stale: true };
           }
         }
       })(),
@@ -8351,6 +8550,27 @@ async function getQuotes(symbols) {
 }
 var ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
 
+// shared/prop-target.ts
+var PHASE2_FACTOR = 0.5;
+var r22 = (v) => Math.round(v * 100) / 100;
+function phase2TargetPct(phase1Pct) {
+  return Math.round(phase1Pct * PHASE2_FACTOR * 100) / 100;
+}
+function transitionToPhase2(acc) {
+  if (acc.kind !== "2step" || acc.phase === "phase2") return null;
+  const stored = Number(acc.rules?.profitTargetPct);
+  if (!Number.isFinite(stored) || stored <= 0) return null;
+  if (!acc.rules) return null;
+  return {
+    phase: "phase2",
+    phaseStartBalance: r22(Number(acc.balance) || 0),
+    rules: { ...acc.rules, profitTargetPct: phase2TargetPct(stored) }
+  };
+}
+
+// api/_src/lib/mail.ts
+init_firebase();
+
 // api/_src/trading/store.ts
 var db = () => firestore();
 var accountsCol = (uid) => db().collection("users").doc(uid).collection("accounts");
@@ -8371,7 +8591,7 @@ async function quotesForState(state, extra = []) {
     ...state.orders.map((o) => o.symbol),
     ...extra
   ]);
-  const quotes = await getQuotes(symbols);
+  const quotes = await getQuotes(symbols).catch(() => ({}));
   const prices = {};
   for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
   return { quotes, prices };
@@ -8413,6 +8633,7 @@ function recordClose(state, tx, uid, aid, o) {
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
+  void pushTradeDigestNotif(rtdb(), uid, `trade_digest_${aid}_${utcDayKey(o.closedAt)}`, 1, r2(o.pnl + o.swap));
   if (state.account.type === "CHALLENGE") {
     tx.set(firestore().collection("leaderboardLog").doc(), {
       at: o.closedAt,
@@ -8583,18 +8804,58 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     const m0 = computeMetrics(state.account.balance, state.positions, exec, prices, leverage);
     dayStart[today] = Math.round(m0.equity * 100) / 100;
   }
+  const dayKeys = Object.keys(dayStart).sort();
+  if (dayKeys.length > 8) for (const k of dayKeys.slice(0, dayKeys.length - 8)) delete dayStart[k];
   state.account.dayStart = dayStart;
-  const rules = state.account.rules ?? null;
+  let rules = state.account.rules ?? null;
   if (rules && state.account.status !== "failed") {
     const prevStatus = state.account.status || "active";
     const leverage2 = state.account.leverage || DEFAULT_LEVERAGE;
     const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage2);
+    const kind2step = state.account.kind === "2step";
+    const prePhase2 = kind2step && state.account.phase !== "phase2";
+    const preRules = prePhase2 ? rules : rules;
+    const preEval = prePhase2 ? evaluatePropRules({
+      rules: preRules,
+      status: state.account.status || "active",
+      balance: state.account.balance,
+      equity: metrics.equity,
+      startingBalance: state.account.startingBalance,
+      dayStartBalance: dayStart[today] ?? state.account.balance,
+      peakEquity: state.account.peakEquity ?? state.account.balance,
+      tradingDays: Object.keys(state.account.tradingDays || {}).length,
+      openPositions: state.positions.length,
+      openLots: state.positions.reduce((s, p) => s + p.lots, 0),
+      periodExpired: false
+      // phase transitions never fire the expiry path
+    }) : null;
+    if (preEval?.canPass) {
+      const tr = transitionToPhase2(state.account);
+      if (tr) {
+        state.account.phase = tr.phase;
+        state.account.phaseStartBalance = tr.phaseStartBalance;
+        state.account.rules = tr.rules;
+        rules = tr.rules;
+        writeEventTx(tx, uid, aid, "phase2_entered", {
+          phase1TargetUsd: Math.round((metrics.equity - state.account.startingBalance) * 100) / 100,
+          phase2TargetPct: tr.rules.profitTargetPct,
+          phaseStartBalance: tr.phaseStartBalance
+        });
+        void writeAdminAlert({
+          type: "account_state",
+          severity: "info",
+          text: `2-Step PHASE 2 entered \u2014 account ${aid} (${uid}); target now ${tr.rules.profitTargetPct}%`
+        }).catch(() => {
+        });
+      }
+    }
     const ruleState = evaluatePropRules({
       rules,
       status: state.account.status || "active",
       balance: state.account.balance,
       equity: metrics.equity,
       startingBalance: state.account.startingBalance,
+      targetBaseBalance: state.account.phase === "phase2" ? state.account.phaseStartBalance || state.account.startingBalance : void 0,
       dayStartBalance: dayStart[today] ?? state.account.balance,
       peakEquity: state.account.peakEquity ?? state.account.balance,
       tradingDays: Object.keys(state.account.tradingDays || {}).length,
@@ -8621,6 +8882,41 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
         uid,
         details: { aid, reason: state.account.failedReason }
       });
+    }
+    if (ruleState.status !== prevStatus && (ruleState.status === "failed" || ruleState.status === "passed")) {
+      const failed = ruleState.status === "failed";
+      rtdb().ref(`notifications/${uid}/challenge_${ruleState.status}_${aid}`).update({
+        category: "challenges",
+        priority: "important",
+        // P155 — challenge status is an important event
+        title: failed ? `Challenge failed \u2014 ${state.account.challengeName || state.account.label}` : `Challenge passed \u2014 ${state.account.challengeName || state.account.label}`,
+        body: failed ? `${state.account.failedReason || "A risk rule was breached"} \u2014 trading on this account is disabled.` : "Congratulations \u2014 the profit target was reached and your funded account is activated. Payout options are unlocked on the Prop Firm page.",
+        url: "/prop-firm",
+        at: Date.now(),
+        readAt: null
+      }).catch(() => {
+      });
+    }
+    if (ruleState.status === "active" || !ruleState.status) {
+      const dayKey2 = utcDayKey(Date.now());
+      if (Number(ruleState.dailyLossLimitUsd) > 0 && Number(ruleState.dailyLossUsed) >= 0.8) {
+        void pushNotif(rtdb(), uid, `warn_dailyloss_${aid}_${dayKey2}`, {
+          category: "trading",
+          priority: "important",
+          title: `Daily loss limit approaching \u2014 ${state.account.challengeName || state.account.label}`,
+          body: `Today's loss is $${Math.abs(Number(ruleState.dailyLossUsd)).toFixed(2)} of the -$${Number(ruleState.dailyLossLimitUsd).toFixed(2)} limit (${Math.round(Number(ruleState.dailyLossUsed) * 100)}% used). Consider pausing trading today.`,
+          url: "/prop-firm"
+        });
+      }
+      if (Number(ruleState.maxDrawdownUsd) > 0 && Number(ruleState.drawdownUsed) >= 0.8) {
+        void pushNotif(rtdb(), uid, `warn_maxdd_${aid}`, {
+          category: "trading",
+          priority: "critical",
+          title: `Maximum drawdown warning \u2014 ${state.account.challengeName || state.account.label}`,
+          body: `Drawdown is $${Math.abs(Number(ruleState.drawdownUsd ?? 0)).toFixed(2)} of the -$${Number(ruleState.maxDrawdownUsd).toFixed(2)} maximum (${Math.round(Number(ruleState.drawdownUsed) * 100)}% used). Trading further risks failing the challenge.`,
+          url: "/prop-firm"
+        });
+      }
     }
     if (ruleState.hardBreach) {
       writeEventTx(tx, uid, aid, "challenge_breached", {
@@ -8672,9 +8968,10 @@ function bumpTradingDay(account, closedAt) {
   days[key] = (days[key] || 0) + 1;
   account.tradingDays = days;
 }
-function persistAccountTx(tx, uid, aid, state, quotes, prices) {
+function persistAccountTx(tx, uid, aid, state, quotes, prices, force = false) {
   const leverage = state.account.leverage || DEFAULT_LEVERAGE;
   const metrics = computeMetrics(state.account.balance, state.positions, quotes, prices, leverage);
+  if (!force && metricsWriteSkippable(state.account.metrics, metrics, Date.now())) return metrics;
   tx.update(accountsCol(uid).doc(aid), {
     // PHASE 64 §12 — per-account freshness: the monitoring surface can list
     // accounts the scheduler has not reached for too long.
@@ -8703,8 +9000,11 @@ async function evaluate(uid, aid) {
     const state = await txGetState(tx, uid, aid);
     const { quotes, prices } = await quotesForState(state);
     const before = state.account.balance;
+    const statusBefore = state.account.status;
+    const failedBefore = state.account.failedReason ?? null;
     const { closed, diag } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
-    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices);
+    const force = closed.length > 0 || state.account.status !== statusBefore || (state.account.failedReason ?? null) !== failedBefore;
+    const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices, force);
     return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag };
   });
 }
@@ -8752,6 +9052,13 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   const started = Date.now();
   const dbx = firestore();
   const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
+  try {
+    const pre = (await monRef.get()).data();
+    if (pre?.nextHopAt && pre.nextHopAt > Date.now()) {
+      return { ok: true, skipped: "idle-backoff", targets: 0, processed: 0, failed: 0, remaining: 0, runMs: Date.now() - started, errors: [] };
+    }
+  } catch {
+  }
   const leased = await dbx.runTransaction(async (tx) => {
     const cur = (await tx.get(monRef)).data();
     if (cur?.runningUntil && cur.runningUntil > started) return false;
@@ -8764,6 +9071,8 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   let processed = 0;
   let failed = 0;
   const errors = [];
+  let quotaFatal = false;
+  let prev;
   let staleSkipped = 0;
   let delayedExec = 0;
   let fatal = null;
@@ -8771,7 +9080,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   let startCursors = { positions: null, orders: null, accounts: null };
   let nextCursors = { ...startCursors };
   try {
-    const prev = (await monRef.get()).data();
+    prev = (await monRef.get()).data();
     startCursors = {
       positions: prev?.cursors?.positions ?? null,
       orders: prev?.cursors?.orders ?? null,
@@ -8795,7 +9104,9 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
     const page = async (col, limit) => {
       let q = dbx.collectionGroup(col).orderBy(FieldPath.documentId()).limit(limit);
       if (startCursors[col]) q = q.startAfter(dbx.doc(startCursors[col]));
-      const snap = await q.get();
+      const snap = await q.get().catch((e) => {
+        throw indexReadyError(e);
+      });
       if (snap.empty) {
         nextCursors[col] = null;
         return;
@@ -8835,11 +9146,17 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
         delayedExec += r?.diag?.delayed ?? 0;
       } catch (e) {
         failed++;
-        if (errors.length < 5) errors.push(`${t.aid}: ${e instanceof Error ? e.message : String(e)}`);
+        const msg = e instanceof Error ? e.message : String(e);
+        if (errors.length < 5) errors.push(`${t.aid}: ${msg}`);
+        if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+          throw new Error(`firestore quota exhausted \u2014 trading sweep aborted (${t.aid})`);
+        }
       }
     }
     const complete = processed + failed >= ordered.length;
     const finalCursors = complete ? nextCursors : startCursors;
+    const idleStreak = quotaFatal || processed + failed === 0 ? Math.min((prev?.idleStreak || 0) + 1, 6) : 0;
+    const nextHopAt = idleStreak > 0 ? Date.now() + Math.min(6e5, 6e4 * 2 ** idleStreak) : 0;
     const prevRun = prev?.lastRunAt || 0;
     const runMs2 = Date.now() - started;
     const remaining = Math.max(0, ordered.length - processed - failed);
@@ -8856,6 +9173,8 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
       cursors: finalCursors,
       runningUntil: 0,
       // lease released — the next hop may start immediately
+      idleStreak,
+      nextHopAt,
       updatedAt: started
     }, { merge: true });
     if (prevRun && started - prevRun > 15 * 6e4) {
@@ -8868,13 +9187,17 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
     }
   } catch (e) {
     fatal = e instanceof Error ? e.message : String(e);
+    if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(fatal)) quotaFatal = true;
     try {
+      const idleStreak = quotaFatal ? Math.min((prev?.idleStreak || 0) + 1, 6) : prev?.idleStreak || 0;
       await monRef.set({
         lastError: `fatal: ${fatal}`,
         lastRunAt: started,
         cursors: startCursors,
         runningUntil: 0,
-        updatedAt: started
+        updatedAt: started,
+        idleStreak,
+        nextHopAt: quotaFatal ? Date.now() + Math.min(6e5, 12e4 * 2 ** idleStreak) : 0
       }, { merge: true });
     } catch {
     }
@@ -9033,27 +9356,57 @@ function parseFeed(xml, feed) {
   return items;
 }
 var FEED_TTL = 5 * 60 * 1e3;
+var FEED_FAIL_TTL = 60 * 1e3;
 var feedCache = /* @__PURE__ */ new Map();
+var inflightFeeds = /* @__PURE__ */ new Map();
 async function fetchFeed(url, feed) {
   const hit = feedCache.get(url);
   if (hit && Date.now() - hit.at < FEED_TTL) return hit.items;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8e3);
-  try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": UA3, Accept: "application/rss+xml, application/xml, text/xml, */*" },
-      signal: controller.signal
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const xml = await res.text();
-    const items = parseFeed(xml, feed);
-    feedCache.set(url, { at: Date.now(), items });
-    return items;
-  } finally {
-    clearTimeout(timer);
-  }
+  if (hit && hit.failedAt && Date.now() - hit.failedAt < FEED_FAIL_TTL) return hit.items;
+  const inflight2 = inflightFeeds.get(url);
+  if (inflight2) return inflight2;
+  const task = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8e3);
+    try {
+      const headers = {
+        "User-Agent": UA3,
+        Accept: "application/rss+xml, application/xml, text/xml, */*"
+      };
+      if (hit?.etag) headers["If-None-Match"] = hit.etag;
+      if (hit?.lastModified) headers["If-Modified-Since"] = hit.lastModified;
+      const res = await fetch(url, { headers, signal: controller.signal });
+      if (res.status === 304 && hit) {
+        hit.at = Date.now();
+        hit.failedAt = 0;
+        return hit.items;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xml = await res.text();
+      const items = parseFeed(xml, feed);
+      feedCache.set(url, {
+        at: Date.now(),
+        items,
+        etag: res.headers.get("etag"),
+        lastModified: res.headers.get("last-modified"),
+        failedAt: 0
+      });
+      return items;
+    } catch (e) {
+      if (hit && hit.items.length > 0) {
+        hit.failedAt = Date.now();
+        return hit.items;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  })().finally(() => inflightFeeds.delete(url));
+  inflightFeeds.set(url, task);
+  return task;
 }
 var TRANS_CACHE_TTL = 6 * 60 * 60 * 1e3;
+var TRANS_RDB_TTL = 7 * 24 * 60 * 60 * 1e3;
 var CAL_TTL = 30 * 60 * 1e3;
 var calCache = null;
 async function fetchCalendar() {
@@ -9267,10 +9620,11 @@ var alerts_cron_default = handle(async (req, res) => {
   }
   if ((req.method || "").toUpperCase() === "POST") return pushRegistration(req, res);
   const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    if (got !== secret) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
-  }
+  const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const authed = !!secret && got === secret;
+  const isScheduler = req.headers["x-vercel-cron"] === "1";
+  if (!isScheduler && !authed) return res.status(200).json({ ok: true, skipped: "cron-only" });
+  if (secret && !authed) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
   let tradingCron = null;
   try {
     tradingCron = await runTradingCron(6e4);

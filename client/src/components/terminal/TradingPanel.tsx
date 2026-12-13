@@ -9,9 +9,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { chartOrderLines, ORDER_LINE_LABELS, type OrderLineField } from "@/lib/chart-order-lines";
 import { marketHoursInfo } from "@/lib/market-status";
 import { useLanguage } from "@/lib/language-context";
-import { getInstrument } from "@shared/terminal";
+import { displaySymbol, getInstrument } from "@shared/terminal";
 import { SPREAD_PIPS, type OrderKind } from "@shared/trading-engine";
 import { Minus, Plus } from "lucide-react";
 import { useTrading } from "@/hooks/use-trading";
@@ -24,6 +25,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { parsePriceDraft } from "@/lib/price-input";
 
 export interface EventGuardInfo {
   eventName: string;
@@ -38,7 +40,7 @@ function endOfUtcDay(): number {
 }
 
 export function TradingPanel({
-  symbol, className, eventGuard,
+  symbol, className, eventGuard, mobile = false,
 }: {
   symbol: string;
   /** legacy prop (unused — the panel subscribes to the price store itself) */
@@ -46,6 +48,10 @@ export function TradingPanel({
   className?: string;
   /** OPT-IN warning: set only when the user enables "confirm trades near events" */
   eventGuard?: EventGuardInfo | null;
+  /** PHASE 94 — mobile terminal shell: enlarges touch targets (44px+) and
+   *  uses 16px input text (prevents iOS focus zoom). Desktop never sets this
+   *  and keeps the exact desktop classes. */
+  mobile?: boolean;
 }) {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -110,7 +116,27 @@ export function TradingPanel({
   const displayEntry = orderKind === "market"
     ? (side === "buy" ? ask : bid)
     : (limitPrice ? Number(limitPrice) : null);
-  const slPx = slPrice ? Number(slPrice) : null;
+  // P99.2 — comma decimals parse ("4180,5"); a malformed SL/TP never reaches
+  // the server as NaN-in-JSON (which silently became null = no SL/TP)
+  // P112 — MT5-style chart lines: the "SL line"/"TP line" buttons put a
+  // draggable line on the chart; the dropped price mirrors into this ticket.
+  const [lineState, setLineState] = useState(() => chartOrderLines.get());
+  useEffect(() => chartOrderLines.subscribe(() => setLineState(chartOrderLines.get())), []);
+  const lineActive = (f: OrderLineField) => lineState?.scope === "ticket" && lineState.symbol === symbol && lineState.lines.some((l) => l.field === f);
+  useEffect(() => {
+    if (lineState?.scope !== "ticket" || lineState.symbol !== symbol) return;
+    for (const l of lineState.lines) {
+      if (l.price == null) continue;
+      if (l.field === "sl") setSlPrice(String(l.price));
+      else if (l.field === "tp") setTpPrice(String(l.price));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineState, symbol]);
+
+  const slParsed = parsePriceDraft(slPrice);
+  const slPx = slParsed.kind === "ok" ? slParsed.value : null;
+  const tpParsed = parsePriceDraft(tpPrice);
+  const tpPx = tpParsed.kind === "ok" ? tpParsed.value : null;
   const lotsNum = Math.max(0.01, Number(lots) || 0.01);
 
   // position size from risk %: lots = risk$ / (SL distance × contract size)
@@ -123,7 +149,7 @@ export function TradingPanel({
   }, [displayEntry, slPx, balance, riskPct, contract]);
 
   const estRisk = displayEntry && slPx ? Math.abs(displayEntry - slPx) * lotsNum * contract : null;
-  const estReward = displayEntry && tpPrice ? Math.abs(Number(tpPrice) - displayEntry) * lotsNum * contract : null;
+  const estReward = displayEntry && tpPx != null ? Math.abs(tpPx - displayEntry) * lotsNum * contract : null;
   const rr = estRisk && estReward ? estReward / estRisk : null;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -179,11 +205,14 @@ export function TradingPanel({
       symbol, side: eff, lots: lotsNum, kind,
       price: orderKind !== "market" && limitPrice ? Number(limitPrice) : null,
       expiryAt: orderKind !== "market" && expiry === "day" ? endOfUtcDay() : null,
-      sl: slPx, tp: tpPrice ? Number(tpPrice) : null,
+      sl: slPx, tp: tpPx,
     });
     if (res) {
-      if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${symbol} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""})` });
-      else if (res.order) toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${symbol} trigger ${res.order.price}` });
+      // P99.3 — the server's own stage timing is surfaced (totalMs = checks +
+      // quotes + transaction) so execution speed is observable, not guessed
+      const t = (res as { timing?: { totalMs?: number } })?.timing?.totalMs;
+      if (res.position) toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${displaySymbol(symbol)} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""}${t != null ? ` · ${t}ms` : ""})` });
+      else if (res.order) toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${displaySymbol(symbol)} trigger ${res.order.price}${t != null ? ` · server ${t}ms` : ""}` });
     }
   };
 
@@ -269,11 +298,11 @@ export function TradingPanel({
             </div>
           )}
           <div className="grid grid-cols-2 gap-1.5">
-            <button onClick={() => setSide("buy")} disabled={locked || marketClosed} className={cn("rounded-lg py-1.5 font-bold transition-colors disabled:opacity-40", side === "buy" ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-400")}>
+            <button onClick={() => setSide("buy")} disabled={locked || marketClosed} className={cn("rounded-lg font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-1.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-400")}>
               <span className="block text-[11px] leading-tight">BUY</span>
               <span className="block font-number text-[10px] leading-tight opacity-80">{ask != null ? ask.toFixed(d) : "—"}</span>
             </button>
-            <button onClick={() => setSide("sell")} disabled={locked || marketClosed} className={cn("rounded-lg py-1.5 font-bold transition-colors disabled:opacity-40", side === "sell" ? "bg-red-500 text-black" : "bg-red-500/10 text-red-400")}>
+            <button onClick={() => setSide("sell")} disabled={locked || marketClosed} className={cn("rounded-lg font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-1.5", side === "sell" ? "bg-red-500 text-black" : "bg-red-500/10 text-red-400")}>
               <span className="block text-[11px] leading-tight">SELL</span>
               <span className="block font-number text-[10px] leading-tight opacity-80">{bid != null ? bid.toFixed(d) : "—"}</span>
             </button>
@@ -284,15 +313,16 @@ export function TradingPanel({
           </p>
           <div className="flex gap-1.5">
             {(["market", "limit", "stop"] as const).map((k) => (
-              <button key={k} onClick={() => setOrderKind(k)} disabled={locked || marketClosed} className={cn("flex-1 rounded-lg border px-2 py-1 text-[11px] font-semibold capitalize disabled:opacity-40", orderKind === k ? "border-emerald-500/50 text-emerald-400" : "border-border/60 text-muted-foreground")}>{k}</button>
+              <button key={k} onClick={() => setOrderKind(k)} disabled={locked || marketClosed} className={cn("flex-1 rounded-lg border px-2 font-semibold capitalize disabled:opacity-40", mobile ? "py-2.5 text-xs" : "py-1 text-[11px]", orderKind === k ? "border-emerald-500/50 text-emerald-400" : "border-border/60 text-muted-foreground")}>{k}</button>
             ))}
           </div>
           {orderKind !== "market" && (<>
             <Field label={`${orderKind === "limit" ? "Limit" : "Stop"} trigger price`}>
-              <input type="number" step="any" value={limitPrice} onChange={(e) => setLimitPrice(e.target.value)} className="num-input" placeholder={price?.toFixed(d)} />
+              {/* inputMode="decimal" — IME hint only (decimal keypad on phones), zero visual change */}
+              <input type="number" inputMode="decimal" step="any" value={limitPrice} onChange={(e) => setLimitPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder={price?.toFixed(d)} />
             </Field>
             <Field label="Expiry">
-              <select value={expiry} onChange={(e) => setExpiry(e.target.value as "gtc" | "day")} className="num-input">
+              <select value={expiry} onChange={(e) => setExpiry(e.target.value as "gtc" | "day")} className={cn("num-input", mobile && "min-h-11 text-base")}>
                 <option value="gtc">Good till cancelled</option>
                 <option value="day">End of day</option>
               </select>
@@ -301,23 +331,39 @@ export function TradingPanel({
           <div className="grid grid-cols-2 gap-1.5">
             <Field label="Lots">
               <div className="flex items-stretch gap-1">
-                <button type="button" onClick={() => setLots(String(Math.max(0.01, Math.round((lotsNum - 0.01) * 100) / 100)))} className="w-6 rounded border border-border/60 text-slate-400 hover:text-foreground" title="− 0.01"><Minus className="h-3 w-3" /></button>
-                <input type="number" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} className="num-input" />
-                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className="w-6 rounded border border-border/60 text-slate-400 hover:text-foreground" title="+ 0.01"><Plus className="h-3 w-3" /></button>
+                <button type="button" onClick={() => setLots(String(Math.max(0.01, Math.round((lotsNum - 0.01) * 100) / 100)))} className={cn("rounded border border-border/60 text-slate-400 hover:text-foreground", mobile ? "h-11 w-11" : "w-6")} title="− 0.01"><Minus className="h-3 w-3" /></button>
+                <input type="number" inputMode="decimal" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} className={cn("num-input", mobile && "min-w-0 flex-1 min-h-11 text-base")} />
+                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className={cn("rounded border border-border/60 text-slate-400 hover:text-foreground", mobile ? "h-11 w-11" : "w-6")} title="+ 0.01"><Plus className="h-3 w-3" /></button>
               </div>
             </Field>
             <Field label="Risk %">
-              <input type="number" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className="num-input" />
+              <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} />
             </Field>
             <Field label="Stop Loss">
-              <input type="number" step="any" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className="num-input" placeholder="—" />
+              <div className="flex items-center gap-1">
+                <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
+                <button
+                  type="button"
+                  onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx)}
+                  className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-border/60 text-red-400/80 hover:border-red-400/60")}
+                  title="SL line on the chart — drag it to set the level (MT5-style)"
+                >{ORDER_LINE_LABELS.sl}</button>
+              </div>
             </Field>
             <Field label="Take Profit">
-              <input type="number" step="any" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className="num-input" placeholder="—" />
+              <div className="flex items-center gap-1">
+                <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
+                <button
+                  type="button"
+                  onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx)}
+                  className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-border/60 text-emerald-400/80 hover:border-emerald-400/60")}
+                  title="TP line on the chart — drag it to set the level (MT5-style)"
+                >{ORDER_LINE_LABELS.tp}</button>
+              </div>
             </Field>
           </div>
           {riskDerived && !locked && (
-            <button onClick={() => setLots(String(riskDerived))} className="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-400">
+            <button onClick={() => setLots(String(riskDerived))} className={cn("w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-semibold text-emerald-400", mobile ? "py-3" : "py-1.5")}>
               {t("sizeByRisk")}: {riskDerived} lots
             </button>
           )}
@@ -331,10 +377,10 @@ export function TradingPanel({
           </div>
           <button
             onClick={() => void submit()}
-            disabled={busy || price == null || locked}
-            className={cn("w-full rounded-lg py-2.5 font-bold transition-opacity disabled:opacity-40", side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-black")}
+            disabled={busy || price == null || locked || (mobile && marketClosed)}
+            className={cn("w-full rounded-lg font-bold transition-opacity disabled:opacity-40", mobile ? "min-h-[52px] py-3 text-sm" : "py-2.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-black")}
           >
-            {busy ? "Sending…" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${symbol}`}
+            {busy ? "Sending…" : marketClosed && mobile ? "MARKET CLOSED" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${displaySymbol(symbol)}`}
           </button>
         </div>
       </div>
@@ -344,7 +390,7 @@ export function TradingPanel({
             <AlertDialogTitle>
               {confirmMode === "event"
                 ? "Major event imminent — place this order?"
-                : `Confirm ${side.toUpperCase()} ${symbol} — ${orderKind} order`}
+                : `Confirm ${side.toUpperCase()} ${displaySymbol(symbol)} — ${orderKind} order`}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-left">
@@ -358,7 +404,7 @@ export function TradingPanel({
                   <dt className="text-slate-500">Side</dt><dd className={side === "buy" ? "font-bold text-emerald-400" : "font-bold text-red-400"}>{side.toUpperCase()} {lotsNum} lots</dd>
                   <dt className="text-slate-500">Est. entry</dt><dd className="font-number">{displayEntry != null ? displayEntry.toFixed(d) : "—"}</dd>
                   {slPx != null && (<><dt className="text-slate-500">Stop loss</dt><dd className="font-number">{slPx.toFixed(d)}</dd></>)}
-                  {tpPrice && (<><dt className="text-slate-500">Take profit</dt><dd className="font-number">{Number(tpPrice).toFixed(d)}</dd></>)}
+                  {tpPx != null && (<><dt className="text-slate-500">Take profit</dt><dd className="font-number">{tpPx.toFixed(d)}</dd></>)}
                   <dt className="text-slate-500">Est. risk</dt><dd className="font-number text-red-400">{estRisk != null ? `$${estRisk.toFixed(2)}` : "—"}</dd>
                   <dt className="text-slate-500">Margin required</dt><dd className="font-number">{marginRequired != null ? `$${marginRequired.toFixed(2)}` : "—"}</dd>
                   <dt className="text-slate-500">Free margin after</dt><dd className="font-number">{metrics && marginRequired != null ? `$${(metrics.freeMargin - marginRequired).toFixed(2)}` : "—"}</dd>

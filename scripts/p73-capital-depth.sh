@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # P73-D2 — Historical depth probe (read-only). Tests REST max bounds and per-resolution
-# depth with date ranges. Tokens in memory only; stop on auth errors.
+# depth with date ranges. All secrets travel via stdin curl-config (never argv);
+# tokens stay in memory only; stop on auth errors.
 set -u
 DIR="/home/z/my-project"
-ENVF="$DIR/upload/capitalcom.env.txt"
 OUT="$DIR/download/p73_capitalcom"
-[ -s "$ENVF" ] || { echo "BLOCKED — no credentials"; exit 1; }
+# credential file resolution: .secrets/ (normal fs, real chmod 600) preferred;
+# upload/ fallback (FUSE ossfs mount forces mode 777 there, but it is gitignored)
+if [ -s "$DIR/.secrets/capitalcom.env" ]; then ENVF="$DIR/.secrets/capitalcom.env"
+elif [ -s "$DIR/upload/capitalcom.env.txt" ]; then ENVF="$DIR/upload/capitalcom.env.txt"
+else echo "BLOCKED — no credentials file"; exit 1; fi
+chmod 600 "$ENVF" 2>/dev/null || true
 set -a; . "$ENVF"; set +a
 B="https://demo-api-capital.backend-capital.com/api/v1"
 CST=""; SEC=""
-hdr=$(curl -sS -D - -o "$OUT/d-session.json" -w '\n%{http_code}' --max-time 30 \
-  -H "X-CAP-API-KEY: $CAPITAL_API_KEY" -H "Content-Type: application/json" \
-  -d "{\"identifier\":\"$CAPITAL_IDENTIFIER\",\"password\":\"$CAPITAL_API_PASSWORD\",\"encryptedPassword\":false}" \
-  "$B/session")
+hdr=$({ P73_CST="" P73_SEC="" P73_JSON_ID="$CAPITAL_IDENTIFIER" P73_JSON_PW="$CAPITAL_API_PASSWORD" \
+        python3 -I "$DIR/scripts/p73-curl-config.py" POST "$B/session" \
+      | curl -sS -D - -o "$OUT/d-session.json" -w '\n%{http_code}' --max-time 30 --config -; } 2>"$OUT/d-session.err")
 code=$(echo "$hdr" | tail -1); echo "session -> $code"
 case "$code" in *401*|*403*) echo "STOP auth"; exit 2;; *000*) echo NETSTOP; exit 3;; esac
 CST=$(printf '%s' "$hdr" | sed -n 's/^[Cc][Ss][Tt]:[[:space:]]*//p' | tr -d '\r' | head -1)
@@ -29,9 +33,8 @@ echo "EPIC=$EPIC"
 
 probe() { # name query
   local n="$1" q="$2" code
-  code=$(curl -sS -o "$OUT/$n.json" -w '%{http_code} %{time_total}' --max-time 40 \
-    -H "X-CAP-API-KEY: $CAPITAL_API_KEY" -H "CST: $CST" -H "X-SECURITY-TOKEN: $SEC" \
-    "$B/prices/$EPIC?$q")
+  code=$({ P73_CST="$CST" P73_SEC="$SEC" python3 -I "$DIR/scripts/p73-curl-config.py" GET "$B/prices/$EPIC?$q" \
+         | curl -sS -o "$OUT/$n.json" -w '%{http_code} %{time_total}' --max-time 40 --config -; } 2>"$OUT/$n.err")
   echo "[$n] $q -> $code"
   sleep 1.2
 }

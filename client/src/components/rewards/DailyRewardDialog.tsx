@@ -10,7 +10,7 @@ import { authedFetch } from "@/lib/api";
 import { useEconomy, useEconomyInvalidator, todayTashkent } from "@/hooks/use-economy";
 import { useAuth } from "@/hooks/use-auth";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
-import { CaseOpeningDialog } from "@/components/rewards/CaseOpeningDialog";
+import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
 import {
   REWARD_CYCLE_DAYS, GOLD_CASE_DAY, CASES, cycleDayOf, caseTypeForCycleDay,
   type CaseType, type FragmentDef,
@@ -19,9 +19,11 @@ import { cn } from "@/lib/utils";
 
 type Phase = "ready" | "claimed";
 interface ClaimResponse {
-  economy: { streak: number };
+  economy: { streak: number; cases?: number; goldCases?: number; tradingCases?: number };
+  already?: boolean;
   reward: { cycleDay: number; caseType: CaseType; caseName: string };
   vipReward?: { cycleDay: number; caseType: string; caseName: string } | null;
+  xp?: { gained: number; xp: number; level: number; levelUp: boolean; style?: { id: string; name: string; color: string } };
 }
 
 /**
@@ -40,8 +42,20 @@ export function DailyRewardDialog() {
   // track — days 1-6 grant a Gold Case, day 7 the Trading Case (25k$).
   const isVip = premiumStatus === true || profile?.isPremium === true || profile?.ceo === true;
   const { toast } = useToast();
-  const { data: economy, isLoading } = useEconomy();
+  const { data: economy, isLoading, isFetching: economyFetching } = useEconomy();
   const invalidate = useEconomyInvalidator();
+
+  // P75 — fresh counter source: the claim response's economy snapshot beats a
+  // possibly-stale react-query cache, and every open response's `remaining`
+  // keeps it exact — the stale-pre-check doomed-request class is gone.
+  const [caseCounters, setCaseCounters] = useState<{ cases: number; gold: number; trading: number } | null>(null);
+  const counterFor = (type: CaseType): number => {
+    const c = caseCounters;
+    if (c) return type === "gold" ? c.gold : type === "trading" ? c.trading : c.cases;
+    return type === "gold" ? Number(economy?.goldCases) || 0
+      : type === "trading" ? Number(economy?.tradingCases) || 0
+      : Number(economy?.cases) || 0;
+  };
 
   const today = todayTashkent();
   const dismissedKey = `daily-reward-dismissed-${today}`;
@@ -52,6 +66,7 @@ export function DailyRewardDialog() {
   const [granted, setGranted] = useState<{ caseType: CaseType; caseName: string } | null>(null);
   const [vipGranted, setVipGranted] = useState<{ caseType: CaseType; caseName: string; isTrading: boolean } | null>(null);
   const [caseResult, setCaseResult] = useState<FragmentDef | null>(null);
+  const [blackResult, setBlackResult] = useState<BlackResult | null>(null);
   const [openCaseType, setOpenCaseType] = useState<CaseType>("inspire");
   // PHASE 63-UX (user request): the daily and the VIP case are opened
   // INDEPENDENTLY — opening one no longer dismisses the dialog while the
@@ -87,6 +102,29 @@ export function DailyRewardDialog() {
   const nextCaseType = caseTypeForCycleDay(nextCycleDay);
   const nextIsGold = nextCaseType === "gold";
 
+  // P78-FIX: this dialog is mounted app-root and never unmounts. When the
+  // server day rolls over (claimedToday flips false) the stale "claimed"
+  // screen stayed up and offered "Open case now" for counters already
+  // consumed on the Rewards/Inventory pages — producing "Something went
+  // wrong" toasts with raw server ids (the reported "dfeb" error). Reset to
+  // the ready phase whenever the economy says today is unclaimed.
+  useEffect(() => {
+    // P84.1 — the reset must wait for the post-claim refetch to LAND: the
+    // economy cache still holds yesterday's lastClaimDate for a few hundred
+    // ms after the claim, and resetting on that stale value wiped the
+    // "+1 <case>" claimed screen the instant it appeared.
+    if (economyFetching) return;
+    if (!claimedToday && phase === "claimed") {
+      setPhase("ready");
+      setGranted(null);
+      setVipGranted(null);
+      setOpenedDaily(false);
+      setOpenedVip(false);
+      setCaseResult(null);
+      setBlackResult(null);
+    }
+  }, [claimedToday, phase, economyFetching]);
+
   const claimMutation = useMutation({
     mutationFn: async () => authedFetch("/api/rewards/claim", {}) as Promise<ClaimResponse>,
     onSuccess: (data) => {
@@ -99,7 +137,19 @@ export function DailyRewardDialog() {
         caseName: data.vipReward.caseName,
         isTrading: data.vipReward.caseType === "trading",
       } : null);
+      setCaseCounters({
+        cases: Number(data.economy?.cases) || 0,
+        gold: Number(data.economy?.goldCases) || 0,
+        trading: Number(data.economy?.tradingCases) || 0,
+      });
       setPhase("claimed");
+      // P78 — level-up feedback (XP now rides the same claim response)
+      if (data.xp?.levelUp) {
+        toast({
+          title: t("levelUpTitle"),
+          description: t("levelUpBody").replace("{n}", String(data.xp.level)).replace("{style}", data.xp.style?.name || ""),
+        });
+      }
     },
     onError: (error: any) => {
       toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
@@ -107,17 +157,47 @@ export function DailyRewardDialog() {
     },
   });
 
+  const openKeyRef = useRef("");
   const openMutation = useMutation({
     mutationFn: async (type: CaseType) =>
-      authedFetch("/api/cases/open", { type }) as Promise<{ fragment: FragmentDef; caseType: CaseType }>,
+      authedFetch("/api/cases/open", { type, key: openKeyRef.current }) as Promise<{ fragment?: FragmentDef; caseType: CaseType; black?: BlackResult; remaining?: number }>,
     onSuccess: (data) => {
-      setCaseResult(data.fragment);
+      // P77 black drop: the response carries no fragment — the black prop
+      // card rides the reveal via the `black` prop instead.
+      setCaseResult(data.fragment ?? null);
+      setBlackResult(data.black ?? null);
       setOpenCaseType(data.caseType || "inspire");
+      // P75 — sync the local counter from the server's post-decrement value
+      if (data.remaining != null) {
+        const openedType = data.caseType || openCaseType;
+        setCaseCounters((c) => {
+          const base = c || {
+            cases: Number(economy?.cases) || 0,
+            gold: Number(economy?.goldCases) || 0,
+            trading: Number(economy?.tradingCases) || 0,
+          };
+          return openedType === "gold" ? { ...base, gold: data.remaining! }
+            : openedType === "trading" ? { ...base, trading: data.remaining! }
+            : { ...base, cases: data.remaining! };
+        });
+      }
       // the slot launched is known up front — the dialog stays open for the other one
       if (openingSlotRef.current === "daily") setOpenedDaily(true);
       else setOpenedVip(true);
     },
     onError: (error: any) => {
+      // P75 — a consumed counter (NO_*_CASES) is the "already opened" state,
+      // never a destructive error: mark the slot opened + explain. This kills
+      // the spurious "Something went wrong + raw id" toasts after a lost
+      // response retried against a case that was already consumed.
+      const code = String(error?.code || "");
+      if (code === "NO_GOLD_CASES" || code === "NO_TRADING_CASES" || code === "NO_CASES") {
+        if (openingSlotRef.current === "daily") setOpenedDaily(true);
+        else setOpenedVip(true);
+        invalidate();
+        toast({ title: t("caseZeroTitle"), description: t("caseZeroBody"), variant: "destructive" });
+        return;
+      }
       toast({ title: t("serverError"), description: String(error?.message || ""), variant: "destructive" });
     },
   });
@@ -132,7 +212,23 @@ export function DailyRewardDialog() {
   const openSlot = (slot: "daily" | "vip") => {
     const type = slot === "daily" ? granted?.caseType : vipGranted?.caseType;
     if (!type) return;
+    // P78-FIX: if the counter is already at zero (case opened on the
+    // Rewards/Inventory pages or on another device), skip the doomed request
+    // and explain instead of surfacing a raw server error.
+    const available = counterFor(type);
+    if (available <= 0) {
+      if (slot === "daily") setOpenedDaily(true);
+      else setOpenedVip(true);
+      invalidate();
+      toast({ title: t("caseZeroTitle"), description: t("caseZeroBody"), variant: "destructive" });
+      return;
+    }
     openingSlotRef.current = slot;
+    // P75 — one idempotency key per CLICK: authedFetch retries reuse it, a
+    // new click gets a fresh one.
+    openKeyRef.current = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `k${Date.now()}${Math.random().toString(36).slice(2, 12)}`;
     openMutation.mutate(type);
   };
 
@@ -410,11 +506,13 @@ export function DailyRewardDialog() {
       </Dialog>
 
       <CaseOpeningDialog
-        open={!!caseResult}
+        open={!!caseResult || !!blackResult}
         result={caseResult}
+        black={blackResult}
         caseType={openCaseType}
         onClose={() => {
           setCaseResult(null);
+          setBlackResult(null);
           invalidate();
           // P49 + PHASE 63-UX: closing the case result closes the reward
           // dialog ONLY when no unopened case remains — otherwise the

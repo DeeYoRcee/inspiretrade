@@ -18,7 +18,7 @@
  * Every live mutation hits the server; the client never touches live balances.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
+import { displaySymbol, VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
 import { useTrading } from "@/hooks/use-trading";
 import { useReplay } from "@/hooks/use-replay";
 import { PriceChart, type PriceMark } from "@/components/terminal/PriceChart";
@@ -27,8 +27,17 @@ import { TradingBlotter } from "@/components/terminal/TradingBlotter";
 import { Watchlist } from "@/components/terminal/Watchlist";
 import { MarketInfoPanel } from "@/components/terminal/MarketInfoPanel";
 import { TerminalShell, type ShellPanel } from "@/components/terminal/TerminalShell";
+// PHASE 94 — phone-only chart-first shell (desktop keeps TerminalShell)
+import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileTerminalShell } from "@/components/terminal/mobile/MobileTerminalShell";
+// P99.5 — always-on prop journal sync (runs regardless of the active blotter tab)
+import { PropJournalSync } from "@/components/terminal/PropJournalSync";
 import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { NewAccountDialog } from "@/components/terminal/NewAccountDialog";
+// P99.4 — custom account names (selector display + compact rename dialog)
+import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
+import { accountDisplayName } from "@shared/account-name";
+import { Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { MoreVertical } from "lucide-react";
 import {
@@ -89,6 +98,11 @@ export default function TerminalPage() {
     loading, busy, setActiveId, resetAccount, refreshNow,
     modifyPosition, modifyOrder, cancelOrder, closePosition,
   } = useTrading();
+  // PHASE 94 — phones get the chart-first MobileTerminalShell (live mode);
+  // every desktop class string is untouched, so ≥768px stays pixel-identical.
+  const isMobile = useIsMobile();
+  // P99.5 — prop trades auto-journal even with no History tab open
+  const journalSync = <PropJournalSync account={account} />;
   const [newAccountOpen, setNewAccountOpen] = useState(false);
   const { toast } = useToast();
   const [mode, setMode] = useState<TerminalMode>((() => { const saved = localStorage.getItem(MODE_KEY) as TerminalMode | null; return saved && MODES.some((mm) => mm.id === saved) ? saved : "live"; })());
@@ -285,10 +299,48 @@ export default function TerminalPage() {
     ? r.wallet.positions.filter((p) => p.symbol === r.session?.symbol) as any[]
     : positions.filter((p) => p.symbol === symbol);
 
+  // PHASE 94 — the chart node + replay bar are built ONCE and shared by the
+  // desktop TerminalShell and the mobile shell (verbatim same markup, so the
+  // desktop render is unchanged; the mobile branch just reuses the node).
+  const replayControlsNode = replayActive ? <ReplayControls r={r} onExit={exitReplay} /> : null;
+  const chartNode = (
+    <div ref={chartBoxRef} className="relative h-full min-h-0 min-w-0 w-full overflow-hidden rounded-lg border border-slate-800 bg-[#0b1220]">
+      <MultiChartWorkspace
+        symbol={chartSymbol}
+        timeframe={chartTf}
+        onSymbolChange={setSymbol}
+        onTimeframeChange={setTimeframe}
+        orders={orders}
+        positions={positions}
+        accountId={account?.id ?? null}
+        onModifyPosition={modifyPosition}
+        onModifyOrder={modifyOrder}
+        onCancelOrder={cancelOrder}
+        onClosePosition={closePosition}
+        accountBalance={metrics?.balance ?? null}
+        onOpenAlerts={() => selectPanel("alerts")}
+        onOpenReplay={() => { if (!replayActive) setReplaySelectOpen(true); }}
+        layout={mcLayout}
+        onLayoutChange={setMcLayout}
+        /* P76 — replay state flows ONLY into the primary panel */
+        replaySelect={replaySelectOpen && !replayActive}
+        onReplaySelect={startReplayFromCandle}
+        onReplaySelectCancel={() => setReplaySelectOpen(false)}
+        replayBars={replayActive ? r.bars : null}
+        replayCursor={replayActive ? r.cursor : null}
+        replayForming={replayActive ? r.forming?.bar ?? null : null}
+        replayStatus={replayActive ? `REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}` : null}
+        replayPositions={replayActive ? (chartPositions as any[]) : null}
+        replayMarks={replayActive ? marks : null}
+      />
+      {replayActive && <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2"><ReplayBadge status={`REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}`} /></div>}
+    </div>
+  );
+
   // ---- backtest / analytics / calendar / news: full-area workspaces ---------
   if (mode === "calendar" || mode === "news") {
     return (
-      <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] sm:min-h-[640px]">
+      <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
         <Toolbar
           mode={mode} onModeChange={setMode}
           symbol={symbol} onSymbolChange={setSymbol}
@@ -310,11 +362,63 @@ export default function TerminalPage() {
   }
 
   // ---- loading gate (live account) ------------------------------------------
-  if (loading && !account && mode === "live") {
+  // PHASE 103 — PHONES SKIP THE GATE. P113 (owner): desktop now skips it too —
+  // the old full-page spinner delayed the chart by the whole accounts
+  // round-trip on every load ("terminal opens slowly", owner report 2026-12-06).
+  // The shell is null-safe (accountId={account?.id ?? null}, account props
+  // already accept null on the demo path), so the chart mounts immediately and
+  // the candle fetch starts in parallel with the accounts fetch; the account
+  // strip/blotter fill in when the API answers.
+
+  // ---- PHASE 94: phones — chart-first mobile shell --------------------------
+  // ONLY on <768px viewports (useIsMobile) and ONLY in live mode; the
+  // calendar/news workspaces keep their own layout on every viewport. The
+  // shell reuses the SAME chart node, the SAME order ticket / blotter
+  // components and the SAME server mutations — nothing below is duplicated
+  // logic, just a different frame around it.
+  if (isMobile) {
     return (
-      <div className="flex h-[60vh] items-center justify-center">
-        <span className="text-sm text-slate-400">loading…</span>
-      </div>
+      <>
+        {journalSync}
+        <MobileTerminalShell
+          symbol={symbol}
+          timeframe={timeframe}
+          onTimeframeChange={setTimeframe}
+          mode={mode}
+          onModeChange={setMode}
+          accounts={accounts}
+          activeId={account?.id ?? null}
+          onAccountChange={setActiveId}
+          account={account}
+          metrics={metrics}
+          busy={busy}
+          onRefresh={refreshNow}
+          onReset={resetAccount}
+          onNewAccount={() => setNewAccountOpen(true)}
+          chart={chartNode}
+          replayActive={replayActive}
+          replayControls={replayControlsNode}
+          orderPanel={
+            replayActive
+              ? <ReplayTicket r={r} className="h-full w-full overflow-y-auto" />
+              : <TradingPanel symbol={symbol} eventGuard={eventGuard} mobile className="h-full w-full" />
+          }
+          bookPanel={
+            replayActive
+              ? <ReplayBook r={r} className="h-full w-full" />
+              : <TradingBlotter symbol={symbol} className="h-full w-full" />
+          }
+          onOpenExplorer={() => setExplorerOpen(true)}
+          eventGuard={eventGuard}
+        />
+        <NewAccountDialog open={newAccountOpen} onClose={() => setNewAccountOpen(false)} />
+        <InstrumentExplorer
+          open={explorerOpen}
+          current={symbol}
+          onClose={() => setExplorerOpen(false)}
+          onSelect={setSymbol}
+        />
+      </>
     );
   }
 
@@ -322,7 +426,8 @@ export default function TerminalPage() {
     /* P42 — data-term opts the LIVE terminal into the theme remap: panel
        chrome follows the site theme, while the chart canvas keeps its own
        dark background (the [data-chart-dark] subtree is excluded in CSS) */
-    <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] sm:min-h-[640px]">
+    <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
+      {journalSync}
       <Toolbar
         mode={mode} onModeChange={setMode}
         symbol={symbol} onSymbolChange={setSymbol}
@@ -336,9 +441,7 @@ export default function TerminalPage() {
       />
 
       {/* P76 — compact playback bar directly below the chart area */}
-      {replayActive && (
-        <ReplayControls r={r} onExit={exitReplay} />
-      )}
+      {replayControlsNode}
       {mode === "live" && (
         <TerminalShell
           activePanel={rightPanel}
@@ -372,38 +475,10 @@ export default function TerminalPage() {
                panels, optional sync + saved presets. The primary panel stays
                wired to the terminal state (ticket/blotter/watchlist), so the
                single-chart behavior is bit-for-bit preserved. P76 — the
-               PRIMARY panel carries the replay selection + session props. */
-            <div ref={chartBoxRef} className="relative h-full min-h-0 min-w-0 w-full overflow-hidden rounded-lg border border-slate-800 bg-[#0b1220]">
-              <MultiChartWorkspace
-                symbol={chartSymbol}
-                timeframe={chartTf}
-                onSymbolChange={setSymbol}
-                onTimeframeChange={setTimeframe}
-                orders={orders}
-                positions={positions}
-                accountId={account?.id ?? null}
-                onModifyPosition={modifyPosition}
-                onModifyOrder={modifyOrder}
-                onCancelOrder={cancelOrder}
-                onClosePosition={closePosition}
-                accountBalance={metrics?.balance ?? null}
-                onOpenAlerts={() => selectPanel("alerts")}
-                onOpenReplay={() => { if (!replayActive) setReplaySelectOpen(true); }}
-                layout={mcLayout}
-                onLayoutChange={setMcLayout}
-                /* P76 — replay state flows ONLY into the primary panel */
-                replaySelect={replaySelectOpen && !replayActive}
-                onReplaySelect={startReplayFromCandle}
-                onReplaySelectCancel={() => setReplaySelectOpen(false)}
-                replayBars={replayActive ? r.bars : null}
-                replayCursor={replayActive ? r.cursor : null}
-                replayForming={replayActive ? r.forming?.bar ?? null : null}
-                replayStatus={replayActive ? `REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}` : null}
-                replayPositions={replayActive ? (chartPositions as any[]) : null}
-                replayMarks={replayActive ? marks : null}
-              />
-              {replayActive && <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2"><ReplayBadge status={`REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}`} /></div>}
-            </div>
+               PRIMARY panel carries the replay selection + session props.
+               PHASE 94 — the node is built once above and shared verbatim
+               with the mobile shell; the desktop markup is unchanged. */
+            chartNode
           }
           blotter={
             /* P76 — the bottom blotter shows the replay wallet book during a
@@ -445,26 +520,29 @@ function Toolbar({
   timeframe: Timeframe; onTimeframeChange: (tf: Timeframe) => void;
   onOpenExplorer: () => void;
   onOpenInstrumentSettings: () => void;
-  accounts: { id: string; label: string; type: string }[];
+  accounts: Array<{ id: string; label: string; customName?: string | null; type: string }>;
   activeId: string | null; onAccountChange: (id: string) => void;
   metrics: { balance: number; equity: number; floatingPnl: number; usedMargin: number; freeMargin: number; marginLevel: number | null } | null;
   busy: boolean; onRefresh: () => void;
-  account: { id: string; label: string } | null; onReset: () => void;
+  account: { id: string; label: string; customName?: string | null } | null; onReset: () => void;
   onNewAccount: () => void;
   /** P64R — the 6-chart split picker moved from the events strip into the
       toolbar's open space (the strip itself is retired). */
   mcLayout: LayoutId; onMcLayoutChange: (id: LayoutId) => void;
 }) {
   const [resetOpen, setResetOpen] = useState(false);
+  // P99.4 — which account the rename dialog is open for (Toolbar owns it:
+  // the account strip is rendered here)
+  const [renameTarget, setRenameTarget] = useState<{ id: string; label: string; customName?: string | null } | null>(null);
   const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const pnl = metrics?.floatingPnl ?? 0;
   const liveOnly = mode === "live";
   const showMarkets = mode === "live";
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5">
+    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
       {/* terminal mode switcher */}
-      <div className="flex items-center gap-0.5 rounded-md border border-sky-700/60 bg-sky-950/40 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-sky-700/60 bg-sky-950/40 p-0.5">
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -481,7 +559,7 @@ function Toolbar({
 
       {showMarkets && (
         <>
-          <div className={cn(replayLocked && "pointer-events-none opacity-60")} title={replayLocked ? "A replay session is running — exit replay to switch instrument" : undefined}>
+          <div className={cn("shrink-0", replayLocked && "pointer-events-none opacity-60")} title={replayLocked ? "A replay session is running — exit replay to switch instrument" : undefined}>
             {/* Phase 21 — the toolbar symbol button opens the full instrument
                 explorer (search, categories, favorites, live prices) */}
             <button
@@ -489,13 +567,13 @@ function Toolbar({
               className="flex h-9 w-[150px] items-center justify-between rounded-md border border-slate-700/70 px-2 text-sm font-semibold sm:w-[210px] sm:px-3 text-slate-100 transition-colors hover:border-slate-500"
             >
               <span className="min-w-0 truncate">
-                {symbol} <span className="ml-1 text-xs font-normal text-slate-400">{getInstrument(symbol)?.name}</span>
+                {displaySymbol(symbol)} <span className="ml-1 text-xs font-normal text-slate-400">{getInstrument(symbol)?.name}</span>
               </span>
               <Search className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-500" />
             </button>
           </div>
 
-          <div className={cn("flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-slate-700/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", replayLocked && "pointer-events-none opacity-60")}>
+          <div className={cn("flex max-w-full shrink-0 items-center gap-0.5 overflow-x-auto rounded-md border border-slate-700/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", replayLocked && "pointer-events-none opacity-60")}>
             {availableTimeframes(symbol).map((tf) => (
               <button
                 key={tf}
@@ -513,8 +591,8 @@ function Toolbar({
           {/* Phase 34 — per-instrument settings */}
           <button
             onClick={onOpenInstrumentSettings}
-            title={`Instrument settings · ${symbol}`}
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-700/70 text-slate-400 transition-colors hover:border-primary/60 hover:text-primary"
+            title={`Instrument settings · ${displaySymbol(symbol)}`}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-700/70 text-slate-400 transition-colors hover:border-primary/60 hover:text-primary"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
@@ -525,16 +603,31 @@ function Toolbar({
 
       {/* Account strip — server metrics, refreshed by the 10s heartbeat (live only) */}
       {liveOnly && account && (
-        <Select value={activeId ?? undefined} onValueChange={onAccountChange}>
-          <SelectTrigger className="w-[120px] sm:w-[150px]">
-            <SelectValue placeholder="Account" />
-          </SelectTrigger>
-          <SelectContent>
-            {accounts.map((a) => (
-              <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <>
+          <Select value={activeId ?? undefined} onValueChange={onAccountChange}>
+            <SelectTrigger className="w-[120px] shrink-0 sm:w-[150px]">
+              {/* P99.4 — the custom name leads, the original label stays visible in the dropdown list */}
+              <SelectValue placeholder="Account" />
+            </SelectTrigger>
+            <SelectContent>
+              {accounts.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {accountDisplayName(a)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* P99.4 — one-click rename of the ACTIVE account */}
+          <button
+            onClick={() => setRenameTarget(account)}
+            className="rounded p-1 text-slate-400 hover:text-foreground"
+            title="Rename this account"
+            aria-label="Rename account"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+          <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />
+        </>
       )}
 
       {liveOnly && (
@@ -542,7 +635,7 @@ function Toolbar({
           {/* P63R — phones: the 6-stat metrics block wrapped into 4+ toolbar
               rows and ate the chart height; a one-line summary keeps Equity
               and Floating P/L visible instead. Desktop keeps the full block. */}
-          <div className="flex items-center gap-x-3 text-xs sm:hidden">
+          <div className="flex shrink-0 items-center gap-x-3 text-xs sm:hidden">
             <Stat label="Equity" value={metrics ? `$${money(metrics.equity)}` : "—"} />
             <Stat
               label="Floating P/L"
@@ -573,11 +666,17 @@ function Toolbar({
         </div>
       )}
 
-      {/* P64R user request — 6-layout chart splits live in the toolbar now */}
-      <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
-      <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+      {/* P64R user request — 6-layout chart splits live in the toolbar now.
+          P77 — ONLY in live mode: in calendar/news there is no multi-chart
+          grid to split, and a dead picker read as "layouts don't work". */}
+      {liveOnly && (
+        <>
+          <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
+          <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+        </>
+      )}
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {liveOnly && (
           <>
             {/* P42 — the three account actions collapsed into ONE menu button:
@@ -595,31 +694,10 @@ function Toolbar({
                 <DropdownMenuItem onClick={onRefresh} disabled={busy}>
                   <RefreshCw className={cn("mr-2 h-4 w-4", busy && "animate-spin")} /> Refresh account
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={busy || !account}
-                  onSelect={(e) => { e.preventDefault(); setResetOpen(true); }}
-                >
-                  <RotateCcw className="mr-2 h-4 w-4" /> Reset account…
-                </DropdownMenuItem>
+                {/* P112 (owner) — the Reset account action was removed from the
+                    account menu entirely (accidental wipes are unrecoverable). */}
               </DropdownMenuContent>
             </DropdownMenu>
-            <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Reset account?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    All open positions, orders and history of “{account?.label}” are wiped and the balance
-                    goes back to its starting amount. A failed challenge returns to Active status.
-                    This cannot be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={onReset}>Reset</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
           </>
         )}
       </div>

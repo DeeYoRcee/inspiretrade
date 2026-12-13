@@ -7,7 +7,12 @@ import { FRAMES, FRAME_IDS, getFrame } from "../shared/frames.ts";
 import { ALL_FRAGMENTS, expandCasePool } from "../shared/fragments.ts";
 
 test("frames: catalog is complete and unique", () => {
-  assert.equal(FRAMES.length, 8);
+  // P89 (owner) — the level progression + the VIP membership frame + the
+  // exclusive CEO bezel; P112 completes the milestone family (10/20/30/40/50);
+  // P121 adds the three ELITE AWARD frames (week/month/year — previewable,
+  // owner-granted, never auto-unlocked)
+  assert.equal(FRAMES.length, 10);
+  assert.equal(FRAMES.filter((f: any) => f.award).length, 3, "exactly three award frames");
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
     assert.ok(f.id.length >= 3 && f.id.length <= 40);
@@ -15,10 +20,11 @@ test("frames: catalog is complete and unique", () => {
     assert.ok(f.ring.includes("gradient") || f.ring.includes("conic"), `${f.id} must carry a CSS gradient`);
     assert.ok(f.desc.length >= 10);
   }
-  // the seven regular directions + the exclusive CEO frame
-  for (const id of ["classic", "premium", "elite", "royal", "diamond", "cyber", "legendary", "ceo"]) {
+  for (const id of ["rookie", "contender", "apex", "expert", "pro", "vip", "ceo"]) {
     assert.ok(FRAME_IDS.includes(id), `missing frame ${id}`);
   }
+  // the VIP frame is the ONE membership-gated frame
+  assert.deepEqual(FRAMES.filter((f) => f.vipOnly).map((f) => f.id), ["vip"]);
 });
 
 test("frames: exactly one exclusive frame and it is the CEO", () => {
@@ -28,7 +34,10 @@ test("frames: exactly one exclusive frame and it is the CEO", () => {
 });
 
 test("frames: getFrame resolves known ids and rejects junk", () => {
-  assert.equal(getFrame("royal")?.name, "Royal");
+  // P89 — retired ids resolve to null (a profile holding one renders frameless)
+  assert.equal(getFrame("royal"), null);
+  assert.equal(getFrame("classic"), null);
+  assert.equal(getFrame("vip")?.vipOnly, true);
   assert.equal(getFrame("ceo")?.exclusive, true);
   assert.equal(getFrame("not-a-frame"), null);
   assert.equal(getFrame(null), null);

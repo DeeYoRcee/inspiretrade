@@ -7,6 +7,11 @@ import { useUserProfile } from "@/hooks/use-premium";
 import { useTrades } from "@/hooks/use-trades";
 import { useLanguage } from "@/lib/language-context";
 import { useEconomy, useClaims } from "@/hooks/use-economy";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate";
+import {
+  ExportStage, CertificateExportSheet, CalendarExportSheet,
+  captureExportSheet, saveCapture,
+} from "@/components/certificate/CertificateExport";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS_EN = [
@@ -42,6 +47,8 @@ export default function CertificatePage() {
   const [calYear, setCalYear] = useState(now.getFullYear());
   const [calMonth, setCalMonth] = useState(now.getMonth()); // 0-11
   const [busy, setBusy] = useState<string | null>(null);
+  // P117 (owner) — which fixed-size export sheet is currently mounted off-screen
+  const [exporting, setExporting] = useState<DownloadMode | null>(null);
   const certRef = useRef<HTMLDivElement>(null);
   const calendarRef = useRef<HTMLDivElement>(null);
 
@@ -97,10 +104,10 @@ export default function CertificatePage() {
     return cells;
   }, [calYear, calMonth]);
 
+  // P90.4 (owner) — the certificate presents the trader's NICKNAME (display
+  // name), never the raw @username
   const name =
-    profile?.username
-      ? `@${profile.username}`
-      : user?.displayName || user?.email?.split("@")[0] || "Trader";
+    profile?.displayName || user?.displayName || user?.email?.split("@")[0] || "Trader";
 
   const certId = useMemo(() => {
     if (!user) return "INSP-XXXXXXXX";
@@ -113,29 +120,23 @@ export default function CertificatePage() {
   const issued = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
 
   const download = async (mode: DownloadMode, format: DownloadFormat) => {
-    const el = mode === "cert" ? certRef.current : calendarRef.current;
-    if (!el || busy) return;
+    if (busy || exporting) return;
     setBusy(`${mode}-${format}`);
+    setExporting(mode);
     try {
-      const [{ toPng }, { jsPDF }] = await Promise.all([
-        import("html-to-image"),
-        import("jspdf"),
-      ]);
-      const dataUrl = await toPng(el, { pixelRatio: 2, cacheBust: true });
+      // P117 (owner) — the capture runs on a FIXED 1123×794 desktop-proportioned
+      // sheet mounted OFF-SCREEN (inline styles only — responsive classes would
+      // still follow the phone viewport). Every device now downloads the exact
+      // same desktop look; the PDF page is exact A4 landscape.
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+      await new Promise((r) => setTimeout(r, 300));
+      const dataUrl = await captureExportSheet();
       const base = mode === "cert" ? `InspireTrade-Certificate-${certId}` : `InspireTrade-Calendar-${certId}-C`;
-      if (format === "png") {
-        const a = document.createElement("a");
-        a.href = dataUrl;
-        a.download = `${base}.png`;
-        a.click();
-      } else {
-        const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
-        pdf.addImage(dataUrl, "PNG", 0, 0, 297, 210);
-        pdf.save(`${base}.pdf`);
-      }
+      await saveCapture(dataUrl, base, format);
     } catch {
       toast({ title: t("error"), description: t("certificateNote"), variant: "destructive" });
     } finally {
+      setExporting(null);
       setBusy(null);
     }
   };
@@ -172,89 +173,27 @@ export default function CertificatePage() {
         </div>
       </div>
 
-      {/* ============ A4 landscape achievement certificate ============ */}
-      <div ref={certRef} className="flex justify-center">
-        <div
-          className="relative flex aspect-[297/210] w-full max-w-[1000px] flex-col justify-between overflow-hidden rounded-sm p-1"
-          style={{
-            background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)",
-          }}
-        >
-          {/* gold frame */}
-          <div className="absolute inset-0 rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
-            <div className="flex h-full w-full flex-col justify-between p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
-              {/* header */}
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-11 w-auto object-contain" />
-                </div>
-                <div className="text-right">
-                  <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5e08a]">Certificate ID</p>
-                  <p className="font-mono text-sm font-bold text-[#f5e08a]">{certId}</p>
-                </div>
-              </div>
-
-              {/* title */}
-              <div className="text-center">
-                <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">InspireTrade Trading Journal</p>
-                <h1
-                  className="mt-1 text-4xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl"
-                  style={{
-                    background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
-                    WebkitBackgroundClip: "text",
-                    backgroundClip: "text",
-                  }}
-                >
-                  Certificate of Achievement
-                </h1>
-                <p className="mt-2 text-xs uppercase tracking-[0.25em] text-white/60">Trading Performance Verification</p>
-              </div>
-
-              {/* presented to */}
-              <div className="text-center">
-                <p className="text-[11px] uppercase tracking-[0.3em] text-white/50">{t("certificatePresentedTo")}</p>
-                <p className="mt-1 text-2xl font-bold text-white sm:text-3xl">{name}</p>
-                <div className="mx-auto mt-2 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-              </div>
-
-              {/* stats */}
-              <div className="mx-auto grid w-full max-w-3xl grid-cols-4 gap-3 text-center">
-                {[
-                  { label: t("certNetPnl"), value: `${stats.netPnl >= 0 ? "+" : "-"}$${Math.abs(stats.netPnl).toFixed(2)}` },
-                  { label: t("certWinRate"), value: `${stats.winRate}%` },
-                  { label: t("certTotalTrades"), value: String(stats.total) },
-                  { label: t("certBestDay"), value: stats.bestDayProfit ? `+$${stats.bestDayProfit.toFixed(0)}` : "—" },
-                ].map((item) => (
-                  <div key={item.label} className="rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-2 py-3">
-                    <p className="font-mono text-lg font-bold text-[#f5e08a] sm:text-xl">{item.value}</p>
-                    <p className="mt-0.5 text-[9px] uppercase tracking-widest text-white/50">{item.label}</p>
-                  </div>
-                ))}
-              </div>
-
-              {/* footer: date + signature */}
-              <div className="flex items-end justify-between">
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificateIssued")}</p>
-                  <p className="text-sm font-semibold text-white">{issued}</p>
-                </div>
-                <div className="flex items-end gap-10">
-                  <div className="text-center">
-                    <p
-                      className="text-xl italic text-[#f5e08a]"
-                      style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
-                    >
-                      DeeYoRcee_Inspire
-                    </p>
-                    <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder · InspireTrade</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* ============ A4 landscape achievement certificate ============
+          PHASE 105 — the sheet markup moved into the SHARED
+          CertificateTemplate so the payout certificate renders the EXACT
+          same design with only its texts different (owner request). The
+          PHASE 104 sheet behaviour is unchanged: A4 ratio locks from sm up,
+          the capture pipeline (ref + html-to-image) stays as it was. */}
+      <CertificateTemplate
+        sheetId="achievement-cert-sheet"
+        innerRef={certRef}
+        headerIdLabel="Certificate ID"
+        headerId={certId}
+        kicker="InspireTrade Trading Journal"
+        title="Certificate of Achievement"
+        subtitle="Trading Performance Verification"
+        presentedLabel={t("certificatePresentedTo")}
+        name={name}
+        statLabel={t("certNetPnl")}
+        statValue={`${stats.netPnl >= 0 ? "+" : "-"}$${Math.abs(stats.netPnl).toFixed(2)}`}
+        footerDateLabel={t("certificateIssued")}
+        footerDate={issued}
+      />
 
       {/* ============ A4 landscape performance / reward calendar ============ */}
       <div>
@@ -282,15 +221,15 @@ export default function CertificatePage() {
 
         <div ref={calendarRef} className="flex justify-center">
           <div
-            className="relative flex aspect-[297/210] w-full max-w-[1000px] flex-col justify-between overflow-hidden rounded-sm p-1"
+            className="relative flex w-full max-w-[1000px] flex-col overflow-hidden rounded-sm p-1 sm:aspect-[297/210]"
             style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}
           >
-            <div className="absolute inset-0 rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
-              <div className="flex h-full w-full flex-col justify-between p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
+            <div className="h-full rounded-sm" style={{ padding: "6px", background: "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)" }}>
+              <div className="flex h-full w-full flex-col justify-between p-5 sm:p-[26px]" style={{ background: "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)" }}>
                 {/* header */}
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
-                    <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-11 w-auto object-contain" />
+                    <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-9 w-auto object-contain sm:h-11" />
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5e08a]">Calendar ID</p>
@@ -303,7 +242,7 @@ export default function CertificatePage() {
                   <div className="text-center">
                     <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">InspireTrade Performance Calendar</p>
                     <h2
-                      className="mt-1 text-3xl font-black uppercase tracking-[0.14em] text-transparent"
+                      className="mt-1 text-2xl font-black uppercase tracking-[0.14em] text-transparent sm:text-3xl"
                       style={{
                         background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
                         WebkitBackgroundClip: "text",
@@ -330,26 +269,29 @@ export default function CertificatePage() {
                       return (
                         <div
                           key={`day-${day}`}
-                          className="relative flex flex-col items-center justify-center rounded-md border font-mono"
-                          style={
-                            pnl !== undefined
+                          // P84.1 — uniform medium cell size: rows of untraded
+                          // days used to collapse into thin pills while traded
+                          // rows grew tall; every day now occupies the same box
+                          className="relative flex flex-col items-center justify-center gap-1 rounded-md border font-mono"
+                          style={{
+                            height: 46,
+                            padding: "4px 2px",
+                            ...(pnl !== undefined
                               ? {
                                   borderColor: `${color}55`,
                                   background: profit ? "rgba(74,222,128,0.10)" : loss ? "rgba(248,113,113,0.10)" : "rgba(212,175,55,0.10)",
                                 }
                               : claimed
                                 ? { background: "linear-gradient(135deg, #d4af37, #f5e08a)", borderColor: "transparent" }
-                                : { borderColor: "rgba(212,175,55,0.15)", background: "rgba(212,175,55,0.05)" }
-                          }
+                                : { borderColor: "rgba(212,175,55,0.15)", background: "rgba(212,175,55,0.05)" }),
+                          }}
                         >
-                          <span className={pnl !== undefined ? "text-[9px] leading-none text-white/55" : claimed ? "text-sm font-bold leading-none text-black" : "text-sm leading-none text-white/45"} style={{ marginTop: pnl !== undefined ? "0" : undefined }}>
+                          <span className="text-[10px] font-bold leading-none text-white/60">
                             {day}
                           </span>
-                          {pnl !== undefined && (
-                            <span className="mt-1 text-[10px] font-bold leading-none sm:text-xs" style={{ color }}>
-                              {pnl > 0 ? "+" : ""}{pnl.toFixed(0)}$
-                            </span>
-                          )}
+                          <span className="text-[10px] font-bold leading-none sm:text-xs" style={{ color: pnl !== undefined ? color : "transparent" }}>
+                            {pnl !== undefined ? `${pnl > 0 ? "+" : ""}${pnl.toFixed(0)}$` : "·"}
+                          </span>
                           {claimed && <Gem className="absolute right-1 top-1 h-2.5 w-2.5" style={{ color: pnl !== undefined ? "#f5e08a" : "rgba(0,0,0,0.55)" }} />}
                         </div>
                       );
@@ -364,22 +306,38 @@ export default function CertificatePage() {
                   </div>
                 </div>
 
-                {/* footer: name + CEO signature */}
-                <div className="flex items-end justify-between">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certificatePresentedTo")}</p>
-                    <p className="text-lg font-bold text-white">{name}</p>
-                    <p className="mt-1 text-[11px] text-[#f5e08a]">{t("certClaimedDays").replace("{n}", String(claimedDays.size))}</p>
+                {/* footer: name + CEO signature — PHASE 104: the SHORT label
+                    ("Presented to") can never wrap under the signature column,
+                    and the name now has its own margin — the long label used
+                    to wrap onto a second line and "Jonny" printed on top of
+                    the trailing "TO" */}
+                <div className="flex items-end justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="whitespace-nowrap text-[10px] uppercase tracking-[0.25em] text-white/50">{t("certPresentedShort")}</p>
+                    <p
+                      className="mt-1.5 text-xl italic text-transparent"
+                      style={{
+                        fontFamily: "Georgia, 'Times New Roman', serif",
+                        letterSpacing: "0.06em",
+                        background: "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)",
+                        WebkitBackgroundClip: "text",
+                        backgroundClip: "text",
+                      }}
+                    >
+                      {name}
+                    </p>
                   </div>
                   <div className="text-center">
-                    <p
-                      className="text-xl italic text-[#f5e08a]"
-                      style={{ fontFamily: "'Brush Script MT', 'Segoe Script', cursive" }}
-                    >
-                      DeeYoRcee_Inspire
-                    </p>
+                    {/* P96 (owner) — the real CEO signature artwork replaces
+                        the cursive text rendering */}
+                    <img
+                      src="/signature.png"
+                      alt="DeeYoRcee signature"
+                      className="mx-auto h-9 w-auto max-w-[150px] object-contain sm:h-11 sm:max-w-[180px]"
+                      style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
+                    />
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder · InspireTrade</p>
+                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
                   </div>
                 </div>
               </div>
@@ -390,6 +348,39 @@ export default function CertificatePage() {
 
       <p className="text-center text-xs text-muted-foreground">{t("certificateNote")}</p>
       <p className="text-center text-xs text-muted-foreground">{t("certCalendarSubtitle")}</p>
+
+      {/* P117 (owner) — device-independent export stage: the fixed-size sheet
+          mounts off-screen only while a download runs */}
+      <ExportStage active={exporting !== null}>
+        {exporting === "calendar" ? (
+          <CalendarExportSheet
+            id="cert-export-node"
+            idCode={`${certId}-C`}
+            monthLabel={`${MONTHS_EN[calMonth]} ${calYear}`}
+            cells={calendarCells}
+            pnlByDay={tradePnlByDay}
+            claimedDays={claimedDays}
+            presentedLabel={t("certPresentedShort")}
+            name={name}
+            legendClaimed={t("calendarLegend")}
+          />
+        ) : (
+          <CertificateExportSheet
+            id="cert-export-node"
+            headerIdLabel="Certificate ID"
+            headerId={certId}
+            kicker="InspireTrade Trading Journal"
+            title="Certificate of Achievement"
+            subtitle="Trading Performance Verification"
+            presentedLabel={t("certificatePresentedTo")}
+            name={name}
+            statLabel={t("certNetPnl")}
+            statValue={`${stats.netPnl >= 0 ? "+" : "-"}$${Math.abs(stats.netPnl).toFixed(2)}`}
+            footerDateLabel={t("certificateIssued")}
+            footerDate={issued}
+          />
+        )}
+      </ExportStage>
     </div>
   );
 }

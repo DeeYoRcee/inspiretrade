@@ -1,0 +1,16 @@
+# inspiretrade.site — ads.txt (IAB Tech Lab authorized digital sellers)
+# Status: PHASE 107.2 — the 8 official records from the owner's authenticated
+# Yandex Partner dashboard are merged below, verbatim (IDs, DIRECT/RESELLER
+# values and certification IDs exactly as supplied; only exact duplicate lines
+# are removed). Source: owner-downloaded ads.txt from partner.yandex.com.
+
+# PHASE 107.2 — appended verbatim from the official
+# Yandex partner-dashboard ads.txt (owner-downloaded)
+yandex.com, 336914019, DIRECT
+google.com, pub-5533854580432370, RESELLER, f08c47fec0942fa0
+improvedigital.com, 2031, RESELLER
+uis.mobfox.com, 165, RESELLER
+hyperad.tech, 215, RESELLER
+betweendigital.com, 43554, RESELLER
+Contextweb.com, 562899, RESELLER, 89ff185a4c4e857c
+hyperad.tech, 150, RESELLER
