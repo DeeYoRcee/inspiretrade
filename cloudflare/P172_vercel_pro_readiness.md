@@ -1,6 +1,6 @@
 # P172 — STRATEGIC PAUSE: CLOUDFLARE MIGRATION + VERCEL PRO READINESS
 
-**Status: audit & planning complete. Cloudflare migration PAUSED and preserved (nothing deleted, nothing changed). No production deploy, no DNS change, no GitHub push. A 15-item owner-requested UI batch (themes/levels/mobile/3D case) was implemented locally in the same turn — see §9.**
+**Status: audit + planning + implementation complete, DEPLOYED TO PRODUCTION (2026-12-13 ~08:00 UTC, owner-approved). Cloudflare migration stays PAUSED and preserved as a rollback/reference option (owner decision: staying on Vercel — nothing on Cloudflare was deleted or changed). The 15-item owner-requested UI batch (themes/levels/mobile/3D case) shipped in the same push — see §9. Production verified: new bundle `index-0jbAUhzo.js`, `rain.mp4` = clean 357,589-byte loop, `/api/health` ok (12 functions).**
 
 ---
 
@@ -110,7 +110,7 @@ Invocation mix at 1,500 MAU: chart polls 9.8 M (60%), terminal quotes 3.6 M, eva
 15. Forex Session Tracker + Trader Level cards restyled to the same glass look as Total Net PnL / Win Rate.
 Plus: `rain.mp4` regenerated as a clean plain-rain loop (the file had been overwritten with the Rainy-Traffic clip; the original is unrecoverable — git/backup/Wayback all checked; a future owner wallpaper can replace it by dropping a new `rain.mp4`).
 
-**Deployment status: nothing deployed, nothing pushed — awaiting the owner's explicit go-ahead (per the P172 constraints).**
+**Deployment status (updated): pushed to GitHub `DeeYoRcee/inspiretrade` main as `31fd6d2` + report update; Vercel Git-integration built and deployed production automatically (~3 min). Notes from the push: a 107 MB staging zip that a workspace sync had committed into `download/` exceeded GitHub's 100 MB file limit — it was filtered out of the local-only commits (the file stays on disk, `download/` is now gitignored) and the two lineages were merged (local P170–P172 ⊕ remote P165–169; all 18 merge conflicts resolved in favor of the build-verified P172 tree — merged tree was byte-identical to the verified one). The pre-merge remote tip is preserved locally as branch `backup/remote-main-a44d72f`.**
 
 ## 10. Recommended next steps (in order)
 
@@ -120,4 +120,4 @@ Plus: `rain.mp4` regenerated as a clean plain-rain loop (the file had been overw
 4. Enable Firebase Blaze now (required past ~300 MAU; trivial cost).
 5. Upgrade to Pro when MAU approaches ~800–1,000 (or when Hobby limits bite); set the $200 default budget + hard-stop.
 6. Decide Flat Rate CDN once real Fast Data Transfer numbers exist.
-7. Approve a staging re-deploy when the UI batch + rain fix should go live (Cloudflare stays paused; the UI batch ships via the normal Vercel production flow on your word).
+7. Cloudflare stays PAUSED (owner: staying on Vercel) — the staging worker, code and reports remain intact as the rollback/reference option; do not deploy or delete without a new explicit instruction. The UI batch + rain fix are LIVE on Vercel production.
