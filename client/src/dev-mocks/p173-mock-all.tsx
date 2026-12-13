@@ -28,6 +28,32 @@ if (typeof window !== "undefined" && !(window as any).__referralMockPatched) {
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input: any, init?: any) => {
     const url = typeof input === "string" ? input : String(input?.url || "");
+    // P178 — dev-only p2p-config / p2p-upload / deposit stubs so the REDESIGNED
+    // P2P deposit dialog renders with real-looking card data in the sandbox
+    // (the real API would 401 the mock token). Never imported by the app build.
+    if (url.includes("/api/wallet?")) {
+      const wAction = new URL(url, "http://localhost").searchParams.get("action") || "";
+      const jsonResp = (body: any) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      if (wAction === "p2p-config") {
+        return jsonResp({
+          configured: true,
+          visa: { card: "4278320012345678", holder: "D. RAKHIMOV" },
+          uzcard: { card: "8600567890123456", holder: "D. RAKHIMOV" },
+          instructions: "Transfer the exact USD amount, then upload the payment receipt here.",
+          fx: { rate: 12650, at: Date.now(), source: "mock", stale: false },
+          country: "UZ",
+        });
+      }
+      if (wAction === "p2p-upload") {
+        return jsonResp({ ok: true, id: `rcpt-mock-${Date.now() % 1000000}` });
+      }
+      if (wAction === "deposit") {
+        let body: any = {};
+        try { body = JSON.parse(String(init?.body || "{}")); } catch { /* noop */ }
+        return jsonResp({ ok: true, request: { reference: `P2P-DEMO-${Date.now() % 100000}`, amount: body.amount } });
+      }
+      return origFetch(input as any, init);
+    }
     if (!url.includes("/api/referral?")) return origFetch(input as any, init);
     const action = new URL(url, "http://localhost").searchParams.get("action") || "";
     console.log("[p175-mock] referral:", action, "authed:", !!(window as any).__mockAuthed);

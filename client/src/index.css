@@ -1486,3 +1486,81 @@ html.ads-off iframe[src*="adfox.ru"] {
   .p149-flash { animation: none !important; }
   .p149-flash { opacity: 1; }
 }
+
+/* P178 (owner screenshot 2026-12-13) — MOBILE TERMINAL HEIGHT ROOT FIX.
+   The P153 route-transition wrapper (.p153-route) is a plain block with
+   height:auto inside the app shell's flex column (main.app-shell-main is
+   flex-col). The desktop /terminal branch sets its own absolute
+   h-[calc(100dvh-…)] so it never cared — but the PHASE 94 MOBILE
+   MobileTerminalShell relies on being a flex-1 child of a bounded flex
+   column: through the block wrapper its height collapsed to the toolbar
+   strips (~330px), the chart area went to ~0 and the whole shell floated
+   mid-screen with the page wallpaper filling the rest (owner screenshot).
+   Scoped to <768px — exactly the useIsMobile() gate that selects the mobile
+   shell — and layout-neutral for every other page: a plain block child of a
+   flex column flows identically (flex-grow only stretches children that opt
+   in). Desktop is untouched. */
+@media (max-width: 767.98px) {
+  .p153-route {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+/* P178 — CEO FRAME LUXURY LAYER (frame-only; every other frame is untouched).
+   Targets [data-frame="ceo"] which ProfileFrame emits on both variants.
+   1) CARD variant: a fine engraved cross-hatch inside the 7px metal band
+      (xor mask keeps it off the card content) + the gold corner brackets
+      already come from the catalog (def.corners).
+   2) BOTH variants: an occasional four-point gold glint near the top-right —
+      opacity stays ~0 most of the cycle (restrained, never flashy) and the
+      whole layer is disabled for reduced-motion users. */
+[data-frame="ceo"][data-variant="card"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 7px;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 45deg, rgba(20, 14, 2, 0.5) 0deg 1deg, rgba(255, 243, 199, 0.14) 1deg 3deg);
+  /* band-only paint: layer 1 clipped to the content box, composited with
+     "exclude" per layer (works in Chrome/Safari/Firefox without the flaky
+     mask-composite property form) */
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+[data-frame="ceo"][data-variant="card"]::after,
+[data-frame="ceo"][data-variant="ring"]::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  right: 7%;
+  top: 5%;
+  background:
+    linear-gradient(rgba(255, 247, 207, 0.95), rgba(255, 247, 207, 0)) center / 1.5px 100% no-repeat,
+    linear-gradient(rgba(255, 247, 207, 0.95), rgba(255, 247, 207, 0)) center / 100% 1.5px no-repeat;
+  filter: drop-shadow(0 0 3px rgba(250, 204, 21, 0.85));
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-frame="ceo"][data-variant="card"]::after,
+  [data-frame="ceo"][data-variant="ring"]::after {
+    animation: p178-ceo-glint 6.5s ease-in-out infinite;
+  }
+  [data-frame="ceo"][data-variant="ring"] {
+    animation: p178-ceo-breathe 7s ease-in-out infinite;
+  }
+}
+@keyframes p178-ceo-glint {
+  0%, 70%, 100% { opacity: 0; transform: scale(0.6) rotate(0deg); }
+  76% { opacity: 0.95; transform: scale(1) rotate(20deg); }
+  84% { opacity: 0.3; transform: scale(0.85) rotate(34deg); }
+}
+@keyframes p178-ceo-breathe {
+  0%, 100% { filter: drop-shadow(0 0 5px rgba(250, 204, 21, 0.28)); }
+  50% { filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.5)); }
+}

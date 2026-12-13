@@ -362,7 +362,9 @@ export default function WalletPage() {
                   The balance is credited ONLY from the server-verified
                   webhook — the success redirect itself never credits. */}
               <fieldset disabled={WALLET_SOON} className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
-                <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-300"><CreditCard className="h-4 w-4" />{t("depositInstantTitle")}</p>
+                {/* P178 (owner) — the "Instant deposit" header removed: the
+                    P2P rail is a MANUAL transfer verified by the operator,
+                    so the deposit group no longer promises instant anything */}
                 {/* P113.4 — two SEPARATE payment methods as compact toggle
                     cards: short names only (the long descriptors are gone),
                     an icon per rail and a visible selected state so the

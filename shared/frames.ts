@@ -142,16 +142,29 @@ const FRAMES_LIST: FrameDef[] = [
     vipOnly: true,
   },
   // --- CEO bezel: exclusive, server-gated, NOT shown in the general gallery ---
+  // P178 (owner) — LUXURY REDESIGN, the frame only: layered engraved gold over
+  // deep graphite. THREE CSS layers paint the metal — a repeating-conic
+  // micro-facet engraving over a 12-stop deep-gold/anthracite conic — plus a
+  // graphite engraved hairline (innerRing) and a bright champagne bezel
+  // (innerRing2, the trader-year 2+2+1+9 footprint — sizing unchanged), the
+  // masked championship sheen (shimmer) for the slow metallic reflections, a
+  // warmer outer glow and near-white gold corner brackets. The CEO-only CSS
+  // layer in index.css adds the band engraving on the card variant and the
+  // occasional four-point gold glint on both variants. Ownership, gating and
+  // the exclusive flag are untouched.
   {
     id: "ceo",
     name: "CEO",
-    desc: "Official InspireTrade CEO frame — black and gold metallic bezel. Exclusive to the platform's CEO account.",
-    ring: "conic-gradient(from 90deg, #facc15 0%, #0b0b0d 12%, #fde68a 26%, #111114 40%, #d4af37 52%, #0b0b0d 64%, #facc15 78%, #111114 90%, #facc15 100%)",
-    edge: "#0a0a0c",
-    glow: "rgba(250, 204, 21, 0.30)",
+    desc: "Official InspireTrade CEO frame — engraved 24k gold over deep black graphite, ornamental corners and a slow champagne gleam. Exclusive to the platform's CEO account.",
+    ring: "repeating-conic-gradient(from 0deg, rgba(255, 243, 199, 0.14) 0deg 2deg, rgba(52, 38, 6, 0.32) 2deg 4deg), conic-gradient(from 90deg, #fff7cf 0%, #d4af37 7%, #6b5313 14%, #0b0b0d 22%, #f6e2a0 33%, #d4af37 41%, #4a3a10 50%, #0b0b0d 58%, #facc15 67%, #7c611c 75%, #fde68a 84%, #14120c 92%, #fff7cf 100%)",
+    innerRing: "conic-gradient(from 60deg, #2b2b30 0%, #0b0b0d 25%, #3d3524 50%, #0b0b0d 75%, #2b2b30 100%)",
+    innerRing2: "conic-gradient(from 30deg, #fde68a 0%, #8a6a1f 30%, #fff3c4 55%, #a5791c 80%, #fde68a 100%)",
+    edge: "#120f08",
+    glow: "rgba(250, 204, 21, 0.38)",
+    shimmer: true,
     labelText: "#ffd66b",
-    labelBorder: "rgba(255, 214, 107, 0.55)",
-    corners: "#fde68a",
+    labelBorder: "rgba(255, 214, 107, 0.65)",
+    corners: "#fef3c7",
     exclusive: true,
   },
   // --- P121 — ELITE TRADER AWARDS (owner brief): three DISTINCT identities,

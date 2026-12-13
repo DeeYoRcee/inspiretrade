@@ -12,7 +12,7 @@
  * Only the owner's approval credits it, exactly once.
  */
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, ImageUp, Landmark, ShieldCheck, X } from "lucide-react";
+import { CheckCircle2, ImageUp, Landmark, Loader2, ShieldCheck, X } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +44,33 @@ const RECEIPT_MIMES = ["image/jpeg", "image/png", "image/webp"];
 function formatCard(v: string): string {
   const digits = v.replace(/[^\w]/g, "");
   return digits.replace(/(.{4})/g, "$1 ").trim();
+}
+
+/* P178 — premium brand marks, inline SVG (no binary assets shipped, crisp at
+   any DPI). Close wordmark approximations: italic heavy VISA, UZCARD with its
+   cyan chip tile. Display-only — the plan state stays "visa" | "uzcard". */
+function VisaMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 44 14" className={className} aria-hidden="true" focusable="false">
+      <text x="0" y="11.5" fontFamily="Arial, Helvetica, sans-serif" fontSize="14" fontStyle="italic" fontWeight="900" letterSpacing="1.2" fill="currentColor">VISA</text>
+    </svg>
+  );
+}
+
+function UzcardMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 74 14" className={className} aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="p178-uzchip" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#22d3ee" />
+          <stop offset="1" stopColor="#0284c7" />
+        </linearGradient>
+      </defs>
+      <rect x="0" y="1" width="12" height="12" rx="3" fill="url(#p178-uzchip)" />
+      <path d="M3.2 7h5.6M6 4.2v5.6" stroke="#062a3a" strokeWidth="1.3" strokeLinecap="round" />
+      <text x="16" y="11.5" fontFamily="Arial, Helvetica, sans-serif" fontSize="12" fontWeight="900" letterSpacing="0.8" fill="currentColor">UZCARD</text>
+    </svg>
+  );
 }
 
 /**
@@ -133,6 +160,8 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  // P178 — dropzone highlight state (visual only)
+  const [dragOver, setDragOver] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -220,6 +249,8 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
 
   const card = plan === "visa" ? cfg?.visa ?? null : plan === "uzcard" ? cfg?.uzcard ?? null : null;
   const amountNum = Math.floor(Number(amount) || 0);
+  // P178 — inline amount error state (same rule as submit's guard, shown live)
+  const amountErr = mode === "deposit" && amount.trim() !== "" && amountNum < MIN_DEPOSIT;
   // P136/P137 — UZS equivalent ONLY while the Uzbekistan rail (Uzcard) is the
   // selected plan, and only for Uzbekistan visitors; Visa stays USD-only and
   // nothing shows before a plan is picked (display-only, USD untouched)
@@ -267,9 +298,7 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
             </div>
           </div>
         ) : (
-          <div className="space-y-3.5">
-            <p className="text-[11px] leading-relaxed text-muted-foreground">{t("p2pSubtitle")}</p>
-
+          <div className="space-y-4">
             {cfgError ? (
               <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[11px] font-medium text-amber-300">{t("p2pNotConfigured")}</p>
             ) : !cfg ? (
@@ -279,54 +308,89 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
             ) : (
               <>
                 <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("p2pSelectPlan")}</p>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {cfg.visa && (
                     <button
                       type="button"
                       onClick={() => setPlan("visa")}
+                      aria-pressed={plan === "visa"}
                       className={cn(
-                        "flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-start transition-colors",
-                        plan === "visa" ? "border-sky-400/60 bg-sky-500/15 text-sky-100" : "border-border/60 bg-card/50 text-muted-foreground hover:border-sky-400/40",
+                        "group relative flex flex-col items-start gap-2.5 overflow-hidden rounded-2xl border p-3.5 text-start transition-all active:scale-[0.99]",
+                        plan === "visa"
+                          ? "border-sky-400/70 bg-gradient-to-br from-sky-500/20 via-sky-500/5 to-transparent shadow-[0_0_0_1px_rgba(56,189,248,0.25),0_10px_28px_-10px_rgba(14,165,233,0.5)]"
+                          : "border-border/60 bg-gradient-to-br from-slate-900/70 to-slate-950/50 hover:border-sky-400/40",
                       )}
                     >
-                      <span className="flex items-center gap-1.5 text-xs font-bold"><Landmark className="h-4 w-4 text-sky-300" />Visa</span>
-                      <span className="text-[11px] text-muted-foreground">{t("p2pVisaRegion")}</span>
+                      <span className="flex w-full items-center justify-between">
+                        <VisaMark className={cn("h-4 w-auto", plan === "visa" ? "text-sky-100" : "text-slate-400")} />
+                        <span
+                          className={cn(
+                            "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
+                            plan === "visa" ? "border-sky-400 bg-sky-500/30" : "border-border/70 bg-card/40",
+                          )}
+                        >
+                          {plan === "visa" && <CheckCircle2 className="h-3.5 w-3.5 text-sky-300" />}
+                        </span>
+                      </span>
+                      <span className={cn("text-[11px] font-semibold", plan === "visa" ? "text-sky-200" : "text-muted-foreground")}>
+                        {t("p2pVisaRegion")}
+                      </span>
                     </button>
                   )}
                   {cfg.uzcard && (
                     <button
                       type="button"
                       onClick={() => setPlan("uzcard")}
+                      aria-pressed={plan === "uzcard"}
                       className={cn(
-                        "flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-start transition-colors",
-                        plan === "uzcard" ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100" : "border-border/60 bg-card/50 text-muted-foreground hover:border-emerald-400/40",
+                        "group relative flex flex-col items-start gap-2.5 overflow-hidden rounded-2xl border p-3.5 text-start transition-all active:scale-[0.99]",
+                        plan === "uzcard"
+                          ? "border-emerald-400/70 bg-gradient-to-br from-emerald-500/20 via-emerald-500/5 to-transparent shadow-[0_0_0_1px_rgba(52,211,153,0.25),0_10px_28px_-10px_rgba(16,185,129,0.5)]"
+                          : "border-border/60 bg-gradient-to-br from-slate-900/70 to-slate-950/50 hover:border-emerald-400/40",
                       )}
                     >
-                      <span className="flex items-center gap-1.5 text-xs font-bold"><Landmark className="h-4 w-4 text-emerald-300" />Uzcard</span>
-                      <span className="text-[11px] text-muted-foreground">{t("p2pUzcardRegion")}</span>
+                      <span className="flex w-full items-center justify-between">
+                        <UzcardMark className={cn("h-4 w-auto", plan === "uzcard" ? "text-emerald-100" : "text-slate-400")} />
+                        <span
+                          className={cn(
+                            "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
+                            plan === "uzcard" ? "border-emerald-400 bg-emerald-500/30" : "border-border/70 bg-card/40",
+                          )}
+                        >
+                          {plan === "uzcard" && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />}
+                        </span>
+                      </span>
+                      <span className={cn("text-[11px] font-semibold", plan === "uzcard" ? "text-emerald-200" : "text-muted-foreground")}>
+                        {t("p2pUzcardRegion")}
+                      </span>
                     </button>
                   )}
                 </div>
 
                 {card && (
-                  <div className="space-y-2 rounded-xl border border-border/50 bg-background/50 p-3">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold uppercase tracking-wide text-muted-foreground">{plan === "visa" ? t("p2pVisaRegion") : t("p2pUzcardRegion")}</span>
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-gradient-to-br from-slate-900 via-slate-950 to-black p-4">
+                    {/* P178 — restrained metallic sheen (decorative only) */}
+                    <div className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full bg-sky-500/10 blur-2xl" />
+                    <div className="pointer-events-none absolute -bottom-12 -left-10 h-24 w-24 rounded-full bg-emerald-500/5 blur-2xl" />
+                    <div className="relative space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold uppercase tracking-wide text-muted-foreground">{plan === "visa" ? t("p2pVisaRegion") : t("p2pUzcardRegion")}</span>
+                        <span className="flex items-center gap-1 font-semibold text-emerald-400"><ShieldCheck className="h-3.5 w-3.5" />{t("p2pInstructions")}</span>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("p2pCardNumber")}</p>
+                        <p className="font-number text-xl font-black tracking-[0.14em] text-foreground">{formatCard(card.card)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("p2pCardHolder")}</p>
+                        <p className="text-sm font-bold tracking-wide text-foreground">{card.holder}</p>
+                      </div>
+                      {cfg.instructions && (
+                        <p className="rounded-xl border border-border/40 bg-card/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                          {cfg.instructions}
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("p2pCardNumber")}</p>
-                      <p className="font-number text-lg font-black tracking-wider text-foreground">{formatCard(card.card)}</p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("p2pCardHolder")}</p>
-                      <p className="text-sm font-bold text-foreground">{card.holder}</p>
-                    </div>
-                    {cfg.instructions && (
-                      <p className="rounded-lg bg-card/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                        <span className="font-bold text-foreground">{t("p2pInstructions")}: </span>{cfg.instructions}
-                      </p>
-                    )}
                   </div>
                 )}
 
@@ -342,22 +406,34 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
                     {uzsLine(propPriceUsd)}
                   </div>
                 ) : (
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">{t("p2pAmount")}</label>
-                    <Input
-                      type="number"
-                      min={MIN_DEPOSIT}
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      placeholder={`${MIN_DEPOSIT}`}
-                      className="h-11 rounded-xl"
-                    />
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("p2pAmount")}</label>
+                    <div
+                      className={cn(
+                        "relative rounded-2xl border bg-background/60 transition-colors",
+                        amountErr ? "border-red-500/70 focus-within:border-red-400" : "border-border/60 focus-within:border-sky-400/70",
+                      )}
+                    >
+                      <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-xl font-black text-muted-foreground">$</span>
+                      <Input
+                        type="number"
+                        min={MIN_DEPOSIT}
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        placeholder={`${MIN_DEPOSIT}`}
+                        aria-invalid={amountErr || undefined}
+                        className="font-number h-14 rounded-2xl border-0 bg-transparent pl-10 text-xl font-black"
+                      />
+                    </div>
+                    {amountErr && (
+                      <p className="text-[11px] font-semibold text-red-400">{t("depositAmountTooSmall") || `Minimum deposit is $${MIN_DEPOSIT}`}</p>
+                    )}
                     {uzsLine(amountNum)}
                   </div>
                 )}
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-medium text-muted-foreground">{t("p2pReceiptLabel")}</label>
+                  <label className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("p2pReceiptLabel")}</label>
                   <input
                     ref={fileRef}
                     type="file"
@@ -366,40 +442,79 @@ export function P2pDepositDialog({ open, onOpenChange, onSubmitted, mode = "depo
                     onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ""; void pickFile(f); }}
                   />
                   {preview ? (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-border/50 bg-card/50 p-2">
+                    <div className="flex items-center gap-3 rounded-2xl border border-border/50 bg-card/50 p-2.5">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={preview} alt={t("p2pReceiptLabel")} className="h-14 w-14 rounded-lg border border-border/50 object-cover" />
+                      <img src={preview} alt={t("p2pReceiptLabel")} className="h-16 w-16 rounded-xl border border-border/50 object-cover" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[11px] font-semibold text-foreground">{file?.name}</p>
+                        <p className="truncate text-xs font-bold text-foreground">{file?.name}</p>
                         <p className="text-[10px] text-muted-foreground">{file ? `${Math.max(1, Math.round(file.size / 1024))} KB` : ""}</p>
                       </div>
-                      <button type="button" onClick={() => void pickFile(null)} className="rounded-full p-1 text-muted-foreground hover:bg-muted" aria-label="remove">
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="rounded-lg border border-border/60 p-2 text-muted-foreground transition-colors hover:border-sky-400/50 hover:text-sky-300"
+                          aria-label="replace receipt"
+                          title={t("p2pChooseFile")}
+                        >
+                          <ImageUp className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void pickFile(null)}
+                          className="rounded-lg border border-border/60 p-2 text-muted-foreground transition-colors hover:border-red-400/50 hover:text-red-400"
+                          aria-label="remove receipt"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => fileRef.current?.click()}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-card/40 px-3 py-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-sky-400/50 hover:text-sky-300"
+                      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                      onDragLeave={() => setDragOver(false)}
+                      onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files?.[0] ?? null; void pickFile(f); }}
+                      className={cn(
+                        "flex w-full flex-col items-center gap-1.5 rounded-2xl border border-dashed px-3 py-5 transition-colors",
+                        dragOver
+                          ? "border-sky-400 bg-sky-500/10"
+                          : "border-border/60 bg-card/40 hover:border-sky-400/50 hover:bg-sky-500/5",
+                      )}
                     >
-                      <ImageUp className="h-4 w-4" />
-                      {t("p2pChooseFile")}
+                      <span className="rounded-full border border-sky-500/40 bg-sky-500/10 p-2">
+                        <ImageUp className="h-4 w-4 text-sky-300" />
+                      </span>
+                      <span className="text-xs font-bold text-foreground">{t("p2pChooseFile")}</span>
+                      <span className="text-[10px] text-muted-foreground">{t("p2pReceiptHint")}</span>
                     </button>
                   )}
-                  <p className="text-[10px] text-muted-foreground">{t("p2pReceiptHint")}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">{t("p2pNoteLabel")}</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("p2pNoteLabel")}</label>
+                    <span className="text-[10px] tabular-nums text-muted-foreground">{note.length}/300</span>
+                  </div>
                   <Textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 300))} placeholder={t("p2pNotePlaceholder")} rows={2} className="rounded-xl" />
                 </div>
 
+                {/* P178 — compact trust strip: what happens with the money */}
+                <div className="flex gap-2.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2.5">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold leading-relaxed text-emerald-200">{t("p2pSubtitle")}</p>
+                    <p className="text-[10px] leading-relaxed text-muted-foreground">{t("p2pTrustNote")}</p>
+                  </div>
+                </div>
+
                 <Button
-                  className="h-11 w-full rounded-xl bg-emerald-600 text-sm font-black tracking-wide text-white hover:bg-emerald-500"
+                  className="h-12 w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-500 text-sm font-black uppercase tracking-wider text-white shadow-lg shadow-emerald-950/40 transition-all hover:from-emerald-500 hover:to-emerald-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
                   disabled={!canSubmit}
                   onClick={() => void submit()}
                 >
+                  {(uploading || submitting) && <Loader2 className="h-4 w-4 animate-spin" />}
                   {uploading ? t("p2pUploading") : submitting ? t("depositing") : mode === "prop" ? t("p2pPropSubmit") : t("p2pSubmit")}
                 </Button>
               </>

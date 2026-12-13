@@ -176,23 +176,25 @@ test("P102 chart: drawing rail hidden on phones (FAB + floating overlay), deskto
   assert.ok(rail.includes("const showAll = !compact || railOpen || floatingMode;"), "floating mode shows the FULL tool rail");
 });
 
-test("P102.1+P113+P112 levels UI: schedule shows 1-50, prop badges 20/30 + title/frame chips 10/20/30/40/50", () => {
+test("P176 levels UI: every level 1-39 is its OWN card (no range groups), detail view, milestones ride the level rows", () => {
   const page = readFileSync(new URL("../client/src/pages/LevelsPage.tsx", import.meta.url), "utf8");
-  assert.ok(page.includes("L === 20") && page.includes("L === 30"), "prop badges ride BOTH level rows");
-  assert.ok(page.includes("rewardPropBadge20") && page.includes("rewardPropBadge30"), "badge text is i18n-driven");
-  // P113 — the schedule now renders to level 50 (UI-only constant; the server
-  // crediting loop stays pinned to REWARD_SCHEDULE_MAX_LEVEL = 39)
-  assert.ok(page.includes("SCHEDULE_SHOW_TO = 50"), "schedule shows to level 50");
-  assert.ok(!page.includes("length: REWARD_SCHEDULE_MAX_LEVEL"), "rows no longer capped at 39");
-  assert.ok(page.includes("titleByLevel.get(L)"), "title+frame chips ride the level rows");
-  assert.ok(page.includes("rewardTitleAt"), "title chip text is i18n-driven");
-  assert.ok(page.includes("LEVEL_TITLES"), "chips derive from the shared LEVEL_TITLES milestones");
+  // P176 (owner brief) — the P173 grouped range bands are REPLACED by one
+  // individual card per level; rewards come from the authoritative sources
+  assert.ok(page.includes("const LEVEL_CARDS: number[] = Array.from("), "one card per level (LEVEL_CARDS 1..39)");
+  assert.ok(page.includes("length: REWARD_SCHEDULE_MAX_LEVEL"), "cards span the whole 1-39 schedule");
+  assert.ok(!page.includes("CASE_BANDS"), "the grouped range-band cards are gone");
+  assert.ok(page.includes("rewardsForLevel(L)"), "each card renders ITS level's case bundle");
+  assert.ok(page.includes("COSMETIC_GIFTS_BY_LEVEL[L]"), "each card lists its own cosmetic gifts");
+  assert.ok(page.includes("setDetailLevel"), "clicking a card opens the per-level detail view");
+  assert.ok(page.includes("totalXpForLevel(L).toLocaleString()"), "XP requirement rides each level card");
+  // prop milestones (20/30) + titles (10/20/30) ride the individual rows
+  assert.ok(page.includes("PROP_AMOUNT"), "prop milestone amounts ride the level rows");
+  assert.ok(page.includes("LEVEL_TITLES.find((tt) => tt.level === L)"), "title milestones derive from shared LEVEL_TITLES");
   const lang = readFileSync(new URL("../client/src/lib/language-context.tsx", import.meta.url), "utf8");
-  assert.ok(lang.includes("$5,000 prop reward unlocks at level 20"), "en: level-20 badge text");
-  assert.ok(lang.includes("$10,000 prop reward unlocks at level 30"), "en: level-30 badge text");
-  assert.ok((lang.match(/rewardPropBadge20:/g) || []).length === 4, "badge key present in all 4 languages");
-  assert.ok((lang.match(/rewardPropBadge30:/g) || []).length === 4, "badge key present in all 4 languages");
-  assert.ok((lang.match(/rewardTitleAt:/g) || []).length === 4, "title chip key present in all 4 languages");
-  assert.ok(!lang.includes("(1–29)"), "schedule title no longer says 1–29");
-  assert.ok((lang.match(/\(1–50\)/g) || []).length === 4, "schedule title says 1–50 everywhere");
+  assert.ok((lang.match(/levelDetailTitle:/g) || []).length === 4, "detail title key in all 4 languages");
+  assert.ok((lang.match(/levelReachXp:/g) || []).length === 4, "XP-reach key in all 4 languages");
+  assert.ok((lang.match(/levelCosmeticsCount:/g) || []).length === 4, "cosmetics-count key in all 4 languages");
+  assert.ok((lang.match(/levelNext:/g) || []).length === 4, "next-up key in all 4 languages");
+  // levels beyond 39 stay "coming soon" via the schedule note
+  assert.ok(lang.includes("Levels beyond 39 will be announced later"), "en: 39+ stays coming-soon");
 });

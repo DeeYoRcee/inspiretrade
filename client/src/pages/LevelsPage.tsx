@@ -21,7 +21,7 @@
  * everything flows in the normal page scroll. Grant/entitlement logic is
  * untouched: this file renders shared/server state only.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -42,10 +42,11 @@ import {
   isRankMilestone, levelForXp, levelStyleFor,
   RANK_MAJOR_MILESTONES, totalXpForLevel, xpForNextLevel,
   LEVEL_REWARDS, MAX_LEVEL, XP_RULES, rewardsForLevel, propXpForPurchase,
-  LEVEL_TITLES,
+  LEVEL_TITLES, REWARD_SCHEDULE_MAX_LEVEL,
   type RewardStatus,
 } from "@shared/xp";
 import { COSMETIC_GIFTS_BY_LEVEL, type CosmeticGift, type CosmeticKind } from "@shared/cosmetics";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 const STATUS_META: Record<RewardStatus, { labelKey: string; cls: string; icon: typeof Lock }> = {
@@ -67,17 +68,15 @@ const PROP_AMOUNT: Record<number, string> = {
   50: "$50,000",
 };
 
-// P173 — case bundle bands mirror rewardsForLevel's ranges exactly, so one
-// bundle per band is authoritative (never a UI guess).
-const CASE_BANDS: { from: number; to: number }[] = [
-  { from: 1, to: 4 },
-  { from: 5, to: 9 },
-  { from: 10, to: 14 },
-  { from: 15, to: 19 },
-  { from: 20, to: 24 },
-  { from: 25, to: 29 },
-  { from: 30, to: 39 },
-];
+// P176 (owner) — EVERY level 1–39 renders as its OWN individual card; the
+// P173 grouped range bands (1–4, 5–9, …) are gone. Each card reads only that
+// level's own rewards from the authoritative sources — rewardsForLevel(L)
+// cases, COSMETIC_GIFTS_BY_LEVEL[L] cosmetics, LEVEL_TITLES / LEVEL_REWARDS
+// milestones — nothing is redistributed or duplicated between levels.
+const LEVEL_CARDS: number[] = Array.from(
+  { length: REWARD_SCHEDULE_MAX_LEVEL },
+  (_, i) => i + 1,
+);
 
 // P173 — subtle reveal for the redesigned sections (MotionConfig degrades
 // to opacity-only for reduced-motion users app-wide).
@@ -161,6 +160,16 @@ export default function LevelsPage() {
   });
 
   const equippedTitle = (ecoAny?.equippedTitle || "") as string;
+
+  // P176 — the per-level detail dialog state (owner: clicking a card opens
+  // its detailed reward view)
+  const [detailLevel, setDetailLevel] = useState<number | null>(null);
+  // claimed = the level was REACHED: applyLevelBundles (shared/level-rewards)
+  // credits every crossed level's bundle EXACTLY ONCE (xpGrants/levelRewards
+  // markers), so level >= L guarantees the credit; the marker map confirms it
+  // when the economy snapshot carries it.
+  const levelMarkers = (ecoAny?.xpGrants?.levelRewards || {}) as Record<string, unknown>;
+  const isLevelClaimed = (L: number) => level >= L || !!levelMarkers[String(L)];
 
   // P173 — cosmetic gifts grouped by CATEGORY (the owner brief: group the
   // rewards so users understand what each unlocks and where it is used).
@@ -304,18 +313,21 @@ export default function LevelsPage() {
           </div>
         </div>
 
-        {/* 1a — case bundles per level band (no nested scrollbar: the grid
-            flows in the normal page scroll) */}
+        {/* 1a — P176: ONE individual card per level 1–39 (owner brief: never
+            a grouped range). Clicking a card opens its detailed reward view. */}
         <Card className="glass-panel border-border/50">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base"><Package className="h-4.5 w-4.5 text-primary" />{t("caseBandsTitle")}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-              {CASE_BANDS.map((band) => {
-                const bundle = rewardsForLevel(band.from);
-                const reached = level >= band.to;
-                const current = !reached && level >= band.from;
+              {LEVEL_CARDS.map((L) => {
+                const bundle = rewardsForLevel(L);
+                const claimed = isLevelClaimed(L);
+                const next = L === level + 1;
+                const mTitle = LEVEL_TITLES.find((tt) => tt.level === L);
+                const mProp = LEVEL_REWARDS.find((r) => r.level === L);
+                const gifts = COSMETIC_GIFTS_BY_LEVEL[L] ?? [];
                 const counts = bundle
                   ? [
                       { n: bundle.inspire, icon: Package, tone: "text-sky-300 border-sky-500/40 bg-sky-500/10" },
@@ -324,27 +336,29 @@ export default function LevelsPage() {
                     ].filter((c) => c.n > 0)
                   : [];
                 return (
-                  <div
-                    key={band.from}
+                  <button
+                    key={L}
+                    type="button"
+                    onClick={() => setDetailLevel(L)}
                     className={cn(
-                      "rounded-xl border p-2.5 transition-all duration-200 hover:-translate-y-0.5",
-                      reached
+                      "flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-start transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40",
+                      claimed
                         ? "border-emerald-500/40 bg-emerald-500/[0.07] shadow-[0_0_18px_-6px] shadow-emerald-500/30"
-                        : current
+                        : next
                           ? "border-primary/50 bg-primary/[0.06]"
                           : "border-border/50 bg-card/20",
                     )}
                   >
-                    <div className="mb-2 flex items-center justify-between gap-1.5">
+                    <div className="mb-0.5 flex w-full items-center justify-between gap-1.5">
                       <span className={cn(
                         "font-number rounded-md border px-1.5 py-0.5 text-[11px] font-bold",
-                        reached ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : current ? "border-primary/50 bg-primary/10 text-primary" : "border-border/50 bg-muted/40 text-muted-foreground",
+                        claimed ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : next ? "border-primary/50 bg-primary/10 text-primary" : "border-border/50 bg-muted/40 text-muted-foreground",
                       )}>
-                        {band.from === band.to ? band.from : `${band.from}–${band.to}`}
+                        {L}
                       </span>
-                      {reached
+                      {claimed
                         ? <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        : current
+                        : next
                           ? <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
                           : <Lock className="h-3 w-3 text-muted-foreground/50" />}
                     </div>
@@ -355,10 +369,23 @@ export default function LevelsPage() {
                         </span>
                       ))}
                     </div>
-                    <p className="font-number mt-1.5 text-[10px] text-muted-foreground">
-                      {totalXpForLevel(band.from).toLocaleString()} XP
+                    {(mTitle || mProp) && (
+                      <span className="flex items-center gap-1 text-[10px] font-semibold leading-tight text-amber-300/90">
+                        <Award className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          {mTitle?.name}{mTitle && mProp ? " · " : ""}{mProp ? PROP_AMOUNT[mProp.level] : ""}
+                        </span>
+                      </span>
+                    )}
+                    {gifts.length > 0 && (
+                      <span className="text-[10px] leading-tight text-violet-300/80">
+                        {t("levelCosmeticsCount").replace("{n}", String(gifts.length))}
+                      </span>
+                    )}
+                    <p className="font-number mt-auto text-[10px] text-muted-foreground">
+                      {totalXpForLevel(L).toLocaleString()} XP
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -500,6 +527,148 @@ export default function LevelsPage() {
           </CardContent>
         </Card>
       </motion.div>
+
+      {/* ============ P176 — PER-LEVEL DETAIL VIEW ============
+          Clicking any individual level card opens this dialog. It renders the
+          SAME authoritative sources as the card, expanded: the level's case
+          bundle, the XP requirement (with live progress while locked), the
+          title+frame milestone (with the existing server-validated equip),
+          the level's cosmetic gifts and the prop milestone — nothing invented,
+          no reward moved between levels. */}
+      <Dialog open={detailLevel !== null} onOpenChange={(v) => { if (!v) setDetailLevel(null); }}>
+        <DialogContent className="max-h-[88vh] max-w-md overflow-y-auto rounded-2xl sm:max-w-md">
+          {detailLevel !== null && (() => {
+            const L = detailLevel;
+            const dBundle = rewardsForLevel(L);
+            const dGifts = COSMETIC_GIFTS_BY_LEVEL[L] ?? [];
+            const dTitle = LEVEL_TITLES.find((tt) => tt.level === L);
+            const dProp = LEVEL_REWARDS.find((r) => r.level === L);
+            const dStyle = levelStyleFor(L);
+            const dClaimed = isLevelClaimed(L);
+            const dNext = L === level + 1;
+            const dNeed = totalXpForLevel(L);
+            const dPropSt = dProp ? statusFor(dProp.id, dProp.level) : null;
+            const dPropMeta = dPropSt ? STATUS_META[dPropSt] : null;
+            return (
+              <>
+                <DialogHeader className="pb-1">
+                  <DialogTitle className="flex items-center gap-2.5 text-lg">
+                    <span
+                      className="font-number flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 text-base font-black"
+                      style={dStyle.gradient
+                        ? { borderColor: dStyle.color, color: dStyle.text, background: dStyle.gradient, boxShadow: `0 0 24px ${dStyle.color}44` }
+                        : { borderColor: dStyle.color, color: dStyle.color, background: `${dStyle.color}14` }}
+                    >
+                      {L}
+                    </span>
+                    <span className="min-w-0">{t("levelDetailTitle").replace("{n}", String(L))}</span>
+                  </DialogTitle>
+                </DialogHeader>
+
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {dClaimed ? (
+                      <Badge variant="outline" className="gap-1 rounded-full border-emerald-500/60 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300"><Check className="h-3 w-3" />{t("propStateClaimed")}</Badge>
+                    ) : dNext ? (
+                      <Badge variant="outline" className="gap-1 rounded-full border-primary/60 bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase text-primary"><Clock className="h-3 w-3" />{t("levelNext")}</Badge>
+                    ) : (
+                      <Badge variant="outline" className="gap-1 rounded-full border-border/60 px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground"><Lock className="h-3 w-3" />{t("statusLocked")}</Badge>
+                    )}
+                    <Badge variant="outline" className="font-number rounded-full border-border/60 px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                      {t("levelReachXp").replace("{n}", dNeed.toLocaleString())}
+                    </Badge>
+                  </div>
+
+                  {!dClaimed && (
+                    <div className="space-y-1">
+                      <Progress value={Math.min(100, (xpTotal / Math.max(1, dNeed)) * 100)} className="h-1.5" />
+                      <p className="font-number text-[10px] text-muted-foreground">{xpTotal.toLocaleString()} / {dNeed.toLocaleString()} XP</p>
+                    </div>
+                  )}
+
+                  {dBundle && (
+                    <div>
+                      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("caseBandsTitle")}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(["inspire", "gold", "trading"] as const).map((k) => {
+                          const n = dBundle[k];
+                          if (!n) return null;
+                          const Icon = CASE_ICONS[k];
+                          const tone = k === "inspire" ? "text-sky-300 border-sky-500/40 bg-sky-500/10" : k === "gold" ? "text-amber-300 border-amber-500/40 bg-amber-500/10" : "text-violet-300 border-violet-500/40 bg-violet-500/10";
+                          return (
+                            <span key={k} className={cn("inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-bold", tone)}>
+                              <Icon className="h-3.5 w-3.5" />×{n}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {dTitle && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold">{dTitle.name}</p>
+                          <p className="text-[10px] text-muted-foreground">{t("titleFrame")}: {dTitle.frame}</p>
+                        </div>
+                        {equippedTitle === dTitle.id ? (
+                          <Badge variant="outline" className="rounded-full border-emerald-500/60 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">{t("titleEquipped")}</Badge>
+                        ) : level >= dTitle.level ? (
+                          <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-lg px-2.5 text-[11px]" disabled={equipMutation.isPending} onClick={() => equipMutation.mutate(dTitle.id)}>
+                            {t("titleEquip")}
+                          </Button>
+                        ) : (
+                          <Badge variant="outline" className="rounded-full border-border/60 px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">{t("statusLocked")}</Badge>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {dProp && dPropMeta && (
+                    <div className="rounded-xl border border-sky-500/30 bg-sky-500/[0.06] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-number text-lg font-black tracking-tight text-sky-300">{PROP_AMOUNT[dProp.level]}</p>
+                          <p className="text-[11px] leading-snug text-muted-foreground">{t(dProp.labelKey)}</p>
+                        </div>
+                        <Badge variant="outline" className={cn("shrink-0 gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase", dPropMeta.cls)}>
+                          {dPropSt === "delivered" ? <PackageCheck className="h-3 w-3" /> : null}
+                          {t(dPropMeta.labelKey)}
+                        </Badge>
+                      </div>
+                    </div>
+                  )}
+
+                  {dGifts.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("cosmeticsTitle")}</p>
+                      <div className="space-y-1">
+                        {dGifts.map((g) => {
+                          const un = level >= L;
+                          const KindIcon = g.kind === "theme" ? Palette : g.kind === "profile-bg" ? ImageIcon : Monitor;
+                          return (
+                            <div key={`${g.kind}:${g.id}`} className={cn(
+                              "flex items-center gap-2 rounded-lg border px-2 py-1.5",
+                              un ? "border-emerald-500/30 bg-emerald-500/[0.06]" : "border-border/40 bg-card/20",
+                            )}>
+                              {un ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" /> : <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />}
+                              <KindIcon className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                              <span className={cn("min-w-0 flex-1 truncate text-[11px]", un ? "font-medium text-foreground" : "text-muted-foreground")}>{g.label}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-muted-foreground">{t("rewardsScheduleNote")}</p>
+                </div>
+              </>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

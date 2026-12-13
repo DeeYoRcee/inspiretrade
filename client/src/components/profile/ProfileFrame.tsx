@@ -48,6 +48,11 @@ export function ProfileFrame({
     // band — like a nameplate
     return (
       <div
+        // P178 — data-frame/data-variant let frame-specific CSS layers (the
+        // CEO engraved band + glint) target exactly one frame without touching
+        // any other frame's markup.
+        data-frame={def.id}
+        data-variant={variant}
         className={cn("relative w-full rounded-lg p-[7px]", className)}
         style={{
           background: def.ring,
@@ -119,6 +124,8 @@ export function ProfileFrame({
     // The sheen overlay sits on the OUTER container and is mask-limited to
     // the metal band itself — the avatar area is never painted over.
     <div
+      data-frame={def.id}
+      data-variant={variant}
       className={cn("relative w-fit rounded-full p-[2px]", className)}
       style={{
         background: def.ring,

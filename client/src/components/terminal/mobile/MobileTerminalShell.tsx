@@ -29,9 +29,10 @@
  */
 import { useMemo, useState } from "react";
 import {
-  ArrowLeftRight, CalendarDays, Check, ChevronDown, ChevronUp, ListOrdered, Newspaper,
+  ArrowLeftRight, CalendarDays, Check, ChevronDown, ChevronUp, Home, ListOrdered, Newspaper,
   Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Wrench,
 } from "lucide-react";
+import { useLocation } from "wouter";
 import { displaySymbol, getInstrument, type Timeframe } from "@shared/terminal";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -113,6 +114,9 @@ export function MobileTerminalShell({
   onOpenExplorer, eventGuard = null,
 }: MobileTerminalShellProps) {
   const [sheet, setSheet] = useState<ShellSheet>(null);
+  // P178 (owner) — the phone terminal had NO way back to the dashboard: the
+  // Home cell in the action bar navigates out of the full-screen shell.
+  const [, setLocation] = useLocation();
   // PHASE 103 — the shell's top strip (symbol · ask/bid · timeframe · account)
   // is REMOVED on the owner's request: the chart toolbar below already owns
   // symbol + timeframe, the SELL/BUY bar shows the live prices, and the
@@ -228,9 +232,14 @@ export function MobileTerminalShell({
       {/* ---- bottom action bar — 4 targets, h-14 (56px ≥ 44px) -------------- */}
       <nav
         aria-label="Terminal actions"
-        className="grid shrink-0 grid-cols-4 border-t border-slate-800 bg-slate-900/90"
+        className="grid shrink-0 grid-cols-5 border-t border-slate-800 bg-slate-900/90"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
+        <ActionBarButton
+          icon={<Home className="h-5 w-5" />}
+          label="Dashboard"
+          onClick={() => setLocation("/dashboard")}
+        />
         <ActionBarButton
           icon={<ArrowLeftRight className="h-5 w-5" />}
           label="Order"

@@ -72,7 +72,7 @@ function RotatingQuote() {
     // P174 (owner) — one flat full-width line (never the old narrow wrapped
     // column); the longest quotes end in an ellipsis, the full text rides on
     // the title attribute
-    <p key={idx} title={quote} className="mt-0.5 w-full animate-in fade-in truncate duration-700 text-[11px] font-medium italic text-primary/80 font-display sm:text-sm">
+    <p key={idx} title={quote} className="mt-0.5 w-full animate-in fade-in truncate duration-700 text-sm font-medium italic text-primary/80 font-display sm:text-sm">
       "{quote}"
     </p>
   );
