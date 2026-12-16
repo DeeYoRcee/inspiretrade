@@ -444,7 +444,7 @@ export function ForexJournalLanding() {
       </Section>
 
       <Section title="Share what you choose">
-        <p>Publish a public trading profile (inspiretrade.site/@yourname) with exactly the sections you enable — stats, history, win rate, strategy notes. Private stays private by default.</p>
+        <p>Publish a public trading profile (inspiretrade.app/@yourname) with exactly the sections you enable — stats, history, win rate, strategy notes. Private stays private by default.</p>
       </Section>
     </LandingShell>
   );

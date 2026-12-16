@@ -17,7 +17,7 @@ import { Link } from "wouter";
 import { applySeo } from "@/lib/seo";
 import { CandlestickChart, BookOpen, ArrowRight, CheckCircle2, ShieldCheck, Smartphone, Activity } from "lucide-react";
 
-const SITE = "https://inspiretrade.site";
+const SITE = "https://inspiretrade.app";
 
 export interface FaqItem { q: string; a: string }
 
@@ -217,7 +217,7 @@ const JOURNAL_FAQ: FaqItem[] = [
   { q: "What statistics does the journal calculate?", a: "Total trades, win rate, net P&L, streaks and per-instrument breakdowns, plus a month-by-month calendar that shows each day's profit or loss." },
   { q: "Which markets does it support?", a: "Forex, crypto, metals and indices — the same instruments as the terminal, so a chart and its journal entry always refer to the same market." },
   { q: "Is my trading data private?", a: "Your journal is private by default. You choose whether to publish a public trading profile, and the bio and stats you share are exactly the ones you enable." },
-  { q: "Can I share my results?", a: "Yes — each trader with a username gets a shareable public profile page (inspiretrade.site/@yourname) showing the stats you chose to publish." },
+  { q: "Can I share my results?", a: "Yes — each trader with a username gets a shareable public profile page (inspiretrade.app/@yourname) showing the stats you chose to publish." },
 ];
 
 export function FreeJournalLanding() {
@@ -243,7 +243,7 @@ export function FreeJournalLanding() {
           <Feature><b>Automatic statistics</b> — total trades, win rate with a progress ring, net P&amp;L and current streak, updated as you log.</Feature>
           <Feature><b>Trading calendar</b> — a month-by-month calendar that colours each day by its profit or loss, so patterns jump out.</Feature>
           <Feature><b>Titles and certificates</b> — earn recognition titles and generate a trading certificate from your verified results.</Feature>
-          <Feature><b>Shareable public profile</b> — publish the stats you choose at inspiretrade.site/@yourname; everything stays private until you switch it on.</Feature>
+          <Feature><b>Shareable public profile</b> — publish the stats you choose at inspiretrade.app/@yourname; everything stays private until you switch it on.</Feature>
           <Feature><b>Journal + terminal together</b> — the same instruments feed both, so reviews line up with the charts you traded on.</Feature>
         </ul>
       </section>
@@ -386,7 +386,7 @@ export function MarketNewsLanding() {
 const TRACKER_FAQ: FaqItem[] = [
   { q: "What does it track?", a: "Every trade you log or auto-sync from the terminal: net P&L, win rate, streaks, per-instrument breakdowns and a month-by-month calendar of your results." },
   { q: "Do trades sync automatically?", a: "Yes for terminal trades — closed positions flow into the journal on their own, including prop-challenge accounts. Manual entries from other platforms can be added by hand." },
-  { q: "Can I share my stats?", a: "You can publish a public trading profile (inspiretrade.site/@yourname) and choose exactly which stats and history appear on it." },
+  { q: "Can I share my stats?", a: "You can publish a public trading profile (inspiretrade.app/@yourname) and choose exactly which stats and history appear on it." },
   { q: "Is my data private?", a: "Your journal is private by default. Nothing becomes public unless you publish it yourself." },
 ];
 export function PerformanceTrackerLanding() {
