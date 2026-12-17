@@ -54,6 +54,7 @@ import { InstrumentSettingsPanel } from "@/components/terminal/InstrumentSetting
 import { cn } from "@/lib/utils";
 // P99.4 — custom account names
 import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
+import { LeverageEditor } from "@/components/accounts/LeverageEditor";
 import { accountDisplayName } from "@shared/account-name";
 import { Pencil } from "lucide-react";
 import { BottomSheet } from "./BottomSheet";
@@ -70,7 +71,7 @@ export interface MobileTerminalShellProps {
   /** terminal mode chips (live workspace vs calendar/news workspaces) */
   mode: "live" | "calendar" | "news";
   onModeChange: (m: "live" | "calendar" | "news") => void;
-  accounts: { id: string; label: string; type: string }[];
+  accounts: { id: string; label: string; type: string; leverage?: number | null; status?: string }[];
   activeId: string | null;
   onAccountChange: (id: string) => void;
   account: { id: string; label: string; status?: string } | null;
@@ -340,6 +341,10 @@ export function MobileTerminalShell({
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
+              {/* P181 (owner) — per-row post-creation leverage editor */}
+              <span onClick={(e) => e.stopPropagation()} className="shrink-0">
+                <LeverageEditor account={a} variant="row" />
+              </span>
               <span className="shrink-0 rounded border border-slate-700 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">{a.type}</span>
               {a.id === activeId && <Check className="h-4 w-4 shrink-0 text-sky-400" />}
             </button>

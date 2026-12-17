@@ -166,12 +166,15 @@ export default function Dashboard() {
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl" id="dashboard-root">
       {/* P77 — the top row is now 4/5 the forex SessionTracker + 1/5 the
-          Trader Level card (level number, style name, progress, total XP) */}
-      <div className="mb-6 grid gap-4 lg:grid-cols-5 items-stretch">
-        <div className="min-w-0 lg:col-span-4">
+          Trader Level card (level number, style name, progress, total XP).
+          P181 (owner) — phones get the SAME side-by-side arrangement as
+          desktop (tracker 3/5, level 2/5, both compact) instead of stacking
+          the tracker above the level card. */}
+      <div className="mb-6 grid grid-cols-5 gap-2 sm:gap-4 items-stretch">
+        <div className="min-w-0 col-span-3 lg:col-span-4">
           <SessionTracker />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 col-span-2 lg:col-span-1">
           <TraderLevelCard />
         </div>
       </div>

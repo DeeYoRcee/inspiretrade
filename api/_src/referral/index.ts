@@ -25,6 +25,8 @@ import {
   partnerInfo, partnerApply, partnerWithdraw, recordPartnerClick,
   promoCheck, partnerPromoSet,
 } from "./partner.ts";
+// P181 (owner) — partner promo banner storage (content-addressed, own-code-only)
+import { partnerBannerSave } from "./partner-banner.ts";
 
 const BONUS_NEW = 0; // no INSP for the invited user (unchanged)
 const REFERRAL_CASES = 0; // no Inspire Cases for the REFERRER (milestones still pay)
@@ -333,6 +335,7 @@ export default handle(async (req, res) => {
   if (action === "partner-apply") return partnerApply(req, res, user);
   if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
   if (action === "partner-promo-set") return partnerPromoSet(req, res, user);
+  if (action === "partner-banner-save") return partnerBannerSave(req, res, user);
 
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set)");
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set|partner-banner-save)");
 });

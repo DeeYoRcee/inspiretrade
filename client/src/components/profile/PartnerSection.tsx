@@ -15,8 +15,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  BadgeCheck, Check, Copy, Handshake, Loader2, Minus, Plus, ShieldAlert,
-  Users, MousePointerClick, ShoppingCart, Wallet, X, Ticket, Pencil,
+  BadgeCheck, Check, Copy, Download, Handshake, ImageIcon, Loader2, Minus, Plus,
+  RefreshCw, Share2, ShieldAlert, Sparkles, Users, MousePointerClick,
+  ShoppingCart, Wallet, X, Ticket, Pencil,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,10 +25,12 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import {
-  checkPromoCode, fetchPartnerInfo, requestPartnerWithdrawal, setPartnerPromo,
+  checkPromoCode, fetchPartnerInfo, requestPartnerWithdrawal, savePartnerBanner, setPartnerPromo,
   submitPartnerApplication,
-  type PartnerChannel, type PartnerInfo,
+  type PartnerBannerRow, type PartnerChannel, type PartnerInfo,
 } from "@/lib/partner-api";
+// P181 (owner) — the promo banner generator: browser-canvas campaign art
+import { BANNER_TEMPLATES, bannerFileName, renderPartnerBanner, type BannerTemplate } from "@/lib/partner-banner";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
 
 const PLATFORMS = [
@@ -481,6 +484,14 @@ function PartnerDashboard({ data, onRefetch }: { data: PartnerInfo; onRefetch: (
           <StatCard icon={ShoppingCart} label={t("partnerStatPurchases")} value={String(data.stats?.purchases ?? 0)} />
           <StatCard icon={Wallet} label={t("promoStatEarned")} value={`$${money(data.balances?.total ?? 0)}`} tone="emerald" />
         </div>
+
+        {/* P181 (owner) — the promo banner generator: pick one of the 4 brand
+            templates, regenerate alternative compositions, then save/download/
+            share. Saved banners persist content-addressed server-side and
+            reload with the dashboard. */}
+        {data.promoCode && (
+          <PromoBannerCard data={data} onRefetch={onRefetch} />
+        )}
       </div>
 
       {/* stats */}
@@ -647,6 +658,205 @@ function WithdrawForm({ available, min, onDone }: { available: number; min: numb
 // claim via partner-promo-set. All hard rules (format/reserved/offensive/
 // uniqueness) are enforced server-side; this UI only previews them.
 // ---------------------------------------------------------------------------
+/**
+ * P181 (owner) — PROMO BANNER GENERATOR. Renders a professional InspireTrade
+ * campaign banner for the partner's own promo code in the browser (4 brand
+ * templates, deterministic seed = regenerate-safe), then saves it through
+ * /api/referral?action=partner-banner-save (content-addressed → duplicate
+ * requests land on the same node, no duplicates). Facts rendered: code,
+ * partner name, verified commission — never invented claims.
+ */
+function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: () => void }) {
+  const { t } = useLanguage();
+  const { toast } = useToast();
+  const code = data.promoCode || "";
+  const [template, setTemplate] = useState<BannerTemplate>("neon-trading");
+  const [seed, setSeed] = useState(1);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(true);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const savedBanners: PartnerBannerRow[] = data.banners ?? [];
+  // dup-guard: the exact (template, seed) composition already saved for THIS code
+  const existing = savedBanners.find((b) => b.template === template && b.seed === seed && b.code === code);
+
+  useEffect(() => {
+    let alive = true;
+    setGenerating(true);
+    setGenError(null);
+    renderPartnerBanner({
+      template,
+      code,
+      partnerName: data.application?.name ?? null,
+      commissionPct: data.commissionPct,
+      seed,
+    })
+      .then((url) => { if (alive) { setPreview(url); setGenerating(false); } })
+      .catch((e) => {
+        if (alive) {
+          setGenError(String((e as Error)?.message || e));
+          setGenerating(false);
+        }
+      });
+    return () => { alive = false; };
+  }, [template, seed, code, data.application?.name, data.commissionPct]);
+
+  const save = async () => {
+    if (!preview || saving) return;
+    if (existing) { toast({ title: t("bannerAlreadySaved") }); return; }
+    setSaving(true);
+    try {
+      await savePartnerBanner({ code, template, seed, data: preview });
+      onRefetch();
+      toast({ title: t("bannerSaved") });
+    } catch (e: any) {
+      toast({ title: t("bannerError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const download = () => {
+    if (!preview) return;
+    const a = document.createElement("a");
+    a.href = preview;
+    a.download = bannerFileName(code, template);
+    a.click();
+  };
+
+  const share = async () => {
+    if (!preview || shareBusy) return;
+    setShareBusy(true);
+    try {
+      const blob = await (await fetch(preview)).blob();
+      const file = new File([blob], bannerFileName(code, template), { type: "image/jpeg" });
+      const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+      if (nav.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
+        await navigator.share({ files: [file], title: "InspireTrade", text: `Join InspireTrade with my code ${code}` });
+      } else {
+        await navigator.clipboard.writeText(`${window.location.origin}/?ref=${code}`);
+        toast({ title: t("bannerShareLinkCopied") });
+      }
+    } catch (e: any) {
+      if (!/AbortError|aborted/i.test(String(e?.name || e?.message || ""))) {
+        toast({ title: t("bannerError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" });
+      }
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-border/60 bg-background/40 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+          <ImageIcon className="h-3.5 w-3.5" />{t("bannerTitle")}
+        </p>
+        {existing && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+            <BadgeCheck className="h-3 w-3" />{t("bannerSaved")}
+          </span>
+        )}
+      </div>
+      <p className="text-[11px] leading-snug text-muted-foreground">{t("bannerHint")}</p>
+
+      {/* template chips — the 4 brand compositions */}
+      <div className="flex flex-wrap gap-1.5">
+        {BANNER_TEMPLATES.map((tpl) => (
+          <button
+            key={tpl.id}
+            type="button"
+            onClick={() => setTemplate(tpl.id)}
+            aria-pressed={template === tpl.id}
+            title={tpl.desc}
+            className={cnChip(template === tpl.id)}
+          >
+            <Sparkles className="h-3 w-3" />{tpl.label}
+          </button>
+        ))}
+      </div>
+
+      {/* preview — the REAL rendered banner (JPEG data URL) */}
+      <div className="relative overflow-hidden rounded-xl border border-border/60 bg-black/60">
+        {preview ? (
+          <img
+            src={preview}
+            alt={t("bannerTitle")}
+            className="block aspect-[1200/630] w-full object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <div className="flex aspect-[1200/630] w-full items-center justify-center text-xs text-muted-foreground">
+            {genError ? t("bannerError") : t("bannerGenerating")}
+          </div>
+        )}
+        {generating && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+            <Loader2 className="h-6 w-6 animate-spin text-primary" />
+          </div>
+        )}
+        {genError && (
+          <div className="flex items-center justify-between gap-2 bg-red-500/10 px-3 py-2">
+            <span className="min-w-0 truncate text-[11px] text-red-400">{genError}</span>
+            <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-lg px-2 text-[11px]" onClick={() => setSeed((s) => s)}>
+              {t("bannerRetry")}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* actions: regenerate · download · share · save */}
+      <div className="flex flex-wrap gap-1.5">
+        <Button variant="outline" size="sm" className="rounded-xl" disabled={generating || !!genError} onClick={() => setSeed((s) => s + 1)}>
+          <RefreshCw className="mr-2 h-3.5 w-3.5" />{t("bannerRegenerate")}
+        </Button>
+        <Button variant="outline" size="sm" className="rounded-xl" disabled={!preview} onClick={download}>
+          <Download className="mr-2 h-3.5 w-3.5" />{t("bannerDownload")}
+        </Button>
+        <Button variant="outline" size="sm" className="rounded-xl" disabled={!preview || shareBusy} onClick={share}>
+          {shareBusy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Share2 className="mr-2 h-3.5 w-3.5" />}
+          {t("bannerShare")}
+        </Button>
+        <Button size="sm" className="rounded-xl" disabled={!preview || saving || !!existing} onClick={save}>
+          {saving ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-2 h-3.5 w-3.5" />}
+          {existing ? t("bannerSaved") : t("bannerSave")}
+        </Button>
+      </div>
+
+      {/* previously saved banners — reload persistence proof, tap to open */}
+      {savedBanners.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("bannerSavedList")}</p>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {savedBanners.map((b) => (
+              <a
+                key={b.hash}
+                href={b.url}
+                target="_blank"
+                rel="noreferrer"
+                title={`${b.template} · #${b.seed} · ${new Date(b.at).toLocaleString()}`}
+                className="shrink-0 overflow-hidden rounded-lg border border-border/60 transition-colors hover:border-primary/60"
+              >
+                <img src={b.url} alt={b.template} className="h-14 w-auto" loading="lazy" />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function cnChip(active: boolean): string {
+  return [
+    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors",
+    active
+      ? "border-primary/60 bg-primary/10 text-primary"
+      : "border-border/60 text-muted-foreground hover:text-foreground",
+  ].join(" ");
+}
+
 function PromoEditor({ current, onDone }: { current: string | null; onDone: () => void }) {
   const { t } = useLanguage();
   const { toast } = useToast();

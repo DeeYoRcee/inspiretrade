@@ -12,7 +12,7 @@
  * server-side; everyone else never sees the chip.
  */
 import { useState } from "react";
-import { Frame as FrameIcon, Lock, Award } from "lucide-react";
+import { Frame as FrameIcon, Lock, Award, UserRound, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
 import { useAuth } from "@/hooks/use-auth";
@@ -53,6 +53,8 @@ export function FramesSection() {
   const isSuperAdmin = useFrameRole();
   const [previewFrame, setPreviewFrame] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
+  // P181 (owner) — Frames / Rings families share this section via tabs
+  const [tab, setTab] = useState<"frames" | "rings">("frames");
 
   const level = levelForXp(Number(economy?.xp) || 0);
   const equippedFrame = equipped.frame;
@@ -81,7 +83,11 @@ export function FramesSection() {
   // gallery: non-exclusive frames for everyone + the exclusive CEO bezel for
   // super_admin only (the chip renders, the equip is still server-enforced)
   // + the P121 special award frames (visible, preview-only)
-  const catalog = FRAMES.filter((f) => f.award || !f.exclusive || isSuperAdmin);
+  // P181 — family split: the "rings" tab lists the circular RINGS catalog
+  const catalog = FRAMES.filter(
+    (f) => (f.kind ?? "frame") === (tab === "rings" ? "ring" : "frame") && (f.award || !f.exclusive || isSuperAdmin),
+  );
+  const selectedKind = getFrame(selected)?.kind ?? "frame";
 
   return (
     <section className="space-y-4">
@@ -93,15 +99,49 @@ export function FramesSection() {
         <p className="text-sm text-muted-foreground">{t("frameHint")}</p>
       </div>
 
+      {/* P181 — family tabs: Frames / Rings */}
+      <div className="flex gap-1.5">
+        {([
+          { id: "frames" as const, label: t("framesNavLabel"), icon: FrameIcon },
+          { id: "rings" as const, label: t("ringsTabLabel"), icon: Circle },
+        ]).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => { setTab(id); setPreviewFrame(null); }}
+            aria-pressed={tab === id}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors",
+              tab === id
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-border/60 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* big preview band — the same band the profile hero card renders */}
       <div className="rounded-3xl border border-border/50 bg-card/60 p-4">
         <div className="flex flex-col items-center gap-3">
           <div className="w-full max-w-[300px]">
-            <ProfileFrame variant="card" frame={selected}>
-              <div className="flex h-20 items-center justify-center bg-card/80 text-[10px] font-semibold uppercase tracking-[0.3em] text-muted-foreground">
-                Preview
+            {selectedKind === "ring" ? (
+              <div className="flex justify-center">
+                <ProfileFrame variant="ring" frame={selected}>
+                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-card/80 text-muted-foreground">
+                    <UserRound className="h-8 w-8" />
+                  </div>
+                </ProfileFrame>
               </div>
-            </ProfileFrame>
+            ) : (
+              <ProfileFrame variant="card" frame={selected}>
+                <div className="flex h-20 items-center justify-center bg-card/80 text-[10px] font-semibold uppercase tracking-[0.3em] text-muted-foreground">
+                  Preview
+                </div>
+              </ProfileFrame>
+            )}
           </div>
           {(() => {
             const d = getFrame(selected);
@@ -153,16 +193,25 @@ export function FramesSection() {
                 !isUnlocked && "cursor-not-allowed opacity-45 saturate-0",
               )}
             >
-              <ProfileFrame variant="card" frame={f.id} compact>
-                <div className="flex h-16 items-center justify-center bg-card/70">
+              {/* P181 — ring defs tile as the CIRCULAR ring around an avatar
+                  placeholder; band frames keep the rectangular tile */}
+              <ProfileFrame variant={f.kind === "ring" ? "ring" : "card"} frame={f.id} compact>
+                <div className={cn(
+                  "flex items-center justify-center bg-card/70",
+                  f.kind === "ring" ? "h-14 w-14 rounded-full" : "h-16",
+                )}>
                   {f.award ? (
                     <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">
                       <Award className="h-3.5 w-3.5" /> {t("frameAwardChip")}
                     </span>
                   ) : isUnlocked ? (
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-                      {req > 0 ? `LV ${req}` : ""}
-                    </span>
+                    f.kind === "ring" ? (
+                      <UserRound className="h-5 w-5 text-muted-foreground" />
+                    ) : (
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
+                        {req > 0 ? `LV ${req}` : ""}
+                      </span>
+                    )
                   ) : (
                     <span className="flex flex-col items-center gap-1 text-muted-foreground">
                       <Lock className="h-4 w-4" />

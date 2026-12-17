@@ -118,23 +118,26 @@ export function SessionTracker() {
        PHASE 103 (phone) — the countdown rides the header's second line next
        to the UTC clock and the bottom row disappears below sm: the card
        stops eating the dashboard's first screen. */
-    <div className="h-full rounded-2xl border border-border/25 bg-card/[0.08] px-3 py-2 sm:px-4 sm:py-2.5">
-      {/* Compact header: title · status · (phone: countdown + UTC) */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="h-full rounded-2xl border border-border/25 bg-card/[0.08] px-2 py-2 sm:px-4 sm:py-2.5">
+      {/* Compact header: title · status · (phone: countdown + UTC).
+          P181 (owner) — on phones this card now sits side-by-side with the
+          TraderLevelCard at 3/5 width, so the header wraps tightly and the
+          status text hides below xs to keep one clean line. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
         <span className="flex items-center gap-1.5 text-primary">
           <Clock3 className="h-3.5 w-3.5" />
           <span className="text-[11px] font-semibold uppercase tracking-wider">
             {t("sessionTracker")}
           </span>
         </span>
-        <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+        <span className="hidden items-center gap-1.5 text-[11px] font-medium text-muted-foreground min-[480px]:flex">
           <span className="relative flex h-1.5 w-1.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success/70" />
             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-success" />
           </span>
           {trackerStatus}
         </span>
-        <span className="ml-auto flex items-center gap-2">
+        <span className="ml-auto flex items-center gap-1.5 sm:gap-2">
           {!allSessionsComplete && (
             <span className="font-mono text-[10px] text-muted-foreground sm:hidden">
               {sessionLabel(nextSession.key)} → {formatCountdown(Math.max(0, Math.floor(secondsUntilNext)))}
@@ -149,10 +152,10 @@ export function SessionTracker() {
       {/* One slim row per session */}
       <div className="mt-1.5 space-y-1 sm:mt-2 sm:space-y-1.5">
         {sessions.map((session) => (
-          <div key={session.key} className="flex items-center gap-2 sm:gap-3">
+          <div key={session.key} className="flex items-center gap-1.5 sm:gap-3">
             <span
               className={cn(
-                "w-14 shrink-0 truncate text-[11px] font-semibold sm:w-20 sm:text-xs",
+                "w-11 shrink-0 truncate text-[10px] font-semibold sm:w-20 sm:text-xs",
                 // P157 — session colors ride the site THEME (owner: all three
                 // sessions share one theme-consistent accent), not three
                 // hardcoded hues. Active = primary, others stay muted.

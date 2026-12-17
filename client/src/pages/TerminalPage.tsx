@@ -36,6 +36,7 @@ import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { NewAccountDialog } from "@/components/terminal/NewAccountDialog";
 // P99.4 — custom account names (selector display + compact rename dialog)
 import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
+import { LeverageEditor } from "@/components/accounts/LeverageEditor";
 import { accountDisplayName } from "@shared/account-name";
 import { Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -626,6 +627,10 @@ function Toolbar({
           >
             <Pencil className="h-3 w-3" />
           </button>
+          {/* P181 (owner) — leverage is set AFTER creation, from the account
+              strip (accounts start at the platform default since the creation
+              dialogs no longer ask for it) */}
+          <LeverageEditor account={account} />
           <AccountRenameDialog account={renameTarget} open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }} />
         </>
       )}

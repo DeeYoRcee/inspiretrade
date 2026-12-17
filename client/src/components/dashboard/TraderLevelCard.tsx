@@ -45,18 +45,22 @@ export function TraderLevelCard() {
       onClick={() => navigate("/levels")}
       title="Open Trader Levels"
       aria-label="Open Trader Levels"
-      className="flex h-full w-full cursor-pointer flex-col justify-between gap-2.5 rounded-2xl border border-border/25 bg-card/[0.08] px-3 py-2.5 text-left transition-colors hover:border-primary/50 sm:px-4"
+      className="flex h-full w-full cursor-pointer flex-col justify-between gap-2.5 rounded-2xl border border-border/25 bg-card/[0.08] px-2 py-2 text-left transition-colors hover:border-primary/50 sm:px-4 sm:py-2.5"
     >
       {/* header: title · rank chip — P112.3 revert (owner): rank NAMES stay
           (Elite Trader, …, animated tiers shimmer); only the milestone badge
-          (CONTENDER, …) stays removed from this card */}
-      <div className="flex items-center justify-between gap-2">
+          (CONTENDER, …) stays removed from this card.
+          P181 (owner) — on phones the card is 2/5 wide next to the tracker:
+          the rank chip truncates and the level number scales down a notch. */}
+      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
         <span className="flex items-center gap-1.5 text-primary">
-          <Medal className="h-3.5 w-3.5" />
-          <span className="text-[11px] font-semibold uppercase tracking-wider">{t("dashLevelTitle")}</span>
+          <Medal className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden text-[11px] font-semibold uppercase tracking-wider min-[420px]:inline">
+            {t("dashLevelTitle")}
+          </span>
         </span>
         <span
-          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${style.animated ? "it-rank-badge-shimmer" : ""}`}
+          className={`min-w-0 shrink truncate rounded-full px-1.5 py-0.5 text-[10px] font-bold sm:px-2 ${style.animated ? "it-rank-badge-shimmer" : ""}`}
           style={style.gradient
             ? { background: style.gradient, color: style.text, border: `1px solid ${style.color}66` }
             : { backgroundColor: `${style.color}22`, color: style.color, border: `1px solid ${style.color}55` }}
@@ -66,8 +70,8 @@ export function TraderLevelCard() {
       </div>
 
       {/* big level number + per-level XP progress */}
-      <div className="flex items-end gap-3">
-        <span className="font-number text-3xl font-bold leading-none text-foreground">{level}</span>
+      <div className="flex items-end gap-1.5 sm:gap-3">
+        <span className="font-number text-2xl font-bold leading-none text-foreground sm:text-3xl">{level}</span>
         <div className="min-w-0 flex-1 pb-0.5">
           <Progress value={pct} className="h-2" />
           <p className="mt-1 truncate text-[10px] text-muted-foreground">

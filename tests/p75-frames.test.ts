@@ -10,8 +10,9 @@ test("frames: catalog is complete and unique", () => {
   // P89 (owner) — the level progression + the VIP membership frame + the
   // exclusive CEO bezel; P112 completes the milestone family (10/20/30/40/50);
   // P121 adds the three ELITE AWARD frames (week/month/year — previewable,
-  // owner-granted, never auto-unlocked)
-  assert.equal(FRAMES.length, 10);
+  // owner-granted, never auto-unlocked). P181 (owner) adds the RINGS family:
+  // 5 circular rings appended to the SAME catalog — 15 defs total.
+  assert.equal(FRAMES.length, 15);
   assert.equal(FRAMES.filter((f: any) => f.award).length, 3, "exactly three award frames");
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
@@ -27,10 +28,23 @@ test("frames: catalog is complete and unique", () => {
   assert.deepEqual(FRAMES.filter((f) => f.vipOnly).map((f) => f.id), ["vip"]);
 });
 
-test("frames: exactly one exclusive frame and it is the CEO", () => {
+test("frames: exactly two exclusive defs and both are CEO-only (frame + P181 ring)", () => {
+  // P181 (owner) — the CEO SIGNET RING joins the CEO frame: both exclusive
+  // to the platform's CEO account, server-enforced by the same gate.
   const exclusive = FRAMES.filter((f) => f.exclusive);
-  assert.equal(exclusive.length, 1);
-  assert.equal(exclusive[0].id, "ceo");
+  assert.deepEqual(exclusive.map((f) => f.id).sort(), ["ceo", "ring-ceo-signet"]);
+});
+
+test("frames: the P181 RINGS family — 5 circular defs, 4 universal + the CEO ring", () => {
+  const rings = FRAMES.filter((f) => f.kind === "ring");
+  assert.deepEqual(rings.map((f) => f.id), [
+    "ring-crystal-bloom", "ring-sapphire-crown", "ring-emperor-gold",
+    "ring-neon-pulse", "ring-ceo-signet",
+  ]);
+  assert.equal(rings.filter((f) => !f.exclusive).length, 4, "four rings equippable by everyone");
+  for (const r of rings) {
+    assert.ok(r.ring.includes("conic") || r.ring.includes("repeating-conic"), `${r.id} carries a conic gradient`);
+  }
 });
 
 test("frames: getFrame resolves known ids and rejects junk", () => {

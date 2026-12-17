@@ -23,15 +23,16 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { PropRules } from "@shared/trading-engine";
-import { computePropPriceUsd, LEVERAGE_STOPS } from "@shared/wallet";
+import { computePropPriceUsd } from "@shared/wallet";
 import { cn } from "@/lib/utils";
 import { CHALLENGES_ENABLED } from "@shared/roles";
 
 /** Server clamps startingBalance to 5,000…5,000,000 (store.createAccount). */
 const SIZE_STOPS = [5000, 10000, 25000, 50000, 100000, 200000];
 
-/** Server-allowed leverage stops (shared source — see LEVERAGE_STOPS). */
-const LEVERAGES: number[] = [...LEVERAGE_STOPS];
+/* P181 (owner) — leverage is no longer chosen at purchase: the account is
+   created with the platform default and the trader adjusts it afterwards in
+   the account dashboard (LeverageChip → /api/trading?action=set-leverage). */
 
 type Kind = "2step" | "1step" | "instant";
 
@@ -95,7 +96,6 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
   const [maxDd, setMaxDd] = useState(6);
   const [dailyLoss, setDailyLoss] = useState(3);
   const [split, setSplit] = useState(80);
-  const [leverage, setLeverage] = useState(100);
   // Phase 78 — REQUIRED Burn/Keep choice: null until the buyer explicitly
   // picks one of the two cards in Optional Rules (Buy stays disabled).
   const [burnChoice, setBurnChoice] = useState<boolean | null>(null);
@@ -153,7 +153,6 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
       size,
       kind,
       rules,
-      leverage,
       profitSplitPct: split,
       maxDrawdownPct: maxDd,
       dailyDrawdownPct: dailyLoss,
@@ -226,28 +225,12 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
               <RuleSlider label="Profit Split" value={split} min={70} max={95} step={5} suffix="%" onChange={setSplit} />
             </div>
             <div className="mt-4">
-              <div className="mb-1 flex items-baseline justify-between">
-                <p className="text-[10px] font-medium text-muted-foreground">Leverage</p>
-                <span className="font-number text-sm font-bold">1:{leverage}</span>
-              </div>
-              {/* P80 §4 — free leverage selection over the SERVER-enforced stops
-                  (ALLOWED_LEVERAGES in trading/store.ts validates every order;
-                  the engine prices margin from the saved value). A slider instead
-                  of the two fixed 1:100 / 1:500 chips — the range stays sensible
-                  (1:10…1:500) and the exact selected value is shown above and in
-                  the summary before purchase. */}
-              <input
-                type="range" min={0} max={LEVERAGES.length - 1} step={1}
-                value={LEVERAGES.indexOf(leverage) < 0 ? LEVERAGES.indexOf(100) : LEVERAGES.indexOf(leverage)}
-                aria-label="Leverage"
-                onChange={(e) => setLeverage(LEVERAGES[Number(e.target.value)])}
-                className="w-full accent-emerald-400"
-              />
-              <div className="flex justify-between font-number text-[9px] text-muted-foreground">
-                {LEVERAGES.map((l) => (
-                  <span key={l}>{l}</span>
-                ))}
-              </div>
+              {/* P181 (owner) — the leverage picker is removed from checkout;
+                  accounts start at the platform default and the trader changes
+                  leverage afterwards in the account settings (LeverageChip). */}
+              <p className="text-[10px] leading-snug text-muted-foreground">
+                Leverage is configured after purchase — open your account dashboard and adjust it any time (gear icon next to the balance).
+              </p>
             </div>
 
             {/* Phase 78 — REQUIRED Burn/Keep choice: two explicit cards, never
@@ -317,7 +300,8 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
             <SummaryRow k="Max. Drawdown" v={`${money((size * maxDd) / 100)} (${maxDd} %)`} />
             <SummaryRow k="Max. Daily Loss" v={`${money((size * dailyLoss) / 100)} (${dailyLoss} %)`} />
             <SummaryRow k="Profit Split" v={`${split} %`} />
-            <SummaryRow k="Leverage" v={`1:${leverage}`} />
+            {/* P181 (owner) — leverage is no longer a purchase choice; it is
+                set post-purchase from the account dashboard (LeverageChip). */}
           </dl>
 
           {price.modifiers.length > 0 && (

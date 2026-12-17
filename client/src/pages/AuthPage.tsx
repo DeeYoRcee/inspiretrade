@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { MagneticButton } from "@/components/ui/motion-primitives";
 import {
   signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signInWithPopup, signInWithRedirect, sendPasswordResetEmail, sendEmailVerification,
@@ -395,18 +394,9 @@ export default function AuthPage() {
       <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
         Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
       </p>
-      {/* P78 — the two primary landing CTAs sit right in the hero */}
-      <div className="mt-7 flex flex-wrap items-center gap-3">
-        <MagneticButton className="mt-2 w-full"><Button size="lg" className="h-12 rounded-xl px-6 font-semibold hover-glow" onClick={() => setMode("signup")}>
-          Get Started Free <ArrowRight className="ml-1 h-4 w-4" />
-        </Button></MagneticButton>
-        <Button
-          size="lg" variant="outline" className="h-12 rounded-xl px-6 font-semibold"
-          onClick={() => document.getElementById("features")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth" })}
-        >
-          Explore Platform
-        </Button>
-      </div>
+      {/* P181 (owner) — the "Get Started Free" / "Explore Platform" hero CTAs
+          are removed; signup stays reachable via the auth panel's own
+          "Create an account" link. */}
     </>
   );
 

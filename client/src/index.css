@@ -352,6 +352,12 @@ header nav[aria-label="Main navigation"] > button:not([aria-current="page"]):hov
      scroller is overflow-x:hidden): the panel itself scrolls sideways now. */
   #dashboard-root .glass-panel { overflow-x: auto; }
   #dashboard-root .rdp { max-width: 100%; }
+  /* P181 (owner) — the month calendar must fit the phone width with ALL
+     weekday columns visible, no sideways scrolling. The generic 680px
+     floor above is for data tables only; the DayPicker month grid is
+     table-fixed and splits 100% width evenly, so it gets min-width:0. */
+  #dashboard-root .rdp table { min-width: 0; width: 100%; }
+  #dashboard-root .rdp th, #dashboard-root .rdp td { min-width: 0; }
   .container { max-width: 100%; }
 }
 .calendar-widget-frame { height: clamp(560px, 72svh, 900px); }

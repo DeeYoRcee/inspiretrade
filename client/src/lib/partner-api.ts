@@ -33,6 +33,17 @@ export interface PartnerWithdrawalRow {
   reviewedAt: number | null;
 }
 
+/** P181 — a saved promo banner row (content-addressed public media). */
+export interface PartnerBannerRow {
+  hash: string;
+  code: string;
+  template: string;
+  seed: number;
+  bytes: number;
+  at: number;
+  url: string;
+}
+
 export interface PartnerInfo {
   ok: true;
   status: "pending" | "approved" | "rejected" | "suspended" | null;
@@ -56,6 +67,8 @@ export interface PartnerInfo {
   minWithdrawUsd: number;
   commissions: PartnerCommissionRow[];
   withdrawals: PartnerWithdrawalRow[];
+  /** P181 — the partner's saved promo banners (newest first). */
+  banners: PartnerBannerRow[];
 }
 
 export function fetchPartnerInfo() {
@@ -115,4 +128,13 @@ export async function checkPromoCode(code: string): Promise<PromoCheckResult> {
 /** Create or change the caller's custom promo code (approved partners only). */
 export function setPartnerPromo(code: string) {
   return authedFetch<{ ok: true; code: string; changed: boolean }>("/api/referral?action=partner-promo-set", { code });
+}
+
+/** P181 — save a generated promo banner (own promo code only, server-checked).
+ *  Content-addressed: re-saving the identical image is idempotent (same hash). */
+export function savePartnerBanner(args: { code: string; template: string; seed: number; data: string }) {
+  return authedFetch<{
+    ok: true;
+    banner: { hash: string; code: string; template: string; seed: number; mime: string; bytes: number; at: number; url: string };
+  }>("/api/referral?action=partner-banner-save", args);
 }

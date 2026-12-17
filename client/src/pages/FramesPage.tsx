@@ -11,7 +11,7 @@
  * frame renders only for accounts the SERVER reports as super_admin.
  */
 import { useState } from "react";
-import { Frame as FrameIcon, Lock, Award } from "lucide-react";
+import { Frame as FrameIcon, Lock, Award, UserRound, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ProfileFrame } from "@/components/profile/ProfileFrame";
@@ -40,6 +40,9 @@ export default function FramesPage() {
   const isSuperAdmin = useFrameRole();
   const [previewFrame, setPreviewFrame] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
+  // P181 (owner) — the Frames area now has TWO families: the classic band
+  // frames and the new premium circular RINGS (same equip pipeline).
+  const [tab, setTab] = useState<"frames" | "rings">("frames");
 
   const level = levelForXp(Number(economy?.xp) || 0);
   const equippedFrame = equipped.frame;
@@ -70,7 +73,12 @@ export default function FramesPage() {
 
   // the catalog: every non-exclusive frame + CEO for super_admins only
   // + the P121 special award frames (visible, preview-only)
-  const catalog = FRAMES.filter((f) => f.award || !f.exclusive || isSuperAdmin);
+  // P181 — split by family: "frames" tab lists bands, "rings" the circles
+  const catalog = FRAMES.filter(
+    (f) => (f.kind ?? "frame") === (tab === "rings" ? "ring" : "frame") && (f.award || !f.exclusive || isSuperAdmin),
+  );
+  // the preview renders through the variant that matches the selected family
+  const selectedKind = getFrame(selected)?.kind ?? "frame";
 
   return (
     <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
@@ -82,7 +90,32 @@ export default function FramesPage() {
         <p className="text-sm text-muted-foreground">{t("frameHint")}</p>
       </div>
 
-      {/* big PUBG-style preview band — the REAL rectangular frame */}
+      {/* P181 — family tabs: Frames / Rings */}
+      <div className="flex gap-1.5">
+        {([
+          { id: "frames" as const, label: t("framesNavLabel"), icon: FrameIcon },
+          { id: "rings" as const, label: t("ringsTabLabel"), icon: Circle },
+        ]).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => { setTab(id); setPreviewFrame(null); }}
+            aria-pressed={tab === id}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors",
+              tab === id
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-border/60 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* big preview — the REAL frame band (frames) or the REAL avatar ring
+          (rings); both render through the shared ProfileFrame renderer */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-lg">
@@ -93,11 +126,21 @@ export default function FramesPage() {
         <CardContent>
           <div className="flex flex-col items-center gap-3">
             <div className="w-full max-w-[300px]">
-              <ProfileFrame variant="card" frame={selected}>
-                <div className="flex h-20 items-center justify-center bg-card/80 text-[10px] font-semibold uppercase tracking-[0.3em] text-muted-foreground">
-                  Preview
+              {selectedKind === "ring" ? (
+                <div className="flex justify-center">
+                  <ProfileFrame variant="ring" frame={selected}>
+                    <div className="flex h-24 w-24 items-center justify-center rounded-full bg-card/80 text-muted-foreground">
+                      <UserRound className="h-8 w-8" />
+                    </div>
+                  </ProfileFrame>
                 </div>
-              </ProfileFrame>
+              ) : (
+                <ProfileFrame variant="card" frame={selected}>
+                  <div className="flex h-20 items-center justify-center bg-card/80 text-[10px] font-semibold uppercase tracking-[0.3em] text-muted-foreground">
+                    Preview
+                  </div>
+                </ProfileFrame>
+              )}
             </div>
             {(() => {
               const d = getFrame(selected);
@@ -149,17 +192,26 @@ export default function FramesPage() {
               )}
             >
               {/* P122 — compact=true: the award nameplates shrink to the tile
-                  (the 11px plate overflowed and collided with neighbours) */}
-              <ProfileFrame variant="card" frame={f.id} compact>
-                <div className="flex h-16 items-center justify-center bg-card/70">
+                  (the 11px plate overflowed and collided with neighbours).
+                  P181 — ring defs tile as the CIRCULAR ring around an avatar
+                  placeholder instead of the rectangular band. */}
+              <ProfileFrame variant={f.kind === "ring" ? "ring" : "card"} frame={f.id} compact>
+                <div className={cn(
+                  "flex items-center justify-center bg-card/70",
+                  f.kind === "ring" ? "h-14 w-14 rounded-full" : "h-16",
+                )}>
                   {f.award ? (
                     <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.25em] text-amber-300">
                       <Award className="h-3.5 w-3.5" /> {t("frameAwardChip")}
                     </span>
                   ) : isUnlocked ? (
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-                      {req > 0 ? `LV ${req}` : ""}
-                    </span>
+                    f.kind === "ring" ? (
+                      <UserRound className="h-5 w-5 text-muted-foreground" />
+                    ) : (
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
+                        {req > 0 ? `LV ${req}` : ""}
+                      </span>
+                    )
                   ) : (
                     <span className="flex flex-col items-center gap-1 text-muted-foreground">
                       <Lock className="h-4 w-4" />

@@ -67,7 +67,9 @@ export function FramePickerDialog({ open, onOpenChange, uid, profile, publishPub
   };
 
   // general gallery: non-exclusive frames only (rookie / contender / apex / vip)
-  const catalog = FRAMES.filter((f) => !f.exclusive);
+  // P181 — the picker stays the FRAME band picker; rings live in the
+  // Frames section tabs (/frames + profile section)
+  const catalog = FRAMES.filter((f) => (f.kind ?? "frame") === "frame" && !f.exclusive);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

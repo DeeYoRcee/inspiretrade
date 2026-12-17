@@ -106,6 +106,23 @@ export async function partnerInfo(_req: any, res: any, user: User) {
     withdrawals.sort((a, b) => b.at - a.at);
   }
 
+  // P181 (owner) — the partner's SAVED promo banners (content-addressed
+  // nodes under partners/<uid>/banners, newest first). The URL reuses the
+  // PUBLIC media-get streamer — zero new serving code.
+  const banners: any[] = [];
+  if (fresh.status === "approved") {
+    const snap = await db.ref(`partners/${user.uid}/banners`).get().catch(() => null);
+    const rows = (snap?.val() || {}) as Record<string, any>;
+    for (const row of Object.values(rows)) {
+      banners.push({
+        hash: row.hash, code: row.code, template: row.template, seed: row.seed,
+        bytes: row.bytes, at: row.at,
+        url: `/api/admin?action=media-get&id=${row.hash}`,
+      });
+    }
+    banners.sort((a, b) => b.at - a.at);
+  }
+
   const approved = fresh.status === "approved";
   return res.status(200).json({
     ok: true,
@@ -142,6 +159,7 @@ export async function partnerInfo(_req: any, res: any, user: User) {
     minWithdrawUsd: PARTNER_MIN_WITHDRAW_USD,
     commissions,
     withdrawals,
+    banners,
   });
 }
 
