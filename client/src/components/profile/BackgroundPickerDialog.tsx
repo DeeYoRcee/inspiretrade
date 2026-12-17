@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { saveUserProfile, type UserProfile } from "@/hooks/use-premium";
 import { PROFILE_BACKGROUNDS, getProfileBackground, type ProfileBackground } from "@/lib/profile-backgrounds";
+import { sortCosmeticsUnlockedFirst } from "@shared/cosmetics"; // P182 (owner) — unlocked backgrounds first
 import { profileBgAccess } from "@shared/cosmetics";
 import { useTheme } from "@/lib/theme-context";
 import { cn } from "@/lib/utils";
@@ -110,7 +111,8 @@ export function BackgroundPickerDialog({
           {/* P172 (owner) — per-item gate: Embers free, ten level gifts unlock
               at their level, the rest are Premium. Locked tiles show a lock;
               a click explains where the unlock comes from. */}
-          {PROFILE_BACKGROUNDS.map((bg: ProfileBackground) => {
+          {sortCosmeticsUnlockedFirst(PROFILE_BACKGROUNDS.map((b) => b.id), (id) => profileBgAccess(id, { isVip, level })).map((bgId) => {
+            const bg = PROFILE_BACKGROUNDS.find((b) => b.id === bgId)!; // P182 — sorted pass resolves the def
             const acc = profileBgAccess(bg.id, { isVip, level });
             const bgLocked = !acc.allowed;
             return (

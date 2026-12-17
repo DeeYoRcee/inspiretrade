@@ -195,7 +195,18 @@ export function FramesSection() {
             >
               {/* P181 — ring defs tile as the CIRCULAR ring around an avatar
                   placeholder; band frames keep the rectangular tile */}
-              <ProfileFrame variant={f.kind === "ring" ? "ring" : "card"} frame={f.id} compact>
+              {/* P182 — collectible rarity chip (visual metadata only) */}
+              {f.kind === "ring" && f.rarity && (
+                <span className="absolute left-1.5 top-1.5 rounded-full border border-primary/40 bg-background/80 px-1.5 py-[1px] text-[8px] font-bold uppercase tracking-wider text-primary/90">
+                  {f.rarity}
+                </span>
+              )}
+              <ProfileFrame
+                variant={f.kind === "ring" ? "ring" : "card"}
+                frame={f.id}
+                compact
+                className={f.kind === "ring" ? "mx-auto w-[8.5rem] max-w-full" : undefined}
+              >
                 <div className={cn(
                   "flex items-center justify-center bg-card/70",
                   f.kind === "ring" ? "h-14 w-14 rounded-full" : "h-16",

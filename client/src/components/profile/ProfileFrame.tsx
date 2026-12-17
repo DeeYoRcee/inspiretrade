@@ -10,6 +10,7 @@
  * every surface renders the same outer ring.
  */
 import { getFrame } from "@shared/frames";
+import { RingArt, isRingDef } from "@/components/profile/RingArt";
 import { cn } from "@/lib/utils";
 
 export function ProfileFrame({
@@ -41,6 +42,13 @@ export function ProfileFrame({
 }) {
   const def = getFrame(frame);
   if (!def) return <div className={cn(variant === "card" ? "w-full" : "w-fit", className)}>{children}</div>;
+  // P182 (owner) — the RINGS family renders as premium SVG collectible art
+  // (RingArt): layered chrome/gold/titanium, faceted crystals, neon energy
+  // and subtle animation. Ring IDs/unlock/equip are unchanged. Frame-kind
+  // defs keep the classic CSS band below.
+  if (variant === "ring" && isRingDef(def)) {
+    return <RingArt def={def} className={className}>{children}</RingArt>;
+  }
   if (variant === "card") {
     // P77 user request — frame band: a THICK RECTANGULAR band
     // (7px gradient body + a crisp bright inner edge line + a soft outer

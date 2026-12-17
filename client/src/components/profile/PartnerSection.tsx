@@ -791,6 +791,24 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
             {genError ? t("bannerError") : t("bannerGenerating")}
           </div>
         )}
+        {/* P182 (owner) — the PROMO INFORMATION LAYER is rendered BY THE
+            WEBSITE as a separate HTML overlay: the artwork itself (the saved /
+            downloaded / shared file) contains NO text at all. */}
+        {preview && !generating && !genError && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-gradient-to-t from-black/50 via-transparent to-black/35">
+            <p className="text-[9px] font-semibold uppercase tracking-[0.3em] text-white/75 sm:text-[11px]">Partner Program</p>
+            <p className="font-number text-3xl font-black tracking-[0.14em] text-white drop-shadow-[0_0_18px_rgba(22,119,255,0.85)] sm:text-5xl">
+              {data.promoCode}
+            </p>
+            {data.application?.name && (
+              <p className="text-xs font-semibold text-white/90 sm:text-sm">by {data.application.name}</p>
+            )}
+            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-3 py-1 text-[10px] font-bold text-white shadow-[0_0_18px_rgba(22,119,255,0.55)] sm:text-xs">
+              Join InspireTrade →
+            </span>
+            <p className="text-[9px] font-semibold text-[#a9c6ff]/85 sm:text-[11px]">inspiretrade.app/?ref={data.promoCode}</p>
+          </div>
+        )}
         {generating && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/55">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />

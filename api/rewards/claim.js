@@ -3551,12 +3551,13 @@ var SEED_TASK = {
   title: "Follow InspireTrade on Instagram",
   desc: "Follow our official Instagram account and complete this task to earn XP.",
   platform: "instagram",
-  url: "https://www.instagram.com/inspiretrade.site/",
+  url: "https://www.instagram.com/inspiretrade.app/",
   xp: 20,
   active: true,
   createdAt: 0,
   updatedAt: 0
 };
+var LEGACY_SEED_URLS = ["https://www.instagram.com/inspiretrade.site/"];
 var TASKS = { seed: SEED_TASK };
 
 // api/_src/rewards/claim.ts
@@ -3669,7 +3670,13 @@ var claim_default = handle(async (req, res) => {
     const user2 = await requireUser(req);
     const now2 = Date.now();
     const seedRef = rtdb().ref(`tasks/${TASKS.seed.id}`);
-    await seedRef.transaction((cur) => cur ? void 0 : { ...sanitizeTask(TASKS.seed, null), updatedAt: now2 });
+    await seedRef.transaction((cur) => {
+      if (!cur) return { ...sanitizeTask(TASKS.seed, null), updatedAt: now2 };
+      if (LEGACY_SEED_URLS.includes(String(cur.url || ""))) {
+        return { ...cur, url: TASKS.seed.url, updatedAt: now2 };
+      }
+      return void 0;
+    });
     const snap = await rtdb().ref("tasks").get();
     const raw = snap.val() || {};
     const tasks = Object.values(raw).filter((t) => t && typeof t === "object").sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));

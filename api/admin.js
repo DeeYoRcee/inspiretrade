@@ -5356,6 +5356,7 @@ var FRAMES_LIST = [
   //     super_admin exactly like the CEO frame.
   {
     id: "ring-crystal-bloom",
+    rarity: "rare",
     name: "Crystal Bloom",
     kind: "ring",
     desc: "Faceted ice-blue crystal ring \u2014 layered conic facets over deep navy with a slow light sweep.",
@@ -5370,6 +5371,7 @@ var FRAMES_LIST = [
   },
   {
     id: "ring-sapphire-crown",
+    rarity: "epic",
     name: "Sapphire Crown",
     kind: "ring",
     desc: "Deep sapphire gem segments framed by polished silver \u2014 a regal crown of blue crystals.",
@@ -5383,6 +5385,7 @@ var FRAMES_LIST = [
   },
   {
     id: "ring-emperor-gold",
+    rarity: "legendary",
     name: "Emperor Gold",
     kind: "ring",
     desc: "Royal gold bezel holding sapphire crystal gems \u2014 the emperor's crown ring.",
@@ -5396,6 +5399,7 @@ var FRAMES_LIST = [
   },
   {
     id: "ring-neon-pulse",
+    rarity: "common",
     name: "Neon Pulse",
     kind: "ring",
     desc: "Brushed dark steel split by a pulsing electric-blue neon line \u2014 the terminal aesthetic.",
@@ -5411,6 +5415,7 @@ var FRAMES_LIST = [
   //     server-enforced via the same exclusive gate as the CEO frame).
   {
     id: "ring-ceo-signet",
+    rarity: "exclusive",
     name: "CEO Signet",
     kind: "ring",
     desc: "The CEO's exclusive signet ring \u2014 engraved 24k gold over black graphite with an electric-blue crystal core and a slow champagne gleam. Exclusive to the platform's CEO account.",

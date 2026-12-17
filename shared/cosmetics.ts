@@ -147,6 +147,27 @@ export const dashboardThemeAccess = (id: string, opts: CosmeticUserState): Cosme
 export const profileBgAccess = (id: string, opts: CosmeticUserState): CosmeticAccess =>
   accessFor(id, opts, FREE_PROFILE_BGS, LEVEL_PROFILE_BG_MIN, VIP_PROFILE_BGS);
 
+/** P182 (owner) — cosmetic pickers list the user's UNLOCKED items FIRST,
+ *  then the locked level-reward items (ascending minLevel), then the locked
+ *  VIP items. Catalog order is preserved inside each group. Pure visual
+ *  ordering — gating itself stays with the access functions (VIP status
+ *  never opens a level item). */
+export function sortCosmeticsUnlockedFirst<T extends string>(
+  ids: readonly T[],
+  access: (id: T) => CosmeticAccess,
+): T[] {
+  return ids
+    .map((id, index) => ({ id, index, a: access(id) }))
+    .sort((x, y) => {
+      const rank = (a: { a: CosmeticAccess }) => (!a.a.allowed ? (a.a.status === "level" ? 1 : 2) : 0);
+      const rx = rank(x), ry = rank(y);
+      if (rx !== ry) return rx - ry;
+      if (rx === 1) return (x.a.minLevel ?? 0) - (y.a.minLevel ?? 0); // locked level items: nearest first
+      return x.index - y.index; // catalog order inside a group
+    })
+    .map((e) => e.id);
+}
+
 export const terminalBgAccess = (id: string, opts: CosmeticUserState): CosmeticAccess =>
   accessFor(id, opts, [], LEVEL_TERMINAL_BG_MIN, VIP_TERMINAL_BGS.map((b) => b.id));
 

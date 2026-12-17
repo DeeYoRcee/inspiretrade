@@ -133,7 +133,7 @@ export function TasksAdminSection() {
               </label>
               <label className="space-y-1.5 sm:col-span-2">
                 <span className="text-[11px] text-muted-foreground">{t("adminTaskUrl")}</span>
-                <Input className="rounded-xl" value={form.url} onChange={(e) => setForm((f) => ({ ...f, url: e.target.value }))} placeholder="https://www.instagram.com/inspiretrade.site/" />
+                <Input className="rounded-xl" value={form.url} onChange={(e) => setForm((f) => ({ ...f, url: e.target.value }))} placeholder="https://www.instagram.com/inspiretrade.app/" />
               </label>
               <label className="flex items-center gap-2 sm:col-span-2">
                 <input

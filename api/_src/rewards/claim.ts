@@ -25,7 +25,7 @@ import { DEFAULT_PROP_RULES } from "../../../shared/trading-engine";
 import { makePaymentReference } from "../wallet/pay402-core";
 import { grantXpOnce } from "../lib/xp-server";
 import { pushNotif } from "../lib/notify";
-import { TASKS, sanitizeTask, type TaskDef } from "./task-seed";
+import { LEGACY_SEED_URLS, TASKS, sanitizeTask, type TaskDef } from "./task-seed";
 import {
   XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelTitleById,
   boostedXp, VIP_XP_MULTIPLIER,
@@ -184,7 +184,16 @@ export default handle(async (req, res) => {
     // duplicate the reference task; if the owner already edited/replaced it,
     // the existing node wins untouched.
     const seedRef = rtdb().ref(`tasks/${TASKS.seed.id}`);
-    await seedRef.transaction((cur: TaskDef | null) => (cur ? undefined : { ...sanitizeTask(TASKS.seed, null)!, updatedAt: now }));
+    await seedRef.transaction((cur: TaskDef | null) => {
+      if (!cur) return { ...sanitizeTask(TASKS.seed, null)!, updatedAt: now };
+      // P182 (owner) — the Instagram task URL moved to the .app domain: an
+      // existing seed task still pointing at a legacy URL is refreshed IN
+      // PLACE (same id, same reward, link migrates) — never recreated.
+      if (LEGACY_SEED_URLS.includes(String(cur.url || ""))) {
+        return { ...cur, url: TASKS.seed.url, updatedAt: now };
+      }
+      return undefined;
+    });
     const snap = await rtdb().ref("tasks").get();
     const raw = (snap.val() || {}) as Record<string, TaskDef>;
     const tasks = Object.values(raw)

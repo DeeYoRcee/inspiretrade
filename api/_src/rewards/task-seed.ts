@@ -17,12 +17,17 @@ export const SEED_TASK: TaskDef = {
   title: "Follow InspireTrade on Instagram",
   desc: "Follow our official Instagram account and complete this task to earn XP.",
   platform: "instagram",
-  url: "https://www.instagram.com/inspiretrade.site/",
+  url: "https://www.instagram.com/inspiretrade.app/",
   xp: 20,
   active: true,
   createdAt: 0,
   updatedAt: 0,
 };
+
+/** P182 (owner) — the Instagram handle migrated to the .app domain; an
+ *  already-seeded task that still carries a legacy URL is refreshed in place
+ *  by the rewards endpoint's seed transaction (same id, same reward). */
+export const LEGACY_SEED_URLS: string[] = ["https://www.instagram.com/inspiretrade.site/"];
 
 export const TASKS = { seed: SEED_TASK };
 export { sanitizeTask } from "../../../shared/tasks";

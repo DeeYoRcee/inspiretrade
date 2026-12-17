@@ -75,14 +75,17 @@ test("P117 — task-claim: XP comes from the authoritative config, granted once,
 test("P117 — task-list: the reference Instagram task is seeded idempotently", () => {
   const seed = read("../api/_src/rewards/task-seed.ts");
   assert.ok(seed.includes('id: "ig-follow-inspiretrade"'), "stable seed id");
-  assert.ok(seed.includes('url: "https://www.instagram.com/inspiretrade.site/"'), "the OFFICIAL instagram profile URL");
+  // P182 (owner) — the Instagram handle migrated to the .app domain
+  assert.ok(seed.includes('url: "https://www.instagram.com/inspiretrade.app/"'), "the OFFICIAL instagram profile URL (P182 domain migration)");
+  assert.ok(seed.includes("LEGACY_SEED_URLS"), "the legacy .site URL is registered for in-place migration");
   assert.ok(seed.includes("xp: 20"), "exactly 20 XP");
   assert.ok(seed.includes("active: true"), "status: Active");
   assert.ok(seed.includes('title: "Follow InspireTrade on Instagram"'), "exact owner-specified title");
   assert.ok(seed.includes("desc: \"Follow our official Instagram account and complete this task to earn XP.\""), "exact owner-specified description");
   const claim = read("../api/_src/rewards/claim.ts");
   assert.ok(claim.includes("seedRef.transaction"), "the seed writes through a transaction (concurrent first calls cannot duplicate)");
-  assert.ok(claim.includes("cur ? undefined :"), "an existing/owner-edited task is never overwritten by the seed");
+  assert.ok(claim.includes("LEGACY_SEED_URLS.includes"), "P182 — an existing seed task with a LEGACY url is refreshed in place (same id, same reward)");
+  assert.ok(claim.includes("return undefined"), "an existing/owner-edited task is never overwritten by the seed");
 });
 
 test("P117 — owner CRUD is role-gated and deletes are safe", () => {

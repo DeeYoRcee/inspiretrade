@@ -57,6 +57,18 @@ export const THEME_LABELS: Record<Theme, string> = {
   moonlight: "Moonlight",
 };
 
+// P182 (owner) — THEME SPREAD TRANSITION origin: the LAST pointer-down
+// position (the theme chip the user actually clicked), defaulting to the
+// viewport center. One passive capture listener for the whole app; the
+// transition reads it at click time.
+let lastThemePointer = { x: 0, y: 0 };
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  lastThemePointer = { x: window.innerWidth / 2, y: window.innerHeight / 3 };
+  window.addEventListener("pointerdown", (e) => {
+    lastThemePointer = { x: e.clientX, y: e.clientY };
+  }, { capture: true, passive: true });
+}
+
 function isTheme(value: string | null): value is Theme {
   return value !== null && THEMES.includes(value as Theme);
 }
@@ -109,8 +121,33 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // backstop: locked themes can never be applied — free stays free, VIP
     // needs Premium, level gifts need the level (shared/cosmetics.ts)
     if (!dashboardThemeAccess(t, { isVip, level }).allowed) return;
-    setTheme(t);
+    if (t === theme) return;
     try { localStorage.setItem("tj-theme-at", String(Date.now())); } catch { /* private mode */ }
+    // P182 (owner) — the new theme SPREADS from the clicked chip instead of
+    // switching instantly: a View Transition snapshots the old page, the DOM
+    // swap lands synchronously inside the snapshot window, and the CSS in
+    // index.css reveals the new theme through an expanding circular clip-path
+    // with a soft dim on the old layer. Rapid clicks are safe — each new
+    // startViewTransition skips the previous snapshot (no overlapping waves);
+    // prefers-reduced-motion (and browsers without the API) switch instantly.
+    const applyDom = () => {
+      const root = document.documentElement;
+      root.dataset.theme = t;
+      root.classList.toggle("light", t === "light");
+      root.classList.toggle("dark", t !== "light");
+    };
+    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    type VTDoc = Document & { startViewTransition?: (cb: () => void) => ViewTransition };
+    const doc = document as VTDoc;
+    if (!reduced && typeof doc.startViewTransition === "function") {
+      const root = document.documentElement;
+      root.style.setProperty("--spread-x", `${Math.round(lastThemePointer.x)}px`);
+      root.style.setProperty("--spread-y", `${Math.round(lastThemePointer.y)}px`);
+      void doc.startViewTransition(() => { applyDom(); setTheme(t); }).finished.catch(() => { /* transition skipped — state already applied */ });
+    } else {
+      applyDom();
+      setTheme(t);
+    }
   };
 
   useEffect(() => {

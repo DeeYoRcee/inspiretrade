@@ -7,6 +7,7 @@ import { Check, Globe2, Lock, Palette } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { useTheme, useThemeChipGuard, THEMES, THEME_LABELS, type Theme } from "@/lib/theme-context";
+import { sortCosmeticsUnlockedFirst } from "@shared/cosmetics"; // P182 (owner) — unlocked themes first
 import { cn } from "@/lib/utils";
 
 export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -57,7 +58,7 @@ export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: (
               dialog + 3 roomy columns. Constant-size chips — the check slot
               is reserved so picking a theme never reflows the row. */}
           <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {THEMES.map((th: Theme) => {
+            {sortCosmeticsUnlockedFirst(THEMES, themeAccess).map((th: Theme) => {
               const acc = themeAccess(th);
               const locked = !acc.allowed;
               return (

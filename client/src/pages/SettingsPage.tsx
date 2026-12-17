@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Check, Globe2, Palette, Settings2 , Lock } from "lucide-react";
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { useTheme, useThemeChipGuard, THEMES, THEME_LABELS, type Theme } from "@/lib/theme-context";
+import { sortCosmeticsUnlockedFirst } from "@shared/cosmetics"; // P182 (owner) — unlocked themes first
 import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDialog";
 import { cn } from "@/lib/utils";
 
@@ -64,7 +65,7 @@ export default function SettingsPage() {
             chips keep constant size and every chip reserves the check slot,
             so selecting a theme can never reflow the row ("falling apart") */}
         <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {THEMES.map((th: Theme) => {
+          {sortCosmeticsUnlockedFirst(THEMES, themeAccess).map((th: Theme) => {
             const acc = themeAccess(th);
             const locked = !acc.allowed;
             return (

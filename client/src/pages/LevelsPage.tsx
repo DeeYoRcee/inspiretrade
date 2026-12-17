@@ -313,18 +313,23 @@ export default function LevelsPage() {
           </div>
         </div>
 
-        {/* 1a — P176: ONE individual card per level 1–39 (owner brief: never
-            a grouped range). Clicking a card opens its detailed reward view. */}
+        {/* 1a — P182 (owner): COMPACT HORIZONTAL ROWS — one level = one row,
+            ALL of its rewards inline next to the level number, XP on the right.
+            No per-level cards, no grid, nothing hidden: every case bundle,
+            cosmetic gift, milestone title and prop reward for levels 1–39 is
+            visible directly in its row. The row still clicks open the detail
+            dialog (extra context only — the rewards themselves are on-page). */}
         <Card className="glass-panel border-border/50">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base"><Package className="h-4.5 w-4.5 text-primary" />{t("caseBandsTitle")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-              {LEVEL_CARDS.map((L) => {
+            <div className="overflow-hidden rounded-xl border border-border/40">
+              {LEVEL_CARDS.map((L, idx) => {
                 const bundle = rewardsForLevel(L);
                 const claimed = isLevelClaimed(L);
                 const next = L === level + 1;
+                const current = L === level;
                 const mTitle = LEVEL_TITLES.find((tt) => tt.level === L);
                 const mProp = LEVEL_REWARDS.find((r) => r.level === L);
                 const gifts = COSMETIC_GIFTS_BY_LEVEL[L] ?? [];
@@ -341,50 +346,60 @@ export default function LevelsPage() {
                     type="button"
                     onClick={() => setDetailLevel(L)}
                     className={cn(
-                      "flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-start transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40",
-                      claimed
-                        ? "border-emerald-500/40 bg-emerald-500/[0.07] shadow-[0_0_18px_-6px] shadow-emerald-500/30"
-                        : next
-                          ? "border-primary/50 bg-primary/[0.06]"
-                          : "border-border/50 bg-card/20",
+                      "flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-start transition-colors hover:bg-primary/[0.05]",
+                      idx > 0 && "border-t border-border/30",
+                      current
+                        ? "bg-primary/[0.08] shadow-[inset_3px_0_0] shadow-primary/60"
+                        : claimed
+                          ? "bg-emerald-500/[0.05]"
+                          : "",
                     )}
                   >
-                    <div className="mb-0.5 flex w-full items-center justify-between gap-1.5">
-                      <span className={cn(
-                        "font-number rounded-md border px-1.5 py-0.5 text-[11px] font-bold",
-                        claimed ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : next ? "border-primary/50 bg-primary/10 text-primary" : "border-border/50 bg-muted/40 text-muted-foreground",
-                      )}>
-                        {L}
-                      </span>
-                      {claimed
-                        ? <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        : next
-                          ? <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
-                          : <Lock className="h-3 w-3 text-muted-foreground/50" />}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
+                    {/* LEFT: the level number */}
+                    <span className={cn(
+                      "font-number flex h-6 w-8 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold",
+                      current ? "border-primary/60 bg-primary/15 text-primary ring-1 ring-primary/40" :
+                      claimed ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" :
+                      next ? "border-primary/40 bg-primary/10 text-primary" : "border-border/50 bg-muted/30 text-muted-foreground",
+                    )}>
+                      {L}
+                    </span>
+                    {current
+                      ? <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" aria-label="current level" />
+                      : claimed
+                        ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        : <Lock className="h-3 w-3 shrink-0 text-muted-foreground/40" />}
+                    {/* MIDDLE: ALL rewards for this level, inline */}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                       {counts.map((c) => (
-                        <span key={c.n} className={cn("inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold", c.tone)}>
+                        <span key={c.n + "-" + L} className={cn("inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold", c.tone)}>
                           <c.icon className="h-3 w-3" />×{c.n}
                         </span>
                       ))}
-                    </div>
-                    {(mTitle || mProp) && (
-                      <span className="flex items-center gap-1 text-[10px] font-semibold leading-tight text-amber-300/90">
-                        <Award className="h-3 w-3 shrink-0" />
-                        <span className="truncate">
-                          {mTitle?.name}{mTitle && mProp ? " · " : ""}{mProp ? PROP_AMOUNT[mProp.level] : ""}
+                      {gifts.map((g) => {
+                        const GIcon = g.kind === "theme" ? Palette : g.kind === "profile-bg" ? ImageIcon : Monitor;
+                        return (
+                          <span key={g.id} className="inline-flex max-w-[9rem] items-center gap-0.5 rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                            <GIcon className="h-3 w-3 shrink-0" /><span className="truncate">{g.label}</span>
+                          </span>
+                        );
+                      })}
+                      {(mTitle || mProp) && (
+                        <span className="inline-flex max-w-[12rem] items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          <Award className="h-3 w-3 shrink-0" />
+                          <span className="truncate">
+                            {mTitle?.name}{mTitle && mProp ? " · " : ""}{mProp ? PROP_AMOUNT[mProp.level] : ""}
+                          </span>
                         </span>
-                      </span>
-                    )}
-                    {gifts.length > 0 && (
-                      <span className="text-[10px] leading-tight text-violet-300/80">
-                        {t("levelCosmeticsCount").replace("{n}", String(gifts.length))}
-                      </span>
-                    )}
-                    <p className="font-number mt-auto text-[10px] text-muted-foreground">
+                      )}
+                    </span>
+                    {/* RIGHT: the XP requirement */}
+                    <span className={cn(
+                      "font-number ml-auto shrink-0 text-[11px] font-semibold",
+                      current ? "text-primary" : "text-muted-foreground",
+                    )}>
                       {totalXpForLevel(L).toLocaleString()} XP
-                    </p>
+                    </span>
                   </button>
                 );
               })}

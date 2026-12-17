@@ -57,6 +57,9 @@ export interface FrameDef {
    *  tiled with the ProfileFrame "ring" variant); "frame" (default) is the
    *  classic rectangular band. Equip/gates ride the SAME frame pipeline. */
   kind?: "frame" | "ring";
+  /** P182 (owner) — visual collectible rarity (galleries show the chip).
+   *  METADATA ONLY — unlock rules stay exactly as configured. */
+  rarity?: "common" | "rare" | "epic" | "legendary" | "exclusive";
 }
 
 /** P112 — pure gate shared by the API (frame-equip) and the client gallery:
@@ -229,6 +232,7 @@ const FRAMES_LIST: FrameDef[] = [
   //     super_admin exactly like the CEO frame.
   {
     id: "ring-crystal-bloom",
+    rarity: "rare",
     name: "Crystal Bloom",
     kind: "ring",
     desc: "Faceted ice-blue crystal ring — layered conic facets over deep navy with a slow light sweep.",
@@ -243,6 +247,7 @@ const FRAMES_LIST: FrameDef[] = [
   },
   {
     id: "ring-sapphire-crown",
+    rarity: "epic",
     name: "Sapphire Crown",
     kind: "ring",
     desc: "Deep sapphire gem segments framed by polished silver — a regal crown of blue crystals.",
@@ -256,6 +261,7 @@ const FRAMES_LIST: FrameDef[] = [
   },
   {
     id: "ring-emperor-gold",
+    rarity: "legendary",
     name: "Emperor Gold",
     kind: "ring",
     desc: "Royal gold bezel holding sapphire crystal gems — the emperor's crown ring.",
@@ -269,6 +275,7 @@ const FRAMES_LIST: FrameDef[] = [
   },
   {
     id: "ring-neon-pulse",
+    rarity: "common",
     name: "Neon Pulse",
     kind: "ring",
     desc: "Brushed dark steel split by a pulsing electric-blue neon line — the terminal aesthetic.",
@@ -284,6 +291,7 @@ const FRAMES_LIST: FrameDef[] = [
   //     server-enforced via the same exclusive gate as the CEO frame).
   {
     id: "ring-ceo-signet",
+    rarity: "exclusive",
     name: "CEO Signet",
     kind: "ring",
     desc: "The CEO's exclusive signet ring — engraved 24k gold over black graphite with an electric-blue crystal core and a slow champagne gleam. Exclusive to the platform's CEO account.",

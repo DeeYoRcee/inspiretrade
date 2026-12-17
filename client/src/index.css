@@ -272,7 +272,20 @@
   .hover-glow:hover { box-shadow: 0 0 20px -5px hsl(var(--primary) / 0.3); }
   .text-gradient { @apply bg-clip-text text-transparent bg-gradient-to-br from-foreground to-foreground/50; }
   .social-badge { @apply hidden md:flex fixed bottom-6 left-6 z-[60] flex-col gap-3; }
-  .social-badge-item { @apply flex items-center gap-3 px-4 py-2 rounded-full glass-panel border border-border/50 shadow-lg hover-glow animate-in fade-in slide-in-from-left-4 duration-500 transition-all; }
+  /* P182 (owner) — the Instagram/Telegram promo pills read as frosted glass:
+     translucent panel, real backdrop blur + saturation, hairline light edge. */
+  .social-badge-item {
+    @apply flex items-center gap-3 px-4 py-2 rounded-full border shadow-lg hover-glow animate-in fade-in slide-in-from-left-4 duration-500 transition-all;
+    background: color-mix(in srgb, hsl(var(--card)) 38%, transparent);
+    border-color: color-mix(in srgb, white 14%, transparent);
+    backdrop-filter: blur(16px) saturate(150%);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    box-shadow: 0 8px 32px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .social-badge-item:hover {
+    background: color-mix(in srgb, hsl(var(--card)) 55%, transparent);
+    border-color: color-mix(in srgb, hsl(var(--primary)) 35%, transparent);
+  }
 
   /* Terminal / settings inputs & selects — used across the terminal toolbar,
      Settings "Terminal defaults" and dialogs. Soft glass pill, never a raw
@@ -1569,4 +1582,42 @@ html.ads-off iframe[src*="adfox.ru"] {
 @keyframes p178-ceo-breathe {
   0%, 100% { filter: drop-shadow(0 0 5px rgba(250, 204, 21, 0.28)); }
   50% { filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.5)); }
+}
+
+/* P182 (owner) — THEME SPREAD TRANSITION. theme-context wraps every theme
+   change in document.startViewTransition: the old page is snapshotted, the
+   new theme lands synchronously, and this CSS reveals the NEW snapshot
+   through a circular clip-path expanding from the click point while the old
+   snapshot dims — a soft cinematic wave, no flashes, no layout shift. Browsers
+   without the View Transitions API (and reduced-motion users) switch instantly. */
+:root { --spread-x: 50vw; --spread-y: 40vh; }
+@property --spread-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes p182-theme-spread { from { --spread-r: 0px; } to { --spread-r: 160vmax; } }
+@keyframes p182-theme-dim { from { opacity: 1; } to { opacity: 0.3; } }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) {
+  animation: p182-theme-spread 780ms ease-in-out both;
+  clip-path: circle(var(--spread-r) at var(--spread-x) var(--spread-y));
+}
+::view-transition-old(root) { animation: p182-theme-dim 780ms ease-in-out both; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
+
+/* P182 — collectible ring animations (RingArt.tsx): a slow rotor on
+   notched/gear segments, a gentle neon pulse on energy layers, and a soft
+   breathe on the CEO signet. All GPU-cheap (transform/opacity), all killed
+   under prefers-reduced-motion. */
+@keyframes p182-ring-rotor { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.p182-ring-rotor {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: p182-ring-rotor 24s linear infinite;
+}
+@keyframes p182-ring-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+.p182-ring-pulse { animation: p182-ring-pulse 3.6s ease-in-out infinite; }
+@keyframes p182-ring-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.82; } }
+.p182-ring-breathe { animation: p182-ring-breathe 5.5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .p182-ring-rotor, .p182-ring-pulse, .p182-ring-breathe { animation: none !important; }
 }

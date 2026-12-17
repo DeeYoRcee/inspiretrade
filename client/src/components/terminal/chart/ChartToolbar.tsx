@@ -25,7 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { authedFetch } from "@/lib/api";
 import { useTheme } from "@/lib/theme-context";
-import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess } from "@shared/cosmetics";
+import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess, sortCosmeticsUnlockedFirst } from "@shared/cosmetics";
 
 
 
@@ -301,8 +301,12 @@ export function ChartToolbar({
                 // the eight Premium clips stay VIP-only. Legacy saved ids
                 // (video:snow/knight/storm) still apply via the PriceChart
                 // normalizer but are no longer offered here.
-                ...LEVEL_TERMINAL_BGS,
-                ...VIP_TERMINAL_BGS,
+                // P182 (owner) — unlocked backgrounds first, then the locked
+                // level gifts (ascending), then the VIP clips (catalog order)
+                ...sortCosmeticsUnlockedFirst(
+                  [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].map((o) => o.id),
+                  (id) => terminalBgAccess(id, { isVip: bgIsVip, level }),
+                ).map((id) => [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].find((o) => o.id === id)!),
               ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
                 return (
