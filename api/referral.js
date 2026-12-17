@@ -3749,6 +3749,23 @@ async function partnerInfo(_req, res, user) {
     }
     withdrawals.sort((a, b) => b.at - a.at);
   }
+  const banners = [];
+  if (fresh.status === "approved") {
+    const snap = await db2.ref(`partners/${user.uid}/banners`).get().catch(() => null);
+    const rows = snap?.val() || {};
+    for (const row of Object.values(rows)) {
+      banners.push({
+        hash: row.hash,
+        code: row.code,
+        template: row.template,
+        seed: row.seed,
+        bytes: row.bytes,
+        at: row.at,
+        url: `/api/admin?action=media-get&id=${row.hash}`
+      });
+    }
+    banners.sort((a, b) => b.at - a.at);
+  }
   const approved = fresh.status === "approved";
   return res.status(200).json({
     ok: true,
@@ -3788,7 +3805,8 @@ async function partnerInfo(_req, res, user) {
     } : null,
     minWithdrawUsd: PARTNER_MIN_WITHDRAW_USD,
     commissions,
-    withdrawals
+    withdrawals,
+    banners
   });
 }
 async function partnerApply(req, res, user) {
@@ -3927,6 +3945,58 @@ async function partnerPromoSet(req, res, user, dbOverride) {
   return res.status(200).json({ ok: true, code, changed: !!current });
 }
 
+// api/_src/referral/partner-banner.ts
+init_firebase();
+import { createHash } from "crypto";
+var MAX_BYTES = 1.5 * 1024 * 1024;
+var MIME_ALLOWED = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp"]);
+var DATAURL_RE = /^data:([a-z0-9/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/i;
+var TEMPLATES = /* @__PURE__ */ new Set(["neon-trading", "black-luxury", "finance-3d", "market-terminal"]);
+function safeParse3(raw) {
+  try {
+    return typeof raw === "string" ? JSON.parse(raw) : raw || {};
+  } catch {
+    return {};
+  }
+}
+async function partnerBannerSave(req, res, user, dbOverride) {
+  await assertPost(req);
+  const db2 = dbOverride ?? rtdb();
+  const partner = (await db2.ref(`partners/${user.uid}`).get()).val();
+  if (partner?.status !== "approved") {
+    throw new HttpError(403, "NOT_A_PARTNER", "Partner program membership required");
+  }
+  const body = safeParse3(req.body);
+  const code = String(body?.code || "").toUpperCase();
+  if (!code || partner?.promoCode?.code !== code) {
+    throw new HttpError(403, "CODE_NOT_OURS", "Banners can only be saved for your own promo code");
+  }
+  const template = String(body?.template || "");
+  if (!TEMPLATES.has(template)) {
+    throw new HttpError(400, "BAD_TEMPLATE", "Unknown banner template");
+  }
+  const seed = Math.max(1, Math.min(999999, Math.floor(Number(body?.seed) || 1)));
+  const data = String(body?.data || "");
+  const m = DATAURL_RE.exec(data);
+  if (!m) throw new HttpError(400, "BAD_DATA_URL", "Expected a data:image/...;base64 URL");
+  const mime = m[1].toLowerCase();
+  if (!MIME_ALLOWED.has(mime)) throw new HttpError(400, "UNSUPPORTED_TYPE", "Banner must be PNG, JPEG or WEBP");
+  const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+  if (!buf.length) throw new HttpError(400, "EMPTY", "Empty image payload");
+  if (buf.length > MAX_BYTES) throw new HttpError(413, "TOO_LARGE", `Banner must be \u2264 ${Math.round(MAX_BYTES / 1024)} KB`);
+  const hash = createHash("sha256").update(buf).digest("hex").slice(0, 32);
+  const at = Date.now();
+  await db2.ref(`publicMedia/${hash}`).set(`data:${mime};base64,${buf.toString("base64")}`);
+  await db2.ref(`publicMediaIndex/${hash}`).set({ mime, bytes: buf.length, by: user.uid, at, kind: "partner-banner" });
+  const banner = { hash, code, template, seed, mime, bytes: buf.length, at };
+  await db2.ref(`partners/${user.uid}/banners/${hash}`).set(banner);
+  await logLedger({ type: "partner_banner_save", uid: user.uid, code, template, seed, hash });
+  return res.status(200).json({
+    ok: true,
+    banner: { ...banner, url: `/api/admin?action=media-get&id=${hash}` }
+  });
+}
+
 // api/_src/referral/index.ts
 var BONUS_NEW = 0;
 var REFERRAL_CASES = 0;
@@ -3937,7 +4007,7 @@ function newCode() {
   for (let i = 0; i < 7; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
   return s;
 }
-function safeParse3(raw) {
+function safeParse4(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -3946,12 +4016,12 @@ function safeParse3(raw) {
 }
 function bodyCode(req) {
   const url = new URL(req.url || "/", "http://localhost");
-  const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
   return String(body?.code || url.searchParams.get("code") || "").trim().toUpperCase();
 }
 function bodyClickedAt(req) {
   const url = new URL(req.url || "/", "http://localhost");
-  const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
   const raw = Number(body?.clickedAt ?? url.searchParams.get("clickedAt")) || 0;
   return raw > 0 ? raw : null;
 }
@@ -4047,7 +4117,7 @@ var index_default = handle(async (req, res) => {
     });
   }
   if (action === "milestone") {
-    const body = typeof req.body === "string" ? safeParse3(req.body) : req.body || {};
+    const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
     const tierIdx = Number(body?.tier);
     const tier = REFERRAL_MILESTONES[tierIdx];
     if (!tier) throw new HttpError(400, "BAD_TIER", "Unknown milestone tier");
@@ -4122,7 +4192,8 @@ var index_default = handle(async (req, res) => {
   if (action === "partner-apply") return partnerApply(req, res, user);
   if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
   if (action === "partner-promo-set") return partnerPromoSet(req, res, user);
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set)");
+  if (action === "partner-banner-save") return partnerBannerSave(req, res, user);
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set|partner-banner-save)");
 });
 export {
   index_default as default,
