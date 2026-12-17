@@ -175,7 +175,9 @@ export default function ProfilePage() {
   const { data: settings } = usePublicProfileSettings();
   const savePublicProfile = useSavePublicProfile();
   // P75 — equipped profile frame (server-owned) + gallery state
-  const { frame: equippedFrame } = useEquippedFrame(user?.uid);
+  // P184 (owner) — frame (rectangular card band) and ring (circular avatar
+  // ring) are two independent slots
+  const { frame: equippedFrame, ring: equippedRing } = useEquippedFrame(user?.uid);
   const [previewFrame, setPreviewFrame] = useState<string | null>(null);
   const [frameBusy, setFrameBusy] = useState(false);
 
@@ -226,9 +228,10 @@ export default function ProfilePage() {
         profileVideo: profile?.profileVideo,
         avatarVideo: profile?.avatarVideo,
         frame: equippedFrame,
+        ring: equippedRing,
       },
     });
-  }, [settings, username, user, displayName, trades, profile, equippedFrame]);
+  }, [settings, username, user, displayName, trades, profile, equippedFrame, equippedRing]);
 
   // visibility chips — flip one flag and REPUBLISH (the public snapshot and
   // this mirror must move together; the save flow handles redirect stubs)
@@ -691,8 +694,10 @@ export default function ProfilePage() {
           <span className="text-xs">{t("profileEdit")}</span>
         </Button>
         <div className="relative">
-          {/* P77 — the avatar keeps no frame of its own: the equipped frame
-              lives on the hero card now (video / image / initials branches) */}
+          {/* P77 — the rectangular frame lives on the hero card.
+              P184 (owner) — the avatar wears the equipped RING (its own
+              circular slot, independent from the card frame) */}
+          <ProfileFrame frame={equippedRing} variant="ring">
           {avatarVideoSrc || profileVideoSrc ? (
             <video
               ref={heroVideoRef}
@@ -730,6 +735,7 @@ export default function ProfilePage() {
               {initials}
             </div>
           )}
+          </ProfileFrame>
           {/* P78 — Telegram-style media strip: previously posted photos and
               video clips, scrollable; each video plays only its trim window */}
           {mediaItems.length > 0 && (

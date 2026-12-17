@@ -70,6 +70,8 @@ export interface PublicProfileSnapshot {
   titleHidden?: Record<string, true> | null;
   /** P75: equipped profile frame id — rules validate it against frames/<uid> */
   frame?: string;
+  /** P184 (owner): equipped avatar RING id — rules validate it against frames/<uid>/ring */
+  ring?: string;
   /** a moved profile leaves this at the old handle — the page follows it */
   redirect?: string;
   statistics?: PublicProfileStats;
@@ -184,7 +186,7 @@ export function createPublicProfileSnapshot({
   /** registration date (ms) — shown as "Member since" on the public page */
   memberSince?: number | null;
   /** full private profile — carries usernames/social/profileVideo */
-  profile?: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null; media?: Record<string, any>; titleHidden?: Record<string, true> | null } | null;
+  profile?: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null; ring?: string | null; media?: Record<string, any>; titleHidden?: Record<string, true> | null } | null;
 }): PublicProfileSnapshot {
   const usernameKey = username.trim().toLowerCase();
   const snapshot: PublicProfileSnapshot = {
@@ -225,6 +227,9 @@ export function createPublicProfileSnapshot({
   // value equal to the server-owned frames/<uid>/frame, so a forged id
   // (e.g. "ceo") can never reach the public page
   if (profile?.frame) snapshot.frame = profile.frame;
+  // P184 (owner) — the avatar ring rides the snapshot under the SAME rule
+  // model (validated against the server-owned frames/<uid>/ring)
+  if (profile?.ring) snapshot.ring = profile.ring;
   if (profile?.social?.instagram || profile?.social?.telegram || profile?.social?.x) {
     snapshot.social = {
       instagram: profile.social.instagram || undefined,

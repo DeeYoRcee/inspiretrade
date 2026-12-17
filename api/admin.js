@@ -5716,6 +5716,13 @@ var frame_default = handle(async (req, res) => {
   }
   assertPost(req);
   if (action === "frame-clear") {
+    const slot = body?.slot === "ring" || body?.slot === "frame" ? body.slot : null;
+    if (slot) {
+      await rtdb().ref(`frames/${user.uid}/${slot}`).remove();
+      await logLedger({ type: "frame_clear", uid: user.uid, slot });
+      res.status(200).json({ ok: true, frame: null, slot });
+      return;
+    }
     await rtdb().ref(`frames/${user.uid}`).remove();
     await logLedger({ type: "frame_clear", uid: user.uid });
     res.status(200).json({ ok: true, frame: null });
@@ -5779,9 +5786,30 @@ var frame_default = handle(async (req, res) => {
         throw new HttpError(403, "AWARD_NOT_GRANTED", "This award frame has not been granted to your account");
       }
     }
-    await rtdb().ref(`frames/${user.uid}`).set({ frame: def.id, updatedAt: Date.now() });
-    await logLedger({ type: "frame_equip", uid: user.uid, frame: def.id });
-    res.status(200).json({ ok: true, frame: def.id });
+    const slot = def.kind === "ring" ? "ring" : "frame";
+    const prev = (await rtdb().ref(`frames/${user.uid}`).get()).val() || {};
+    const fixed = { ...prev };
+    if (typeof fixed.frame === "string" && fixed.frame) {
+      const fd = FRAMES.find((f) => f.id === fixed.frame);
+      if ((fd?.kind ?? "frame") !== "frame") {
+        if (!fixed.ring) fixed.ring = fixed.frame;
+        fixed.frame = null;
+      }
+    }
+    if (typeof fixed.ring === "string" && fixed.ring) {
+      const rd = FRAMES.find((f) => f.id === fixed.ring);
+      if ((rd?.kind ?? "frame") === "frame") {
+        if (!fixed.frame) fixed.frame = fixed.ring;
+        fixed.ring = null;
+      }
+    }
+    await rtdb().ref(`frames/${user.uid}`).set({
+      ...fixed,
+      [slot]: def.id,
+      updatedAt: Date.now()
+    });
+    await logLedger({ type: "frame_equip", uid: user.uid, frame: def.id, slot, kind: def.kind ?? "frame" });
+    res.status(200).json({ ok: true, frame: def.id, slot });
     return;
   }
   throw new HttpError(400, "BAD_ACTION", "Unknown frame action (use frame-equip|frame-clear|frame-role)");

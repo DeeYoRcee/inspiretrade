@@ -64,6 +64,16 @@ const frame_default = handle(async (req, res) => {
 
   assertPost(req);
   if (action === "frame-clear") {
+    // P184 (owner) — optional { slot: "frame" | "ring" } clears ONLY that
+    // slot (rings and frames clear independently); no slot keeps the legacy
+    // whole-node clear for old callers.
+    const slot = body?.slot === "ring" || body?.slot === "frame" ? body.slot : null;
+    if (slot) {
+      await rtdb().ref(`frames/${user.uid}/${slot}`).remove();
+      await logLedger({ type: "frame_clear", uid: user.uid, slot });
+      res.status(200).json({ ok: true, frame: null, slot });
+      return;
+    }
     await rtdb().ref(`frames/${user.uid}`).remove();
     await logLedger({ type: "frame_clear", uid: user.uid });
     res.status(200).json({ ok: true, frame: null });
@@ -142,9 +152,40 @@ const frame_default = handle(async (req, res) => {
         throw new HttpError(403, "AWARD_NOT_GRANTED", "This award frame has not been granted to your account");
       }
     }
-    await rtdb().ref(`frames/${user.uid}`).set({ frame: def.id, updatedAt: Date.now() });
-    await logLedger({ type: "frame_equip", uid: user.uid, frame: def.id });
-    res.status(200).json({ ok: true, frame: def.id });
+    // P184 (owner) — RINGS and FRAMES are TWO SEPARATE slots. The slot comes
+    // from the CATALOG (def.kind — never from the client): kind "ring" equips
+    // the circular avatar ring (frames/<uid>/ring), everything else equips the
+    // rectangular card frame (frames/<uid>/frame). The OTHER slot is
+    // preserved, so a ring can be worn together with a frame and equipping
+    // one never overwrites the other.
+    const slot = def.kind === "ring" ? "ring" : "frame";
+    const prev = (await rtdb().ref(`frames/${user.uid}`).get()).val() || {};
+    // P184 — legacy self-heal: the old single-slot behavior could leave a
+    // ring id inside the frame slot (or a frame id in the ring slot). Move
+    // each id to its proper slot before the merged write so equipping one
+    // item also repairs the other slot instead of propagating the mix-up.
+    const fixed: Record<string, unknown> = { ...prev };
+    if (typeof fixed.frame === "string" && fixed.frame) {
+      const fd = FRAMES.find((f) => f.id === fixed.frame);
+      if ((fd?.kind ?? "frame") !== "frame") {
+        if (!fixed.ring) fixed.ring = fixed.frame;
+        fixed.frame = null;
+      }
+    }
+    if (typeof fixed.ring === "string" && fixed.ring) {
+      const rd = FRAMES.find((f) => f.id === fixed.ring);
+      if ((rd?.kind ?? "frame") === "frame") {
+        if (!fixed.frame) fixed.frame = fixed.ring;
+        fixed.ring = null;
+      }
+    }
+    await rtdb().ref(`frames/${user.uid}`).set({
+      ...fixed,
+      [slot]: def.id,
+      updatedAt: Date.now(),
+    });
+    await logLedger({ type: "frame_equip", uid: user.uid, frame: def.id, slot, kind: def.kind ?? "frame" });
+    res.status(200).json({ ok: true, frame: def.id, slot });
     return;
   }
 

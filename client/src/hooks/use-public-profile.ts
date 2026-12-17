@@ -198,7 +198,7 @@ export function useSavePublicProfile() {
         // (users/{uid}/profile/avatar) with the auth photoURL as fallback,
         // plus held usernames / profile video / social handles
         let avatar: string | null = null;
-        let profileFields: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null; media?: Record<string, any>; traderLevel?: number; traderXp?: number; avatarVideoTrim?: { trimStart?: number; trimEnd?: number } } = {};
+        let profileFields: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null; ring?: string | null; media?: Record<string, any>; traderLevel?: number; traderXp?: number; avatarVideoTrim?: { trimStart?: number; trimEnd?: number } } = {};
         try {
           const { get: rtdbGet } = await import("firebase/database");
           const profileSnap = await rtdbGet(ref(db, `users/${user.uid}/profile`));
@@ -244,6 +244,8 @@ export function useSavePublicProfile() {
           const frameSnap = await rtdbGet(ref(db, `frames/${user.uid}`));
           const f = (frameSnap.val() || {}) as Record<string, any>;
           if (typeof f?.frame === "string" && f.frame) profileFields.frame = f.frame;
+          // P184 (owner) — the equipped avatar ring rides the snapshot too
+          if (typeof f?.ring === "string" && f.ring) profileFields.ring = f.ring;
         } catch { /* frames rule not live yet — publish without the frame */ }
         if (!avatar) avatar = user.photoURL || null;
 

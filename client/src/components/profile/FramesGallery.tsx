@@ -43,7 +43,8 @@ export function FramesGallery() {
     setFrameBusy(true);
     try {
       if (id) await authedFetch("/api/admin?action=frame-equip", { frame: id });
-      else await authedFetch("/api/admin?action=frame-clear", {});
+      // P184 — the CEO gallery shows card frames; clearing touches that slot only
+      else await authedFetch("/api/admin?action=frame-clear", { slot: "frame" });
       toast({ title: id ? t("frameEquipped") : t("frameRemoved") });
       setPreviewFrame(null);
     } catch (e: any) {

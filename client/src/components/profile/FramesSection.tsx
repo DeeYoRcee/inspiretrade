@@ -57,8 +57,14 @@ export function FramesSection() {
   const [tab, setTab] = useState<"frames" | "rings">("frames");
 
   const level = levelForXp(Number(economy?.xp) || 0);
+  // P184 (owner) — rings and frames are SEPARATE slots; the equipped id of
+  // the active tab drives the preview + the remove button
   const equippedFrame = equipped.frame;
-  const selected = previewFrame ?? equippedFrame;
+  const equippedRing = equipped.ring;
+  const equippedId = tab === "rings" ? equippedRing : equippedFrame;
+  const equippedFor = (id: string | null | undefined) =>
+    getFrame(id)?.kind === "ring" ? equippedRing : equippedFrame;
+  const selected = previewFrame ?? equippedId;
 
   // P121 — award frames are always previewable; equip stays server-gated
   // (awards/<uid> grants) and the UI hides the equip button for them.
@@ -70,7 +76,9 @@ export function FramesSection() {
     setFrameBusy(true);
     try {
       if (id) await authedFetch("/api/admin?action=frame-equip", { frame: id });
-      else await authedFetch("/api/admin?action=frame-clear", {});
+      // P184 — the clear only touches the ACTIVE tab's slot: removing a ring
+      // never takes the frame off (and vice versa)
+      else await authedFetch("/api/admin?action=frame-clear", { slot: tab === "rings" ? "ring" : "frame" });
       toast({ title: id ? t("frameEquipped") : t("frameRemoved") });
       setPreviewFrame(null);
     } catch (e: any) {
@@ -153,7 +161,7 @@ export function FramesSection() {
               <p className="text-center text-xs text-muted-foreground">{t("frameNone")}</p>
             );
           })()}
-          {previewFrame && previewFrame !== equippedFrame && !getFrame(previewFrame)?.award && (
+          {previewFrame && previewFrame !== equippedFor(previewFrame) && !getFrame(previewFrame)?.award && (
             <Button size="sm" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(previewFrame)}>
               {t("frameEquip")}
             </Button>
@@ -163,7 +171,7 @@ export function FramesSection() {
               {t("frameAwardNote")}
             </p>
           )}
-          {equippedFrame && !previewFrame && (
+          {equippedId && !previewFrame && (
             <Button size="sm" variant="outline" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(null)}>
               {t("frameRemove")}
             </Button>
@@ -231,7 +239,7 @@ export function FramesSection() {
                   )}
                 </div>
               </ProfileFrame>
-              {equippedFrame === f.id && (
+              {equippedFor(f.id) === f.id && (
                 <span className="absolute -top-1.5 right-2 rounded-full border border-emerald-500/60 bg-emerald-500/15 px-2 py-[1px] text-[9px] font-bold uppercase tracking-wider text-emerald-300">
                   {t("frameEquipped")}
                 </span>

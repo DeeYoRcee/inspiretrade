@@ -53,7 +53,9 @@ export function FramePickerDialog({ open, onOpenChange, uid, profile, publishPub
     if (!uid || !open) return;
     try {
       if (id) await authedFetch("/api/admin?action=frame-equip", { frame: id });
-      else await authedFetch("/api/admin?action=frame-clear", {});
+      // P184 — this picker is the CARD-FRAME picker (kind "frame" catalog);
+      // clearing must not touch the separately equipped avatar ring
+      else await authedFetch("/api/admin?action=frame-clear", { slot: "frame" });
       toast({ title: id ? t("frameEquipped") : t("frameRemoved") });
       // best-effort — the equip itself already persisted; the publish path
       // depends on the public-profile rules and must never fail the pick

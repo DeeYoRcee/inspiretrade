@@ -166,6 +166,9 @@
     "frame": {
      ".validate": "newData.isString() && newData.val().length <= 40 && newData.val() === root.child('frames').child(auth.uid).child('frame').val()"
     },
+    "ring": {
+     ".validate": "newData.isString() && newData.val().length <= 40 && newData.val() === root.child('frames').child(auth.uid).child('ring').val()"
+    },
     "usernames": {
      "$i": {
       ".validate": "newData.hasChildren(['username', 'key'])",

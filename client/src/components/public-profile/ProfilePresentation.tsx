@@ -129,8 +129,11 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
         <div className="pointer-events-none absolute -right-24 -top-32 h-80 w-80 rounded-full bg-emerald-400/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-40 left-[20%] h-72 w-96 rounded-full bg-cyan-300/[0.06] blur-3xl" />
 
-        {/* P77 — the avatar keeps no frame of its own */}
+        {/* P77 — the rectangular frame wraps the hero CARD below.
+            P184 (owner) — the avatar wears the equipped RING (the circular
+            slot), independent from the card frame. */}
         <div className="relative mx-auto w-fit">
+          <ProfileFrame frame={profile.ring} variant="ring">
           <div
             className={cn(
               "relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 bg-emerald-100/10 text-2xl font-black text-emerald-50 shadow-[0_8px_40px_-8px_rgba(16,185,129,0.5)]",
@@ -154,6 +157,7 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
               initials
             )}
           </div>
+          </ProfileFrame>
         </div>
 
         {/* P78 — Telegram-style media strip (public visitors see the same
