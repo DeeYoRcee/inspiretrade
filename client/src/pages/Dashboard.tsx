@@ -514,6 +514,7 @@ export default function Dashboard() {
                   mode="single"
                   selected={selectedDate}
                   onSelect={handleDayClick}
+                  fixedWeeks
                   className="w-full rounded-md border-none flex justify-center"
                   classNames={{
                     months: "w-full space-y-4",
@@ -525,9 +526,12 @@ export default function Dashboard() {
                     head_row: "flex w-full gap-1",
                     head_cell: "text-muted-foreground rounded-md w-full font-normal text-[0.8rem]",
                     row: "flex w-full min-w-0 mt-2 gap-1",
-                    // P172 (owner) — phone cells are small (h-10) so a month
-                    // fits ~4 rows on screen; md+ keeps the roomy h-20 cells
-                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-10 sm:h-20",
+                    // P172 (owner) — phone cells are small; md+ keeps the
+                    // roomy h-20 cells. P183 (owner) — with fixedWeeks the
+                    // month is ALWAYS 6 rows, and phone cells are h-11 so the
+                    // profit/loss value fits under the day number (the old
+                    // h-10 clipped it, which read as "profit and loss invisible")
+                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-11 sm:h-20",
                     day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
                     day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
                     day_today: "bg-accent text-accent-foreground",
@@ -577,14 +581,16 @@ export default function Dashboard() {
                           )}
                           {emotion && (
                             <span className={cn(
-                              "absolute bottom-0.5 right-0.5 text-[9px] sm:text-[10px] font-bold font-mono leading-none",
+                              // P183 — hidden on phones: the dots crowded the
+                              // 40px cell and pushed the PnL value out of view
+                              "hidden sm:block absolute bottom-0.5 right-0.5 text-[9px] sm:text-[10px] font-bold font-mono leading-none",
                               EMOTION_COLOR[emotion]
                             )}>
                               {EMOTION_MAP[emotion]}
                             </span>
                           )}
                           {hasTrades && (
-                            <span className="absolute bottom-0.5 left-0.5"><SourceDots sources={dayTrades.map(t => tradeSource(t))} /></span>
+                            <span className="hidden sm:block absolute bottom-0.5 left-0.5"><SourceDots sources={dayTrades.map(t => tradeSource(t))} /></span>
                           )}
                         </div>
                       );

@@ -17,11 +17,14 @@
  */
 import Whop from "@whop/sdk";
 import { requireUser, rtdb, logLedger, HttpError } from "../lib/firebase";
+import { grantXpOnce } from "../lib/xp-server";
 import { grantVipWelcomeBundle } from "./welcome";
+import { grantPremiumRecurringXp } from "./recurring";
+import { TIER_USERNAME_CAP, TIER_INITIAL_XP } from "../../../shared/plan-benefits";
 import {
-  PREMIUM_PRODUCT_ID, decideEntitlement, isPremiumMembership,
-  extractUidCandidates, extractEmail, type MembershipLike,
-} from "./webhook-core";
+ PREMIUM_PRODUCT_ID, decideEntitlement, isPremiumMembership,
+ extractUidCandidates, extractEmail, type MembershipLike,
+ resolvePlanMeta } from "./webhook-core";
 
 const COMPANY_ID = process.env.WHOP_COMPANY_ID || "biz_lYc5Z0SFSvie4m";
 
@@ -88,12 +91,20 @@ export default async function handler(req: any, res: any) {
       // prefer the most recently updated membership
       const best = mine.sort((a, b) => String((b as any).updated_at ?? "").localeCompare(String((a as any).updated_at ?? "")))[0];
       const decision = decideEntitlement(best);
+      // P183 (owner) — resolve the TIER + interval + accrue the Premium
+      // recurring monthly reward on every verified touchpoint
+      const meta = await resolvePlanMeta(whop, best.plan?.id).catch(() => ({ tier: "pro" as const, interval: null }));
+      const nowMs = Date.now();
+      const prevSubSnap = await db.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
+      const subscribedAt = typeof prevSubSnap?.val?.() === "number" ? prevSubSnap.val() : nowMs;
       const sinceSnap = await db.ref(`users/${uid}/profile/premiumSince`).once("value");
       const since = typeof sinceSnap.val() === "number" ? sinceSnap.val() : Date.now();
       await db.ref(`whopMemberships/${uid}`).update({
         membershipId: best.id,
         planId: best.plan?.id ?? null,
         planKey: decision.planKey,
+        tier: meta.tier,
+        interval: meta.interval,
         status: decision.status,
         valid: decision.grant,
         cancelAtPeriodEnd: best.cancel_at_period_end === true,
@@ -103,20 +114,27 @@ export default async function handler(req: any, res: any) {
         manageUrl: best.manage_url ?? null,
         email: extractEmail(best),
         lastEvent: "verify_sync",
-        updatedAt: Date.now(),
+        subscribedAt,
+        updatedAt: nowMs,
       });
       await db.ref(`users/${uid}/profile`).update({
         isPremium: true,
-        premiumPlan: decision.planKey ?? "monthly",
+        premiumPlan: meta.tier,
+        premiumInterval: meta.interval ?? null,
         premiumSince: since,
         premiumSource: "whop",
         whopMembershipId: best.id,
+        usernameCap: TIER_USERNAME_CAP[meta.tier],
       });
-      // P64R — one-time welcome bundle (Inspire + Gold + Trading case)
-      await grantVipWelcomeBundle(uid, best.id).catch(() => { /* non-fatal */ });
+      // P64R + P183 — tier-based welcome bundle + tier initial XP
+      await grantVipWelcomeBundle(uid, best.id, meta.tier).catch(() => { /* non-fatal */ });
+      await grantXpOnce(db, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], nowMs, (e) => logLedger(e as any)).catch(() => { /* non-fatal */ });
+      // P183 — the Premium recurring 500 XP/month accrual (lazy, idempotent)
+      await grantPremiumRecurringXp(uid, { membershipId: best.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: best.canceled_at ?? null, subscribedAt, renewalPeriodStart: best.renewal_period_start ?? null }).catch(() => { /* non-fatal */ });
       return res.status(200).json({
         isPremium: true,
-        plan: decision.planKey,
+        plan: meta.tier,
+        interval: meta.interval,
         status: decision.status,
         premiumSince: since,
         currentPeriodEnd: best.renewal_period_end ?? null,
@@ -133,7 +151,8 @@ export default async function handler(req: any, res: any) {
     const whopOwned = profile.premiumSource === "whop"
       && typeof profile.whopMembershipId === "string"
       && profile.whopMembershipId !== "";
-    const recurring = profile.premiumPlan === "monthly" || profile.premiumPlan === "yearly";
+    // P183 — the whop-owned recurring set includes the NEW tier values
+    const recurring = ["monthly", "yearly", "pro", "pro_plus", "premium"].includes(String(profile.premiumPlan || ""));
     if (whopOwned && recurring && profile.isPremium === true) {
       await db.ref(`users/${uid}/profile`).update({ isPremium: false });
       await db.ref(`whopMemberships/${uid}`).update({ valid: false, status: "missing", lastEvent: "verify_sync_revoked", updatedAt: Date.now() });

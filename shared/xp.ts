@@ -20,6 +20,8 @@
  *   saturating at STEP_CAP to keep level 1000 a long-horizon goal.
  */
 
+import { TIER_XP_MULTIPLIER, type VipTier } from "./plan-benefits.ts";
+
 export const MAX_LEVEL = 1000;
 
 /** XP step saturation — keeps L1000 a long-horizon goal (~tens of millions). */
@@ -322,6 +324,22 @@ export function boostedXp(baseXp: number, isVip: boolean): number {
 }
 
 /**
+ * P183 (owner) — TIER-aware boost: Pro 1.2× / Pro+ 1.5× / Premium 2× overall
+ * XP multiplier (shared/plan-benefits.ts). `tier === null` = not VIP → 1.0×.
+ * The SAME single-source contract as boostedXp: applied exactly once per
+ * grant inside the server-side engines (xp-server grantXpOnce + the daily
+ * claim transaction); callers always pass BASE XP.
+ */
+export function boostedXpByTier(baseXp: number, tier: VipTier | null): number {
+  const base = Math.max(0, Math.round(Number(baseXp) || 0));
+  if (!tier) return base;
+  return Math.round(base * TIER_XP_MULTIPLIER[tier]);
+}
+
+/** P183 (owner) — realized prop profit → base XP: 1 XP per $1 of profit. */
+export const TRADE_PROFIT_XP_PER_DOLLAR = 1;
+
+/**
  * Ledger source ids — journal/replay/backtest/weekly were retired in Phase 77:
  * historical economy.xpGrants / ledger rows keep these ids and stay readable,
  * but the dispatcher no longer grants anything under them.
@@ -337,7 +355,9 @@ export type XpSource =
   | "referral"
   | "prop_purchase"
   | "fragment_assembly"
-  | "task";
+  | "task"
+  | "trade_profit"
+  | "premium_recurring";
 
 // ---------------------------------------------------------------------------
 // Level reward schedule (PHASE 76 — every level 1..29 grants cases once)

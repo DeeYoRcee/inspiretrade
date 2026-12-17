@@ -10,6 +10,7 @@
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { MARKET_FEE_PERCENT } from "../lib/fragments";
 import { isVipActive } from "../lib/vip";
+import { tierForPlanValue, usernameCapFor } from "../../../shared/plan-benefits";
 
 const CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 
@@ -194,8 +195,10 @@ async function deliverUsername(db: any, buyerUid: string, listing: any, revertLi
   const buyerProfile = buyerProfileSnap.val() || {};
   // P64R4 — expiry-aware VIP check
   const buyerVip = isVipActive(buyerProfile) || buyerAdminSnap.val() === true;
-  // P64R user request: standard accounts hold 1 username, Premium/VIP 5.
-  const USERNAME_CAP = buyerVip ? 5 : 1;
+  // P64R user request: standard accounts hold 1 username.
+  // P183 (owner) — the cap is now TIER-based: Pro 2, Pro+ 3, Premium 5
+  // (legacy "monthly"/"yearly" plans map to Pro). Shared single source.
+  const USERNAME_CAP = usernameCapFor(buyerProfile.premiumPlan, buyerVip);
   const heldBefore: Record<string, unknown> = { ...((buyerProfile.usernames as Record<string, unknown>) || {}) };
   const primaryBefore = typeof buyerProfile.username === "string" ? buyerProfile.username.toLowerCase() : "";
   const willHold = new Set([...Object.keys(heldBefore), primaryBefore, key].filter(Boolean));
@@ -205,8 +208,8 @@ async function deliverUsername(db: any, buyerUid: string, listing: any, revertLi
       409,
       "USERNAME_CAP_REACHED",
       buyerVip
-        ? `VIP accounts can hold at most ${USERNAME_CAP} usernames`
-        : `Standard accounts hold at most ${USERNAME_CAP} username (Premium raises the cap to 5)`,
+        ? `Your ${tierForPlanValue(buyerProfile.premiumPlan) === "pro" ? "Pro" : tierForPlanValue(buyerProfile.premiumPlan) === "pro_plus" ? "Pro+" : "Premium"} plan holds at most ${USERNAME_CAP} usernames`
+        : `Standard accounts hold at most ${USERNAME_CAP} username (a Membership raises the cap)`,
     );
   }
 

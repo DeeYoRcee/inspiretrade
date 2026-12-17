@@ -1584,25 +1584,11 @@ html.ads-off iframe[src*="adfox.ru"] {
   50% { filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.5)); }
 }
 
-/* P182 (owner) — THEME SPREAD TRANSITION. theme-context wraps every theme
-   change in document.startViewTransition: the old page is snapshotted, the
-   new theme lands synchronously, and this CSS reveals the NEW snapshot
-   through a circular clip-path expanding from the click point while the old
-   snapshot dims — a soft cinematic wave, no flashes, no layout shift. Browsers
-   without the View Transitions API (and reduced-motion users) switch instantly. */
-:root { --spread-x: 50vw; --spread-y: 40vh; }
-@property --spread-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes p182-theme-spread { from { --spread-r: 0px; } to { --spread-r: 160vmax; } }
-@keyframes p182-theme-dim { from { opacity: 1; } to { opacity: 0.3; } }
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) {
-  animation: p182-theme-spread 780ms ease-in-out both;
-  clip-path: circle(var(--spread-r) at var(--spread-x) var(--spread-y));
-}
-::view-transition-old(root) { animation: p182-theme-dim 780ms ease-in-out both; }
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
-}
+/* P182 → P183 (owner) — THEME SPREAD TRANSITION now plays through a
+   lightweight compositor overlay (client/src/lib/theme-spread.ts): the old
+   View Transitions snapshot (a synchronous full-page raster of BOTH themes —
+   the measured theme-switch freeze source) is retired. The DOM swap happens
+   on frame 0 and two clip-path layers animate the wave GPU-only. */
 
 /* P182 — collectible ring animations (RingArt.tsx): a slow rotor on
    notched/gear segments, a gentle neon pulse on energy layers, and a soft

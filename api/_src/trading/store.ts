@@ -24,6 +24,7 @@ import {
   metricsWriteSkippable,
 } from "../../../shared/trading-engine";
 import { getQuotes, withConversionSymbols } from "./prices";
+import { awardTradeProfitXp, type TradeXpCandidate } from "../lib/trade-xp";
 import { transitionToPhase2, targetInfoFor, type TargetAccount, type TargetInfo } from "../../../shared/prop-target";
 import { payoutCertRecord, type PayoutCertificate } from "../../../shared/prop-payout-core";
 import { sendPayoutEmail } from "../lib/mail";
@@ -190,8 +191,13 @@ export interface EvalDiag { skipped: number; delayed: number; }
 
 interface CloseOutcome { symbol: string; side: Side; lots: number; entry: number; exit: number; pnl: number; swap: number; reason: string; openedAt: number; closedAt: number; positionId: string; commission?: number }
 
-function writeTradeDoc(tx: any, uid: string, aid: string, o: CloseOutcome) {
-  tx.set(tradeCol(uid, aid).doc(), { ...o });
+function writeTradeDoc(tx: any, uid: string, aid: string, o: CloseOutcome): string {
+  // P183 — an EXPLICIT trade doc id, returned to the caller: it becomes the
+  // XP idempotency key (xpGrants/trade_profit/trade:{id}) so every close
+  // event — including each partial close — pays exactly once.
+  const tid = tradeCol(uid, aid).doc().id;
+  tx.set(tradeCol(uid, aid).doc(tid), { ...o });
+  return tid;
 }
 
 /**
@@ -202,14 +208,14 @@ function writeTradeDoc(tx: any, uid: string, aid: string, o: CloseOutcome) {
  * collections keep the automatic single-field index (the trades COLLECTION
  * GROUP scope has no closedAt index exemption, which 500s that query).
  */
-function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: CloseOutcome) {
+function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: CloseOutcome): string {
   // platform commission (settings) is charged on top of the raw P/L
   const commission = Math.round((o.lots || 0) * (state.commissionRate || 0) * 100) / 100;
   if (commission > 0) {
     o.commission = commission;
     state.account.balance = Math.round((state.account.balance - commission) * 100) / 100;
   }
-  writeTradeDoc(tx, uid, aid, o);
+  const tradeId = writeTradeDoc(tx, uid, aid, o);
   writeEventTx(tx, uid, aid, "position_closed", {
     positionId: o.positionId ?? null, symbol: o.symbol, side: o.side, lots: o.lots,
     entry: o.entry, exit: o.exit, pnl: o.pnl, swap: o.swap, commission: o.commission ?? 0,
@@ -230,6 +236,7 @@ function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: 
       net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100,
     });
   }
+  return tradeId;
 }
 
 /** Delete the leaderboardLog feed of one account (on authorized resets). */
@@ -273,7 +280,7 @@ function settleSwap(state: AccountState, pos: StorePosition, now: number): numbe
 function applyEvaluationTx(
   tx: any, uid: string, aid: string, state: AccountState,
   quotes: Record<string, Quote>, prices: Record<string, number>,
-): { closed: CloseOutcome[]; filled: number; ruleState: RuleEvaluation | null; diag: EvalDiag } {
+): { closed: CloseOutcome[]; filled: number; ruleState: RuleEvaluation | null; diag: EvalDiag; xpCloses: TradeXpCandidate[] } {
   const leverage = state.account.leverage || DEFAULT_LEVERAGE;
   const now = Date.now();
   // PHASE 64 §9 — execution decisions run ONLY on quotes the server trusts;
@@ -293,6 +300,9 @@ function applyEvaluationTx(
     leverage,
   });
   const closed: CloseOutcome[] = [];
+  // P183 (owner) — realized-profit XP candidates (CHALLENGE accounts only;
+  // awarded after the transaction commits, idempotent per trade id)
+  const xpCloses: TradeXpCandidate[] = [];
 
   // ---- stop-out force-closes everything; otherwise close the SL/TP hits --
   // PHASE 64 §5 — a symbol with no trustworthy price must NOT abort the whole
@@ -339,7 +349,10 @@ function applyEvaluationTx(
     state.positions = state.positions.filter((p) => p.id !== pos.id);
   }
   for (const o of closed) {
-    recordClose(state, tx, uid, aid, o);
+    const tid = recordClose(state, tx, uid, aid, o);
+    if (state.account.type === "CHALLENGE" && o.pnl >= 1) {
+      xpCloses.push({ tradeId: tid, positionId: o.positionId, pnl: o.pnl, accountType: state.account.type });
+    }
   }
 
   // P54 §4 — persist trailing-stop ratchet updates (only for positions that
@@ -579,17 +592,20 @@ function applyEvaluationTx(
           pnl, swap, reason: "rule-breach", openedAt: p.openedAt, closedAt: now, positionId: p.id,
         };
         closed.push(outcome);
-        recordClose(state, tx, uid, aid, outcome);
+        const breachTid = recordClose(state, tx, uid, aid, outcome);
+        if (state.account.type === "CHALLENGE" && outcome.pnl >= 1) {
+          xpCloses.push({ tradeId: breachTid, positionId: outcome.positionId, pnl: outcome.pnl, accountType: state.account.type });
+        }
         tx.delete(posCol(uid, aid).doc(p.id));
       }
       state.positions = remaining;
       for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
       state.orders = [];
     }
-    return { closed, filled: result.fills.length, ruleState, diag };
+    return { closed, filled: result.fills.length, ruleState, diag, xpCloses };
   }
 
-  return { closed, filled: result.fills.length, ruleState: null, diag };
+  return { closed, filled: result.fills.length, ruleState: null, diag, xpCloses };
 }
 
 /** Count the day of a closed trade toward the minimum-trading-days rule. */
@@ -1256,7 +1272,7 @@ export async function evaluate(uid: string, aid: string) {
   // PHASE 64 §10 — quotes are fetched INSIDE the transaction callback: the
   // SDK retries the whole callback on contention, so every retry re-prices
   // instead of reusing the snapshot captured before the race.
-  return dbRef.runTransaction(async (tx: any) => {
+  return withTradeXp(uid, dbRef.runTransaction(async (tx: any) => {
     const state = await txGetState(tx, uid, aid);
     const { quotes, prices } = await quotesForState(state);
     const before = state.account.balance;
@@ -1264,11 +1280,11 @@ export async function evaluate(uid: string, aid: string) {
     // position FORCES the metrics write even when the numbers are identical
     const statusBefore = state.account.status;
     const failedBefore = state.account.failedReason ?? null;
-    const { closed, diag } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
+    const { closed, diag, xpCloses } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
     const force = closed.length > 0 || state.account.status !== statusBefore || (state.account.failedReason ?? null) !== failedBefore;
     const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices, force);
-    return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag };
-  });
+    return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag, xpCloses };
+  }));
 }
 
 /** Transaction-only state read (same shape as readState). */
@@ -1357,7 +1373,7 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
   const quoteT0 = Date.now();
   const quotePrefetch = getQuotes(withConversionSymbols([spec.symbol])).catch(() => null);
 
-  return dbRef.runTransaction(async (tx: any) => {
+  return withTradeXp(uid, dbRef.runTransaction(async (tx: any) => {
     const txT0 = Date.now();
     const state = await txGetState(tx, uid, req.accountId);
     // P99.3 — drain the prefetch that started before the transaction; by now
@@ -1376,7 +1392,9 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
       }, `no_quote:${spec.symbol}`, 30 * 60_000);
     }
     // bring the account fully up to date first (SL/TP/pending/stop-out/rules)
-    applyEvaluationTx(tx, uid, req.accountId, state, quotes, prices);
+    // P183 — evaluation may realize SL/TP/stop-out closes on a CHALLENGE
+    // account; their profit XP rides the same post-commit award as the close paths
+    const placeXp: TradeXpCandidate[] = applyEvaluationTx(tx, uid, req.accountId, state, quotes, prices).xpCloses;
 
     // PHASE 61 §3/§10 — duplicate-submission protection: a retried submit with
     // the same requestId never opens a second position/order. PHASE 64 §10 —
@@ -1470,7 +1488,7 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
         positionId: posRef.id, symbol: spec.symbol, side: req.side, lots,
         entry: v.entry, sl: pos.sl, tp: pos.tp, requestId: req.requestId ?? null,
       });
-      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
+      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut, xpCloses: placeXp, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
     }
 
     if (state.orders.length >= MAX_PENDING_ORDERS) {
@@ -1498,15 +1516,32 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
       price: order.price, sl: order.sl, tp: order.tp, expiryAt: order.expiryAt,
       requestId: req.requestId ?? null,
     });
-    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
-  });
+    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [] as CloseOutcome[], metrics: metricsOut, xpCloses: placeXp, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
+  }));
+}
+
+/**
+ * P183 — post-commit profit-XP award wrapper: runs the idempotent XP grant
+ * AFTER the Firestore transaction has committed and merges `xpAwarded` into
+ * the close-path response (the client renders the "+N XP" toast from it).
+ * A retry of the SAME close can never double-grant: the trade doc id (created
+ * inside the committed transaction) is the unique XP idempotency key, and a
+ * replayed close request 404s long before any XP code runs.
+ */
+// (loosely typed on purpose — the Firestore runTransaction callbacks here are
+// `any`-based, and the response shape stays whatever the path returned plus
+// the extra xpAwarded field)
+async function withTradeXp(uid: string, p: Promise<{ xpCloses?: TradeXpCandidate[] } & Record<string, any>>): Promise<Record<string, any>> {
+  const result = await p;
+  const xpAwarded = await awardTradeProfitXp(uid, result?.xpCloses ?? []).catch(() => null);
+  return { ...result, xpAwarded };
 }
 
 export async function closePosition(uid: string, accountId: string, positionId: string, lots?: number | null) {
   const spec = getInstrument((await posCol(uid, accountId).doc(positionId).get()).data()?.symbol || "");
   if (!spec) throw new HttpError(404, "NO_POSITION", "Position not found");
 
-  return db().runTransaction(async (tx: any) => {
+  return withTradeXp(uid, db().runTransaction(async (tx: any) => {
     const state = await txGetState(tx, uid, accountId);
     // PHASE 64 §10 — quotes re-price on every SDK retry
     const { quotes, prices } = await quotesForState(state);
@@ -1531,7 +1566,10 @@ export async function closePosition(uid: string, accountId: string, positionId: 
       symbol: pos.symbol, side: pos.side, lots: closeLots, entry: pos.entry, exit,
       pnl, swap: swapShare, reason: "manual", openedAt: pos.openedAt, closedAt: Date.now(), positionId: pos.id,
     };
-    recordClose(state, tx, uid, accountId, outcome);
+    const closeTid = recordClose(state, tx, uid, accountId, outcome);
+    const xpCloses: TradeXpCandidate[] = state.account.type === "CHALLENGE" && outcome.pnl >= 1
+      ? [{ tradeId: closeTid, positionId: outcome.positionId, pnl: outcome.pnl, accountType: state.account.type }]
+      : [];
     if (closeLots === pos.lots) {
       tx.delete(posCol(uid, accountId).doc(pos.id));
       state.positions = state.positions.filter((p) => p.id !== pos.id);
@@ -1545,9 +1583,10 @@ export async function closePosition(uid: string, accountId: string, positionId: 
       pos.lots = remaining;
     }
     const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
-    return { closed: outcome, metrics, exit, quote };
-  });
+    return { closed: outcome, metrics, exit, quote, xpCloses };
+  }));
 }
+
 
 export async function modifyPosition(uid: string, accountId: string, positionId: string, sl: number | null | undefined, tp: number | null | undefined, tsPct?: number) {
   return db().runTransaction(async (tx: any) => {
@@ -1647,11 +1686,13 @@ export async function modifyOrder(
 
 /** Close every open position at market (evaluates first so SL/TP settle). */
 export async function closeAll(uid: string, accountId: string) {
-  return db().runTransaction(async (tx: any) => {
+  const evalXp: TradeXpCandidate[] = [];
+  return withTradeXp(uid, db().runTransaction(async (tx: any) => {
     const state = await txGetState(tx, uid, accountId);
     // PHASE 64 §10 — quotes re-price on every SDK retry
     const { quotes, prices } = await quotesForState(state);
-    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const ev = applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    evalXp.push(...ev.xpCloses);
     const closed: CloseOutcome[] = [];
     const now = Date.now();
     for (const pos of [...state.positions]) {
@@ -1666,13 +1707,16 @@ export async function closeAll(uid: string, accountId: string) {
         pnl, swap, reason: "manual", openedAt: pos.openedAt, closedAt: now, positionId: pos.id,
       };
       closed.push(outcome);
-      recordClose(state, tx, uid, accountId, outcome);
+      const closeTid = recordClose(state, tx, uid, accountId, outcome);
+      if (state.account.type === "CHALLENGE" && outcome.pnl >= 1) {
+        evalXp.push({ tradeId: closeTid, positionId: outcome.positionId, pnl: outcome.pnl, accountType: state.account.type });
+      }
       tx.delete(posCol(uid, accountId).doc(pos.id));
     }
     state.positions = [];
     const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
-    return { closed, metrics };
-  });
+    return { closed, metrics, xpCloses: evalXp };
+  }));
 }
 
 export async function cancelOrder(uid: string, accountId: string, orderId: string) {

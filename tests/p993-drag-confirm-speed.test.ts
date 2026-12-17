@@ -100,7 +100,9 @@ test("P99.3 safety: dup protection, risk checks and evaluation are untouched", (
   const src = read("../api/_src/trading/store.ts");
   const place = src.slice(src.indexOf("export async function placeOrder"), src.indexOf("export async function closePosition"));
   assert.ok(place.includes("DUPLICATE_REQUEST"), "idempotency protection intact");
-  assert.ok(place.includes("applyEvaluationTx(tx, uid, req.accountId, state, quotes, prices);"), "account evaluation still runs first");
+  // P183 — the evaluation call may capture its close list (profit XP), but it
+  // STILL runs first, unchanged
+  assert.ok(/applyEvaluationTx\(tx, uid, req\.accountId, state, quotes, prices\)/.test(place), "account evaluation still runs first");
   assert.ok(place.includes("validateNewOrder"), "server-side order validation intact");
   assert.ok(place.includes("validateAgainstRules"), "prop rules intact");
 });

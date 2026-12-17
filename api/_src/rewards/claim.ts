@@ -30,6 +30,7 @@ import {
   XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelTitleById,
   boostedXp, VIP_XP_MULTIPLIER,
 } from "../../../shared/xp";
+import { tierForPlanValue, TIER_XP_MULTIPLIER } from "../../../shared/plan-benefits";
 
 /**
  * P84.1 + P101.4 — every LEVEL_REWARD prop account is AUTO-GRANTED, the
@@ -290,6 +291,11 @@ export default handle(async (req, res) => {
   // P64R4 — expiry-aware check (premiumPlan presence alone no longer grants:
   // revoked/expired rows keep the old plan label)
   const isVip = isVipActive(p) || adminFlag.val() === true;
+  // P183 (owner) — the daily boost is TIER-aware: Pro 1.2× / Pro+ 1.5× /
+  // Premium 2× (ceo rides Premium, admins keep the legacy Pro+ level)
+  const dailyTier = isVip
+    ? (p?.ceo === true ? "premium" as const : adminFlag.val() === true ? "pro_plus" as const : tierForPlanValue(typeof p?.premiumPlan === "string" ? p.premiumPlan : null))
+    : null;
 
   const result = await rtdb()
     .ref(`economy/${user.uid}`)

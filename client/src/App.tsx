@@ -1,3 +1,4 @@
+import { XpToaster } from "@/lib/xp-toast";
 import React, { useCallback, startTransition } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
@@ -780,6 +781,8 @@ function App() {
                 <WouterRouter hook={useTransitionLocation}>
                 <SettingsSync />
                 <Toaster />
+                {/* P183 (owner) — the compact bottom-screen trade XP toast */}
+                <XpToaster />
                 <React.Suspense fallback={<LoadingScreen />}>
                 <Router />
                 <MusicPlayer />

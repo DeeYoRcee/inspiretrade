@@ -1,12 +1,16 @@
 /**
- * P45 §3/§6/§7 — the Premium pricing page. Exactly two public plans —
- * Monthly $4.99/mo and Yearly $49.99/yr — linking to the OFFICIAL Whop
- * checkout URLs (spec §1). Lifetime Premium is no longer offered (§2) while
- * existing lifetime members keep their access untouched. After a subscribe
- * click the page shows a PENDING-VERIFICATION state until the server-side
- * verified webhook/verify activates the entitlement — it never claims
- * success on its own. Premium users get their subscription status, renewal
- * date and the official Whop management link (§7).
+ * P183 (owner) — the MEMBERSHIP page: THREE tiers (Pro / Pro+ / Premium)
+ * × Monthly | Yearly, rebuilt from the single-source plan catalog
+ * (shared/plan-benefits.ts). The old two-card layout (the legacy $4.99
+ * "Premium" product shown as the whole membership) is replaced: the
+ * Monthly | Yearly selector shows exactly three plan cards with the exact
+ * prices, benefits and the official Whop checkout links. Premium is
+ * highlighted as the highest tier and carries the recurring 500 XP/month
+ * benefit. Checkout behavior is unchanged: the click only marks a PENDING
+ * state — activation comes exclusively from the verified webhook / server
+ * verify (never from visiting a success URL). Existing subscribers keep the
+ * Current Plan / Active status card and now see their REAL tier (a $4.99
+ * Pro subscriber is never labeled Premium).
  */
 import { useState } from "react";
 import { motion } from "framer-motion";
@@ -19,36 +23,21 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
-import { WHOP_CHECKOUT_URLS, whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, type WhopPlanKey } from "@/lib/whop";
+import { whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, PLAN_CATALOG, planDisplayName, type BillingInterval, type PlanCatalogEntry } from "@/lib/whop";
 
 // P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
 // (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
-// media uploads, whop/welcome.ts welcome bundle) — nothing invented, nothing
-// stale (the removed Skywalker/Knight picks are gone from the copy).
-// P90.5 (owner) — sales copy: short, benefit-first one-liners. Every row
-// STILL maps to a real server-side gate (rewards/claim.ts VIP streak,
-// market/buy.ts username cap, admin/media.ts media uploads, whop/welcome.ts
-// welcome bundle) — punchier wording, nothing invented.
+// media uploads, whop/welcome.ts welcome bundle) — nothing invented.
 const FEATURES = [
   { icon: Gift, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "7 days — 7 prizes", desc: "The VIP streak: Gold Cases daily, then a $25,000 Trading Case on day 7. Free accounts never see this track." },
-  { icon: Package, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "Instant welcome bundle", desc: "Subscribe and Inspire + Gold + Trading cases land in your account within seconds." },
-  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "5 usernames, not 1", desc: "Collect rare usernames, switch anytime — free accounts are stuck with one." },
+  { icon: Package, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "Instant welcome bundle", desc: "Subscribe and your tier's case bundle (3 types — Inspire, Gold, Trading) lands in your account within seconds." },
+  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "Collect usernames", desc: "Hold more usernames at once — Pro 2, Pro+ 3, Premium 5. Free accounts are stuck with one." },
   { icon: ImageIcon, tint: "text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/25", title: "Profile that stands out", desc: "Upload your own background and avatar media — a VIP-only privilege." },
   { icon: FrameIcon, tint: "text-amber-400 bg-amber-500/10 border-amber-500/25", title: "The gold frame", desc: "A shining VIP frame around your avatar — visible everywhere in the app." },
   { icon: BadgeCheck, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "VIP title", desc: "The badge everyone sees next to your name — profile and public page." },
   { icon: TrophyIcon, tint: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25", title: "Leaderboard fame", desc: "Your name on the trader leaderboard and the top-trader rankings." },
   { icon: Zap, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "Every future drop", desc: "New premium features unlock for you automatically — zero extra cost." },
 ] as const;
-
-type PlanKey = "monthly" | "yearly";
-
-const CARDS: Array<{
-  key: PlanKey; labelKey: string; price: string; periodKey: string;
-  descKey: string; highlight?: boolean; badgeKey?: string;
-}> = [
-  { key: "monthly", labelKey: "monthlyPlan", price: "$4.99", periodKey: "perMonth", descKey: "cancelAnytime" },
-  { key: "yearly", labelKey: "yearlyPlan", price: "$49.99", periodKey: "perYear", descKey: "yearlyDesc", highlight: true, badgeKey: "mostPopular" },
-];
 
 export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const { user } = useAuth();
@@ -57,9 +46,11 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const queryClient = useQueryClient();
   const profile = useUserProfile();
   const sub = useWhopSubscription();
+  const [billing, setBilling] = useState<BillingInterval>("monthly");
   const pending = whopPendingMs(user?.uid ?? "") != null;
   const isPremiumNow = sub.data?.isPremium === true || profile.data?.isPremium === true;
-  const plan: WhopPlanKey | null = sub.data?.plan ?? ((profile.data?.premiumPlan as WhopPlanKey) ?? null);
+  const plan = (sub.data?.plan as string | null | undefined) ?? (profile.data?.premiumPlan as string | null | undefined) ?? null;
+  const interval = sub.data?.interval ?? ((profile.data?.premiumInterval as BillingInterval) ?? null);
   const status = sub.data?.status ?? null;
   const manageUrl = sub.data?.manageUrl ?? null;
   const periodEnd = sub.data?.currentPeriodEnd ?? null;
@@ -68,20 +59,25 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   // Whop subscriptions show the renewal date instead)
   const premiumUntil = sub.data?.premiumUntil ?? null;
 
+  const plans = PLAN_CATALOG.filter((p) => p.interval === billing);
+  const activeTierLabel = planDisplayName(plan);
+
   const statusKey = status === "past_due" ? "whopStatusPastDue"
     : status === "canceling" ? "whopStatusCanceling"
     : "whopStatusActive";
 
   // P119 (owner) + P134 — premium/VIP is purchased through the Whop checkout
-  // only. The retired Rampex rail (VIP, props, deposits) was removed entirely
-  // in P134; deposits now ride 402pay and the manual P2P bank-card transfer.
-  const onSubscribe = (key: PlanKey) => {
+  // only. The click marks PENDING (never "active"); activation comes from the
+  // verified webhook / server verify.
+  const onSubscribe = (entry: PlanCatalogEntry) => {
     if (!user) {
       toast({ title: t("signInFirst"), variant: "destructive" });
       return;
     }
-    // P45 §6 — mark PENDING (never "active"): activation comes from the
-    // verified webhook / server verify only
+    // P183 — buying the SAME active plan only extends the current period
+    // (that is how the existing Whop checkout behaves); buying a HIGHER tier
+    // upgrades. Either way the webhook applies the entitlement — no XP or
+    // cases are ever granted from this click.
     setWhopPending(user.uid);
     queryClient.invalidateQueries({ queryKey: ["premiumStatus", user.uid] });
   };
@@ -118,21 +114,39 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-center mb-10"
+        className="text-center mb-8"
       >
         <div className="inline-flex items-center gap-2 bg-primary/10 border border-primary/20 rounded-full px-4 py-1.5 mb-4">
           <Crown className="w-4 h-4 text-primary" />
-          <span className="text-sm font-semibold text-primary">InspireTrade Premium</span>
+          <span className="text-sm font-semibold text-primary">InspireTrade Membership</span>
         </div>
         <h1 className="text-4xl font-display font-bold mb-3">{t("becomeProfessional")}</h1>
         <p className="text-muted-foreground max-w-md mx-auto">{t("premiumDescription")}</p>
       </motion.div>
 
+      {/* P183 — the Monthly | Yearly selector, prominent above the plans */}
+      <div className="mb-8 inline-flex items-center rounded-full border border-border/60 bg-card/60 p-1 backdrop-blur">
+        {(["monthly", "yearly"] as BillingInterval[]).map((iv) => (
+          <button
+            key={iv}
+            type="button"
+            onClick={() => setBilling(iv)}
+            className={cn(
+              "rounded-full px-6 py-2 text-sm font-bold transition-all",
+              billing === iv ? "bg-primary text-primary-foreground shadow-[0_0_18px_hsl(var(--primary)/0.35)]" : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={billing === iv}
+          >
+            {iv === "monthly" ? t("monthlyPlan") : t("yearlyPlan")}
+          </button>
+        ))}
+      </div>
+
       {/* §6 — pending verification (webhook has not landed yet) */}
       {pending && !isPremiumNow && (
         <div
           role="status"
-          className="w-full max-w-3xl mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm"
+          className="w-full max-w-4xl mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm"
         >
           <p className="flex items-center justify-center gap-2 font-semibold">
             <Clock className="w-4 h-4 text-amber-400" />
@@ -146,9 +160,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
         </div>
       )}
 
-      {/* §7 — subscription management for existing premium users */}
+      {/* §7 — subscription management for existing members (REAL tier shown) */}
       {isPremiumNow && (
-        <Card className="glass-panel border-primary/30 w-full max-w-3xl mb-6">
+        <Card className="glass-panel border-primary/30 w-full max-w-4xl mb-6">
           <CardContent className="p-5">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div className="flex items-center gap-2">
@@ -156,7 +170,8 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                 <div>
                   <p className="text-xs text-muted-foreground">{t("whopCurrentPlan")}</p>
                   <p className="font-display font-bold">
-                    {plan === "yearly" ? t("yearlyPlan") : plan === "monthly" ? t("monthlyPlan") : plan === "lifetime" ? "Lifetime" : t("monthlyPlan")}
+                    {activeTierLabel}
+                    {interval ? <span className="text-muted-foreground font-normal"> · {interval === "monthly" ? t("monthlyPlan") : t("yearlyPlan")}</span> : null}
                     {sub.isFetching && <Loader2 className="ms-2 inline w-3 h-3 animate-spin text-muted-foreground" />}
                   </p>
                 </div>
@@ -203,65 +218,95 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       )}
 
       {isPremiumNow && (
-        <p className="flex items-center justify-center gap-2 w-full max-w-3xl mb-4 text-xs text-muted-foreground text-center">
+        <p className="flex items-center justify-center gap-2 w-full max-w-4xl mb-4 text-xs text-muted-foreground text-center">
           <Crown className="w-3.5 h-3.5 text-primary shrink-0" />
           {t("whopExtendHint")}
         </p>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-3xl mb-10">
-        {CARDS.map((planCard, i) => (
+
+      {/* P183 — exactly THREE plan cards for the selected billing interval */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-5xl mb-8 items-stretch">
+        {plans.map((p, i) => (
           <motion.div
-            key={planCard.key}
+            key={p.tier}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.1 }}
+            transition={{ delay: i * 0.08 }}
+            className="h-full"
           >
             <Card className={cn(
-              "glass-panel relative overflow-hidden transition-all",
-              planCard.highlight
+              "glass-panel relative flex h-full flex-col overflow-hidden transition-all",
+              p.highlight
                 ? "border-primary ring-2 ring-primary/40 shadow-[0_0_30px_hsl(var(--primary)/0.2)]"
-                : "border-border/50 hover:border-primary/40"
+                : "border-border/50 hover:border-primary/40",
             )}>
-              {planCard.badgeKey && (
+              {p.highlight && (
                 <div className="absolute top-0 inset-x-0 bg-primary text-primary-foreground text-xs font-bold py-1 text-center">
-                  {t(planCard.badgeKey as Parameters<typeof t>[0])}
+                  {t("mostPopular")}
                 </div>
               )}
-              <CardContent className={cn("p-6", planCard.badgeKey && "pt-8")}>
-                <h3 className="text-lg font-display font-bold mb-1">{t(planCard.labelKey as Parameters<typeof t>[0])}</h3>
-                <div className="flex items-baseline gap-1 mb-1">
-                  <span className="text-3xl font-bold font-number">{planCard.price}</span>
-                  <span className="text-muted-foreground text-sm">{t(planCard.periodKey as Parameters<typeof t>[0])}</span>
+              <CardContent className={cn("p-5 flex flex-col flex-1", p.highlight && "pt-8")}>
+                <div className="flex items-center gap-2 mb-1">
+                  <h3 className="text-lg font-display font-bold">{p.label}</h3>
+                  {p.highlight && <Crown className="w-4 h-4 text-primary" />}
                 </div>
-                <p className="text-xs text-muted-foreground mb-1">{t(planCard.descKey as Parameters<typeof t>[0])}</p>
-                {/* P64R2 user request — the savings claim line is removed */}
-                <div className="mb-5" />
+                <div className="flex items-baseline gap-1 mb-3">
+                  <span className="text-3xl font-bold font-number">{p.priceLabel}</span>
+                  <span className="text-muted-foreground text-sm">{p.periodLabel}</span>
+                </div>
+                <ul className="mb-5 space-y-2 text-sm">
+                  <li className="flex items-start gap-2">
+                    <Zap className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <span><b className="font-number">{p.multiplier}×</b> {t("membershipXpMultiplier")}</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Gift className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" />
+                    <span><b className="font-number">{p.initialXp.toLocaleString()}</b> {t("membershipInitialXp")}</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Package className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                    <span><b className="font-number">{p.casesPerType}×</b> {t("membershipCases")}</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <AtSign className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                    <span>{t("membershipUpTo")} <b className="font-number">{p.usernameCap}</b> {t("membershipUsernames")}</span>
+                  </li>
+                  {p.recurringXp > 0 && (
+                    <li className="flex items-start gap-2 text-primary">
+                      <RefreshCw className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span><b className="font-number">+{p.recurringXp} XP</b> {t("membershipRecurring")}</span>
+                    </li>
+                  )}
+                </ul>
                 <Button
-                  className={cn("w-full gap-2", planCard.highlight && "bg-primary hover:bg-primary/90")}
-                  variant={planCard.highlight ? "default" : "outline"}
+                  className={cn("mt-auto w-full gap-2", p.highlight && "bg-primary hover:bg-primary/90")}
+                  variant={p.highlight ? "default" : "outline"}
                   asChild
                 >
                   <a
-                    href={WHOP_CHECKOUT_URLS[planCard.key]}
+                    href={p.checkoutUrl}
                     target="_blank"
                     rel="noreferrer"
-                    onClick={() => onSubscribe(planCard.key)}
+                    onClick={() => onSubscribe(p)}
                   >
                     <Crown className="w-4 h-4" />
                     {t("whopSubscribe")}
                   </a>
                 </Button>
-                {/* P119 (owner) + P134 — the Rampex VIP block is removed; Whop only */}
               </CardContent>
             </Card>
           </motion.div>
         ))}
       </div>
 
+      {/* P183 — the Premium recurring rule, explained clearly */}
+      <p className="max-w-2xl mb-10 text-center text-xs leading-relaxed text-muted-foreground">
+        {t("membershipRecurringNote")}
+      </p>
+
       <Card className="glass-panel border-border/40 w-full max-w-lg">
         <CardContent className="p-6">
           <h3 className="font-display font-semibold mb-4 text-center">{t("premiumFeatures")}</h3>
-          {/* P64R — richer perk rows: tinted icon chip + title + description */}
           <ul className="space-y-2.5">
             {FEATURES.map((f, i) => (
               <li key={i} className="flex items-start gap-3 rounded-xl border border-border/40 bg-secondary/25 p-3">

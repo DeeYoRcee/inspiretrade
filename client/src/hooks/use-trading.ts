@@ -8,6 +8,7 @@
  * same actions the trading panel needs. One singleton instance serves every
  * consumer (TerminalPage, TradingPanel, dashboards) — a single poller.
  */
+import { showXpToast } from "@/lib/xp-toast"; // P183 — bottom-screen trade XP toast
 import { useEffect, useSyncExternalStore } from "react";
 import { tradingApi, type ServerAccount, type ServerTrade, type TradingMetrics, type CreateAccountArgs } from "@/lib/trading-api";
 import { queryClient } from "@/lib/queryClient";
@@ -254,6 +255,13 @@ export const tradingActions = {
     // react-query, so the row only appeared after a manual reload.
     return run(() => tradingApi.closePosition(acc.id, positionId, lots)).then((out) => {
       void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      // P183 (owner) — the bottom-screen "+N XP" toast for profitable Prop
+      // closes. The server computes the amount (realized PnL × tier
+      // multiplier, idempotent) and only returns it for positive profit —
+      // losing trades never trigger a reward toast. Replay/demo never reach
+      // this code path with XP attached.
+      const awarded = (out as { xpAwarded?: { gainedTotal?: number } | null } | null)?.xpAwarded?.gainedTotal ?? 0;
+      if (awarded > 0) showXpToast(awarded);
       return out;
     });
   },
@@ -262,6 +270,8 @@ export const tradingActions = {
     if (!acc) return Promise.resolve(null);
     return run(() => tradingApi.closeAll(acc.id)).then((out) => {
       void queryClient.invalidateQueries({ queryKey: ["trades"] });
+      const awarded = (out as { xpAwarded?: { gainedTotal?: number } | null } | null)?.xpAwarded?.gainedTotal ?? 0;
+      if (awarded > 0) showXpToast(awarded);
       return out;
     });
   },

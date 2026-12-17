@@ -5,6 +5,7 @@ import { useAuth } from "./use-auth";
 import { parseWhopSubscription, type WhopSubscription } from "@/lib/whop";
 
 export interface UserProfile {
+  premiumInterval?: string | null; // P183 — billing interval of the active subscription
   uid: string;
   username: string | null;
   isPremium: boolean;
@@ -58,14 +59,14 @@ export function useWhopSubscription() {
   return useQuery({
     queryKey: ["premiumStatus", user?.uid],
     queryFn: async (): Promise<WhopSubscription> => {
-      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, source: null };
+      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
       const res = await fetch("/api/whop?action=verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firebaseUid: user.uid }),
       });
       if (res.status === 401) {
-        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, source: null };
+        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
       }
       if (!res.ok) throw new Error("Premium status request failed");
       return parseWhopSubscription(await res.json());
@@ -83,14 +84,14 @@ export function usePremiumStatus() {
   return useQuery({
     queryKey: ["premiumStatus", user?.uid],
     queryFn: async (): Promise<WhopSubscription> => {
-      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, source: null };
+      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
       const res = await fetch("/api/whop?action=verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firebaseUid: user.uid }),
       });
       if (res.status === 401) {
-        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, source: null };
+        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
       }
       if (!res.ok) throw new Error("Premium status request failed");
       return parseWhopSubscription(await res.json());

@@ -80,6 +80,63 @@ export function isPremiumMembership(m: MembershipLike): boolean {
   return m.product?.id === PREMIUM_PRODUCT_ID;
 }
 
+/* ==========================================================================
+ * P183 (owner) — TIER resolution (Pro / Pro+ / Premium) + billing interval.
+ * The two legacy plan ids ARE the Pro tier (the original product was created
+ * under the "Premium" display name — renamed to Pro, checkout untouched).
+ * New Pro+/Premium checkouts come from the owner's Whop PAGE slugs, so their
+ * plan ids are NOT hardcoded here (never fabricated). Resolution order:
+ *   1. the RTDB cache whopPlanTiers/{planId} (resolved once via the Whop API)
+ *   2. the known legacy map (→ Pro)
+ *   3. the live Whop plans.retrieve(planId) probe — the plan title carries
+ *      the tier ("Pro+", "Premium", ...) and the interval
+ *   4. fallback: Pro (the safest baseline — never more generous than bought)
+ * The resolver is async; webhook + verify await it.
+ * ========================================================================== */
+export interface PlanMeta { tier: "pro" | "pro_plus" | "premium"; interval: "monthly" | "yearly" | null }
+
+// P183 — the PURE title heuristics live in shared/plan-benefits.ts
+import { tierFromPlanTitle as tierFromPlanTitleShared, intervalFromTitle } from "../../../shared/plan-benefits.ts";
+const tierFromPlanTitle = tierFromPlanTitleShared;
+export { tierFromPlanTitle };
+
+export async function resolvePlanMeta(whop: unknown, planId: string | null | undefined): Promise<PlanMeta> {
+  if (!planId) return { tier: "pro", interval: null };
+  const db = (await import("../lib/firebase")).rtdb();
+  // 1) cache
+  try {
+    const cached = (await db.ref(`whopPlanTiers/${planId}`).get()).val?.() ?? null;
+    if (cached?.tier) return { tier: cached.tier, interval: cached.interval ?? null };
+  } catch { /* cache is best-effort */ }
+  // 2) the known legacy map → Pro
+  const legacyTier = WHOP_PLAN_TIER_BY_ID_SHARED[planId];
+  if (legacyTier) {
+    const meta: PlanMeta = { tier: legacyTier, interval: WHOP_PLAN_INTERVAL_BY_ID_SHARED[planId] ?? null };
+    await db.ref(`whopPlanTiers/${planId}`).set({ ...meta, resolvedAt: Date.now(), source: "legacy" }).catch(() => { });
+    return meta;
+  }
+  // 3) live Whop probe — the plan title names the tier
+  let meta: PlanMeta | null = null;
+  try {
+    const plan = await (whop as { plans?: { retrieve?: (id: string) => Promise<unknown> } })?.plans?.retrieve?.(planId);
+    if (plan && typeof plan === "object") {
+      const p = plan as { title?: string; nickname?: string; plan_interval?: string; interval?: string };
+      const tier = tierFromPlanTitle(p.title) ?? tierFromPlanTitle(p.nickname);
+      let interval = intervalFromTitle(p.title) ?? intervalFromTitle(p.nickname);
+      const rawIv = String(p.plan_interval ?? p.interval ?? "").toLowerCase();
+      if (!interval && rawIv) interval = rawIv.startsWith("year") ? "yearly" : rawIv.startsWith("month") ? "monthly" : null;
+      if (tier) meta = { tier, interval };
+    }
+  } catch { /* probe failure falls through to the safe baseline */ }
+  // 4) safe baseline
+  if (!meta) meta = { tier: "pro", interval: null };
+  await db.ref(`whopPlanTiers/${planId}`).set({ ...meta, resolvedAt: Date.now(), source: "whop-api" }).catch(() => { });
+  return meta;
+}
+
+// shared catalog imports (plan-benefits has zero dependencies)
+import { WHOP_PLAN_TIER_BY_ID as WHOP_PLAN_TIER_BY_ID_SHARED, WHOP_PLAN_INTERVAL_BY_ID as WHOP_PLAN_INTERVAL_BY_ID_SHARED } from "../../../shared/plan-benefits.ts";
+
 export interface EntitlementDecision {
   grant: boolean;
   status: string;

@@ -821,6 +821,135 @@ var require_dist = __commonJS({
   }
 });
 
+// shared/plan-benefits.ts
+var plan_benefits_exports = {};
+__export(plan_benefits_exports, {
+  PLAN_PRICES: () => PLAN_PRICES,
+  PREMIUM_RECURRING_XP: () => PREMIUM_RECURRING_XP,
+  TIER_CASES_PER_TYPE: () => TIER_CASES_PER_TYPE,
+  TIER_INITIAL_XP: () => TIER_INITIAL_XP,
+  TIER_LABEL: () => TIER_LABEL,
+  TIER_ORDER: () => TIER_ORDER,
+  TIER_USERNAME_CAP: () => TIER_USERNAME_CAP,
+  TIER_XP_MULTIPLIER: () => TIER_XP_MULTIPLIER,
+  WHOP_CHECKOUT_LINKS: () => WHOP_CHECKOUT_LINKS,
+  WHOP_PLAN_INTERVAL_BY_ID: () => WHOP_PLAN_INTERVAL_BY_ID,
+  WHOP_PLAN_TIER_BY_ID: () => WHOP_PLAN_TIER_BY_ID,
+  computePremiumPeriods: () => computePremiumPeriods,
+  intervalFromTitle: () => intervalFromTitle,
+  tierForPlanValue: () => tierForPlanValue,
+  tierFromPlanTitle: () => tierFromPlanTitle,
+  tierMultiplierFor: () => tierMultiplierFor,
+  usernameCapFor: () => usernameCapFor
+});
+function tierForPlanValue(plan) {
+  if (plan === "pro_plus") return "pro_plus";
+  if (plan === "premium") return "premium";
+  return "pro";
+}
+function tierMultiplierFor(plan) {
+  return TIER_XP_MULTIPLIER[tierForPlanValue(plan)];
+}
+function usernameCapFor(plan, isVip) {
+  return isVip ? TIER_USERNAME_CAP[tierForPlanValue(plan)] : 1;
+}
+function computePremiumPeriods(startMs, endMs, maxPeriods = 36) {
+  const s = Number(startMs);
+  const e = Number(endMs);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return [];
+  const start = new Date(s);
+  const out = [];
+  for (let i = 1; i <= maxPeriods; i++) {
+    const anchor = new Date(start);
+    const day = start.getUTCDate();
+    anchor.setUTCDate(1);
+    anchor.setUTCMonth(anchor.getUTCMonth() + i);
+    const daysInMonth = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 0)).getUTCDate();
+    anchor.setUTCDate(Math.min(day, daysInMonth));
+    anchor.setUTCHours(start.getUTCHours(), start.getUTCMinutes(), start.getUTCSeconds(), 0);
+    if (anchor.getTime() > e) break;
+    out.push(i);
+  }
+  return out;
+}
+function tierFromPlanTitle(title) {
+  const t = String(title || "").toLowerCase();
+  if (!t) return null;
+  if (/pro\s*\+|pro\s*plus/.test(t)) return "pro_plus";
+  if (/premium/.test(t)) return "premium";
+  if (/\bpro\b/.test(t)) return "pro";
+  return null;
+}
+function intervalFromTitle(title) {
+  const t = String(title || "").toLowerCase();
+  if (/year|annual|\/\s*yr/.test(t)) return "yearly";
+  if (/month|\/\s*mo/.test(t)) return "monthly";
+  return null;
+}
+var TIER_ORDER, TIER_LABEL, TIER_XP_MULTIPLIER, TIER_INITIAL_XP, TIER_CASES_PER_TYPE, TIER_USERNAME_CAP, PREMIUM_RECURRING_XP, PLAN_PRICES, WHOP_CHECKOUT_LINKS, WHOP_PLAN_TIER_BY_ID, WHOP_PLAN_INTERVAL_BY_ID;
+var init_plan_benefits = __esm({
+  "shared/plan-benefits.ts"() {
+    "use strict";
+    TIER_ORDER = ["pro", "pro_plus", "premium"];
+    TIER_LABEL = {
+      pro: "Pro",
+      pro_plus: "Pro+",
+      premium: "Premium"
+    };
+    TIER_XP_MULTIPLIER = {
+      pro: 1.2,
+      pro_plus: 1.5,
+      premium: 2
+    };
+    TIER_INITIAL_XP = {
+      pro: 500,
+      pro_plus: 1e3,
+      premium: 2e3
+    };
+    TIER_CASES_PER_TYPE = {
+      pro: 1,
+      pro_plus: 3,
+      premium: 5
+    };
+    TIER_USERNAME_CAP = {
+      pro: 2,
+      pro_plus: 3,
+      premium: 5
+    };
+    PREMIUM_RECURRING_XP = 500;
+    PLAN_PRICES = {
+      monthly: { pro: 4.99, pro_plus: 6.99, premium: 9.99 },
+      yearly: { pro: 49.99, pro_plus: 69.99, premium: 99.99 }
+    };
+    WHOP_CHECKOUT_LINKS = {
+      pro: {
+        monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
+        yearly: "https://whop.com/checkout/plan_NRZsRwd0VgKR4"
+      },
+      pro_plus: {
+        monthly: "https://whop.com/inspiretrade/monthly-pro-29",
+        yearly: "https://whop.com/inspiretrade/yearly-pro-aa"
+      },
+      premium: {
+        monthly: "https://whop.com/inspiretrade/monthly-premium-2b-6d4a",
+        yearly: "https://whop.com/inspiretrade/yearly-7f"
+      }
+    };
+    WHOP_PLAN_TIER_BY_ID = {
+      plan_52Mtr4TTs0xit: "pro",
+      // legacy "$4.99 Premium" → renamed Pro (monthly)
+      plan_NRZsRwd0VgKR4: "pro",
+      // legacy "$49.99 Premium" → renamed Pro (yearly)
+      plan_OloGrVT1gLT5y: "pro"
+      // legacy lifetime — honored, never sold
+    };
+    WHOP_PLAN_INTERVAL_BY_ID = {
+      plan_52Mtr4TTs0xit: "monthly",
+      plan_NRZsRwd0VgKR4: "yearly"
+    };
+  }
+});
+
 // shared/roles.ts
 function str(v, max) {
   return String(typeof v === "string" ? v : "").trim().slice(0, max);
@@ -960,12 +1089,12 @@ __export(firebase_exports, {
   safeSecretCompare: () => safeSecretCompare
 });
 import * as adminNamespace from "firebase-admin";
-import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 function safeSecretCompare(got, secret) {
   try {
     const a = Buffer.from(got);
     const b = Buffer.from(secret);
-    return a.length === b.length && timingSafeEqual2(a, b);
+    return a.length === b.length && timingSafeEqual(a, b);
   } catch {
     return false;
   }
@@ -1181,6 +1310,202 @@ var init_firebase = __esm({
       }
     };
     app = null;
+  }
+});
+
+// shared/xp.ts
+function buildCumTable() {
+  const cum = new Array(MAX_LEVEL + 1).fill(0);
+  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
+  cum[9] = ANCHOR_CUM[9];
+  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
+  for (let L = 10; L <= 26; L++) {
+    const d = L - 9;
+    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
+  }
+  cum[26] = ANCHOR_CUM[26];
+  const s26 = ANCHOR_CUM[26] - cum[25];
+  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
+  for (let L = 27; L <= 29; L++) {
+    const d = L - 26;
+    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
+  }
+  cum[29] = ANCHOR_CUM[29];
+  let s = cum[29] - cum[28];
+  for (let L = 30; L <= MAX_LEVEL; L++) {
+    s = Math.min(STEP_CAP, s + 2 * aB);
+    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
+  }
+  return cum;
+}
+function levelForXp(xp) {
+  const x = Math.max(0, Math.floor(xp));
+  let lo = 0;
+  let hi = MAX_LEVEL;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi + 1) / 2);
+    if (CUM_TABLE[mid] <= x) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+function buildTiers() {
+  const tiers = [];
+  for (const [id, name, color, min, text] of FOUNDATION) {
+    tiers.push({ id, name, color, minLevel: min, maxLevel: min + 9, text, kind: "foundation" });
+  }
+  tiers.push({
+    id: "tradingLegend",
+    name: "Trading Legend",
+    color: "#fbbf24",
+    minLevel: 100,
+    maxLevel: 100,
+    text: "#451a03",
+    gradient: "linear-gradient(135deg,#fde68a,#fbbf24 45%,#f59e0b)",
+    animated: true,
+    kind: "milestone"
+  });
+  for (const [id, name, color, min, text] of PRESTIGE) {
+    tiers.push({ id, name, color, minLevel: min, maxLevel: min === 101 ? min + 98 : min + 99, text, kind: "prestige" });
+  }
+  tiers.push({
+    id: "infiniteLegend",
+    name: "Infinite Legend",
+    color: "#fbbf24",
+    minLevel: 1e3,
+    maxLevel: MAX_LEVEL,
+    text: "#451a03",
+    gradient: "linear-gradient(135deg,#ffd700,#fbbf24 25%,#f0abfc 50%,#7dd3fc 75%,#ffd700)",
+    animated: true,
+    kind: "ultimate"
+  });
+  return tiers;
+}
+function boostedXpByTier(baseXp, tier) {
+  const base = Math.max(0, Math.round(Number(baseXp) || 0));
+  if (!tier) return base;
+  return Math.round(base * TIER_XP_MULTIPLIER[tier]);
+}
+function rewardsForLevel(level) {
+  const l = Math.floor(Number(level) || 0);
+  if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
+  if (l >= 5 && l <= 9) return { inspire: 1, gold: 1, trading: 0 };
+  if (l >= 10 && l <= 14) return { inspire: 1, gold: 1, trading: 1 };
+  if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
+  if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
+  if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
+  if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
+  return null;
+}
+var MAX_LEVEL, STEP_CAP, ANCHOR_CUM, CUM_TABLE, FOUNDATION, PRESTIGE, LEVEL_STYLES, REWARD_SCHEDULE_MAX_LEVEL, LEVEL_TITLES, COSMETIC_MILESTONES;
+var init_xp = __esm({
+  "shared/xp.ts"() {
+    "use strict";
+    init_plan_benefits();
+    MAX_LEVEL = 1e3;
+    STEP_CAP = 5e4;
+    ANCHOR_CUM = {
+      1: 100,
+      2: 220,
+      3: 360,
+      9: 1620,
+      26: 13280,
+      29: 17420
+    };
+    CUM_TABLE = buildCumTable();
+    FOUNDATION = [
+      // [id, name, color, minLevel, dark-text override for light fills]
+      ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+      ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
+      ["elite", "Elite Trader", "#3b82f6", 20, void 0],
+      ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
+      ["expert", "Expert Trader", "#a855f7", 40, void 0],
+      ["master", "Master Trader", "#ea580c", 50, void 0],
+      ["senior", "Senior Trader", "#16a34a", 60, void 0],
+      ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],
+      ["legendary", "Legendary Trader", "#ec4899", 80, void 0],
+      ["eliteGrandmaster", "Elite Grandmaster", "#cbd5e1", 90, "#0f172a"]
+    ];
+    PRESTIGE = [
+      ["eliteLegend", "Elite Legend", "#dc2626", 101, void 0],
+      ["mythic", "Mythic Trader", "#8b5cf6", 200, void 0],
+      ["immortal", "Immortal Trader", "#2e90fa", 300, void 0],
+      ["supreme", "Supreme Trader", "#059669", 400, void 0],
+      ["titan", "Titan Trader", "#fbbf24", 500, "#451a03"],
+      ["ascendant", "Ascendant Trader", "#22d3ee", 600, "#083344"],
+      ["celestial", "Celestial Trader", "#cbd5e1", 700, "#0f172a"],
+      ["eternal", "Eternal Trader", "#d946ef", 800, void 0],
+      // Godlike — diamond/iridescent: gradient fill, dark text keeps the label legible
+      ["godlike", "Godlike Trader", "#c084fc", 900, "#1e1b4b"]
+    ];
+    LEVEL_STYLES = buildTiers();
+    REWARD_SCHEDULE_MAX_LEVEL = 39;
+    LEVEL_TITLES = [
+      { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
+      { id: "contender", level: 20, name: "Contender", frame: "contender" },
+      { id: "apex", level: 30, name: "Apex", frame: "apex" },
+      { id: "expert", level: 40, name: "Expert", frame: "expert" },
+      { id: "pro", level: 50, name: "Pro", frame: "pro" }
+    ];
+    COSMETIC_MILESTONES = LEVEL_TITLES.map((t) => t.level);
+  }
+});
+
+// shared/level-rewards.ts
+function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCases, tradingCases, now) {
+  const markers = { ...existingMarkers || {} };
+  const levelRewards = [];
+  let c = cases;
+  let g = goldCases;
+  let t = tradingCases;
+  const credit = (L, backfill) => {
+    if (markers[L]) return;
+    const bundle = rewardsForLevel(L);
+    if (!bundle) return;
+    c += bundle.inspire;
+    g += bundle.gold;
+    t += bundle.trading;
+    markers[L] = backfill ? { at: now, backfill: true } : { at: now };
+    levelRewards.push({ level: L, ...bundle });
+  };
+  for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) credit(L, false);
+  for (let L = BACKFILL_FROM; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) credit(L, true);
+  return { cases: c, goldCases: g, tradingCases: t, markers, levelRewards };
+}
+var BACKFILL_FROM;
+var init_level_rewards = __esm({
+  "shared/level-rewards.ts"() {
+    "use strict";
+    init_xp();
+    BACKFILL_FROM = 30;
+  }
+});
+
+// api/_src/lib/vip.ts
+function isVipActive(p) {
+  if (!p) return false;
+  if (p.ceo === true) return true;
+  if (p.isPremium !== true) return false;
+  const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
+  return until === 0 || until > Date.now();
+}
+async function vipTierEntitlement(uid) {
+  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
+  const { tierForPlanValue: tierForPlanValue2, TIER_XP_MULTIPLIER: TIER_XP_MULTIPLIER2 } = await Promise.resolve().then(() => (init_plan_benefits(), plan_benefits_exports));
+  const [profileSnap, adminSnap] = await Promise.all([
+    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
+    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
+  ]);
+  const profile = profileSnap?.val?.() ?? null;
+  const isAdmin = (adminSnap?.val?.() ?? null) === true;
+  const isVip = isAdmin || isVipActive(profile);
+  if (!isVip) return { isVip: false, tier: null, mult: 1 };
+  const tier = profile?.ceo === true ? "premium" : isAdmin ? "pro_plus" : tierForPlanValue2(typeof profile?.premiumPlan === "string" ? profile.premiumPlan : null);
+  return { isVip: true, tier, mult: TIER_XP_MULTIPLIER2[tier] };
+}
+var init_vip = __esm({
+  "api/_src/lib/vip.ts"() {
+    "use strict";
   }
 });
 
@@ -2172,6 +2497,54 @@ var init_prices = __esm({
   }
 });
 
+// shared/trade-xp.ts
+function tradeProfitXpEligible(accountType, pnl) {
+  if (accountType !== "CHALLENGE") return false;
+  const v = Number(pnl);
+  return Number.isFinite(v) && v >= 1;
+}
+function tradeProfitBaseXp(pnl) {
+  return Math.floor(Number(pnl) * TRADE_PROFIT_XP_PER_DOLLAR);
+}
+var TRADE_PROFIT_XP_PER_DOLLAR;
+var init_trade_xp = __esm({
+  "shared/trade-xp.ts"() {
+    "use strict";
+    TRADE_PROFIT_XP_PER_DOLLAR = 1;
+  }
+});
+
+// api/_src/lib/trade-xp.ts
+async function awardTradeProfitXp(uid, candidates) {
+  const eligible = (candidates || []).filter((c) => c && tradeProfitXpEligible(c.accountType, c.pnl) && c.tradeId);
+  if (eligible.length === 0) return null;
+  const now = Date.now();
+  const award = { baseTotal: 0, gainedTotal: 0, trades: 0 };
+  for (const c of eligible) {
+    const base = tradeProfitBaseXp(c.pnl);
+    if (base < 1) continue;
+    try {
+      const res = await grantXpOnce(rtdb(), uid, "trade_profit", `trade:${c.tradeId}`, base, now, (e) => logLedger(e));
+      if (res.granted) {
+        award.baseTotal += base;
+        award.gainedTotal += res.gained;
+        award.trades += 1;
+      }
+    } catch (e) {
+      console.error("[trade-xp] grant failed:", c.tradeId, e);
+    }
+  }
+  return award.trades > 0 ? award : null;
+}
+var init_trade_xp2 = __esm({
+  "api/_src/lib/trade-xp.ts"() {
+    "use strict";
+    init_firebase();
+    init_xp_server();
+    init_trade_xp();
+  }
+});
+
 // shared/prop-target.ts
 function phase2TargetPct(phase1Pct) {
   return Math.round(phase1Pct * PHASE2_FACTOR * 100) / 100;
@@ -2559,7 +2932,9 @@ function filterExecutableQuotes(quotes, now) {
   return out;
 }
 function writeTradeDoc(tx, uid, aid, o) {
-  tx.set(tradeCol(uid, aid).doc(), { ...o });
+  const tid = tradeCol(uid, aid).doc().id;
+  tx.set(tradeCol(uid, aid).doc(tid), { ...o });
+  return tid;
 }
 function recordClose(state, tx, uid, aid, o) {
   const commission = Math.round((o.lots || 0) * (state.commissionRate || 0) * 100) / 100;
@@ -2567,7 +2942,7 @@ function recordClose(state, tx, uid, aid, o) {
     o.commission = commission;
     state.account.balance = Math.round((state.account.balance - commission) * 100) / 100;
   }
-  writeTradeDoc(tx, uid, aid, o);
+  const tradeId = writeTradeDoc(tx, uid, aid, o);
   writeEventTx(tx, uid, aid, "position_closed", {
     positionId: o.positionId ?? null,
     symbol: o.symbol,
@@ -2593,6 +2968,7 @@ function recordClose(state, tx, uid, aid, o) {
       net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100
     });
   }
+  return tradeId;
 }
 async function clearLeaderboardLog(aid) {
   const snap = await firestore().collection("leaderboardLog").where("aid", "==", aid).limit(500).get();
@@ -2630,6 +3006,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     leverage
   });
   const closed = [];
+  const xpCloses = [];
   const toClose = [];
   if (result.stopOut) {
     for (const p of state.positions) {
@@ -2681,7 +3058,10 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     state.positions = state.positions.filter((p) => p.id !== pos.id);
   }
   for (const o of closed) {
-    recordClose(state, tx, uid, aid, o);
+    const tid = recordClose(state, tx, uid, aid, o);
+    if (state.account.type === "CHALLENGE" && o.pnl >= 1) {
+      xpCloses.push({ tradeId: tid, positionId: o.positionId, pnl: o.pnl, accountType: state.account.type });
+    }
   }
   for (const u of result.slUpdates || []) {
     const pos = state.positions.find((p) => p.id === u.positionId);
@@ -2909,16 +3289,19 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
           positionId: p.id
         };
         closed.push(outcome);
-        recordClose(state, tx, uid, aid, outcome);
+        const breachTid = recordClose(state, tx, uid, aid, outcome);
+        if (state.account.type === "CHALLENGE" && outcome.pnl >= 1) {
+          xpCloses.push({ tradeId: breachTid, positionId: outcome.positionId, pnl: outcome.pnl, accountType: state.account.type });
+        }
         tx.delete(posCol(uid, aid).doc(p.id));
       }
       state.positions = remaining;
       for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
       state.orders = [];
     }
-    return { closed, filled: result.fills.length, ruleState, diag };
+    return { closed, filled: result.fills.length, ruleState, diag, xpCloses };
   }
-  return { closed, filled: result.fills.length, ruleState: null, diag };
+  return { closed, filled: result.fills.length, ruleState: null, diag, xpCloses };
 }
 function bumpTradingDay(account, closedAt) {
   const key = dayKey(closedAt);
@@ -3441,17 +3824,17 @@ async function resetAccount(uid, aid) {
 async function evaluate(uid, aid) {
   const dbRef = db();
   const accRef = accountsCol(uid).doc(aid);
-  return dbRef.runTransaction(async (tx) => {
+  return withTradeXp(uid, dbRef.runTransaction(async (tx) => {
     const state = await txGetState(tx, uid, aid);
     const { quotes, prices } = await quotesForState(state);
     const before = state.account.balance;
     const statusBefore = state.account.status;
     const failedBefore = state.account.failedReason ?? null;
-    const { closed, diag } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
+    const { closed, diag, xpCloses } = applyEvaluationTx(tx, uid, aid, state, quotes, prices);
     const force = closed.length > 0 || state.account.status !== statusBefore || (state.account.failedReason ?? null) !== failedBefore;
     const metrics = persistAccountTx(tx, uid, aid, state, quotes, prices, force);
-    return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag };
-  });
+    return { metrics, realized: Math.round((state.account.balance - before) * 100) / 100, closed, diag, xpCloses };
+  }));
 }
 async function txGetState(tx, uid, aid) {
   const accRef = accountsCol(uid).doc(aid);
@@ -3501,7 +3884,7 @@ async function placeOrder(uid, req) {
   }
   const quoteT0 = Date.now();
   const quotePrefetch = getQuotes(withConversionSymbols([spec.symbol])).catch(() => null);
-  return dbRef.runTransaction(async (tx) => {
+  return withTradeXp(uid, dbRef.runTransaction(async (tx) => {
     const txT0 = Date.now();
     const state = await txGetState(tx, uid, req.accountId);
     await quotePrefetch;
@@ -3517,7 +3900,7 @@ async function placeOrder(uid, req) {
         details: { aid: req.accountId, symbol: spec.symbol }
       }, `no_quote:${spec.symbol}`, 30 * 6e4);
     }
-    applyEvaluationTx(tx, uid, req.accountId, state, quotes, prices);
+    const placeXp = applyEvaluationTx(tx, uid, req.accountId, state, quotes, prices).xpCloses;
     if (req.requestId) {
       const dup = state.orders.find((o) => o.requestId === req.requestId) ?? state.positions.find((p) => p.requestId === req.requestId);
       if (dup) throw new HttpError(409, "DUPLICATE_REQUEST", "This exact order was already submitted moments ago \u2014 check your open positions and orders");
@@ -3608,7 +3991,7 @@ async function placeOrder(uid, req) {
         tp: pos.tp,
         requestId: req.requestId ?? null
       });
-      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [], metrics: metricsOut2, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
+      return { position: { id: posRef.id, ...pos }, order: null, entry: v.entry, quote, closed: [], metrics: metricsOut2, xpCloses: placeXp, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
     }
     if (state.orders.length >= MAX_PENDING_ORDERS) {
       throw new HttpError(409, "TOO_MANY_ORDERS", `Maximum ${MAX_PENDING_ORDERS} pending orders`);
@@ -3643,13 +4026,18 @@ async function placeOrder(uid, req) {
       expiryAt: order.expiryAt,
       requestId: req.requestId ?? null
     });
-    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [], metrics: metricsOut, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
-  });
+    return { position: null, order: { id: ordRef.id, ...order }, entry: v.entry, quote, closed: [], metrics: metricsOut, xpCloses: placeXp, timing: { checksMs, quotesMs, txMs: Date.now() - txT0, totalMs: Date.now() - t0 } };
+  }));
+}
+async function withTradeXp(uid, p) {
+  const result = await p;
+  const xpAwarded = await awardTradeProfitXp(uid, result?.xpCloses ?? []).catch(() => null);
+  return { ...result, xpAwarded };
 }
 async function closePosition(uid, accountId, positionId, lots) {
   const spec = getInstrument((await posCol(uid, accountId).doc(positionId).get()).data()?.symbol || "");
   if (!spec) throw new HttpError(404, "NO_POSITION", "Position not found");
-  return db().runTransaction(async (tx) => {
+  return withTradeXp(uid, db().runTransaction(async (tx) => {
     const state = await txGetState(tx, uid, accountId);
     const { quotes, prices } = await quotesForState(state);
     applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
@@ -3678,7 +4066,8 @@ async function closePosition(uid, accountId, positionId, lots) {
       closedAt: Date.now(),
       positionId: pos.id
     };
-    recordClose(state, tx, uid, accountId, outcome);
+    const closeTid = recordClose(state, tx, uid, accountId, outcome);
+    const xpCloses = state.account.type === "CHALLENGE" && outcome.pnl >= 1 ? [{ tradeId: closeTid, positionId: outcome.positionId, pnl: outcome.pnl, accountType: state.account.type }] : [];
     if (closeLots === pos.lots) {
       tx.delete(posCol(uid, accountId).doc(pos.id));
       state.positions = state.positions.filter((p) => p.id !== pos.id);
@@ -3692,8 +4081,8 @@ async function closePosition(uid, accountId, positionId, lots) {
       pos.lots = remaining;
     }
     const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
-    return { closed: outcome, metrics, exit, quote };
-  });
+    return { closed: outcome, metrics, exit, quote, xpCloses };
+  }));
 }
 async function modifyPosition(uid, accountId, positionId, sl, tp, tsPct) {
   return db().runTransaction(async (tx) => {
@@ -3770,10 +4159,12 @@ async function modifyOrder(uid, accountId, orderId, patch) {
   });
 }
 async function closeAll(uid, accountId) {
-  return db().runTransaction(async (tx) => {
+  const evalXp = [];
+  return withTradeXp(uid, db().runTransaction(async (tx) => {
     const state = await txGetState(tx, uid, accountId);
     const { quotes, prices } = await quotesForState(state);
-    applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    const ev = applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
+    evalXp.push(...ev.xpCloses);
     const closed = [];
     const now = Date.now();
     for (const pos of [...state.positions]) {
@@ -3797,13 +4188,16 @@ async function closeAll(uid, accountId) {
         positionId: pos.id
       };
       closed.push(outcome);
-      recordClose(state, tx, uid, accountId, outcome);
+      const closeTid = recordClose(state, tx, uid, accountId, outcome);
+      if (state.account.type === "CHALLENGE" && outcome.pnl >= 1) {
+        evalXp.push({ tradeId: closeTid, positionId: outcome.positionId, pnl: outcome.pnl, accountType: state.account.type });
+      }
       tx.delete(posCol(uid, accountId).doc(pos.id));
     }
     state.positions = [];
     const metrics = persistAccountTx(tx, uid, accountId, state, quotes, prices);
-    return { closed, metrics };
-  });
+    return { closed, metrics, xpCloses: evalXp };
+  }));
 }
 async function cancelOrder(uid, accountId, orderId) {
   return db().runTransaction(async (tx) => {
@@ -3836,6 +4230,7 @@ var init_store = __esm({
     init_account_name();
     init_trading_engine();
     init_prices();
+    init_trade_xp2();
     init_prop_target();
     init_prop_payout_core();
     init_mail();
@@ -3868,6 +4263,147 @@ var init_store = __esm({
       BAD_AMOUNT: "Enter a valid payout amount.",
       NOT_ELIGIBLE: "The account is not eligible for a payout yet."
     };
+  }
+});
+
+// api/_src/lib/xp-server.ts
+async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
+  let tier = null;
+  let mult = 1;
+  try {
+    const ent = await vipTierEntitlement(uid);
+    tier = ent.tier;
+    mult = ent.mult;
+  } catch {
+    tier = null;
+    mult = 1;
+  }
+  const gained = boostedXpByTier(xp, tier);
+  const ref = db2.ref(`economy/${uid}`);
+  const result = await ref.transaction((eco) => {
+    const e = eco || {};
+    const grants = e.xpGrants || {};
+    if (gained > 0 && grants[source]?.[refKey]) return e;
+    const prevLevel = levelForXp(Number(e.xp) || 0);
+    const newXp = (Number(e.xp) || 0) + gained;
+    const newLevel = levelForXp(newXp);
+    let cases = Number(e.cases) || 0;
+    let goldCases = Number(e.goldCases) || 0;
+    let tradingCases = Number(e.tradingCases) || 0;
+    const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+    cases = bundles.cases;
+    goldCases = bundles.goldCases;
+    tradingCases = bundles.tradingCases;
+    const levelRewardMarkers = bundles.markers;
+    const levelRewards = bundles.levelRewards;
+    const nextGrants = { ...grants };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult } };
+    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
+    return {
+      ...e,
+      coins: e.coins || 0,
+      cases,
+      goldCases,
+      tradingCases,
+      xp: newXp,
+      level: newLevel,
+      xpGrants: nextGrants,
+      updatedAt: now,
+      __xpGained: gained,
+      __levelUp: newLevel > prevLevel
+    };
+  });
+  if (!result?.committed) {
+    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
+  }
+  const raw = result.snapshot.val() || {};
+  const gainedActual = Number(raw.__xpGained) || 0;
+  const out = {
+    granted: gainedActual > 0,
+    gained: gainedActual,
+    xp: Number(raw.xp) || 0,
+    level: levelForXp(Number(raw.xp) || 0),
+    levelUp: raw.__levelUp === true,
+    levelRewards: [],
+    reason: gainedActual === 0 ? "already_granted" : void 0
+  };
+  if (out.granted && log) {
+    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
+    });
+  }
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+    void db2.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
+      category: "rewards",
+      priority: "normal",
+      title: `+${out.gained} XP earned`,
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      url: "/profile",
+      priorityFallback: void 0,
+      at: now,
+      readAt: null
+    }).catch(() => {
+    });
+  }
+  if (out.levelUp) {
+    void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
+      category: "rewards",
+      priority: "important",
+      title: `Level up \u2014 you reached Level ${out.level}`,
+      body: "New level rewards have been added to your account. Check the Rewards page.",
+      url: "/rewards",
+      at: now,
+      readAt: null
+    }).catch(() => {
+    });
+  }
+  if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
+    await grantFreePropLevel(db2, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
+  }
+  return out;
+}
+async function grantFreePropLevel(db2, uid, now) {
+  const markerRef = db2.ref(`economy/${uid}/xpGrants/freeProp30`);
+  const claimTx = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
+  try {
+    const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const account = await createAccount2(uid, "Level 30 Reward", 1e4, {
+      rules: {
+        profitTargetPct: 10,
+        maxDrawdownPct: 6,
+        dailyLossLimitPct: 3,
+        minTradingDays: null,
+        maxLotsTotal: null,
+        maxLotsPerOrder: null,
+        maxOpenPositions: null,
+        maxTradingDays: null
+      },
+      challengeName: "Level 30 reward \u2014 free 2-Step $10K",
+      burnAfterPayout: true,
+      kind: "2step",
+      profitSplitPct: 80
+    });
+    await markerRef.set({ at: now, accountId: account.id });
+    await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 1e4 }).catch(() => {
+    });
+  } catch (e) {
+    await markerRef.set(null).catch(() => {
+    });
+    throw e;
+  }
+}
+var FREE_PROP_LEVEL;
+var init_xp_server = __esm({
+  "api/_src/lib/xp-server.ts"() {
+    "use strict";
+    init_xp();
+    init_level_rewards();
+    init_firebase();
+    init_vip();
+    FREE_PROP_LEVEL = 30;
   }
 });
 
@@ -10548,6 +11084,8 @@ Whop.Conversions = Conversions;
 Whop.AdReports = AdReports;
 
 // api/_src/whop/webhook-core.ts
+init_plan_benefits();
+init_plan_benefits();
 import * as crypto2 from "crypto";
 var WHOP_CHECKOUT_URLS = {
   monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
@@ -10579,6 +11117,40 @@ function planKeyForPlanId(planId) {
 }
 function isPremiumMembership(m) {
   return m.product?.id === PREMIUM_PRODUCT_ID;
+}
+var tierFromPlanTitle2 = tierFromPlanTitle;
+async function resolvePlanMeta(whop, planId) {
+  if (!planId) return { tier: "pro", interval: null };
+  const db2 = (await Promise.resolve().then(() => (init_firebase(), firebase_exports))).rtdb();
+  try {
+    const cached = (await db2.ref(`whopPlanTiers/${planId}`).get()).val?.() ?? null;
+    if (cached?.tier) return { tier: cached.tier, interval: cached.interval ?? null };
+  } catch {
+  }
+  const legacyTier = WHOP_PLAN_TIER_BY_ID[planId];
+  if (legacyTier) {
+    const meta2 = { tier: legacyTier, interval: WHOP_PLAN_INTERVAL_BY_ID[planId] ?? null };
+    await db2.ref(`whopPlanTiers/${planId}`).set({ ...meta2, resolvedAt: Date.now(), source: "legacy" }).catch(() => {
+    });
+    return meta2;
+  }
+  let meta = null;
+  try {
+    const plan = await whop?.plans?.retrieve?.(planId);
+    if (plan && typeof plan === "object") {
+      const p = plan;
+      const tier = tierFromPlanTitle2(p.title) ?? tierFromPlanTitle2(p.nickname);
+      let interval = intervalFromTitle(p.title) ?? intervalFromTitle(p.nickname);
+      const rawIv = String(p.plan_interval ?? p.interval ?? "").toLowerCase();
+      if (!interval && rawIv) interval = rawIv.startsWith("year") ? "yearly" : rawIv.startsWith("month") ? "monthly" : null;
+      if (tier) meta = { tier, interval };
+    }
+  } catch {
+  }
+  if (!meta) meta = { tier: "pro", interval: null };
+  await db2.ref(`whopPlanTiers/${planId}`).set({ ...meta, resolvedAt: Date.now(), source: "whop-api" }).catch(() => {
+  });
+  return meta;
 }
 function decideEntitlement(m) {
   const status = String(m.status || "");
@@ -10702,31 +11274,73 @@ async function handler(req, res) {
 
 // api/_src/whop/verify.ts
 init_firebase();
+init_xp_server();
 
 // api/_src/whop/welcome.ts
 init_firebase();
-async function grantVipWelcomeBundle(uid, membershipId) {
+init_plan_benefits();
+async function grantVipWelcomeBundle(uid, membershipId, tier = "pro") {
   const db2 = rtdb();
   const now = Date.now();
   const token = `${uid}-${now}-${Math.floor(Math.random() * 1e9)}`;
   const claimTx = await db2.ref(`users/${uid}/profile/vipWelcomeBundle`).transaction((current) => {
-    if (current?.granted === true) return;
-    return { granted: true, at: now, membershipId, token };
+    const tiers = current?.tiers || {};
+    if (current?.granted === true && tier === "pro") return;
+    if (tiers?.[tier] === true) return;
+    return {
+      granted: true,
+      tiers: { ...tiers, [tier]: true },
+      at: now,
+      membershipId,
+      tier,
+      token
+    };
   });
   const claimed = claimTx?.committed && claimTx?.snapshot?.val?.()?.token === token;
   if (!claimed) return false;
+  const perType = TIER_CASES_PER_TYPE[tier];
   await db2.ref(`economy/${uid}`).transaction((eco) => ({
     ...eco,
-    cases: (eco?.cases || 0) + 1,
-    goldCases: (eco?.goldCases || 0) + 1,
-    tradingCases: (eco?.tradingCases || 0) + 1,
+    cases: (eco?.cases || 0) + perType,
+    goldCases: (eco?.goldCases || 0) + perType,
+    tradingCases: (eco?.tradingCases || 0) + perType,
     updatedAt: now
   }));
-  await logLedger({ type: "vip_welcome_bundle", uid, membershipId, cases: 3, at: now });
+  await logLedger({ type: "vip_welcome_bundle", uid, membershipId, tier, cases: perType * 3, at: now });
   return true;
 }
 
+// api/_src/whop/recurring.ts
+init_firebase();
+init_xp_server();
+init_plan_benefits();
+async function grantPremiumRecurringXp(uid, m) {
+  if (!m || m.tier !== "premium" || m.valid !== true || !m.membershipId) return 0;
+  const start = Number(m.subscribedAt) || 0;
+  if (!start) return 0;
+  let end = Date.now();
+  if (m.valid !== true || String(m.status || "") === "canceled" || String(m.status || "") === "expired") {
+    const c = m.canceledAt ? Date.parse(String(m.canceledAt)) : NaN;
+    end = Number.isFinite(c) ? c : end;
+  }
+  const periods = computePremiumPeriods(start, end);
+  let credited = 0;
+  for (const i of periods) {
+    try {
+      const res = await grantXpOnce(rtdb(), uid, "premium_recurring", `${m.membershipId}:p${i}`, PREMIUM_RECURRING_XP, Date.now(), (e) => logLedger(e));
+      if (res.granted) credited += 1;
+    } catch {
+    }
+  }
+  if (credited > 0) {
+    await logLedger({ type: "premium_recurring_accrual", uid, membershipId: m.membershipId, periods: credited, xp: credited * PREMIUM_RECURRING_XP, at: Date.now() }).catch(() => {
+    });
+  }
+  return credited;
+}
+
 // api/_src/whop/verify.ts
+init_plan_benefits();
 var COMPANY_ID2 = process.env.WHOP_COMPANY_ID || "biz_lYc5Z0SFSvie4m";
 async function listValidMemberships(whop) {
   const out = [];
@@ -10783,12 +11397,18 @@ async function handler2(req, res) {
     if (mine.length > 0) {
       const best = mine.sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")))[0];
       const decision = decideEntitlement(best);
+      const meta = await resolvePlanMeta(whop, best.plan?.id).catch(() => ({ tier: "pro", interval: null }));
+      const nowMs = Date.now();
+      const prevSubSnap = await db2.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
+      const subscribedAt = typeof prevSubSnap?.val?.() === "number" ? prevSubSnap.val() : nowMs;
       const sinceSnap = await db2.ref(`users/${uid}/profile/premiumSince`).once("value");
       const since = typeof sinceSnap.val() === "number" ? sinceSnap.val() : Date.now();
       await db2.ref(`whopMemberships/${uid}`).update({
         membershipId: best.id,
         planId: best.plan?.id ?? null,
         planKey: decision.planKey,
+        tier: meta.tier,
+        interval: meta.interval,
         status: decision.status,
         valid: decision.grant,
         cancelAtPeriodEnd: best.cancel_at_period_end === true,
@@ -10798,20 +11418,28 @@ async function handler2(req, res) {
         manageUrl: best.manage_url ?? null,
         email: extractEmail(best),
         lastEvent: "verify_sync",
-        updatedAt: Date.now()
+        subscribedAt,
+        updatedAt: nowMs
       });
       await db2.ref(`users/${uid}/profile`).update({
         isPremium: true,
-        premiumPlan: decision.planKey ?? "monthly",
+        premiumPlan: meta.tier,
+        premiumInterval: meta.interval ?? null,
         premiumSince: since,
         premiumSource: "whop",
-        whopMembershipId: best.id
+        whopMembershipId: best.id,
+        usernameCap: TIER_USERNAME_CAP[meta.tier]
       });
-      await grantVipWelcomeBundle(uid, best.id).catch(() => {
+      await grantVipWelcomeBundle(uid, best.id, meta.tier).catch(() => {
+      });
+      await grantXpOnce(db2, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], nowMs, (e) => logLedger(e)).catch(() => {
+      });
+      await grantPremiumRecurringXp(uid, { membershipId: best.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: best.canceled_at ?? null, subscribedAt, renewalPeriodStart: best.renewal_period_start ?? null }).catch(() => {
       });
       return res.status(200).json({
         isPremium: true,
-        plan: decision.planKey,
+        plan: meta.tier,
+        interval: meta.interval,
         status: decision.status,
         premiumSince: since,
         currentPeriodEnd: best.renewal_period_end ?? null,
@@ -10822,7 +11450,7 @@ async function handler2(req, res) {
       });
     }
     const whopOwned = profile.premiumSource === "whop" && typeof profile.whopMembershipId === "string" && profile.whopMembershipId !== "";
-    const recurring = profile.premiumPlan === "monthly" || profile.premiumPlan === "yearly";
+    const recurring = ["monthly", "yearly", "pro", "pro_plus", "premium"].includes(String(profile.premiumPlan || ""));
     if (whopOwned && recurring && profile.isPremium === true) {
       await db2.ref(`users/${uid}/profile`).update({ isPremium: false });
       await db2.ref(`whopMemberships/${uid}`).update({ valid: false, status: "missing", lastEvent: "verify_sync_revoked", updatedAt: Date.now() });
@@ -10866,321 +11494,8 @@ async function handler2(req, res) {
 
 // api/_src/whop/webhook.ts
 init_firebase();
-
-// shared/xp.ts
-var MAX_LEVEL = 1e3;
-var STEP_CAP = 5e4;
-var ANCHOR_CUM = {
-  1: 100,
-  2: 220,
-  3: 360,
-  9: 1620,
-  26: 13280,
-  29: 17420
-};
-function buildCumTable() {
-  const cum = new Array(MAX_LEVEL + 1).fill(0);
-  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
-  cum[9] = ANCHOR_CUM[9];
-  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
-  for (let L = 10; L <= 26; L++) {
-    const d = L - 9;
-    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
-  }
-  cum[26] = ANCHOR_CUM[26];
-  const s26 = ANCHOR_CUM[26] - cum[25];
-  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
-  for (let L = 27; L <= 29; L++) {
-    const d = L - 26;
-    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
-  }
-  cum[29] = ANCHOR_CUM[29];
-  let s = cum[29] - cum[28];
-  for (let L = 30; L <= MAX_LEVEL; L++) {
-    s = Math.min(STEP_CAP, s + 2 * aB);
-    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
-  }
-  return cum;
-}
-var CUM_TABLE = buildCumTable();
-function levelForXp(xp) {
-  const x = Math.max(0, Math.floor(xp));
-  let lo = 0;
-  let hi = MAX_LEVEL;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi + 1) / 2);
-    if (CUM_TABLE[mid] <= x) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-var FOUNDATION = [
-  // [id, name, color, minLevel, dark-text override for light fills]
-  ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
-  ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
-  ["elite", "Elite Trader", "#3b82f6", 20, void 0],
-  ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
-  ["expert", "Expert Trader", "#a855f7", 40, void 0],
-  ["master", "Master Trader", "#ea580c", 50, void 0],
-  ["senior", "Senior Trader", "#16a34a", 60, void 0],
-  ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],
-  ["legendary", "Legendary Trader", "#ec4899", 80, void 0],
-  ["eliteGrandmaster", "Elite Grandmaster", "#cbd5e1", 90, "#0f172a"]
-];
-var PRESTIGE = [
-  ["eliteLegend", "Elite Legend", "#dc2626", 101, void 0],
-  ["mythic", "Mythic Trader", "#8b5cf6", 200, void 0],
-  ["immortal", "Immortal Trader", "#2e90fa", 300, void 0],
-  ["supreme", "Supreme Trader", "#059669", 400, void 0],
-  ["titan", "Titan Trader", "#fbbf24", 500, "#451a03"],
-  ["ascendant", "Ascendant Trader", "#22d3ee", 600, "#083344"],
-  ["celestial", "Celestial Trader", "#cbd5e1", 700, "#0f172a"],
-  ["eternal", "Eternal Trader", "#d946ef", 800, void 0],
-  // Godlike — diamond/iridescent: gradient fill, dark text keeps the label legible
-  ["godlike", "Godlike Trader", "#c084fc", 900, "#1e1b4b"]
-];
-function buildTiers() {
-  const tiers = [];
-  for (const [id, name, color, min, text] of FOUNDATION) {
-    tiers.push({ id, name, color, minLevel: min, maxLevel: min + 9, text, kind: "foundation" });
-  }
-  tiers.push({
-    id: "tradingLegend",
-    name: "Trading Legend",
-    color: "#fbbf24",
-    minLevel: 100,
-    maxLevel: 100,
-    text: "#451a03",
-    gradient: "linear-gradient(135deg,#fde68a,#fbbf24 45%,#f59e0b)",
-    animated: true,
-    kind: "milestone"
-  });
-  for (const [id, name, color, min, text] of PRESTIGE) {
-    tiers.push({ id, name, color, minLevel: min, maxLevel: min === 101 ? min + 98 : min + 99, text, kind: "prestige" });
-  }
-  tiers.push({
-    id: "infiniteLegend",
-    name: "Infinite Legend",
-    color: "#fbbf24",
-    minLevel: 1e3,
-    maxLevel: MAX_LEVEL,
-    text: "#451a03",
-    gradient: "linear-gradient(135deg,#ffd700,#fbbf24 25%,#f0abfc 50%,#7dd3fc 75%,#ffd700)",
-    animated: true,
-    kind: "ultimate"
-  });
-  return tiers;
-}
-var LEVEL_STYLES = buildTiers();
-var XP_RULES = {
-  dailyClaim: { xp: 10 },
-  // daily login claim — +10 XP once per calendar day
-  caseOpen: { inspire: 15, gold: 25, trading: 40 },
-  // per successful case opening
-  vipFirst: { xp: 500 },
-  // FIRST successful VIP purchase in the lifetime
-  referral: { xp: 20 }
-  // per valid completed referral (once per referred user)
-};
-var VIP_XP_MULTIPLIER = 1.5;
-function boostedXp(baseXp, isVip) {
-  const base = Math.max(0, Math.round(Number(baseXp) || 0));
-  return isVip ? Math.round(base * VIP_XP_MULTIPLIER) : base;
-}
-function rewardsForLevel(level) {
-  const l = Math.floor(Number(level) || 0);
-  if (l >= 1 && l <= 4) return { inspire: 1, gold: 0, trading: 0 };
-  if (l >= 5 && l <= 9) return { inspire: 1, gold: 1, trading: 0 };
-  if (l >= 10 && l <= 14) return { inspire: 1, gold: 1, trading: 1 };
-  if (l >= 15 && l <= 19) return { inspire: 2, gold: 1, trading: 1 };
-  if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
-  if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
-  if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
-  return null;
-}
-var REWARD_SCHEDULE_MAX_LEVEL = 39;
-var LEVEL_TITLES = [
-  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
-  { id: "contender", level: 20, name: "Contender", frame: "contender" },
-  { id: "apex", level: 30, name: "Apex", frame: "apex" },
-  { id: "expert", level: 40, name: "Expert", frame: "expert" },
-  { id: "pro", level: 50, name: "Pro", frame: "pro" }
-];
-var COSMETIC_MILESTONES = LEVEL_TITLES.map((t) => t.level);
-
-// shared/level-rewards.ts
-var BACKFILL_FROM = 30;
-function applyLevelBundles(prevLevel, newLevel, existingMarkers, cases, goldCases, tradingCases, now) {
-  const markers = { ...existingMarkers || {} };
-  const levelRewards = [];
-  let c = cases;
-  let g = goldCases;
-  let t = tradingCases;
-  const credit = (L, backfill) => {
-    if (markers[L]) return;
-    const bundle = rewardsForLevel(L);
-    if (!bundle) return;
-    c += bundle.inspire;
-    g += bundle.gold;
-    t += bundle.trading;
-    markers[L] = backfill ? { at: now, backfill: true } : { at: now };
-    levelRewards.push({ level: L, ...bundle });
-  };
-  for (let L = prevLevel + 1; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) credit(L, false);
-  for (let L = BACKFILL_FROM; L <= Math.min(newLevel, REWARD_SCHEDULE_MAX_LEVEL); L++) credit(L, true);
-  return { cases: c, goldCases: g, tradingCases: t, markers, levelRewards };
-}
-
-// api/_src/lib/xp-server.ts
-init_firebase();
-
-// api/_src/lib/vip.ts
-function isVipActive(p) {
-  if (!p) return false;
-  if (p.ceo === true) return true;
-  if (p.isPremium !== true) return false;
-  const until = typeof p.premiumUntil === "number" ? p.premiumUntil : 0;
-  return until === 0 || until > Date.now();
-}
-async function vipEntitlement(uid) {
-  const { rtdb: rtdb2 } = await Promise.resolve().then(() => (init_firebase(), firebase_exports));
-  const [profileSnap, adminSnap] = await Promise.all([
-    rtdb2().ref(`users/${uid}/profile`).get().catch(() => null),
-    rtdb2().ref(`admins/${uid}`).get().catch(() => null)
-  ]);
-  const profile = profileSnap?.val?.() ?? null;
-  const isAdmin = (adminSnap?.val?.() ?? null) === true;
-  return isAdmin || isVipActive(profile);
-}
-
-// api/_src/lib/xp-server.ts
-async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
-  let isVip = false;
-  try {
-    isVip = await vipEntitlement(uid);
-  } catch {
-    isVip = false;
-  }
-  const gained = boostedXp(xp, isVip);
-  const ref = db2.ref(`economy/${uid}`);
-  const result = await ref.transaction((eco) => {
-    const e = eco || {};
-    const grants = e.xpGrants || {};
-    if (gained > 0 && grants[source]?.[refKey]) return e;
-    const prevLevel = levelForXp(Number(e.xp) || 0);
-    const newXp = (Number(e.xp) || 0) + gained;
-    const newLevel = levelForXp(newXp);
-    let cases = Number(e.cases) || 0;
-    let goldCases = Number(e.goldCases) || 0;
-    let tradingCases = Number(e.tradingCases) || 0;
-    const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
-    cases = bundles.cases;
-    goldCases = bundles.goldCases;
-    tradingCases = bundles.tradingCases;
-    const levelRewardMarkers = bundles.markers;
-    const levelRewards = bundles.levelRewards;
-    const nextGrants = { ...grants };
-    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult: isVip ? VIP_XP_MULTIPLIER : 1 } };
-    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
-    return {
-      ...e,
-      coins: e.coins || 0,
-      cases,
-      goldCases,
-      tradingCases,
-      xp: newXp,
-      level: newLevel,
-      xpGrants: nextGrants,
-      updatedAt: now,
-      __xpGained: gained,
-      __levelUp: newLevel > prevLevel
-    };
-  });
-  if (!result?.committed) {
-    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
-  }
-  const raw = result.snapshot.val() || {};
-  const gainedActual = Number(raw.__xpGained) || 0;
-  const out = {
-    granted: gainedActual > 0,
-    gained: gainedActual,
-    xp: Number(raw.xp) || 0,
-    level: levelForXp(Number(raw.xp) || 0),
-    levelUp: raw.__levelUp === true,
-    levelRewards: [],
-    reason: gainedActual === 0 ? "already_granted" : void 0
-  };
-  if (out.granted && log) {
-    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
-    });
-  }
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
-    void db2.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
-      category: "rewards",
-      priority: "normal",
-      title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
-      url: "/profile",
-      priorityFallback: void 0,
-      at: now,
-      readAt: null
-    }).catch(() => {
-    });
-  }
-  if (out.levelUp) {
-    void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
-      priority: "important",
-      title: `Level up \u2014 you reached Level ${out.level}`,
-      body: "New level rewards have been added to your account. Check the Rewards page.",
-      url: "/rewards",
-      at: now,
-      readAt: null
-    }).catch(() => {
-    });
-  }
-  if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
-    await grantFreePropLevel(db2, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
-  }
-  return out;
-}
-var FREE_PROP_LEVEL = 30;
-async function grantFreePropLevel(db2, uid, now) {
-  const markerRef = db2.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const claimTx = await markerRef.transaction((cur) => {
-    if (cur) return;
-    return { at: now, pending: true };
-  });
-  if (!claimTx.committed) return;
-  try {
-    const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const account = await createAccount2(uid, "Level 30 Reward", 1e4, {
-      rules: {
-        profitTargetPct: 10,
-        maxDrawdownPct: 6,
-        dailyLossLimitPct: 3,
-        minTradingDays: null,
-        maxLotsTotal: null,
-        maxLotsPerOrder: null,
-        maxOpenPositions: null,
-        maxTradingDays: null
-      },
-      challengeName: "Level 30 reward \u2014 free 2-Step $10K",
-      burnAfterPayout: true,
-      kind: "2step",
-      profitSplitPct: 80
-    });
-    await markerRef.set({ at: now, accountId: account.id });
-    await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 1e4 }).catch(() => {
-    });
-  } catch (e) {
-    await markerRef.set(null).catch(() => {
-    });
-    throw e;
-  }
-}
-
-// api/_src/whop/webhook.ts
+init_xp_server();
+init_plan_benefits();
 var COMPANY_ID3 = process.env.WHOP_COMPANY_ID || "biz_lYc5Z0SFSvie4m";
 async function readRawBody(req) {
   try {
@@ -11265,9 +11580,10 @@ async function fetchMembership(whop, id) {
     return null;
   }
 }
-async function applyMembership(m, uid, lastEvent) {
+async function applyMembership(m, uid, lastEvent, whop) {
   const db2 = rtdb();
   const decision = decideEntitlement(m);
+  const meta = await resolvePlanMeta(whop, m.plan?.id).catch(() => ({ tier: "pro", interval: null }));
   if (!uid) {
     if (decision.grant && isPremiumMembership(m)) {
       await db2.ref(`whopUnlinked/${m.id}`).set({
@@ -11282,10 +11598,17 @@ async function applyMembership(m, uid, lastEvent) {
     }
     return;
   }
+  const now = Date.now();
+  const prevSnap = await db2.ref(`whopMemberships/${uid}/subscribedAt`).get().catch(() => null);
+  const subscribedAt = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : now;
   const rec = {
     membershipId: m.id,
     planId: m.plan?.id ?? null,
     planKey: decision.planKey,
+    // P183 — the plan key keeps its legacy monthly/yearly/lifetime meaning in
+    // the membership record; the TIER lives on the profile (premiumPlan)
+    tier: meta.tier,
+    interval: meta.interval,
     status: decision.status,
     valid: decision.grant,
     cancelAtPeriodEnd: m.cancel_at_period_end === true,
@@ -11295,7 +11618,8 @@ async function applyMembership(m, uid, lastEvent) {
     manageUrl: m.manage_url ?? null,
     email: extractEmail(m),
     lastEvent,
-    updatedAt: Date.now()
+    subscribedAt,
+    updatedAt: now
   };
   await db2.ref(`whopMemberships/${uid}`).update(rec);
   if (decision.grant) {
@@ -11303,15 +11627,21 @@ async function applyMembership(m, uid, lastEvent) {
     const since = typeof sinceSnap.val() === "number" ? sinceSnap.val() : Date.now();
     await db2.ref(`users/${uid}/profile`).update({
       isPremium: true,
-      premiumPlan: decision.planKey ?? "monthly",
+      // P183 — premiumPlan now stores the TIER (pro | pro_plus | premium);
+      // legacy "monthly"/"yearly" values map to Pro everywhere (tierForPlanValue)
+      premiumPlan: meta.tier,
+      premiumInterval: meta.interval ?? null,
       premiumSince: since,
       premiumSource: "whop",
-      whopMembershipId: m.id
+      whopMembershipId: m.id,
+      usernameCap: TIER_USERNAME_CAP[meta.tier]
     });
-    await logLedger({ type: "whop_entitlement", action: "grant", uid, membershipId: m.id, status: decision.status, planKey: decision.planKey, event: lastEvent, at: Date.now() });
-    await grantVipWelcomeBundle(uid, m.id).catch(() => {
+    await logLedger({ type: "whop_entitlement", action: "grant", uid, membershipId: m.id, status: decision.status, planKey: decision.planKey, tier: meta.tier, interval: meta.interval, event: lastEvent, at: Date.now() });
+    await grantVipWelcomeBundle(uid, m.id, meta.tier).catch(() => {
     });
-    await grantXpOnce(db2, uid, "vip_first", "first", XP_RULES.vipFirst.xp, Date.now(), (e) => logLedger(e)).catch(() => {
+    await grantXpOnce(db2, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], Date.now(), (e) => logLedger(e)).catch(() => {
+    });
+    await grantPremiumRecurringXp(uid, { membershipId: m.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: m.canceled_at ?? null, subscribedAt, renewalPeriodStart: m.renewal_period_start ?? null }).catch(() => {
     });
   } else {
     await db2.ref(`users/${uid}/profile`).update({
@@ -11367,7 +11697,7 @@ async function handler3(req, res) {
         const m = await fetchMembership(whop, mid);
         if (m && isPremiumMembership(m)) {
           const uid = await resolveUid(whop, m);
-          await applyMembership(m, uid, type);
+          await applyMembership(m, uid, type, whop);
         }
       }
     } else if (type === "payment.succeeded" || type === "payment.failed" || type === "payment.pending" || type === "payment.canceled") {
@@ -11377,7 +11707,7 @@ async function handler3(req, res) {
         const m = await fetchMembership(whop, mid);
         if (m && isPremiumMembership(m)) {
           const uid = await resolveUid(whop, m);
-          await applyMembership(m, uid, type);
+          await applyMembership(m, uid, type, whop);
           if (uid) {
             await db2.ref(`whopMemberships/${uid}/lastPayment`).set({
               eventId,
@@ -11396,7 +11726,7 @@ async function handler3(req, res) {
         const m = await fetchMembership(whop, mid);
         if (m && isPremiumMembership(m)) {
           const uid = await resolveUid(whop, m);
-          await applyMembership(m, uid, type);
+          await applyMembership(m, uid, type, whop);
         }
       }
     }

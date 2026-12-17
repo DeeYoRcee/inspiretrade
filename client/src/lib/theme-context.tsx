@@ -4,6 +4,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { dashboardThemeAccess, type CosmeticAccess } from "@shared/cosmetics";
 import { levelForXp } from "@shared/xp";
+import { runThemeSpread } from "@/lib/theme-spread";
 
 export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "rain-traffic", "silver-surfer", "porsche", "vanquished-knight", "sword-girl", "blindfold", "cs2-nuke", "liquid", "seamless", "lake", "queen", "moonlight", "campfire", "mountains", "rainy-city", "fallen-knight-hd"] as const; // P96: storm removed (owner); P143: the 3 wallpapers RETIRED from site themes (owner — they live in the profile catalog only); P146: +3 owner video themes (Blindfold, CS2 Nuke, Liquid) — every owner theme now ships its REAL video file; P150: +4 owner video themes (Seamless dark-green/black, Lake dark-gray/black, Queen magenta/black, Moonlight blue)
 export type Theme = (typeof THEMES)[number];
@@ -123,28 +124,23 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (!dashboardThemeAccess(t, { isVip, level }).allowed) return;
     if (t === theme) return;
     try { localStorage.setItem("tj-theme-at", String(Date.now())); } catch { /* private mode */ }
-    // P182 (owner) — the new theme SPREADS from the clicked chip instead of
-    // switching instantly: a View Transition snapshots the old page, the DOM
-    // swap lands synchronously inside the snapshot window, and the CSS in
-    // index.css reveals the new theme through an expanding circular clip-path
-    // with a soft dim on the old layer. Rapid clicks are safe — each new
-    // startViewTransition skips the previous snapshot (no overlapping waves);
-    // prefers-reduced-motion (and browsers without the API) switch instantly.
+    // P182 + P183 (owner) — the new theme SPREADS from the clicked chip.
+    // P183 PERF REBUILD: the View Transitions snapshot (a synchronous FULL-PAGE
+    // raster of both themes — the measured freeze source on animation-heavy
+    // themes) is replaced by a lightweight compositor-only overlay in
+    // lib/theme-spread.ts: the DOM swap lands on frame 0 (old theme's
+    // animations/videos stop exactly once, never running alongside the new
+    // theme), and a shrinking clip-path disc of the old surface color reveals
+    // the new theme with a soft neon edge — no snapshot, no double paint, no
+    // overlap on rapid clicks, instant under prefers-reduced-motion.
     const applyDom = () => {
       const root = document.documentElement;
       root.dataset.theme = t;
       root.classList.toggle("light", t === "light");
       root.classList.toggle("dark", t !== "light");
     };
-    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    type VTDoc = Document & { startViewTransition?: (cb: () => void) => ViewTransition };
-    const doc = document as VTDoc;
-    if (!reduced && typeof doc.startViewTransition === "function") {
-      const root = document.documentElement;
-      root.style.setProperty("--spread-x", `${Math.round(lastThemePointer.x)}px`);
-      root.style.setProperty("--spread-y", `${Math.round(lastThemePointer.y)}px`);
-      void doc.startViewTransition(() => { applyDom(); setTheme(t); }).finished.catch(() => { /* transition skipped — state already applied */ });
-    } else {
+    const played = runThemeSpread({ x: lastThemePointer.x, y: lastThemePointer.y }, applyDom, () => setTheme(t));
+    if (!played) {
       applyDom();
       setTheme(t);
     }

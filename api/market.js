@@ -198,6 +198,27 @@ var init_firebase = __esm({
   }
 });
 
+// shared/plan-benefits.ts
+function tierForPlanValue(plan) {
+  if (plan === "pro_plus") return "pro_plus";
+  if (plan === "premium") return "premium";
+  return "pro";
+}
+function usernameCapFor(plan, isVip) {
+  return isVip ? TIER_USERNAME_CAP[tierForPlanValue(plan)] : 1;
+}
+var TIER_USERNAME_CAP;
+var init_plan_benefits = __esm({
+  "shared/plan-benefits.ts"() {
+    "use strict";
+    TIER_USERNAME_CAP = {
+      pro: 2,
+      pro_plus: 3,
+      premium: 5
+    };
+  }
+});
+
 // api/_src/market/list.ts
 init_firebase();
 
@@ -280,6 +301,7 @@ async function getAdminRole(user) {
 }
 
 // shared/xp.ts
+init_plan_benefits();
 var MAX_LEVEL = 1e3;
 var STEP_CAP = 5e4;
 var ANCHOR_CUM = {
@@ -496,6 +518,7 @@ function isVipActive(p) {
 }
 
 // api/_src/market/buy.ts
+init_plan_benefits();
 var CASE_ID_RE2 = /^[a-z0-9][a-z0-9-]{2,23}$/;
 var buy_default = handle(async (req, res) => {
   assertPost(req);
@@ -627,7 +650,7 @@ async function deliverUsername(db, buyerUid, listing, revertListing, sellerRecei
   ]);
   const buyerProfile = buyerProfileSnap.val() || {};
   const buyerVip = isVipActive(buyerProfile) || buyerAdminSnap.val() === true;
-  const USERNAME_CAP = buyerVip ? 5 : 1;
+  const USERNAME_CAP = usernameCapFor(buyerProfile.premiumPlan, buyerVip);
   const heldBefore = { ...buyerProfile.usernames || {} };
   const primaryBefore = typeof buyerProfile.username === "string" ? buyerProfile.username.toLowerCase() : "";
   const willHold = new Set([...Object.keys(heldBefore), primaryBefore, key].filter(Boolean));
@@ -636,7 +659,7 @@ async function deliverUsername(db, buyerUid, listing, revertListing, sellerRecei
     throw new HttpError(
       409,
       "USERNAME_CAP_REACHED",
-      buyerVip ? `VIP accounts can hold at most ${USERNAME_CAP} usernames` : `Standard accounts hold at most ${USERNAME_CAP} username (Premium raises the cap to 5)`
+      buyerVip ? `Your ${tierForPlanValue(buyerProfile.premiumPlan) === "pro" ? "Pro" : tierForPlanValue(buyerProfile.premiumPlan) === "pro_plus" ? "Pro+" : "Premium"} plan holds at most ${USERNAME_CAP} usernames` : `Standard accounts hold at most ${USERNAME_CAP} username (a Membership raises the cap)`
     );
   }
   const mapTx = await db.ref(`usernames/${key}`).transaction((current) => {

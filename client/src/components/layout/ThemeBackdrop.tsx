@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { usePerfTier, SCENE_LIMITS } from "@/lib/use-perf-tier";
+import { isThemeSpreadActive } from "@/lib/theme-spread";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 
@@ -184,13 +185,20 @@ function MoneyRainCanvas() {
       }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    // P183 PERF — during the theme-spread overlay the canvas skips its draw
+    // (the overlay covers it), so a switch never doubles the GPU load
+    const baseTick = tick;
+    const tickSpreadAware = (now: number) => {
+      if (isThemeSpreadActive()) { last = now; raf = requestAnimationFrame(tickSpreadAware); return; }
+      baseTick(now);
+    };
+    raf = requestAnimationFrame(tickSpreadAware);
     const onVisibility = () => {
       if (document.hidden) {
         cancelAnimationFrame(raf);
       } else {
         last = performance.now();
-        raf = requestAnimationFrame(tick);
+        raf = requestAnimationFrame(tickSpreadAware);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -302,13 +310,20 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
       }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
+    // P183 PERF — during the theme-spread overlay the canvas skips its draw
+    // (the overlay covers it), so a switch never doubles the GPU load
+    const baseTick = tick;
+    const tickSpreadAware = (now: number) => {
+      if (isThemeSpreadActive()) { last = now; raf = requestAnimationFrame(tickSpreadAware); return; }
+      baseTick(now);
+    };
+    raf = requestAnimationFrame(tickSpreadAware);
     const onVisibility = () => {
       if (document.hidden) {
         cancelAnimationFrame(raf);
       } else {
         last = performance.now();
-        raf = requestAnimationFrame(tick);
+        raf = requestAnimationFrame(tickSpreadAware);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -351,7 +366,7 @@ export function ThemeBackdrop() {
           loop
           muted
           playsInline
-          preload="metadata"
+          preload="auto"
           className="h-full w-full object-cover"
           style={{ opacity: conf.opacity }}
         />

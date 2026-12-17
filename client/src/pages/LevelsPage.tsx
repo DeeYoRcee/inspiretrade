@@ -21,7 +21,7 @@
  * everything flows in the normal page scroll. Grant/entitlement logic is
  * untouched: this file renders shared/server state only.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -163,6 +163,20 @@ export default function LevelsPage() {
 
   // P176 — the per-level detail dialog state (owner: clicking a card opens
   // its detailed reward view)
+  // P183 (owner) — smart scroll window refs: the container auto-positions the
+  // current level (4 above + current + 5 below) on open and on level change
+  // ONLY — manual scrolling is never hijacked.
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const currentRowRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const box = scrollContainerRef.current;
+    const row = currentRowRef.current;
+    if (!box || !row) return;
+    // center the current level inside the ~10-row window (no snap-back later)
+    const target = row.offsetTop + row.offsetHeight / 2 - box.clientHeight / 2;
+    box.scrollTop = Math.max(0, target);
+    // re-run when the live level (economy/{uid}/xp) changes
+  }, [level]);
   const [detailLevel, setDetailLevel] = useState<number | null>(null);
   // claimed = the level was REACHED: applyLevelBundles (shared/level-rewards)
   // credits every crossed level's bundle EXACTLY ONCE (xpGrants/levelRewards
@@ -324,7 +338,16 @@ export default function LevelsPage() {
             <CardTitle className="flex items-center gap-2 text-base"><Package className="h-4.5 w-4.5 text-primary" />{t("caseBandsTitle")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-hidden rounded-xl border border-border/40">
+            {/* P183 (owner) — SMART SCROLL WINDOW: the list scrolls inside its
+                own container (~10 rows visible), auto-positions the user's
+                current level on open/level change (4 above + current + 5
+                below), never re-snaps while the user scrolls manually, and
+                all 39 levels stay reachable. Level labels read "Level X". */}
+            <div
+              ref={(el) => { scrollContainerRef.current = el; }}
+              className="overflow-y-auto overscroll-contain rounded-xl border border-border/40 max-h-[30rem]"
+              data-testid="level-rows-scroll"
+            >
               {LEVEL_CARDS.map((L, idx) => {
                 const bundle = rewardsForLevel(L);
                 const claimed = isLevelClaimed(L);
@@ -355,14 +378,17 @@ export default function LevelsPage() {
                           : "",
                     )}
                   >
-                    {/* LEFT: the level number */}
-                    <span className={cn(
-                      "font-number flex h-6 w-8 shrink-0 items-center justify-center rounded-md border text-[11px] font-bold",
-                      current ? "border-primary/60 bg-primary/15 text-primary ring-1 ring-primary/40" :
-                      claimed ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" :
-                      next ? "border-primary/40 bg-primary/10 text-primary" : "border-border/50 bg-muted/30 text-muted-foreground",
-                    )}>
-                      {L}
+                    {/* LEFT: the level number — P183 reads "Level X" */}
+                    <span
+                      ref={current ? (el) => { currentRowRef.current = el; } : undefined}
+                      className={cn(
+                        "font-number flex h-6 shrink-0 items-center justify-center rounded-md border px-1.5 text-[11px] font-bold min-w-8",
+                        current ? "border-primary/60 bg-primary/15 text-primary ring-1 ring-primary/40" :
+                        claimed ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" :
+                        next ? "border-primary/40 bg-primary/10 text-primary" : "border-border/50 bg-muted/30 text-muted-foreground",
+                      )}
+                    >
+                      Level&nbsp;{L}
                     </span>
                     {current
                       ? <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" aria-label="current level" />

@@ -14,10 +14,10 @@
  * Request-based rewards (prop eligibility) are NOT touched here — they follow
  * the owner-review flow.
  */
-import { levelForXp, XP_RULES, boostedXp, VIP_XP_MULTIPLIER, propXpForSize, type XpSource } from "../../../shared/xp.ts";
+import { levelForXp, XP_RULES, boostedXpByTier, propXpForSize, type XpSource } from "../../../shared/xp.ts";
 import { applyLevelBundles } from "../../../shared/level-rewards.ts";
 import { logLedger } from "./firebase.ts";
-import { vipEntitlement } from "./vip.ts";
+import { vipTierEntitlement } from "./vip.ts";
 
 type Rtdb = { ref: (p: string) => any };
 
@@ -57,13 +57,19 @@ export async function grantXpOnce(
   // read (users/{uid}/profile + admins/{uid}) — a client-provided flag is
   // never trusted. Callers pass BASE XP (XP_RULES / caseXpForType /
   // propXpForPurchase); this is the ONLY multiplication for these sources.
-  let isVip = false;
+  let tier: "pro" | "pro_plus" | "premium" | null = null;
+  let mult = 1;
   try {
-    isVip = await vipEntitlement(uid);
+    const ent = await vipTierEntitlement(uid);
+    tier = ent.tier;
+    mult = ent.mult;
   } catch {
-    isVip = false; // entitlement read failure must never block the grant
+    tier = null; mult = 1; // entitlement read failure must never block the grant
   }
-  const gained = boostedXp(xp, isVip);
+  // P183 (owner) — the boost is TIER-aware now: Pro 1.2× / Pro+ 1.5× /
+  // Premium 2× overall XP multiplier (legacy flat 1.5× VIP is superseded;
+  // legacy "monthly"/"yearly" plans map to the Pro tier).
+  const gained = boostedXpByTier(xp, tier);
   const ref = db.ref(`economy/${uid}`);
   const result = await ref.transaction((eco: any) => {
     const e = eco || {};
@@ -89,7 +95,7 @@ export async function grantXpOnce(
     const nextGrants = { ...grants };
     // P174 — the marker stores the BOOSTED amount + the applied multiplier
     // (additive field) so every grant is auditable after the fact.
-    if (gained > 0) nextGrants[source] = { ...(nextGrants[source] || {}), [refKey]: { xp: gained, at: now, mult: isVip ? VIP_XP_MULTIPLIER : 1 } };
+    if (gained > 0) nextGrants[source] = { ...(nextGrants[source] || {}), [refKey]: { xp: gained, at: now, mult } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
 
     return {
