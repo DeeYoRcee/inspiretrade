@@ -14,7 +14,7 @@
  */
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Zap, Trophy as TrophyIcon } from "lucide-react";
+import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Zap, Trophy as TrophyIcon, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,10 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { useQueryClient } from "@tanstack/react-query";
+// P184 R2 (owner) — a SECOND payment option: pay with the site balance
+import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { authedFetch } from "@/lib/api";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
 import { whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, PLAN_CATALOG, planDisplayName, type BillingInterval, type PlanCatalogEntry } from "@/lib/whop";
 
@@ -69,6 +73,36 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   // P119 (owner) + P134 — premium/VIP is purchased through the Whop checkout
   // only. The click marks PENDING (never "active"); activation comes from the
   // verified webhook / server verify.
+  // P184 R2 (owner) — payment CHOICE dialog: Whop or the site balance.
+  const economyQ = useEconomy();
+  const balance = Number((economyQ.data as unknown as { coins?: number })?.coins) || 0;
+  const invalidateEconomy = useEconomyInvalidator();
+  const [payChoice, setPayChoice] = useState<PlanCatalogEntry | null>(null);
+  const [balanceBusy, setBalanceBusy] = useState(false);
+  const buyWithBalance = async (entry: PlanCatalogEntry) => {
+    if (balanceBusy || !user) return;
+    setBalanceBusy(true);
+    try {
+      const res = await authedFetch<{ ok?: boolean; balance?: number; error?: string }>("/api/whop?action=balance-subscribe", {
+        tier: entry.tier, interval: entry.interval,
+      });
+      if (!res?.ok) throw new Error(res?.error || "purchase failed");
+      invalidateEconomy();
+      queryClient.invalidateQueries({ queryKey: ["premiumStatus", user.uid] });
+      toast({ title: t("balanceBuyDone"), description: `${planDisplayName(entry.tier)} · ${entry.priceLabel}${entry.periodLabel}` });
+      setPayChoice(null);
+    } catch (e: any) {
+      const msg = String(e?.message || "");
+      toast({
+        title: msg.includes("402") || msg.toLowerCase().includes("insufficient") ? t("balanceBuyNoFunds") : t("serverError"),
+        description: msg.slice(0, 140),
+        variant: "destructive",
+      });
+    } finally {
+      setBalanceBusy(false);
+    }
+  };
+
   const onSubscribe = (entry: PlanCatalogEntry) => {
     if (!user) {
       toast({ title: t("signInFirst"), variant: "destructive" });
@@ -281,23 +315,69 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                 <Button
                   className={cn("mt-auto w-full gap-2", p.highlight && "bg-primary hover:bg-primary/90")}
                   variant={p.highlight ? "default" : "outline"}
-                  asChild
+                  onClick={() => { onSubscribe(p); setPayChoice(p); }}
                 >
-                  <a
-                    href={p.checkoutUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => onSubscribe(p)}
-                  >
-                    <Crown className="w-4 h-4" />
-                    {t("whopSubscribe")}
-                  </a>
+                  <Crown className="w-4 h-4" />
+                  {t("whopSubscribe")}
                 </Button>
               </CardContent>
             </Card>
           </motion.div>
         ))}
       </div>
+
+      {/* P184 R2 (owner) — pay with Whop OR with the site balance (instant,
+          like buying a prop account; no 402 wall) */}
+      <Dialog open={!!payChoice} onOpenChange={(v) => { if (!v) setPayChoice(null); }}>
+        <DialogContent className="glass-panel max-w-sm rounded-2xl border-border/60">
+          <DialogHeader>
+            <DialogTitle className="text-base">{t("balanceBuyTitle")}</DialogTitle>
+          </DialogHeader>
+          {payChoice && (
+            <div className="space-y-2.5">
+              <p className="text-sm text-muted-foreground">
+                {payChoice.label} · {payChoice.priceLabel}{payChoice.periodLabel}
+              </p>
+              <button
+                onClick={() => {
+                  setWhopPending(user?.uid ?? "");
+                  queryClient.invalidateQueries({ queryKey: ["premiumStatus", user?.uid] });
+                  window.open(payChoice.checkoutUrl, "_blank", "noopener");
+                  setPayChoice(null);
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-border/50 bg-card/40 px-3 py-3 text-left transition-colors hover:border-primary/50"
+              >
+                <span className="flex flex-col">
+                  <span className="text-sm font-semibold">Whop</span>
+                  <span className="text-[11px] text-muted-foreground">{t("balanceBuyWhopHint")}</span>
+                </span>
+                <Crown className="h-4 w-4 text-amber-400" />
+              </button>
+              <button
+                onClick={() => buyWithBalance(payChoice)}
+                disabled={balanceBusy || balance < payChoice.price}
+                className={cn(
+                  "flex w-full items-center justify-between rounded-xl border px-3 py-3 text-left transition-colors",
+                  balance < payChoice.price
+                    ? "cursor-not-allowed border-border/30 opacity-60"
+                    : "border-primary/40 bg-primary/10 hover:border-primary",
+                )}
+              >
+                <span className="flex flex-col">
+                  <span className="text-sm font-semibold">{t("balanceBuyOption")}</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {t("balanceBuyBal").replace("{b}", balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}
+                  </span>
+                </span>
+                {balanceBusy ? <span className="text-xs text-muted-foreground">…</span> : <Wallet className="h-4 w-4 text-primary" />}
+              </button>
+              {balance < payChoice.price && (
+                <p className="text-[11px] text-muted-foreground">{t("balanceBuyNoFunds")}</p>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* P183 — the Premium recurring rule, explained clearly */}
       <p className="max-w-2xl mb-10 text-center text-xs leading-relaxed text-muted-foreground">

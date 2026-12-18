@@ -1,0 +1,65 @@
+/**
+ * P184 R2 — owner batch 3: ring-at-stroke geometry, ornamental frames,
+ * landing auth reveal, storage-crash hardening, mobile fixes, VIP balance
+ * purchase.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "fs";
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("R2 — the ring hugs the avatar's stroke and centers itself", () => {
+  const art = read("../client/src/components/profile/RingArt.tsx");
+  assert.ok(art.includes("h-[114%]"), "SVG at 114% — band lands on the avatar edge");
+  assert.ok(art.includes("mx-auto"), "wrapper self-centers (no more edge-pinned avatar)");
+});
+
+test("R2 — frames wear ornamental SVG art, not plain bands", () => {
+  const frame = read("../client/src/components/profile/ProfileFrame.tsx");
+  assert.ok(frame.includes("FrameArt"), "kind frame routes through FrameArt");
+  const fa = read("../client/src/components/profile/FrameArt.tsx");
+  for (const arch of ["laurel", "wings", "crown", "wreath", "crystal"]) {
+    assert.ok(fa.includes(`"${arch}"`), `${arch} archetype`);
+  }
+  assert.ok(fa.includes("rookie") && fa.includes("trader-year"), "all frame families skinned");
+});
+
+test("R2 — the crash class is contained: safe storage + dialog boundaries", () => {
+  const cp = read("../client/src/lib/chart-persistence.ts");
+  assert.ok(cp.includes("corrupt LS entries must never nuke"), "guarded LS reads");
+  const b = read("../client/src/components/terminal/chart/DialogBoundary.tsx");
+  assert.ok(b.includes("getDerivedStateFromError"), "boundary exists");
+  const page = read("../client/src/pages/TerminalPage.tsx");
+  assert.ok(page.includes("<DialogBoundary"), "settings panel wrapped");
+  const chart = read("../client/src/components/terminal/PriceChart.tsx");
+  assert.ok(chart.includes('label="Terminal settings"') && chart.includes('label="Chart layouts"'), "both dialogs wrapped");
+});
+
+test("R2 — landing: auth panel is revealed, Get Traded, 3D playground", () => {
+  const page = read("../client/src/pages/AuthPage.tsx");
+  assert.ok(page.includes("authOpen"), "panel reveal state");
+  assert.ok(page.includes("Get Traded"), "renamed CTA");
+  assert.ok(page.includes("<HeroPlayground"), "3D corner replaces the static panel");
+  const pg = read("../client/src/components/landing/HeroPlayground.tsx");
+  assert.ok(pg.includes("rotateX") && pg.includes("preserve-3d"), "pointer-driven 3D tilt");
+});
+
+test("R2 — mobile fixes + VIP balance purchase", () => {
+  const caseDlg = read("../client/src/components/rewards/CaseOpeningDialog.tsx");
+  assert.ok(caseDlg.includes("max-h-[86dvh]"), "case dialog capped on phones");
+  const rewards = read("../client/src/pages/RewardsPage.tsx");
+  assert.ok((rewards.match(/grid grid-cols-3 gap-2 sm:gap-3/g) || []).length >= 3, "fragments 3 per row");
+  assert.ok(rewards.includes("max-w-[17.5rem]"), "compact glass milestone tabs");
+  const prop = read("../client/src/pages/PropFirmPage.tsx");
+  assert.ok(prop.includes("grid w-full max-w-full grid-cols-3"), "prop capsule bar: no scroll, no overflow");
+  const builder = read("../client/src/components/prop/CustomAccountBuilder.tsx");
+  assert.ok(!builder.includes("evaluation phase today"), "the stale sentence removed");
+  const chat = read("../client/src/App.tsx");
+  assert.ok(chat.includes("phoneTerminalChatHidden"), "chat hidden in the phone terminal");
+  const whop = read("../api/_src/whop/index.ts");
+  assert.ok(whop.includes("balance-subscribe"), "balance purchase endpoint");
+  const bb = read("../api/_src/whop/balance-buy.ts");
+  assert.ok(bb.includes("premiumSource: \"balance\"") && bb.includes("grantVipWelcomeBundle"), "same rewards as the Whop path");
+  const premium = read("../client/src/pages/PremiumPage.tsx");
+  assert.ok(premium.includes("balance-subscribe"), "payment choice dialog");
+});

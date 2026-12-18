@@ -480,7 +480,9 @@ export default function RewardsPage() {
 
       {/* Fragment collections — tabbed like the Inventory page (P40) */}
       <Tabs defaultValue="inspire" className="space-y-4">
-        <TabsList className="grid w-full max-w-md grid-cols-3 rounded-full">
+        {/* P184 R2 (owner) — glass pill, tighter width (was max-w-md and
+            stretched too long) */}
+        <TabsList className="grid w-full max-w-[17.5rem] grid-cols-3 rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.8)] backdrop-blur-[14px]">
           <TabsTrigger value="inspire" className="rounded-full">5k$</TabsTrigger>
           <TabsTrigger value="gold" className="rounded-full">10k$</TabsTrigger>
           <TabsTrigger value="trading" className="rounded-full">25k$</TabsTrigger>
@@ -497,7 +499,7 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
               return (
@@ -540,7 +542,7 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {GOLD_FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
               return (
@@ -583,7 +585,7 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {TRADING_FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
               return (

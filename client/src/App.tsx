@@ -266,6 +266,12 @@ function AppLayout({ children }: { children: ReactNode }) {
   // Phase 32: mandatory email verification — unverified accounts see the
   // verification screen instead of the app (Google accounts are verified).
   const { user } = useAuth();
+  // P184 R2 (owner) — hide the floating chat inside the phone terminal
+  const [chatLoc] = useLocation();
+  const phoneTerminalChatHidden =
+    typeof window !== "undefined"
+    && (window.matchMedia?.("(max-width: 1023px)").matches ?? false)
+    && chatLoc.startsWith("/terminal");
   // P83 — the mobile app shell: while the authenticated layout is mounted on
   // a phone-width viewport, the document never scrolls (html.it-app-shell in
   // index.css). The main content viewport between the header and the six-tab
@@ -324,7 +330,10 @@ function AppLayout({ children }: { children: ReactNode }) {
       </main>
       <MobileTabBar />
       <PremiumSuccessHandler />
-      <GlobalChat />
+      {/* P184 R2 (owner) — the chat bubble hides inside the PHONE terminal
+          (clutter over the chart); desktop keeps it. AppLayout subscribes to
+          the route so the bubble reappears the moment the user leaves. */}
+      {!phoneTerminalChatHidden && <GlobalChat />}
       {/* P78 — server-confirmed level-up celebration, mounted once app-wide */}
       <LevelUpWatcher />
     </div>

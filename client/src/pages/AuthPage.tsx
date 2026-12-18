@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck } from "lucide-react";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { MarketScene3D } from "@/components/landing/MarketScene";
+import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -248,6 +249,10 @@ function Particles({ reduced }: { reduced: boolean }) {
 
 export default function AuthPage() {
   const [mode, setMode] = useState<Mode>("signin");
+  // P184 R2 (owner) — the auth panel is REVEALED by the header buttons, not
+  // shown by default. null = the interactive 3D playground fills the right
+  // side; "signin"/"signup"/"forgot" = the existing panel slides in.
+  const [authOpen, setAuthOpen] = useState<null | Mode>(null);
   // P150 — the small feature preview dialog (owner request: clicking one of
   // the eight "One platform, every tool" cards shows that part of the site)
   const [preview, setPreview] = useState<(typeof FEATURES)[number] | null>(null);
@@ -429,13 +434,14 @@ export default function AuthPage() {
   const gotoMode = (m: Mode) => {
     setMode(m);
     setResetSent(false);
+    setAuthOpen(m);
     if (typeof document !== "undefined") {
-      document.getElementById("auth-panel")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      setTimeout(() => document.getElementById("auth-panel")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }), 60);
     }
   };
 
   return (
-    <div className="min-h-dvh w-full bg-background text-foreground grid lg:grid-cols-[1.15fr_1fr]">
+    <div className={`min-h-dvh w-full bg-background text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-1"}`}>
       {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
       <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 py-3 sm:px-8 sm:py-4">
         <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-7 w-auto select-none object-contain sm:h-8" />
@@ -453,13 +459,13 @@ export default function AuthPage() {
             className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-4 font-semibold text-white shadow-[0_0_18px_rgba(22,119,255,0.45)] transition-transform hover:scale-[1.03]"
             onClick={() => gotoMode("signup")}
           >
-            Get Started
+            Get Traded
           </Button>
         </div>
       </header>
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-16 pt-20"
+        className={`relative hidden min-h-dvh flex-col justify-center overflow-hidden px-10 py-16 pt-20 xl:px-16 ${authOpen ? "lg:flex border-r border-border/40" : "lg:flex"}`}
         onMouseMove={onHeroMove}
         style={{
           background:
@@ -507,10 +513,25 @@ export default function AuthPage() {
       </div>
 
       {/* ================= AUTH PANEL (right) ================================ */}
-      <div id="auth-panel" className="relative flex scroll-mt-16 items-center justify-center p-4 pt-16 sm:p-8 sm:pt-16 min-h-dvh"
+      {authOpen ? (
+      <motion.div
+        id="auth-panel"
+        initial={{ opacity: 0, x: 44 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className="relative flex scroll-mt-16 items-center justify-center p-4 pt-16 sm:p-8 sm:pt-16 min-h-dvh border-l border-border/40"
         style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
       >
         <Particles reduced={reduced} />
+        {/* P184 R2 (owner) — close returns to the 3D playground */}
+        <button
+          type="button"
+          onClick={() => setAuthOpen(null)}
+          aria-label="Close"
+          className="absolute right-4 top-16 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-background/60 text-muted-foreground backdrop-blur transition-colors hover:border-primary/50 hover:text-primary sm:right-8"
+        >
+          <X className="h-4 w-4" />
+        </button>
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
@@ -760,7 +781,16 @@ export default function AuthPage() {
             .
           </p>
         </motion.div>
-      </div>
+      </motion.div>
+      ) : (
+        /* P184 R2 (owner) — the panel's replacement: an interactive 3D stack
+           of trading surfaces, shifted left; Log In / Get Traded reveal the
+           real auth panel on demand */
+        <div className="relative flex min-h-dvh items-center justify-center p-4 pt-16 sm:p-8 sm:pt-20">
+          <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }} />
+          <HeroPlayground reduced={reduced} />
+        </div>
+      )}
 
       {/* ================= P78 — compact landing body =======================
           The Phase-73 long-copy paragraphs are GONE: the landing body is now
@@ -875,12 +905,12 @@ export default function AuthPage() {
               Create a free account — journal, terminal and rewards included.
             </p>
             <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button size="lg" className="h-12 w-full rounded-xl px-8 font-semibold hover-glow sm:w-auto" onClick={() => setMode("signup")}>
+              <Button size="lg" className="h-12 w-full rounded-xl px-8 font-semibold hover-glow sm:w-auto" onClick={() => gotoMode("signup")}>
                 Create Free Account
               </Button>
               <Button
                 size="lg" variant="ghost" className="h-12 rounded-xl px-6 font-medium text-muted-foreground"
-                onClick={() => { setMode("signin"); window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }); }}
+                onClick={() => gotoMode("signin")}
               >
                 I already have an account
               </Button>

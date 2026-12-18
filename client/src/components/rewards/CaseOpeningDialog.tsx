@@ -414,7 +414,9 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismissResult(); }}>
-      <DialogContent className="glass-panel max-w-3xl overflow-hidden border-border/60 p-5 sm:p-6">
+      {/* P184 R2 (owner) — the dialog no longer swallows a phone screen:
+          capped width/height with internal scroll */}
+      <DialogContent className="glass-panel max-h-[86dvh] w-[calc(100vw-1.5rem)] max-w-[26rem] overflow-y-auto border-border/60 p-4 sm:max-w-3xl sm:p-6">
         <DialogTitle className="sr-only">{t("caseOpeningTitle")}</DialogTitle>
 
         <AnimatePresence mode="wait">
@@ -433,7 +435,9 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
                 <p className="text-sm text-muted-foreground">Unlock <span className="font-semibold text-foreground">{caseDef.name}</span></p>
               </div>
               <div className="flex justify-center py-2">
-                <Case3D skin={skin} kind={caseType} name={caseDef.name} open={false} shake={false} />
+                <div className="scale-[0.82] sm:scale-100">
+                  <Case3D skin={skin} kind={caseType} name={caseDef.name} open={false} shake={false} />
+                </div>
               </div>
               <div className="w-full min-w-0">
                 <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-muted-foreground">

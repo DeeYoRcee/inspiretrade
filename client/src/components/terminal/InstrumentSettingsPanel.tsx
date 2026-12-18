@@ -177,47 +177,6 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
   // P84 — VIP custom chart background image (same pipeline as ChartToolbar:
   // ≤1280px JPEG → content-addressed media store → `media:{hash}` id, which
   // the server VIP-gates and the chart layer streams publicly).
-  const bgFileRef = useRef<HTMLInputElement | null>(null);
-  const [bgUploading, setBgUploading] = useState(false);
-  const uploadCustomBg = async (file: File) => {
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
-      toast({ title: "Unsupported image", description: "Use a PNG, JPEG or WebP image (≤ 6 MB)." });
-      return;
-    }
-    if (file.size > 6 * 1024 * 1024) {
-      toast({ title: "Image too large", description: "Maximum 6 MB — pick a smaller image." });
-      return;
-    }
-    setBgUploading(true);
-    try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const img = new Image();
-        const url = URL.createObjectURL(file);
-        img.onload = () => {
-          try {
-            const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
-            const w = Math.max(1, Math.round(img.width * scale));
-            const h = Math.max(1, Math.round(img.height * scale));
-            const canvas = document.createElement("canvas");
-            canvas.width = w;
-            canvas.height = h;
-            canvas.getContext("2d")?.drawImage(img, 0, 0, w, h);
-            resolve(canvas.toDataURL("image/jpeg", 0.82));
-          } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode failed")); };
-        img.src = url;
-      });
-      const res = await authedFetch<{ ok?: boolean; id?: string; error?: string }>("/api/admin?action=media-upload", { data: dataUrl });
-      if (!res?.ok || !res.id) throw new Error(res?.error || "upload failed");
-      setGlobalCfg({ bgImage: `media:${res.id}` });
-      toast({ title: "Custom background applied" });
-    } catch (e: any) {
-      toast({ title: "Upload failed", description: e?.message || "Try a different image.", variant: "destructive" });
-    } finally {
-      setBgUploading(false);
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-[80]">
@@ -333,16 +292,36 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
 
           <Section title="Appearance">
             <div className="flex flex-wrap gap-1.5">
+              {/* P184 R2 (owner) — the tiny two-block swatch became a real
+                  MINI CHART: the theme's own background/grid/candle colors
+                  drawn as a small candle scene with a trend line */}
               {APPEARANCE_PRESETS.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => setGlobalCfg(p.s)}
-                  className="flex items-center gap-1.5 rounded-lg border border-slate-700/60 px-2.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-primary/50 hover:text-primary"
+                  className="flex items-center gap-2 rounded-lg border border-slate-700/60 px-2 py-1.5 text-xs font-semibold text-slate-300 transition-all hover:border-primary/50 hover:text-primary"
                 >
-                  <span className="relative h-3 w-6 shrink-0 overflow-hidden rounded-sm border border-slate-700" style={{ background: p.s.bgColor }}>
-                    <span className="absolute left-1 top-0 h-2.5 w-1.5 rounded-[1px]" style={{ background: p.s.upColor }} />
-                    <span className="absolute right-1 top-0.5 h-2 w-1.5 rounded-[1px]" style={{ background: p.s.downColor }} />
-                  </span>
+                  <svg viewBox="0 0 44 24" className="h-6 w-11 shrink-0 overflow-hidden rounded-md border border-slate-700/70" aria-hidden>
+                    <rect width="44" height="24" fill={p.s.bgColor} />
+                    <g stroke={p.s.gridColor} strokeWidth="0.7">
+                      <line x1="0" y1="8" x2="44" y2="8" />
+                      <line x1="0" y1="16" x2="44" y2="16" />
+                      <line x1="11" y1="0" x2="11" y2="24" />
+                      <line x1="22" y1="0" x2="22" y2="24" />
+                      <line x1="33" y1="0" x2="33" y2="24" />
+                    </g>
+                    <line x1="6" y1="7" x2="6" y2="17" stroke={p.s.wickUpColor || p.s.upColor} strokeWidth="1" />
+                    <rect x="4" y="9" width="4" height="6" fill={p.s.upColor} />
+                    <line x1="14" y1="6" x2="14" y2="18" stroke={p.s.wickDownColor || p.s.downColor} strokeWidth="1" />
+                    <rect x="12" y="8" width="4" height="7" fill={p.s.downColor} />
+                    <line x1="22" y1="5" x2="22" y2="15" stroke={p.s.wickUpColor || p.s.upColor} strokeWidth="1" />
+                    <rect x="20" y="7" width="4" height="6" fill={p.s.upColor} />
+                    <line x1="30" y1="8" x2="30" y2="19" stroke={p.s.wickDownColor || p.s.downColor} strokeWidth="1" />
+                    <rect x="28" y="10" width="4" height="7" fill={p.s.downColor} />
+                    <line x1="38" y1="4" x2="38" y2="13" stroke={p.s.wickUpColor || p.s.upColor} strokeWidth="1" />
+                    <rect x="36" y="6" width="4" height="5" fill={p.s.upColor} />
+                    <path d="M3,15 L11,12 L19,13 L27,9 L35,10 L42,6" fill="none" stroke={p.s.upColor} strokeWidth="1" opacity="0.75" strokeLinecap="round" />
+                  </svg>
                   {p.label}
                 </button>
               ))}

@@ -11,6 +11,7 @@
  */
 import { getFrame } from "@shared/frames";
 import { RingArt, isRingDef } from "@/components/profile/RingArt";
+import { FrameArt } from "@/components/profile/FrameArt";
 import { cn } from "@/lib/utils";
 
 export function ProfileFrame({
@@ -48,6 +49,12 @@ export function ProfileFrame({
   // defs keep the classic CSS band below.
   if (variant === "ring" && isRingDef(def)) {
     return <RingArt def={def} className={className}>{children}</RingArt>;
+  }
+  // P184 R2 (owner) — kind "frame" worn ON THE AVATAR renders as ORNAMENTAL
+  // SVG art (laurel wreaths / winged crests / crowns — the game circle-frame
+  // look), not the plain band. The card variant keeps the CSS band below.
+  if (variant === "ring" && (def.kind ?? "frame") === "frame") {
+    return <FrameArt def={def} className={className}>{children}</FrameArt>;
   }
   if (variant === "card") {
     // P77 user request — frame band: a THICK RECTANGULAR band

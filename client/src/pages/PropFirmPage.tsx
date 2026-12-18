@@ -1070,7 +1070,7 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
         <div
           role="tablist"
           aria-label="Prop Firm sections"
-          className="mb-5 flex min-w-full max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:min-w-0 sm:w-fit"
+          className="mb-5 grid w-full max-w-full grid-cols-3 items-center gap-1 overflow-hidden rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] sm:w-fit sm:grid-flow-col sm:grid-cols-none"
         >
           {tabs.map((item) => {
             const active = tab === item.id;
@@ -1081,14 +1081,14 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(item.id)}
-                className={`relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs transition-colors sm:text-sm ${
+                className={`relative flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[11px] transition-colors sm:px-4 sm:text-sm ${
                   active
                     ? "border border-primary/30 bg-primary/12 font-medium text-primary shadow-[0_0_18px_-4px_hsl(var(--primary)/0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
                     : "border border-transparent text-muted-foreground hover:bg-white/5 hover:text-foreground"
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                {item.label}
+                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}

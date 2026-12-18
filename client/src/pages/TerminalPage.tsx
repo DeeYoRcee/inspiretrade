@@ -61,6 +61,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Plus, RefreshCw, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { InstrumentSettingsPanel } from "@/components/terminal/InstrumentSettingsPanel";
+import { DialogBoundary } from "@/components/terminal/chart/DialogBoundary";
 import { MultiChartWorkspace, LayoutPicker } from "@/components/terminal/MultiChartWorkspace";
 import type { LayoutId } from "@/lib/chart-layouts";
 import { loadShortcuts, matchesShortcut } from "@/lib/shortcuts";
@@ -496,7 +497,9 @@ export default function TerminalPage() {
         onClose={() => setExplorerOpen(false)}
         onSelect={setSymbol}
       />
-      <InstrumentSettingsPanel symbol={symbol} open={instSettingsOpen} onClose={() => setInstSettingsOpen(false)} />
+      <DialogBoundary label="Instrument settings" onClose={() => setInstSettingsOpen(false)}>
+        <InstrumentSettingsPanel symbol={symbol} open={instSettingsOpen} onClose={() => setInstSettingsOpen(false)} />
+      </DialogBoundary>
     </div>
   );
 }
@@ -540,8 +543,11 @@ function Toolbar({
   const liveOnly = mode === "live";
   const showMarkets = mode === "live";
 
+  // P184 R2 (owner) — the strip COMPRESSES instead of wrapping: smaller
+  // laptops/tablets keep one row (scroll if truly tiny) and the chart
+  // never gets pushed down
   return (
-    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
+    <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {/* terminal mode switcher */}
       <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-sky-700/60 bg-sky-950/40 p-0.5">
         {MODES.map((m) => (
@@ -565,7 +571,7 @@ function Toolbar({
                 explorer (search, categories, favorites, live prices) */}
             <button
               onClick={onOpenExplorer}
-              className="flex h-9 w-[150px] items-center justify-between rounded-md border border-slate-700/70 px-2 text-sm font-semibold sm:w-[210px] sm:px-3 text-slate-100 transition-colors hover:border-slate-500"
+              className="flex h-9 w-[130px] items-center justify-between rounded-md border border-slate-700/70 px-2 text-sm font-semibold text-slate-100 transition-colors hover:border-slate-500 xl:w-[210px] xl:px-3"
             >
               <span className="min-w-0 truncate">
                 {displaySymbol(symbol)} <span className="ml-1 text-xs font-normal text-slate-400">{getInstrument(symbol)?.name}</span>

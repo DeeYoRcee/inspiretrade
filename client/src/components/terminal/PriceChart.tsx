@@ -82,6 +82,7 @@ import {
   LayoutsDialog, type ContextMenuState,
   magnetModeOf, applyGridDefaultOff,
 } from "@/components/terminal/chart/dialogs";
+import { DialogBoundary } from "@/components/terminal/chart/DialogBoundary";
 import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDialog";
 import { TradingAlertDialog } from "@/components/terminal/TradingAlertDialog";
 import { loadSyncSettings, onSyncCrosshair, onSyncRange, publishCrosshair, publishRange, isApplyingSync, markApplyingSync } from "@/lib/chart-sync";
@@ -4273,7 +4274,9 @@ export function PriceChart({
       {/* dialogs + context menu */}
       {/* the toolbar gear opens the unified General settings dialog (the old
           chart-only SettingsDialog was merged into its Chart settings section) */}
-      <TerminalSettingsDialog open={openDialog === "settings"} onClose={() => setOpenDialog(null)} symbol={symbol} />
+      <DialogBoundary label="Terminal settings" onClose={() => setOpenDialog(null)}>
+        <TerminalSettingsDialog open={openDialog === "settings"} onClose={() => setOpenDialog(null)} symbol={symbol} />
+      </DialogBoundary>
       <InstrumentExplorer
         open={openDialog === "search"}
         current={symbol}
@@ -4281,15 +4284,17 @@ export function PriceChart({
         onSelect={onSymbolChange}
       />
       {uid && (
-        <LayoutsDialog
-          open={openDialog === "layouts"}
-          uid={uid}
-          onClose={() => setOpenDialog(null)}
-          onApply={applyLayout}
-          currentSnapshot={{
-            symbol, timeframe, indicators, settings: { ...settings } as Record<string, unknown>,
-          }}
-        />
+        <DialogBoundary label="Chart layouts" onClose={() => setOpenDialog(null)}>
+          <LayoutsDialog
+            open={openDialog === "layouts"}
+            uid={uid}
+            onClose={() => setOpenDialog(null)}
+            onApply={applyLayout}
+            currentSnapshot={{
+              symbol, timeframe, indicators, settings: { ...settings } as Record<string, unknown>,
+            }}
+          />
+        </DialogBoundary>
       )}
       <IndicatorParamsDialog
         config={editingIndicator}

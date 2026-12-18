@@ -11,6 +11,9 @@
 import checkout from "./checkout";
 import verify from "./verify";
 import webhook from "./webhook";
+// P184 R2 (owner) — buy premium with the site balance (no Whop, no 402 wall)
+import balanceSubscribe from "./balance-buy";
+import { requireUser } from "../lib/firebase";
 import { PUBLIC_PLANS } from "./plans";
 
 // P45 §1/§2 — official plans only (Monthly $4.99 / Yearly $49.99); lifetime
@@ -48,9 +51,14 @@ export default async function handler(req: any, res: any) {
       return verify(req, res);
     case "webhook":
       return webhook(req, res);
+    case "balance-subscribe": {
+      // authenticated like verify: the entitlement is written for the CALLER
+      const user = await requireUser(req);
+      return balanceSubscribe(req, res, user);
+    }
     default:
       return res
         .status(400)
-        .json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook)" });
+        .json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook|balance-subscribe)" });
   }
 }

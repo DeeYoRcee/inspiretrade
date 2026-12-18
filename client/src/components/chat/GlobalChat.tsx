@@ -211,7 +211,8 @@ export function GlobalChat() {
   useEffect(() => {
     const openSupport = () => { setOpen(true); setTab("support"); };
     window.addEventListener("inspire:open-support", openSupport);
-    return () => window.removeEventListener("inspire:open-support", openSupport);
+
+return () => window.removeEventListener("inspire:open-support", openSupport);
   }, []);
 
   // Realtime subscription

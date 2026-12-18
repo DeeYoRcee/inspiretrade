@@ -488,25 +488,22 @@ export function RingArt({ def, className, children }: { def: FrameDef; className
     );
   }
 
-  // P184 FIX (owner) — the wrapper now SIZES TO THE AVATAR (w-fit + the child
-  // in normal flow), not to the parent container. Previously `w-full` let the
-  // ring blow up to the hero-card width (~380px) while the avatar stayed
-  // h-24 — the huge-ring bug on the profile. The SVG renders at 185% of the
-  // avatar, centered: the avatar then exactly fills the art's designed clear
-  // zone (r=54 of 200) and the band hugs it story-ring style on EVERY
-  // surface (hero, public profile, frames previews) with identical
-  // proportions. Overflow stays visible — the halo legitimately extends past
-  // the wrapper box.
+  // P184 R2 (owner) — the ring IS the avatar's STROKE: the SVG renders at
+  // 114% of the avatar so the band's inner edge (r≈86 of 200) lands exactly
+  // on the avatar's border circle — the ring hugs the photo like a story
+  // ring, with the ornaments riding just outside. The wrapper centers
+  // itself (mx-auto) — the P184 w-fit fix left the avatar pinned to the
+  // hero card's left edge; overflow stays visible for the crown ornaments.
   return (
     <span
       data-frame={def.id}
       data-variant="ring"
-      className={cn("relative block aspect-square w-fit", className)}
+      className={cn("relative mx-auto block aspect-square w-fit", className)}
     >
       <svg
         viewBox="0 0 200 200"
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-[185%] w-[185%] -translate-x-1/2 -translate-y-1/2 overflow-visible"
+        className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-[114%] w-[114%] -translate-x-1/2 -translate-y-1/2 overflow-visible"
       >
         {art}
       </svg>

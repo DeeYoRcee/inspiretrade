@@ -51,6 +51,7 @@ import type { EventGuardInfo } from "@/components/terminal/TradingPanel";
 import AlertsPanel from "@/components/terminal/AlertsPanel";
 import { TerminalSettingsDialog } from "@/components/terminal/TerminalSettingsDialog";
 import { InstrumentSettingsPanel } from "@/components/terminal/InstrumentSettingsPanel";
+import { DialogBoundary } from "@/components/terminal/chart/DialogBoundary";
 import { cn } from "@/lib/utils";
 // P99.4 — custom account names
 import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
@@ -393,7 +394,9 @@ export function MobileTerminalShell({
         {/* terminal settings — the EXISTING dialog (z-50, stacks above sheets) */}
         <TerminalSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} symbol={symbol} />
         {/* per-instrument chart settings — the EXISTING panel */}
-        <InstrumentSettingsPanel symbol={symbol} open={instSettingsOpen} onClose={() => setInstSettingsOpen(false)} />
+        <DialogBoundary label="Instrument settings" onClose={() => setInstSettingsOpen(false)}>
+          <InstrumentSettingsPanel symbol={symbol} open={instSettingsOpen} onClose={() => setInstSettingsOpen(false)} />
+        </DialogBoundary>
       </div>
     </ToolbarSlotsContext.Provider>
   );

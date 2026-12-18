@@ -361,8 +361,6 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
           {!user && <p className="text-center text-[10px] text-muted-foreground">Sign in to purchase the account.</p>}
 
           <p className="text-center text-[10px] leading-4 text-muted-foreground">
-            The account is created instantly with server-enforced rules. The engine enforces one
-            evaluation phase today — the 2-Step format's Step 2 target activates with payouts.
           </p>
         </CardContent>
       </Card>

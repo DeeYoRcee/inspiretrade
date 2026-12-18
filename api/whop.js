@@ -11892,7 +11892,102 @@ async function handler3(req, res) {
   }
 }
 
+// api/_src/whop/balance-buy.ts
+init_firebase();
+init_plan_benefits();
+init_xp_server();
+var TIERS = ["pro", "pro_plus", "premium"];
+var INTERVALS = ["monthly", "yearly"];
+function periodEnd(interval) {
+  return Date.now() + (interval === "yearly" ? 365 : 30) * 864e5;
+}
+async function balanceSubscribe(req, res, user) {
+  const body = typeof req.body === "string" ? safeJson(req.body) : req.body || {};
+  const tier = String(body?.tier || "");
+  const interval = String(body?.interval || "");
+  if (!TIERS.includes(tier)) throw bad(400, "BAD_TIER", "Unknown tier");
+  if (!INTERVALS.includes(interval)) throw bad(400, "BAD_INTERVAL", "Unknown billing interval");
+  const price = PLAN_PRICES[interval][tier];
+  const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
+  const payTx = await coinsRef.transaction((c) => {
+    const v = c || 0;
+    return v >= price ? Math.round((v - price) * 100) / 100 : v;
+  });
+  const before = (await coinsRef.get()).val() || 0;
+  const after = payTx?.snapshot?.val?.() ?? 0;
+  if (!payTx?.committed || after >= before) {
+    throw bad(402, "INSUFFICIENT_BALANCE", "Not enough USD on the balance");
+  }
+  const now = Date.now();
+  const membershipId = `balance:${tier}:${interval}:${now}`;
+  const profileRef = rtdb().ref(`users/${user.uid}/profile`);
+  const profSnap = await profileRef.get();
+  const prof = profSnap.val() || {};
+  if (prof.isPremium && prof.premiumPlan === tier && prof.premiumInterval === interval) {
+    await coinsRef.transaction((c) => Math.round(((c || 0) + price) * 100) / 100);
+    throw bad(409, "ALREADY_ACTIVE", "This plan is already active on your account");
+  }
+  const since = typeof prof.premiumSince === "number" ? prof.premiumSince : now;
+  await profileRef.update({
+    isPremium: true,
+    premiumPlan: tier,
+    premiumInterval: interval,
+    premiumSince: since,
+    premiumSource: "balance",
+    whopMembershipId: membershipId,
+    usernameCap: TIER_USERNAME_CAP[tier]
+  });
+  await rtdb().ref(`whopMemberships/${user.uid}`).update({
+    membershipId,
+    planId: `balance:${tier}:${interval}`,
+    planKey: interval,
+    tier,
+    interval,
+    status: "active",
+    valid: true,
+    cancelAtPeriodEnd: false,
+    canceledAt: null,
+    renewalPeriodStart: now,
+    renewalPeriodEnd: periodEnd(interval),
+    manageUrl: null,
+    source: "balance",
+    lastEvent: "balance_subscribe",
+    subscribedAt: now,
+    updatedAt: now
+  });
+  await logLedger({ type: "premium_balance_purchase", uid: user.uid, tier, interval, price: String(price), membershipId, at: now });
+  await grantVipWelcomeBundle(user.uid, membershipId, tier).catch(() => {
+  });
+  await grantXpOnce(rtdb(), user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier], now, (e) => logLedger(e)).catch(() => {
+  });
+  await grantPremiumRecurringXp(user.uid, { membershipId, tier, valid: true, status: "active", canceledAt: null, subscribedAt: now, renewalPeriodStart: String(now) }).catch(() => {
+  });
+  const balanceAfter = (await coinsRef.get()).val() ?? 0;
+  return res.status(200).json({
+    ok: true,
+    tier,
+    interval,
+    price,
+    balance: balanceAfter,
+    membershipId
+  });
+}
+function safeJson(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+function bad(status, code, message2) {
+  const e = new Error(message2);
+  e.status = status;
+  e.code = code;
+  return e;
+}
+
 // api/_src/whop/index.ts
+init_firebase();
 var PLANS2 = PUBLIC_PLANS.map((p) => ({ key: p.key, id: p.id, price: p.price, label: p.label, period: p.period, checkoutUrl: p.checkoutUrl }));
 function safeParse(raw) {
   try {
@@ -11922,8 +12017,12 @@ async function handler4(req, res) {
       return handler2(req, res);
     case "webhook":
       return handler3(req, res);
+    case "balance-subscribe": {
+      const user = await requireUser(req);
+      return balanceSubscribe(req, res, user);
+    }
     default:
-      return res.status(400).json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook)" });
+      return res.status(400).json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook|balance-subscribe)" });
   }
 }
 export {

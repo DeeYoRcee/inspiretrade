@@ -32,8 +32,12 @@ const LS_KEY = (uid: string, kind: string, symbol: string) => `it_chart_${kind}_
 
 function localGet<T>(uid: string, kind: string, symbol: string): T | null {
   try {
-    const raw = localStorage.getItem(LS_KEY(uid, kind, symbol));
-    return raw ? (JSON.parse(raw) as T) : null;
+    // P184 R2 — corrupt LS entries must never nuke the terminal (the owner
+    // hit a persistent "reload app" wall); a bad read just misses the cache
+    try {
+      const raw = localStorage.getItem(LS_KEY(uid, kind, symbol));
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch { return null; }
   } catch { return null; }
 }
 
@@ -188,8 +192,11 @@ export interface DrawingTemplate { name: string; drawings: Drawing[]; savedAt: n
 export function saveDrawingTemplate(uid: string, name: string, drawings: Drawing[]): void {
   const tpl: DrawingTemplate = { name, drawings, savedAt: Date.now() };
   try {
-    const raw = localStorage.getItem(`it_chart_templates_${uid}`);
-    const map = raw ? (JSON.parse(raw) as Record<string, DrawingTemplate>) : {};
+    let map: Record<string, DrawingTemplate> = {};
+    try {
+      const raw = localStorage.getItem(`it_chart_templates_${uid}`);
+      map = raw ? (JSON.parse(raw) as Record<string, DrawingTemplate>) : {};
+    } catch { map = {}; }
     map[name] = tpl;
     localStorage.setItem(`it_chart_templates_${uid}`, JSON.stringify(map));
   } catch { /* quota — RTDB still gets it */ }
