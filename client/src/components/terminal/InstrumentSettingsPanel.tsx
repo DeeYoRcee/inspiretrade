@@ -397,41 +397,6 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   );
                 })}
                 {/* P84 — VIP custom image tile: upload → content-addressed media id */}
-                <button
-                  key="custom-upload"
-                  disabled={!isVip}
-                  title={isVip ? "Upload a custom background image" : "VIP only — unlock on the Premium page"}
-                  onClick={() => {
-                    if (!isVip) {
-                      toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
-                      navigate("/premium");
-                      return;
-                    }
-                    bgFileRef.current?.click();
-                  }}
-                  className={cn(
-                    "relative h-14 overflow-hidden rounded-lg border transition-all",
-                    (global.bgImage ?? "").startsWith("media:") ? "border-primary ring-2 ring-primary/40" : "border-slate-700/60 hover:border-primary/40",
-                    !isVip && "opacity-50",
-                  )}
-                >
-                  <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">
-                    {bgUploading ? "…" : "Custom"}
-                  </span>
-                  <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-[9px] font-semibold text-white">Custom image</span>
-                </button>
-              </div>
-              <input
-                ref={bgFileRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void uploadCustomBg(f);
-                }}
-              />
               {(global.bgImage ?? "") !== "" && (
                 <label className="mt-2 block text-[10px] text-muted-foreground">
                   <span className="mb-0.5 flex items-center justify-between">
