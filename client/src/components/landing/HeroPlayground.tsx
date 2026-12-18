@@ -131,7 +131,7 @@ export function HeroPlayground({ reduced }: { reduced: boolean }) {
         {/* ── reflective grid floor (the financial grid detail) ── */}
         <div
           aria-hidden
-          className="absolute -bottom-2 left-1/2 h-44 w-[118%] -translate-x-1/2 opacity-50"
+          className="absolute -bottom-2 inset-x-0 h-44 opacity-50"
           style={{
             transform: "rotateX(64deg) translateZ(-60px)",
             transformStyle: "preserve-3d",
@@ -234,19 +234,20 @@ export function HeroPlayground({ reduced }: { reduced: boolean }) {
         <FloatPanel name="BTCUSD" up={false} className="right-0 top-[13%]" dur={8.5} delay={0.9} reduced={reduced} />
         <FloatPanel name="EURUSD" up className="right-6 bottom-[16%] hidden sm:block" dur={9.5} delay={1.6} reduced={reduced} />
         {/* glass trade window — buy/sell zones, decorative */}
-        <motion.div
-          className="pointer-events-none absolute bottom-0 left-1/2 z-20 w-[78%] max-w-[300px] -translate-x-1/2"
-          animate={reduced ? undefined : { y: [0, -7, 0] }}
-          transition={{ duration: 8, repeat: Infinity, ease: "easeInOut", delay: 0.5 }}
-        >
-          <div className="rounded-xl border border-white/15 bg-black/50 px-3 py-2.5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.9)] backdrop-blur-md">
+        <div className="pointer-events-none absolute bottom-0 left-1/2 z-20 w-[78%] max-w-[300px] -translate-x-1/2">
+          <motion.div
+            animate={reduced ? undefined : { y: [0, -7, 0] }}
+            transition={{ duration: 8, repeat: Infinity, ease: "easeInOut", delay: 0.5 }}
+          >
+            <div className="rounded-xl border border-white/15 bg-black/50 px-3 py-2.5 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.9)] backdrop-blur-md">
             <div className="flex items-center justify-between gap-3">
               <span className="h-6 flex-1 rounded-md bg-gradient-to-r from-emerald-500/25 to-emerald-500/10 text-center text-[10px] font-bold tracking-wider text-emerald-300 leading-6">BUY</span>
               <span className="h-6 flex-1 rounded-md border border-white/10 bg-white/[0.04] text-center text-[10px] font-bold tracking-wider text-white/60 leading-6">SL / TP</span>
               <span className="h-6 flex-1 rounded-md bg-gradient-to-r from-rose-500/10 to-rose-500/25 text-center text-[10px] font-bold tracking-wider text-rose-300 leading-6">SELL</span>
             </div>
-          </div>
-        </motion.div>
+            </div>
+          </motion.div>
+        </div>
       </div>
     </div>
   );
