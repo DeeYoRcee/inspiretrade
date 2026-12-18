@@ -441,7 +441,10 @@ export default function AuthPage() {
   };
 
   return (
-    <div className={`min-h-dvh w-full bg-background text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-1"}`}>
+    /* P186 R3 (owner) — balanced two-column hero: the LEFT column keeps the
+       logo / headline / payout counter / feature navigation; the RIGHT
+       column (~46% width) is the large 3D trading environment — never empty. */
+    <div className={`min-h-dvh w-full bg-background text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-[1.08fr_0.92fr]"}`}>
       {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
       <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 py-3 sm:px-8 sm:py-4">
         <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-7 w-auto select-none object-contain sm:h-8" />
@@ -473,22 +476,6 @@ export default function AuthPage() {
         }}
       >
         <Particles reduced={reduced} />
-        {/* floating symbol chips */}
-        {!reduced && SYMBOLS.map((s) => (
-          <motion.div
-            key={s.name}
-            className="absolute z-10 flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/60 backdrop-blur-md px-3 py-2 shadow-lg shadow-black/30"
-            style={{ top: s.top, left: s.left }}
-            animate={{ y: [0, -10, 0] }}
-            transition={{ duration: s.dur, repeat: Infinity, ease: "easeInOut" }}
-          >
-            <span className="text-[11px] font-semibold tracking-wide text-foreground">{s.name}</span>
-            <svg viewBox="0 0 34 12" className="h-3 w-8" aria-hidden>
-              <path d={s.up ? "M0,9 L6,6 L12,8 L18,4 L24,6 L30,2" : "M0,3 L6,6 L12,4 L18,8 L24,6 L30,10"} fill="none" stroke={s.up ? "#22c55e" : "#ef4444"} strokeWidth="1.4" strokeLinecap="round" opacity="0.9" />
-            </svg>
-          </motion.div>
-        ))}
-
         <motion.div
           style={reduced ? undefined : { transform: `perspective(900px) rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)` }}
           className="relative z-10 transition-transform duration-200 ease-out will-change-transform"
@@ -501,9 +488,6 @@ export default function AuthPage() {
               desktop hero, real aggregate from /api/payout-stats */}
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
-          </div>
-          <div className="mt-10 max-w-xl">
-            <MarketScene3D reduced={reduced} />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
@@ -786,7 +770,7 @@ export default function AuthPage() {
         /* P184 R2 (owner) — the panel's replacement: an interactive 3D stack
            of trading surfaces, shifted left; Log In / Get Traded reveal the
            real auth panel on demand */
-        <div className="relative flex min-h-dvh items-center justify-center p-4 pt-16 sm:p-8 sm:pt-20">
+        <div className="relative flex min-h-dvh items-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20 lg:border-l lg:border-border/40">
           <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }} />
           <HeroPlayground reduced={reduced} />
         </div>

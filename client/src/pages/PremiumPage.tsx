@@ -1,20 +1,26 @@
 /**
- * P183 (owner) — the MEMBERSHIP page: THREE tiers (Pro / Pro+ / Premium)
- * × Monthly | Yearly, rebuilt from the single-source plan catalog
- * (shared/plan-benefits.ts). The old two-card layout (the legacy $4.99
- * "Premium" product shown as the whole membership) is replaced: the
- * Monthly | Yearly selector shows exactly three plan cards with the exact
- * prices, benefits and the official Whop checkout links. Premium is
- * highlighted as the highest tier and carries the recurring 500 XP/month
- * benefit. Checkout behavior is unchanged: the click only marks a PENDING
- * state — activation comes exclusively from the verified webhook / server
- * verify (never from visiting a success URL). Existing subscribers keep the
- * Current Plan / Active status card and now see their REAL tier (a $4.99
- * Pro subscriber is never labeled Premium).
+ * P186 R1 (owner) — ROYAL MEMBERSHIP: the membership page redesigned as a
+ * premium "royal" experience — deep black/charcoal backdrop, metallic
+ * silver/platinum/gold materials, refined crown emblems, subtle royal-red
+ * accents, dimensional glass cards and a visually dominant PREMIUM
+ * centerpiece ("Royal Privilege").
+ *
+ * PRESERVED EXACTLY (owner brief):
+ * - the Monthly | Yearly selector (monthly default, exactly three cards,
+ *   all six never shown at once) and the single-source PLAN_CATALOG prices
+ * - checkout behavior: Whop product IDs / URLs untouched; the click only
+ *   marks PENDING — activation comes exclusively from the verified webhook
+ *   / server verify; the site-balance purchase option stays
+ * - the Current Plan / status card (real tier — a $4.99 Pro subscriber is
+ *   never labeled Premium) with refresh
+ * - backend recurring XP: untouched (the 500 XP/month line lives INSIDE the
+ *   Premium card; the standalone explanatory paragraph is gone per brief §8)
+ * - the separate "Premium Features" section is REMOVED — every plan's
+ *   benefits now live inside its own card (brief §5)
  */
 import { useState } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, Crown, Check, X, ExternalLink, RefreshCw, Loader2, Clock, Gift, Frame as FrameIcon, AtSign, BadgeCheck, Package, Image as ImageIcon, Zap, Trophy as TrophyIcon, Wallet } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, X, ExternalLink, RefreshCw, Loader2, Clock, Zap, Gift, Package, AtSign, Crown, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -22,31 +28,156 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { useQueryClient } from "@tanstack/react-query";
-// P184 R2 (owner) — a SECOND payment option: pay with the site balance
 import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { authedFetch } from "@/lib/api";
 import { useUserProfile, useWhopSubscription } from "@/hooks/use-premium";
-import { whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, PLAN_CATALOG, planDisplayName, type BillingInterval, type PlanCatalogEntry } from "@/lib/whop";
+import { whopPendingMs, setWhopPending, clearWhopPending, whopFormatDate, whopFormatExpiry, PLAN_CATALOG, planDisplayName, type BillingInterval, type PlanCatalogEntry, type VipTier } from "@/lib/whop";
 
-// P81 §7 — the AUDITED perk list: every row maps to a REAL server-side gate
-// (rewards/claim.ts VIP streak, market/buy.ts username cap, admin/media.ts
-// media uploads, whop/welcome.ts welcome bundle) — nothing invented.
-const FEATURES = [
-  { icon: Gift, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "7 days — 7 prizes", desc: "The VIP streak: Gold Cases daily, then a $25,000 Trading Case on day 7. Free accounts never see this track." },
-  { icon: Package, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "Instant welcome bundle", desc: "Subscribe and your tier's case bundle (3 types — Inspire, Gold, Trading) lands in your account within seconds." },
-  { icon: AtSign, tint: "text-sky-400 bg-sky-500/10 border-sky-500/25", title: "Collect usernames", desc: "Hold more usernames at once — Pro 2, Pro+ 3, Premium 5. Free accounts are stuck with one." },
-  { icon: ImageIcon, tint: "text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/25", title: "Profile that stands out", desc: "Upload your own background and avatar media — a VIP-only privilege." },
-  { icon: FrameIcon, tint: "text-amber-400 bg-amber-500/10 border-amber-500/25", title: "The gold frame", desc: "A shining VIP frame around your avatar — visible everywhere in the app." },
-  { icon: BadgeCheck, tint: "text-emerald-400 bg-emerald-500/10 border-emerald-500/25", title: "VIP title", desc: "The badge everyone sees next to your name — profile and public page." },
-  { icon: TrophyIcon, tint: "text-cyan-400 bg-cyan-500/10 border-cyan-500/25", title: "Leaderboard fame", desc: "Your name on the trader leaderboard and the top-trader rankings." },
-  { icon: Zap, tint: "text-violet-400 bg-violet-500/10 border-violet-500/25", title: "Every future drop", desc: "New premium features unlock for you automatically — zero extra cost." },
-] as const;
+/* ─────────────────────── Royal emblems (pure SVG) ───────────────────────
+   Refined metallic crests — no clip-art crowns, no oversized decoration.
+   Each emblem is a small layered crest with its own metal gradient. */
+
+function MetalDefs({ id, stops }: { id: string; stops: [string, string, string][] }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        {stops.map(([offset, color, opacity], i) => (
+          <stop key={i} offset={offset} stopColor={color} stopOpacity={opacity} />
+        ))}
+      </linearGradient>
+    </defs>
+  );
+}
+
+/** PRO — a silver/platinum shield crest with a discreet crown line. */
+function SilverCrest({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 56" className={className} aria-hidden>
+      <MetalDefs id="g-silver" stops={[["0", "#f4f6fa", "1"], ["0.45", "#c3c9d6", "1"], ["0.75", "#8b93a6", "1"], ["1", "#5f6779", "1"]]} />
+      <path d="M32 4 L52 10 V26 C52 38 44 46 32 52 C20 46 12 38 12 26 V10 Z" fill="url(#g-silver)" opacity="0.95" />
+      <path d="M32 7 L49 12 V26 C49 36.4 42.2 43.6 32 48.9 C21.8 43.6 15 36.4 15 26 V12 Z" fill="#0b0d12" opacity="0.55" />
+      <path d="M22 30 L25 22 L29 28 L32 19 L35 28 L39 22 L42 30 Z" fill="url(#g-silver)" />
+      <rect x="22" y="32" width="20" height="2.6" rx="1.3" fill="url(#g-silver)" opacity="0.9" />
+    </svg>
+  );
+}
+
+/** PRO+ — a gold crest: crowned monogram plate with layered detailing. */
+function GoldCrest({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 56" className={className} aria-hidden>
+      <MetalDefs id="g-gold" stops={[["0", "#f9e9a8", "1"], ["0.4", "#ecc967", "1"], ["0.72", "#c69a34", "1"], ["1", "#8f6b1d", "1"]]} />
+      <circle cx="32" cy="28" r="22" fill="url(#g-gold)" opacity="0.92" />
+      <circle cx="32" cy="28" r="18.5" fill="#0b0a06" opacity="0.6" />
+      <path d="M21 33 L24.4 24 L28.6 30.4 L32 21.4 L35.4 30.4 L39.6 24 L43 33 Z" fill="url(#g-gold)" />
+      <rect x="21" y="34.6" width="22" height="2.8" rx="1.4" fill="url(#g-gold)" />
+      <circle cx="32" cy="19" r="1.6" fill="#fbe9b0" />
+    </svg>
+  );
+}
+
+/** PREMIUM — the royal crown: dimensional, gem-set, softly luminous. */
+function RoyalCrown({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 72 52" className={className} aria-hidden>
+      <MetalDefs id="g-royal" stops={[["0", "#fdf3c0", "1"], ["0.38", "#f0d47c", "1"], ["0.7", "#cf9f3a", "1"], ["1", "#93701f", "1"]]} />
+      <MetalDefs id="g-royal-red" stops={[["0", "#ff8a8a", "1"], ["0.55", "#d3304a", "1"], ["1", "#7c1226", "1"]]} />
+      {/* soft halo */}
+      <ellipse cx="36" cy="30" rx="26" ry="16" fill="#f0d47c" opacity="0.1" />
+      {/* band */}
+      <path d="M14 40 H58 V46 Q36 50 14 46 Z" fill="url(#g-royal)" />
+      {/* crown body with arched spikes */}
+      <path d="M14 40 L12 20 Q18 26 23 18 Q28 26 33 17 L36 12 L39 17 Q44 26 49 18 Q54 26 60 20 L58 40 Z" fill="url(#g-royal)" />
+      {/* inner shading for the dimensional read */}
+      <path d="M18 38 L17 24 L23 20 L28 27 L36 15 L44 27 L49 20 L55 24 L54 38 Z" fill="#120d05" opacity="0.42" />
+      {/* gems */}
+      <circle cx="36" cy="31" r="2.6" fill="url(#g-royal-red)" />
+      <circle cx="25" cy="33" r="1.7" fill="url(#g-royal-red)" opacity="0.9" />
+      <circle cx="47" cy="33" r="1.7" fill="url(#g-royal-red)" opacity="0.9" />
+      <circle cx="36" cy="12" r="1.8" fill="#fdf3c0" />
+    </svg>
+  );
+}
+
+/* ─────────────────────── Tier visual identity ─────────────────────── */
+
+const ROYAL_STYLE: Record<VipTier, {
+  Emblem: (p: { className?: string }) => JSX.Element;
+  statusKey: "statusSilver" | "statusGold" | "statusRoyal";
+  card: string;
+  emblemWrap: string;
+  btn: string;
+  label: string;
+}> = {
+  pro: {
+    Emblem: SilverCrest,
+    statusKey: "statusSilver",
+    // silver/platinum glass — cool metallic hairline, dark glass
+    card: "border-white/15 bg-gradient-to-b from-white/[0.07] to-white/[0.02] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)]",
+    emblemWrap: "bg-gradient-to-b from-white/[0.09] to-transparent border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]",
+    btn: "bg-gradient-to-b from-[#eef1f7] via-[#c9cfdb] to-[#9aa3b5] text-[#0e1116] shadow-[0_10px_26px_-12px_rgba(226,232,240,0.55)] hover:brightness-105",
+    label: "PRO",
+  },
+  pro_plus: {
+    Emblem: GoldCrest,
+    statusKey: "statusGold",
+    // rich gold — warm metallic border and illuminated edge
+    card: "border-amber-400/35 bg-gradient-to-b from-amber-400/[0.09] to-white/[0.02] shadow-[0_24px_60px_-28px_rgba(202,138,4,0.4)]",
+    emblemWrap: "bg-gradient-to-b from-amber-300/[0.14] to-transparent border-amber-300/30 shadow-[inset_0_1px_0_rgba(253,230,138,0.28)]",
+    btn: "bg-gradient-to-b from-[#f7e08e] via-[#e3b74f] to-[#b98a24] text-[#191203] shadow-[0_10px_26px_-10px_rgba(234,179,8,0.5)] hover:brightness-105",
+    label: "PRO+",
+  },
+  premium: {
+    Emblem: RoyalCrown,
+    statusKey: "statusRoyal",
+    // obsidian + gold, illuminated animated border (wrapper adds the gradient frame)
+    card: "border-transparent bg-gradient-to-b from-[#171208] via-[#0d0a05] to-[#090705]",
+    emblemWrap: "bg-gradient-to-b from-amber-300/[0.16] to-transparent border-amber-300/40 shadow-[inset_0_1px_0_rgba(253,230,138,0.35)]",
+    btn: "bg-gradient-to-b from-[#fbe27a] via-[#d9a93c] to-[#8f6b1d] text-[#1a1002] shadow-[0_14px_34px_-10px_rgba(245,158,11,0.55)] hover:brightness-105",
+    label: "PREMIUM",
+  },
+};
+
+/** The per-plan benefit rows — data-driven from the audited plan catalog. */
+function PlanBenefits({ p, accent }: { p: PlanCatalogEntry; accent: string }) {
+  const { t } = useLanguage();
+  const rows = [
+    { icon: Zap, node: <><b className="font-number">{p.multiplier}×</b>&nbsp;{t("membershipXpMultiplier")}</> },
+    { icon: Gift, node: <><b className="font-number">{p.initialXp.toLocaleString()}</b>&nbsp;{t("membershipInitialXp")}</> },
+    { icon: Package, node: <><b className="font-number">{p.casesPerType}×</b>&nbsp;{t("membershipCases")}</> },
+    { icon: AtSign, node: <>{t("membershipUpTo")}&nbsp;<b className="font-number">{p.usernameCap}</b>&nbsp;{t("membershipUsernames")}</> },
+    ...(p.recurringXp > 0 ? [{
+      icon: RefreshCw,
+      node: <><b className="font-number">+{p.recurringXp} XP</b>&nbsp;{t("membershipRecurring")}</>,
+      premium: true,
+    }] : []),
+  ];
+  return (
+    <ul className="mb-6 space-y-2.5">
+      {rows.map(({ icon: Icon, node, premium }, i) => (
+        <li
+          key={i}
+          className={cn(
+            "flex items-start gap-2.5 rounded-lg border px-2.5 py-2 text-[13px] leading-snug",
+            premium
+              ? "border-amber-400/30 bg-amber-400/[0.08] text-amber-200"
+              : "border-white/[0.07] bg-white/[0.03] text-foreground/85",
+          )}
+        >
+          <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", premium ? "text-amber-300" : accent)} />
+          <span>{node}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const { user } = useAuth();
   const { toast } = useToast();
   const { t, language } = useLanguage();
+  const reduced = useReducedMotion() ?? false;
   const queryClient = useQueryClient();
   const profile = useUserProfile();
   const sub = useWhopSubscription();
@@ -124,15 +255,21 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   };
 
   return (
-    // P185 R1 (owner) — phones: content flows from the TOP. justify-center on
-    // a tall page pushed the header + billing toggle above the scrollable
-    // area, so the membership page looked EMPTY on phones.
-    <div className="relative min-h-screen bg-background flex flex-col items-center justify-start px-4 py-12 sm:justify-center">
+    <div className="relative min-h-screen overflow-hidden bg-[#050506] text-foreground flex flex-col items-center justify-start px-4 py-12 sm:justify-center">
+      {/* royal backdrop — deep black/charcoal with restrained gold + red light */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(900px 420px at 50% -5%, rgba(240,212,124,0.09), transparent 60%), radial-gradient(700px 380px at 50% 105%, rgba(190,30,50,0.07), transparent 60%), radial-gradient(1200px 700px at 50% 50%, rgba(255,255,255,0.025), transparent 70%)",
+        }}
+      />
       {onClose && (
         <Button
           variant="ghost"
           onClick={onClose}
-          className="absolute top-5 left-5 gap-2 text-muted-foreground hover:text-foreground"
+          className="absolute top-5 left-5 z-20 gap-2 text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="w-4 h-4" />
           {t("backToDashboard")}
@@ -141,28 +278,34 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       {onClose && (
         <button
           onClick={onClose}
-          className="absolute top-6 right-6 p-2 rounded-full hover:bg-secondary transition-colors text-muted-foreground"
+          className="absolute top-6 right-6 z-20 p-2 rounded-full hover:bg-secondary transition-colors text-muted-foreground"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
         </button>
       )}
 
+      {/* ── HERO: crown emblem · INSPIRETRADE MEMBERSHIP · Choose Your Status ── */}
       <motion.div
-        initial={{ opacity: 0, y: -20 }}
+        initial={{ opacity: 0, y: -18 }}
         animate={{ opacity: 1, y: 0 }}
-        className="text-center mb-8"
+        className="relative z-10 text-center mb-8"
       >
-        <div className="inline-flex items-center gap-2 bg-primary/10 border border-primary/20 rounded-full px-4 py-1.5 mb-4">
-          <Crown className="w-4 h-4 text-primary" />
-          <span className="text-sm font-semibold text-primary">InspireTrade Membership</span>
+        <div className={cn("mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full border border-amber-300/30 bg-gradient-to-b from-amber-300/[0.1] to-transparent", !reduced && "it-royal-float")}>
+          <RoyalCrown className="h-12 w-auto drop-shadow-[0_4px_18px_rgba(240,212,124,0.35)]" />
         </div>
-        <h1 className="text-4xl font-display font-bold mb-3">{t("becomeProfessional")}</h1>
-        <p className="text-muted-foreground max-w-md mx-auto">{t("premiumDescription")}</p>
+        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-300/25 bg-amber-300/[0.06] px-4 py-1.5">
+          <Crown className="w-3.5 h-3.5 text-amber-300/90" />
+          <span className="text-[11px] font-bold tracking-[0.22em] text-amber-200/90">{t("membershipHeroLabel")}</span>
+        </div>
+        <h1 className="font-display text-4xl font-bold sm:text-5xl tracking-tight">
+          <span className="bg-gradient-to-b from-[#f7ead0] via-[#e7cf9a] to-[#a8874a] bg-clip-text text-transparent">{t("chooseYourStatus")}</span>
+        </h1>
+        <p className="mt-3 max-w-md mx-auto text-sm text-muted-foreground sm:text-base">{t("membershipHeroSub")}</p>
       </motion.div>
 
       {/* P183 — the Monthly | Yearly selector, prominent above the plans */}
-      <div className="mb-8 inline-flex items-center rounded-full border border-border/60 bg-card/60 p-1 backdrop-blur">
+      <div className="relative z-10 mb-8 inline-flex items-center rounded-full border border-white/12 bg-white/[0.04] p-1 backdrop-blur">
         {(["monthly", "yearly"] as BillingInterval[]).map((iv) => (
           <button
             key={iv}
@@ -170,7 +313,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
             onClick={() => setBilling(iv)}
             className={cn(
               "rounded-full px-6 py-2 text-sm font-bold transition-all",
-              billing === iv ? "bg-primary text-primary-foreground shadow-[0_0_18px_hsl(var(--primary)/0.35)]" : "text-muted-foreground hover:text-foreground",
+              billing === iv
+                ? "bg-gradient-to-b from-[#f2df9d] via-[#dfb757] to-[#b98d2a] text-[#1a1002] shadow-[0_6px_20px_-6px_rgba(234,179,8,0.5)]"
+                : "text-muted-foreground hover:text-foreground",
             )}
             aria-pressed={billing === iv}
           >
@@ -183,7 +328,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       {pending && !isPremiumNow && (
         <div
           role="status"
-          className="order-3 w-full max-w-4xl mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm"
+          className="relative z-10 order-3 w-full max-w-4xl mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm"
         >
           <p className="flex items-center justify-center gap-2 font-semibold">
             <Clock className="w-4 h-4 text-amber-400" />
@@ -199,7 +344,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
 
       {/* §7 — subscription management for existing members (REAL tier shown) */}
       {isPremiumNow && (
-        <Card className="glass-panel border-primary/30 order-3 w-full max-w-4xl mb-6">
+        <Card className="relative z-10 glass-panel border-primary/30 order-3 w-full max-w-4xl mb-6">
           <CardContent className="p-5">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div className="flex items-center gap-2">
@@ -255,78 +400,107 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       )}
 
       {isPremiumNow && (
-        <p className="flex items-center justify-center gap-2 w-full max-w-4xl mb-4 text-xs text-muted-foreground text-center">
+        <p className="relative z-10 flex items-center justify-center gap-2 w-full max-w-4xl mb-4 text-xs text-muted-foreground text-center">
           <Crown className="w-3.5 h-3.5 text-primary shrink-0" />
           {t("whopExtendHint")}
         </p>
       )}
 
-      {/* P183 — exactly THREE plan cards for the selected billing interval */}
-      <div className="order-3 grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-5xl mb-8 items-stretch">
-        {plans.map((p, i) => (
-          <motion.div
-            key={p.tier}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.08 }}
-            className="h-full"
-          >
-            <Card className={cn(
-              "glass-panel relative flex h-full flex-col overflow-hidden transition-all",
-              p.highlight
-                ? "border-primary ring-2 ring-primary/40 shadow-[0_0_30px_hsl(var(--primary)/0.2)]"
-                : "border-border/50 hover:border-primary/40",
+      {/* P186 — exactly THREE royal cards for the selected billing interval.
+          Premium is the visual centerpiece: gradient frame, animated glow,
+          lifted on desktop. */}
+      <div className="relative z-10 order-3 grid grid-cols-1 md:grid-cols-3 gap-5 w-full max-w-5xl mb-10 items-stretch">
+        {plans.map((p, i) => {
+          const royal = ROYAL_STYLE[p.tier];
+          const isPremiumTier = p.tier === "premium";
+          const inner = (
+            <div className={cn(
+              "relative flex h-full flex-col overflow-hidden rounded-2xl",
+              royal.card,
+              isPremiumTier && "it-royal-glow",
             )}>
-              {p.highlight && (
-                <div className="absolute top-0 inset-x-0 bg-primary text-primary-foreground text-xs font-bold py-1 text-center">
-                  {t("mostPopular")}
-                </div>
+              {/* metallic top hairline */}
+              <div aria-hidden className={cn(
+                "absolute top-0 inset-x-0 h-px",
+                p.tier === "pro" && "bg-gradient-to-r from-transparent via-white/50 to-transparent",
+                p.tier === "pro_plus" && "bg-gradient-to-r from-transparent via-amber-300/70 to-transparent",
+                isPremiumTier && "bg-gradient-to-r from-transparent via-amber-200/90 to-transparent",
+              )} />
+              {/* royal-red underlight for the centerpiece */}
+              {isPremiumTier && (
+                <div aria-hidden className="absolute inset-x-8 bottom-0 h-24 rounded-full bg-rose-700/20 blur-2xl" />
               )}
-              <CardContent className={cn("p-5 flex flex-col flex-1", p.highlight && "pt-8")}>
-                <div className="flex items-center gap-2 mb-1">
-                  <h3 className="text-lg font-display font-bold">{p.label}</h3>
-                  {p.highlight && <Crown className="w-4 h-4 text-primary" />}
+              <CardContent className="relative flex flex-col flex-1 p-6">
+                {/* emblem + status identity */}
+                <div className="mb-4 flex items-center gap-3">
+                  <div className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border", royal.emblemWrap)}>
+                    <royal.Emblem className="h-9 w-auto" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display text-lg font-bold tracking-wide">{royal.label}</p>
+                    <p className={cn(
+                      "text-[10px] font-bold uppercase tracking-[0.18em]",
+                      p.tier === "pro" ? "text-slate-300/80" : p.tier === "pro_plus" ? "text-amber-300/90" : "text-amber-200/90",
+                    )}>
+                      {t(royal.statusKey)}
+                    </p>
+                  </div>
+                  {p.highlight && !isPremiumTier && <Crown className="ms-auto h-4 w-4 text-primary" />}
                 </div>
-                <div className="flex items-baseline gap-1 mb-3">
-                  <span className="text-3xl font-bold font-number">{p.priceLabel}</span>
-                  <span className="text-muted-foreground text-sm">{p.periodLabel}</span>
+                {isPremiumTier && (
+                  <p className="mb-3 text-center text-[10px] font-bold uppercase tracking-[0.3em] text-amber-200/90">
+                    — {t("royalPrivilege")} —
+                  </p>
+                )}
+                {/* price */}
+                <div className="mb-5 flex items-baseline justify-center gap-1.5">
+                  <span className={cn(
+                    "font-number text-4xl font-bold",
+                    isPremiumTier ? "bg-gradient-to-b from-[#f9efc8] to-[#caa04c] bg-clip-text text-transparent" : "text-foreground",
+                  )}>{p.priceLabel}</span>
+                  <span className="text-sm text-muted-foreground">{p.periodLabel}</span>
                 </div>
-                <ul className="mb-5 space-y-2 text-sm">
-                  <li className="flex items-start gap-2">
-                    <Zap className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    <span><b className="font-number">{p.multiplier}×</b> {t("membershipXpMultiplier")}</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <Gift className="mt-0.5 h-4 w-4 shrink-0 text-violet-400" />
-                    <span><b className="font-number">{p.initialXp.toLocaleString()}</b> {t("membershipInitialXp")}</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <Package className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                    <span><b className="font-number">{p.casesPerType}×</b> {t("membershipCases")}</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <AtSign className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                    <span>{t("membershipUpTo")} <b className="font-number">{p.usernameCap}</b> {t("membershipUsernames")}</span>
-                  </li>
-                  {p.recurringXp > 0 && (
-                    <li className="flex items-start gap-2 text-primary">
-                      <RefreshCw className="mt-0.5 h-4 w-4 shrink-0" />
-                      <span><b className="font-number">+{p.recurringXp} XP</b> {t("membershipRecurring")}</span>
-                    </li>
-                  )}
-                </ul>
+                {/* ALL benefits live inside the card (brief §5) */}
+                <PlanBenefits p={p} accent={p.tier === "pro" ? "text-slate-300" : "text-amber-300/80"} />
+                {/* subscribe — silver / gold / royal gold, checkout untouched */}
                 <Button
-                  className={cn("mt-auto w-full gap-2", p.highlight && "bg-primary hover:bg-primary/90")}
-                  variant={p.highlight ? "default" : "outline"}
+                  className={cn(
+                    "relative mt-auto w-full gap-2 overflow-hidden rounded-xl font-bold",
+                    royal.btn,
+                  )}
+                  variant="default"
                   onClick={() => { onSubscribe(p); setPayChoice(p); }}
                 >
                   <Crown className="w-4 h-4" />
                   {t("whopSubscribe")}
                 </Button>
               </CardContent>
-            </Card>
-          </motion.div>
-        ))}
+            </div>
+          );
+          return (
+            <motion.div
+              key={p.tier}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.08 }}
+              className={cn(
+                "h-full",
+                // the centerpiece lifts ONLY where there is room (no mobile squeeze)
+                isPremiumTier && "md:-my-3 md:scale-[1.035] md:z-10",
+              )}
+            >
+              {isPremiumTier ? (
+                <div
+                  aria-hidden={false}
+                  className="h-full rounded-2xl p-[1.5px]"
+                  style={{ background: "linear-gradient(180deg, rgba(253,230,138,0.85), rgba(180,130,40,0.35) 45%, rgba(253,230,138,0.55))" }}
+                >
+                  {inner}
+                </div>
+              ) : inner}
+            </motion.div>
+          );
+        })}
       </div>
 
       {/* P184 R2 (owner) — pay with Whop OR with the site balance (instant,
@@ -381,31 +555,6 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
           )}
         </DialogContent>
       </Dialog>
-
-      {/* P183 — the Premium recurring rule, explained clearly */}
-      <p className="order-3 max-w-2xl mb-10 text-center text-xs leading-relaxed text-muted-foreground">
-        {t("membershipRecurringNote")}
-      </p>
-
-      <Card className="glass-panel border-border/40 order-3 w-full max-w-lg">
-        <CardContent className="p-6">
-          <h3 className="font-display font-semibold mb-4 text-center">{t("premiumFeatures")}</h3>
-          <ul className="space-y-2.5">
-            {FEATURES.map((f, i) => (
-              <li key={i} className="flex items-start gap-3 rounded-xl border border-border/40 bg-secondary/25 p-3">
-                <span className={cn("mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border", f.tint)}>
-                  <f.icon className="h-4 w-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{f.title}</span>
-                  <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{f.desc}</span>
-                </span>
-                <Check className="mt-1 h-4 w-4 shrink-0 text-success ml-auto" />
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
     </div>
   );
 }

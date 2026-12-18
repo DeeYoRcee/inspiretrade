@@ -63,6 +63,11 @@ import { Plus, RefreshCw, RotateCcw, Search, SlidersHorizontal } from "lucide-re
 import { InstrumentSettingsPanel } from "@/components/terminal/InstrumentSettingsPanel";
 import { DialogBoundary } from "@/components/terminal/chart/DialogBoundary";
 import { MultiChartWorkspace, LayoutPicker } from "@/components/terminal/MultiChartWorkspace";
+// P186 R2 — VIP multi-chart access: the tier comes from the BACKEND-VERIFIED
+// Whop status (POST /api/whop?action=verify), never a frontend-only guess.
+import { useWhopSubscription, useUserProfile } from "@/hooks/use-premium";
+import { tierForPlanValue } from "@shared/plan-benefits";
+import { layoutAllowedForTier, clampLayoutForTier, type LayoutTier } from "@/lib/chart-layouts";
 import type { LayoutId } from "@/lib/chart-layouts";
 import { loadShortcuts, matchesShortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -111,11 +116,29 @@ export default function TerminalPage() {
   // right rail panel (watchlist / ticket / alerts / info) — persisted
   // P56 UX — the 6-layout grid picker now lives in the events strip; the
   // workspace owns the same state through layout/onLayoutChange
+  // P186 R2 — the verified VIP tier gates the big grids. While the verify
+  // round-trip is in flight the SAFE base layout is used; once the backend
+  // answer lands, the persisted layout is re-raised if the tier now allows it.
+  const whopSub = useWhopSubscription();
+  const whopProfile = useUserProfile();
+  const mcTier: LayoutTier = (() => {
+    const plan = whopSub.data?.plan ?? (whopProfile.data?.premiumPlan as string | null | undefined) ?? null;
+    return plan ? tierForPlanValue(plan) : null;
+  })();
+  const mcTierKnown = whopSub.isSuccess || whopProfile.isSuccess;
   const [mcLayout, setMcLayout] = useState<LayoutId>(() => {
-    try { const v = localStorage.getItem("it_mc_layout") as LayoutId | null; if (v) return v; } catch { /* ignore */ }
+    try { const v = localStorage.getItem("it_mc_layout") as LayoutId | null; if (v) return clampLayoutForTier(null, v); } catch { /* ignore */ }
     return "1";
   });
   useEffect(() => { try { localStorage.setItem("it_mc_layout", mcLayout); } catch { /* ignore */ } }, [mcLayout]);
+  // verification landed → re-raise the persisted layout when the tier allows it
+  useEffect(() => {
+    if (!mcTierKnown) return;
+    try {
+      const v = localStorage.getItem("it_mc_layout") as LayoutId | null;
+      if (v && layoutAllowedForTier(mcTier, v)) setMcLayout(v);
+    } catch { /* ignore */ }
+  }, [mcTierKnown, mcTier]);
 
   // user request: the terminal ALWAYS opens with no watchlist/ticket panel
   // open (the reference screenshot state); the rail is one click away
@@ -324,6 +347,7 @@ export default function TerminalPage() {
         onOpenReplay={() => { if (!replayActive) setReplaySelectOpen(true); }}
         layout={mcLayout}
         onLayoutChange={setMcLayout}
+        mcTier={mcTier}
         /* P76 — replay state flows ONLY into the primary panel */
         replaySelect={replaySelectOpen && !replayActive}
         onReplaySelect={startReplayFromCandle}
@@ -355,7 +379,7 @@ export default function TerminalPage() {
           metrics={null} busy={false} onRefresh={refreshNow}
           account={null} onReset={resetAccount}
           onNewAccount={() => setNewAccountOpen(true)}
-          mcLayout={mcLayout} onMcLayoutChange={setMcLayout}
+          mcLayout={mcLayout} onMcLayoutChange={setMcLayout} mcTier={mcTier}
         />
         <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-slate-800 bg-slate-900/30">
           {mode === "calendar" && <CalendarWorkspace symbol={symbol} />}
@@ -442,7 +466,7 @@ export default function TerminalPage() {
         metrics={mode === "live" ? metrics : null} busy={busy} onRefresh={refreshNow}
         account={mode === "live" ? account : null} onReset={resetAccount}
         onNewAccount={() => setNewAccountOpen(true)}
-        mcLayout={mcLayout} onMcLayoutChange={setMcLayout}
+        mcLayout={mcLayout} onMcLayoutChange={setMcLayout} mcTier={mcTier}
       />
 
       {/* P76 — compact playback bar directly below the chart area */}
@@ -518,7 +542,7 @@ function Toolbar({
   accounts, activeId, onAccountChange,
   metrics, busy, onRefresh, account, onReset, onNewAccount,
   replayLocked = false,
-  mcLayout, onMcLayoutChange,
+  mcLayout, onMcLayoutChange, mcTier,
 }: {
   mode: TerminalMode; onModeChange: (m: TerminalMode) => void;
   /** P76 — a running replay session binds the chart to its symbol/tf */
@@ -536,6 +560,8 @@ function Toolbar({
   /** P64R — the 6-chart split picker moved from the events strip into the
       toolbar's open space (the strip itself is retired). */
   mcLayout: LayoutId; onMcLayoutChange: (id: LayoutId) => void;
+  /** P186 R2 — verified VIP tier gating the big grids */
+  mcTier?: LayoutTier;
 }) {
   const [resetOpen, setResetOpen] = useState(false);
   // P99.4 — which account the rename dialog is open for (Toolbar owns it:
@@ -686,7 +712,7 @@ function Toolbar({
       {liveOnly && (
         <>
           <div className="mx-1 hidden h-6 w-px bg-slate-700 sm:block" />
-          <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} />
+          <LayoutPicker layout={mcLayout} onChange={onMcLayoutChange} tier={mcTier} />
         </>
       )}
 

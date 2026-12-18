@@ -17,7 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck, Check, Copy, Download, Handshake, ImageIcon, Loader2, Minus, Plus,
   RefreshCw, Share2, ShieldAlert, Sparkles, Users, MousePointerClick,
-  ShoppingCart, Wallet, X, Ticket, Pencil,
+  ShoppingCart, Wallet, X, Ticket, Pencil, Timer,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import {
-  checkPromoCode, fetchPartnerInfo, generatePartnerBanner, requestPartnerWithdrawal, savePartnerBanner, setPartnerPromo,
+  checkPromoCode, fetchPartnerInfo, generatePartnerBanner, requestPartnerWithdrawal, setPartnerPromo,
   submitPartnerApplication,
   type PartnerBannerRow, type PartnerChannel, type PartnerInfo,
 } from "@/lib/partner-api";
@@ -662,16 +662,64 @@ function WithdrawForm({ available, min, onDone }: { available: number; min: numb
 // uniqueness) are enforced server-side; this UI only previews them.
 // ---------------------------------------------------------------------------
 /**
- * P184 (owner) — PROMO BANNER GENERATOR: REAL AI ARTWORK. The old version
- * painted seeded gradients with Canvas2D (template art — the owner rejected
- * it as generic). Now every banner is painted by the image-generation model
- * server-side from art-directed prompts (shared/partner-banner-styles.ts):
- * 4 styles × 8 composition variants × 3 formats, hard no-text rule. The
- * generation IS the save (content-addressed server-side); the website still
- * overlays the promo facts (code, name, CTA) as HTML — the artwork file
- * itself contains no text at all. Failures surface as real errors — never a
- * fake preview.
+ * P186 R4 (owner) — PARTNER BANNER STUDIO. The old generator "half-worked":
+ * the client aborted at 15s while the AI paints for up to 55s (fixed in
+ * partner-api.ts — the call now waits the full function budget), and the
+ * partner-info rows dropped format/variant so the Saved badge mismatched.
+ * The UI is rebuilt as a studio: four genuinely distinct ART DIRECTION cards
+ * (mini thumbnails painted with CSS, matching the prompt families), three
+ * format cards, a large preview with the real HTML promo overlay, a genuine
+ * elapsed-time loading state, real errors with retry, a per-click cooldown
+ * so no duplicate provider spend, download/share, and the persisted gallery.
+ * Nothing auto-generates on open — the painter runs only when asked.
  */
+function StyleThumb({ id }: { id: BannerTemplate }) {
+  if (id === "neon-trading") {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-[#05070f]">
+        <div className="absolute inset-x-2 bottom-0 top-3 flex items-end gap-1">
+          {[10, 16, 8, 20, 12, 24, 14].map((h, i) => (
+            <div key={i} className="flex-1 rounded-t-sm" style={{ height: `${h * 4}%`, background: i % 2 ? "linear-gradient(180deg,#3ddc84,#0d7a41)" : "linear-gradient(180deg,#4f9dff,#123a7a)", boxShadow: "0 0 8px rgba(61,220,132,0.45)" }} />
+          ))}
+        </div>
+        <div className="absolute inset-x-0 bottom-1 h-px bg-cyan-300/70 shadow-[0_0_10px_rgba(103,232,249,0.9)]" />
+      </div>
+    );
+  }
+  if (id === "black-luxury") {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-[#060607]">
+        <div className="absolute inset-y-0 left-1/2 w-[34%] -translate-x-1/2 skew-x-[-16deg] bg-gradient-to-b from-white/25 via-white/8 to-transparent" />
+        <div className="absolute bottom-2 left-3 right-3 h-px bg-gradient-to-r from-transparent via-amber-200/80 to-transparent" />
+        <div className="absolute right-2 top-2 h-2 w-2 rounded-full bg-amber-200/90 shadow-[0_0_8px_rgba(253,230,138,0.8)]" />
+      </div>
+    );
+  }
+  if (id === "finance-3d") {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-gradient-to-br from-[#0a1226] to-[#101b3a]">
+        <div className="absolute left-2 top-2 h-6 w-6 rounded-full bg-gradient-to-br from-[#f6e27a] to-[#a8791f] shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+        <div className="absolute right-3 top-3 h-4 w-4 rounded-full bg-gradient-to-br from-[#e8eaef] to-[#8b93a6]" />
+        <div className="absolute bottom-1.5 left-1/2 h-5 w-10 -translate-x-1/2 rounded-md border border-sky-300/40 bg-sky-400/10 backdrop-blur-[1px]" />
+        <div className="absolute inset-x-1 bottom-4 h-px bg-gradient-to-r from-transparent via-sky-300/60 to-transparent" />
+      </div>
+    );
+  }
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#070b14]">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="absolute rounded-sm border border-slate-500/40 bg-slate-900/70" style={{ left: 4 + i * 12, top: 4 + i * 8, width: "44%", height: "52%" }}>
+          <div className="absolute inset-x-1 bottom-1 flex items-end gap-0.5">
+            {[5, 9, 6, 12, 8].map((h, j) => (
+              <div key={j} className="flex-1 rounded-t-[1px]" style={{ height: h, background: j % 2 ? "#22c55e99" : "#ef444488" }} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: () => void }) {
   const { t } = useLanguage();
   const { toast } = useToast();
@@ -681,6 +729,7 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
   const [preview, setPreview] = useState<string | null>(null);
   const [previewMime, setPreviewMime] = useState("image/png");
   const [generating, setGenerating] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [genError, setGenError] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
   const savedBanners: PartnerBannerRow[] = data.banners ?? [];
@@ -688,9 +737,26 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
   // the currently previewed artwork is persisted content-addressed — show the
   // saved badge as soon as a generation succeeded for THIS style+format
   const existing = savedBanners.find((b) => b.template === template && (b.format ?? "landscape") === format && b.code === code);
+  // P186 R4 — a light client-side cooldown: one click = one paid provider run;
+  // this (plus the disabled button while pending) prevents duplicate spends
+  // while the long request is in flight or has just finished.
+  const COOLDOWN_MS = 8000;
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setTimeout(() => setCooldown((c) => Math.max(0, c - 500)), 500);
+    return () => clearTimeout(id);
+  }, [cooldown]);
+  // genuine progress: the elapsed seconds of the running AI job
+  useEffect(() => {
+    if (!generating) return;
+    setElapsed(0);
+    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(id);
+  }, [generating]);
 
   const generate = async () => {
-    if (generating) return;
+    if (generating || cooldown > 0) return;
     setGenerating(true);
     setGenError(null);
     try {
@@ -703,6 +769,7 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
       setGenError(String(e?.message || e).slice(0, 160));
     } finally {
       setGenerating(false);
+      setCooldown(Math.ceil(COOLDOWN_MS / 500));
     }
   };
 
@@ -740,10 +807,10 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
   };
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-border/60 bg-background/40 p-3">
+    <div className="space-y-3 rounded-2xl border border-primary/25 bg-gradient-to-b from-primary/[0.05] to-transparent p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-          <ImageIcon className="h-3.5 w-3.5" />{t("bannerTitle")}
+        <p className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wide text-foreground">
+          <ImageIcon className="h-4 w-4 text-primary" />{t("bannerStudioTitle")}
         </p>
         {existing && (
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
@@ -751,10 +818,10 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
           </span>
         )}
       </div>
-      <p className="text-[11px] leading-snug text-muted-foreground">{t("bannerHint")}</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">{t("bannerStudioSub")}</p>
 
-      {/* style chips — the four ART DIRECTIONS (each its own prompt family) */}
-      <div className="flex flex-wrap gap-1.5">
+      {/* style cards — four genuinely different ART DIRECTIONS */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {BANNER_TEMPLATES.map((tpl) => (
           <button
             key={tpl.id}
@@ -762,15 +829,24 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
             onClick={() => setTemplate(tpl.id)}
             aria-pressed={template === tpl.id}
             title={tpl.desc}
-            className={cnChip(template === tpl.id)}
+            className={cn(
+              "group overflow-hidden rounded-xl border p-1.5 text-left transition-all",
+              template === tpl.id
+                ? "border-primary/70 bg-primary/10 shadow-[0_0_16px_-6px_hsl(var(--primary)/0.6)]"
+                : "border-border/60 bg-background/40 hover:border-primary/40",
+            )}
           >
-            <Sparkles className="h-3 w-3" />{tpl.label}
+            <div className="h-14 w-full overflow-hidden rounded-lg border border-border/40">
+              <StyleThumb id={tpl.id} />
+            </div>
+            <p className={cn("mt-1.5 px-0.5 text-[11px] font-bold leading-tight", template === tpl.id ? "text-primary" : "text-foreground/80")}>{tpl.label}</p>
+            <p className="mt-0.5 line-clamp-2 px-0.5 text-[9px] leading-snug text-muted-foreground">{tpl.desc}</p>
           </button>
         ))}
       </div>
 
-      {/* format chips — 16:9 / 1:1 / 9:16 advertising formats */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* format cards — the composition is painted FOR the format, not cropped */}
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("bannerFormat")}:</span>
         {BANNER_FORMATS.map((f) => (
           <button
@@ -779,15 +855,23 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
             onClick={() => setFormat(f.id)}
             aria-pressed={format === f.id}
             title={f.desc}
-            className={cnChip(format === f.id)}
+            className={cn(
+              "flex items-center gap-2 rounded-lg border px-2.5 py-1.5 transition-colors",
+              format === f.id ? "border-primary/70 bg-primary/10" : "border-border/60 hover:border-primary/40",
+            )}
           >
-            {f.label}
+            <span
+              className={cn("inline-block rounded-[3px] border", format === f.id ? "border-primary bg-primary/25" : "border-muted-foreground/60")}
+              style={f.id === "landscape" ? { width: 18, height: 10 } : f.id === "square" ? { width: 13, height: 13 } : { width: 10, height: 18 }}
+            />
+            <span className={cn("text-[11px] font-semibold", format === f.id ? "text-primary" : "text-muted-foreground")}>{f.label}</span>
           </button>
         ))}
       </div>
 
-      {/* preview — the REAL AI-painted banner (data URL from the provider) */}
-      <div className={cn("relative mx-auto w-full overflow-hidden rounded-xl border border-border/60 bg-black/60", fmt.aspectCss)}>
+      {/* the large preview — the REAL AI-painted banner (data URL) with the
+          website-rendered promo overlay: the artwork file has NO text */}
+      <div className={cn("relative mx-auto w-full overflow-hidden rounded-2xl border border-border/60 bg-black/70 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9)]", fmt.aspectCss)}>
         {preview ? (
           <img
             src={preview}
@@ -796,19 +880,22 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
             loading="lazy"
           />
         ) : genError ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center">
             <span className="text-[11px] leading-snug text-red-400">{t("bannerError")}: {genError}</span>
+            <Button size="sm" variant="outline" className="gap-2 rounded-lg" onClick={generate} disabled={cooldown > 0}>
+              <RefreshCw className="h-3.5 w-3.5" />{t("bannerRetry")}
+            </Button>
           </div>
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 border border-dashed border-border/60 px-4 text-center">
             <Sparkles className="h-5 w-5 text-primary/70" />
-            <p className="text-[11px] leading-snug text-muted-foreground">{t("bannerGenHint")}</p>
+            <p className="max-w-[26rem] text-[11px] leading-snug text-muted-foreground">{t("bannerGenHint")}</p>
           </div>
         )}
         {/* P184 — the PROMO INFORMATION LAYER is rendered BY THE WEBSITE as a
             separate HTML overlay: the artwork file itself contains NO text. */}
         {preview && !generating && !genError && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-gradient-to-t from-black/50 via-transparent to-black/35">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-gradient-to-t from-black/55 via-transparent to-black/35">
             <p className="text-[9px] font-semibold uppercase tracking-[0.3em] text-white/75 sm:text-[11px]">Partner Program</p>
             <p className="font-number text-3xl font-black tracking-[0.14em] text-white drop-shadow-[0_0_18px_rgba(22,119,255,0.85)] sm:text-5xl">
               {data.promoCode}
@@ -823,21 +910,19 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
           </div>
         )}
         {generating && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/65">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <span className="text-[11px] text-muted-foreground">{t("bannerGenerating")}</span>
+            <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground/70">
+              <Timer className="h-3 w-3" />{elapsed}s · 15–55s
+            </span>
           </div>
         )}
       </div>
-      {genError && preview && (
-        <div className="flex items-center justify-between gap-2 bg-red-500/10 px-3 py-2">
-          <span className="min-w-0 truncate text-[11px] text-red-400">{genError}</span>
-        </div>
-      )}
 
       {/* actions: generate / regenerate · download · share (saving is automatic) */}
-      <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" className="rounded-xl" disabled={generating} onClick={generate}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button size="sm" className="rounded-xl" disabled={generating || cooldown > 0} onClick={generate}>
           {generating ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : preview ? <RefreshCw className="mr-2 h-3.5 w-3.5" /> : <Sparkles className="mr-2 h-3.5 w-3.5" />}
           {preview ? t("bannerRegenerate") : t("bannerGenerate")}
         </Button>
@@ -848,6 +933,11 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
           {shareBusy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Share2 className="mr-2 h-3.5 w-3.5" />}
           {t("bannerShare")}
         </Button>
+        {cooldown > 0 && !generating && (
+          <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+            <Timer className="h-3 w-3" />{t("bannerCooldown")}
+          </span>
+        )}
       </div>
 
       {/* previously saved banners — persistence proof, tap to open */}
@@ -862,9 +952,12 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
                 target="_blank"
                 rel="noreferrer"
                 title={`${b.template}${b.format ? ` · ${b.format}` : ""} · ${new Date(b.at).toLocaleString()}`}
-                className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-black/40 transition-colors hover:border-primary/60"
+                className="group relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-black/40 transition-colors hover:border-primary/60"
               >
                 <img src={b.url} alt={b.template} className="h-full w-full object-cover" loading="lazy" />
+                <span className="absolute bottom-0 inset-x-0 bg-black/60 px-1 py-0.5 text-center text-[8px] font-semibold uppercase tracking-wide text-white/75">
+                  {b.template}{b.format ? ` · ${b.format === "landscape" ? "16:9" : b.format === "square" ? "1:1" : "9:16"}` : ""}
+                </span>
               </a>
             ))}
           </div>
@@ -872,15 +965,6 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
       )}
     </div>
   );
-}
-
-function cnChip(active: boolean): string {
-  return [
-    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors",
-    active
-      ? "border-primary/60 bg-primary/10 text-primary"
-      : "border-border/60 text-muted-foreground hover:text-foreground",
-  ].join(" ");
 }
 
 function PromoEditor({ current, onDone }: { current: string | null; onDone: () => void }) {

@@ -118,7 +118,7 @@ export const BANNER_QUALITY_RULES =
   "Ultra-detailed professional fintech advertising artwork, premium 3D render quality, physically-based materials with realistic reflections, refractions, glass and metal, cinematic studio lighting, strong depth and atmosphere, sharp focus, high contrast, rich black-and-electric-blue color grading, clean balanced art direction, 8k advertising campaign quality";
 
 export const BANNER_NO_TEXT_RULES =
-  "Strictly no text of any kind: no words, no letters, no numbers, no typography, no logos, no watermarks, no brand marks, no labels, no captions, no signatures; no gibberish pseudo-text strips or blurred fake words on screens either; every screen or panel shows only abstract glowing shapes and chart columns";
+  "Strictly no text of any kind: no words, no letters, no numbers, no typography, no logos, no watermarks, no brand marks, no labels, no captions, no signatures; no CJK characters, no Chinese/Japanese/Korean glyphs, no Arabic script, no currency symbols of any kind (no bitcoin mark, no dollar, euro or yen signs), no cryptocurrency logos or coin emblems; no gibberish pseudo-text strips or blurred fake words on screens either; every screen or panel shows only abstract glowing shapes and chart columns";
 
 /** disambiguation + anti-generic guard appended to every prompt */
 export const BANNER_NEGATIVE_RULES =

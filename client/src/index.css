@@ -1659,3 +1659,23 @@ html.ads-off iframe[src*="adfox.ru"] {
 @media (prefers-reduced-motion: reduce) {
   .it-hero-float, .it-hero-line { animation: none; }
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * P186 R1 (owner) — ROYAL MEMBERSHIP: slow crown float, the Premium card's
+ * breathing gold glow and a one-shot sheen sweep for royal buttons.
+ * GPU-cheap (transform/box-shadow/opacity) and fully static under
+ * prefers-reduced-motion.
+ * ─────────────────────────────────────────────────────────────────────────── */
+@keyframes it-royal-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.it-royal-float { animation: it-royal-float 7s ease-in-out infinite; }
+@keyframes it-royal-glow {
+  0%, 100% { box-shadow: 0 0 26px -6px rgba(245, 200, 90, 0.28), 0 24px 60px -30px rgba(0, 0, 0, 0.9); }
+  50% { box-shadow: 0 0 44px -4px rgba(245, 200, 90, 0.45), 0 24px 60px -30px rgba(0, 0, 0, 0.9); }
+}
+.it-royal-glow { animation: it-royal-glow 4.5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .it-royal-float, .it-royal-glow { animation: none; }
+}

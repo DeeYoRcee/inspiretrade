@@ -116,6 +116,9 @@ export async function partnerInfo(_req: any, res: any, user: User) {
     for (const row of Object.values(rows)) {
       banners.push({
         hash: row.hash, code: row.code, template: row.template, seed: row.seed,
+        // P186 R4 (owner) — the generate endpoint stores format/variant; the
+        // studio's "Saved" badge matches on them, so they must ride along
+        format: row.format, variant: row.variant, mime: row.mime,
         bytes: row.bytes, at: row.at,
         url: `/api/admin?action=media-get&id=${row.hash}`,
       });

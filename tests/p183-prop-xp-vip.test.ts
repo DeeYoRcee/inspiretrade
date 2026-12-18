@@ -192,7 +192,10 @@ test("P183 — the membership page: 3 tiers × Monthly|Yearly switch + real link
   // (Whop checkout OR the site balance); the checkout link rides the dialog
   assert.ok(page.includes("payChoice.checkoutUrl"), "the Whop option opens the official checkout");
   assert.ok(page.includes('action: "balance-subscribe"'.replace('action: "', '"/api/whop?action=').replace('")', '")')) || page.includes("balance-subscribe"), "the balance option calls the balance purchase endpoint");
-  assert.ok(page.includes("membershipRecurringNote"), "the Premium recurring 500 XP is explained");
+  // P186 R1 (owner) — the STANDALONE recurring-XP paragraph is removed from
+  // the membership page; the benefit itself stays INSIDE the Premium card
+  assert.ok(!page.includes("membershipRecurringNote"), "no standalone recurring-XP paragraph (P186 owner §8)");
+  assert.ok(page.includes("membershipRecurring"), "the 500 XP recurring benefit lives inside the Premium card");
   assert.ok(page.includes("planDisplayName(plan)"), "existing subscribers see their REAL tier");
   assert.ok(!page.includes("You are crazy"), "the placeholder copy is gone");
   const i18n = read("../client/src/lib/language-context.tsx");

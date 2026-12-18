@@ -4150,6 +4150,11 @@ async function partnerInfo(_req, res, user) {
         code: row.code,
         template: row.template,
         seed: row.seed,
+        // P186 R4 (owner) — the generate endpoint stores format/variant; the
+        // studio's "Saved" badge matches on them, so they must ride along
+        format: row.format,
+        variant: row.variant,
+        mime: row.mime,
         bytes: row.bytes,
         at: row.at,
         url: `/api/admin?action=media-get&id=${row.hash}`
@@ -4465,7 +4470,7 @@ var FORMAT_NOTE = {
   vertical: "Tall vertical 9:16 composition; the subject rises through the frame from the lower third, and the upper third stays calm and dark as negative space for a promotional text overlay added later"
 };
 var BANNER_QUALITY_RULES = "Ultra-detailed professional fintech advertising artwork, premium 3D render quality, physically-based materials with realistic reflections, refractions, glass and metal, cinematic studio lighting, strong depth and atmosphere, sharp focus, high contrast, rich black-and-electric-blue color grading, clean balanced art direction, 8k advertising campaign quality";
-var BANNER_NO_TEXT_RULES = "Strictly no text of any kind: no words, no letters, no numbers, no typography, no logos, no watermarks, no brand marks, no labels, no captions, no signatures; no gibberish pseudo-text strips or blurred fake words on screens either; every screen or panel shows only abstract glowing shapes and chart columns";
+var BANNER_NO_TEXT_RULES = "Strictly no text of any kind: no words, no letters, no numbers, no typography, no logos, no watermarks, no brand marks, no labels, no captions, no signatures; no CJK characters, no Chinese/Japanese/Korean glyphs, no Arabic script, no currency symbols of any kind (no bitcoin mark, no dollar, euro or yen signs), no cryptocurrency logos or coin emblems; no gibberish pseudo-text strips or blurred fake words on screens either; every screen or panel shows only abstract glowing shapes and chart columns";
 var BANNER_NEGATIVE_RULES = "Wax candles, burning flames, candelabras and birthday candles are strictly forbidden \u2014 the word candlestick always means a market-chart column: a translucent glass bar with a thin bright wick line, exactly like a trading chart; forbidden: empty flat gradients, plain abstract backgrounds, one lone lonely object, cheap stock-art look, blurry low-resolution rendering";
 var ANTI_GENERIC = "Rich detailed composition with multiple carefully arranged elements \u2014 NOT an empty gradient, not a plain abstract background, not a single lone object";
 function buildBannerPrompt(template, format, variant) {

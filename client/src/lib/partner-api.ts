@@ -147,9 +147,16 @@ export function savePartnerBanner(args: { code: string; template: string; seed: 
  *  saved content-addressed immediately, and returned as a data URL for the
  *  instant preview — no second upload, no fake success on failure. */
 export function generatePartnerBanner(args: { template: string; format: string }) {
+  /* P186 R4 — ROOT-CAUSE FIX: the generation is a long AI job — the server
+   * gives the provider up to 55s inside a 60s function budget, but this call
+   * inherited the default 15s client timeout, so the UI showed
+   * "Request timed out after 15000ms" while the banner was actually being
+   * painted (it later appeared in Saved banners — the classic half-works
+   * report). The client now waits the full function budget (58s) with no
+   * retries (a retry would spend a second provider run for nothing). */
   return authedFetch<{
     ok: true;
     banner: { hash: string; code: string; template: string; seed: number; variant?: number; format?: string; mime: string; bytes: number; at: number; url: string };
     dataUrl: string;
-  }>("/api/referral?action=partner-banner-generate", args);
+  }>("/api/referral?action=partner-banner-generate", args, { timeoutMs: 58_000, retries: 0 });
 }
