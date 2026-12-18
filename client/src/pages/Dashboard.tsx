@@ -16,7 +16,8 @@ import { computeSourceStats, sourceFilterPredicate, tradeSource, type JournalSou
 import { SourceDots } from "@/components/trades/SourceBadge";
 import {
   startOfWeek, endOfWeek, startOfMonth, endOfMonth,
-  isWithinInterval, isSameDay, format, addDays, isToday
+  isWithinInterval, isSameDay, format, addDays, isToday,
+  eachDayOfInterval, addMonths, isSameMonth, isSameYear
 } from "date-fns";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -110,6 +111,10 @@ export default function Dashboard() {
   const deferHeavy = useDeferredMount();
   const [screenshotDate, setScreenshotDate] = useState<Date | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
+  // P185 R2 (owner) — PHONE compact month grid: 6 columns across, ~5 rows
+  // down (the 7-col react-day-picker table is desktop-only now). Own month
+  // cursor + nav, kept in sync with the selected day.
+  const [gridMonth, setGridMonth] = useState<Date>(startOfMonth(new Date()));
   const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>("allTime");
   const { data: trades } = useTrades();
   const { data: globalStats } = useGlobalStats(statsPeriod);
@@ -174,7 +179,16 @@ export default function Dashboard() {
   const handleDayClick = (date: Date | undefined) => {
     if (!date) return;
     setSelectedDate(date);
+    // keep the phone compact grid on the clicked day's month
+    setGridMonth(startOfMonth(date));
   };
+
+  // P185 R2 — the phone compact month: the month's own days re-flowed into a
+  // 6-column grid (no week alignment, no leading blanks). 30-day months are
+  // exactly 5 rows; 31-day months wrap a single cell onto row 6; 28/29 fit 5.
+  const phoneMonthDays: Date[] = eachDayOfInterval(
+    { start: startOfMonth(gridMonth), end: endOfMonth(gridMonth) },
+  );
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl" id="dashboard-root">
@@ -186,11 +200,14 @@ export default function Dashboard() {
       {/* P184 (owner) — the lifetime-profit prestige unlock reveal (fires
           once per page load; silent unless a new tier unlocked) */}
       <PrestigeUnlockWatcher />
-      <div className="mb-6 grid grid-cols-5 gap-2 sm:gap-4 items-stretch">
-        <div className="min-w-0 col-span-3 lg:col-span-4">
+      {/* P185 R2 (owner) — the tracker stretches slightly MORE to the right
+          and the level card shrinks to match (60/40 → 8/12 on phones,
+          80/20 → 10/12 on desktop); both cards also lost a little height. */}
+      <div className="mb-6 grid grid-cols-12 gap-2 sm:gap-4 items-stretch">
+        <div className="min-w-0 col-span-8 lg:col-span-10">
           <SessionTracker />
         </div>
-        <div className="min-w-0 col-span-2 lg:col-span-1">
+        <div className="min-w-0 col-span-4 lg:col-span-2">
           <TraderLevelCard />
         </div>
       </div>
@@ -300,15 +317,24 @@ export default function Dashboard() {
 
                   <div className="hidden w-px bg-border/40 sm:block" />
 
-                  {/* Total Trades */}
+                  {/* Total Trades — P185 R2 (owner): on phones the win/loss
+                      pair sits RIGHT of the number on the SAME row (it used
+                      to wrap below and read as two lonely "0" lines); the
+                      words stay desktop-only so the row always fits */}
                   <div className="flex flex-col">
                     <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("totalTrades")}</span>
-                    <span className="text-lg font-bold font-number sm:text-2xl">
-                      {globalStats?.totalTrades?.toLocaleString() ?? "—"}
+                    <span className="flex items-center gap-2">
+                      <span className="text-lg font-bold font-number sm:text-2xl">
+                        {globalStats?.totalTrades?.toLocaleString() ?? "—"}
+                      </span>
+                      <span className="flex flex-nowrap items-center gap-1.5 text-[10px] leading-tight sm:hidden">
+                        <span className="whitespace-nowrap font-number text-success">✓ {globalStats?.wins ?? 0}</span>
+                        <span className="whitespace-nowrap font-number text-destructive">✗ {globalStats?.losses ?? 0}</span>
+                      </span>
                     </span>
                     <div className="mt-1 flex flex-col gap-0.5 text-[10px] leading-tight sm:mt-1.5 sm:flex-row sm:gap-2 sm:text-xs">
-                      <span className="text-success font-number">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
-                      <span className="text-destructive font-number">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
+                      <span className="hidden text-success font-number sm:inline">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
+                      <span className="hidden text-destructive font-number sm:inline">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
                     </div>
                   </div>
 
@@ -526,12 +552,74 @@ export default function Dashboard() {
             ) : (
               /* ── Monthly Calendar View ── */
               <>
+                {/* P185 R2 (owner) — PHONE compact month grid: 6 columns
+                    across, ~5 rows down. The 7-col react-day-picker table
+                    stays desktop-only. Same day-click, selection and today
+                    treatment as the weekly view; a mini PnL rides each day
+                    with trades (compactPnl keeps it inside the cell). */}
+                <div className="sm:hidden">
+                  {/* month nav — same caption role as the desktop picker */}
+                  <div className="mb-3 flex items-center justify-between">
+                    <Button variant="outline" size="sm" className="h-8 gap-1 border-border/50 px-2" aria-label="Previous month" onClick={() => setGridMonth(m => addMonths(m, -1))}>
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <p className="text-sm font-semibold">
+                      {isSameYear(gridMonth, new Date()) ? format(gridMonth, "MMMM") : format(gridMonth, "MMM yyyy")}
+                    </p>
+                    <Button variant="outline" size="sm" className="h-8 gap-1 border-border/50 px-2" aria-label="Next month" onClick={() => setGridMonth(m => addMonths(m, 1))}>
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1">
+                    {phoneMonthDays.map(date => {
+                      const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
+                      const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
+                      const hasTrades = dayTrades.length > 0;
+                      const todayDate = isToday(date);
+                      const isSelected = selectedDate && isSameDay(date, selectedDate);
+                      return (
+                        <button
+                          key={date.toISOString()}
+                          onClick={() => handleDayClick(date)}
+                          className={cn(
+                            "relative flex h-14 flex-col items-center justify-start rounded-lg border p-1 transition-all",
+                            isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
+                            todayDate && !isSelected && "bg-accent/60",
+                            hasTrades && dayPnL > 0
+                              ? "border-[1.5px] border-success/80 shadow-[0_0_8px_rgba(34,197,94,0.25)]"
+                              : hasTrades && dayPnL < 0
+                                ? "border-[1.5px] border-destructive/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
+                                : "border-border/30 hover:border-border/60"
+                          )}
+                        >
+                          <span className={cn(
+                            "text-[10px] font-medium",
+                            todayDate ? "text-primary" : "text-muted-foreground"
+                          )}>
+                            {format(date, "d")}
+                          </span>
+                          {hasTrades && (
+                            <span className={cn(
+                              "compactPnl mt-auto w-full truncate text-center text-[10px] font-medium leading-none tabular-nums",
+                              dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                            )}>
+                              {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
+                            </span>
+                          )}
+                          {todayDate && !hasTrades && (
+                            <span className="mt-auto mb-1 h-1 w-1 rounded-full bg-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <Calendar
                   mode="single"
                   selected={selectedDate}
                   onSelect={handleDayClick}
                   fixedWeeks
-                  className="w-full rounded-md border-none flex justify-center"
+                  className="hidden w-full rounded-md border-none sm:flex justify-center"
                   classNames={{
                     months: "w-full space-y-4",
                     month: "w-full space-y-4",

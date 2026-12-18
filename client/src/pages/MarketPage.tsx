@@ -433,7 +433,8 @@ export default function MarketPage() {
                     <div key={listing.id} className="flex items-center justify-between rounded-xl border border-border/50 bg-card/50 px-4 py-2.5">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{label}</p>
-                        <p className="font-number text-xs text-primary">{listing.price} USD</p>
+                        {/* P185 R2 (owner) — bare price, the "USD" word is gone */}
+                        <p className="font-number text-xs text-primary">{listing.price}$</p>
                       </div>
                       <Button
                         variant="outline"
@@ -533,7 +534,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
             className="h-8 w-20 rounded-lg text-xs"
             aria-label="quantity"
           />
-          <span className="text-[11px] text-muted-foreground">× {listing.price} USD = <b className="text-primary">{total}</b></span>
+          <span className="text-[11px] text-muted-foreground">× {listing.price} = <b className="text-primary">{total}$</b></span>
         </div>
       )}
       <Button
@@ -542,7 +543,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
         disabled={insufficient || buyMutation.isPending}
         onClick={() => buyMutation.mutate({ listingId: listing.id, quantity: qty })}
       >
-        {insufficient ? t("insufficientCoins") : <><DollarSign className="mr-1.5 h-4 w-4" />{t("buyButton")}{avail > 1 ? ` (${qty})` : ""}</>}
+        {insufficient ? <span className="font-number">{total}$</span> : <><DollarSign className="mr-1.5 h-4 w-4" />{t("buyButton")}{avail > 1 ? ` (${qty})` : ""}</>}
       </Button>
     </div>
   );

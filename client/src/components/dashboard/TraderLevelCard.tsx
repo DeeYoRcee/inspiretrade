@@ -109,7 +109,7 @@ export function TraderLevelCard() {
       onClick={() => navigate("/levels")}
       title="Open Trader Levels"
       aria-label="Open Trader Levels"
-      className={`flex h-full w-full cursor-pointer flex-col justify-between gap-2.5 rounded-2xl border px-2 py-2 text-left transition-colors hover:border-primary/50 sm:px-4 sm:py-2.5 ${
+      className={`flex h-full w-full cursor-pointer flex-col justify-between gap-1.5 rounded-2xl border px-2 py-1.5 text-left transition-colors hover:border-primary/50 sm:px-4 sm:py-2.5 ${
         counting
           ? "border-primary/60 bg-card/[0.12] shadow-[0_0_24px_-6px_hsl(var(--primary)/0.55)]"
           : "border-border/25 bg-card/[0.08]"

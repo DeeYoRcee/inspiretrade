@@ -123,7 +123,7 @@ export function SessionTracker() {
           P181 (owner) — on phones this card now sits side-by-side with the
           TraderLevelCard at 3/5 width, so the header wraps tightly and the
           status text hides below xs to keep one clean line. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 sm:gap-x-3">
         <span className="flex items-center gap-1.5 text-primary">
           <Clock3 className="h-3.5 w-3.5" />
           <span className="text-[11px] font-semibold uppercase tracking-wider">
@@ -150,7 +150,9 @@ export function SessionTracker() {
       </div>
 
       {/* One slim row per session */}
-      <div className="mt-1.5 space-y-1 sm:mt-2 sm:space-y-1.5">
+      {/* P185 R2 (owner) — the card reads shorter top-to-bottom: tighter
+          row spacing and slimmer progress bars on phones */}
+      <div className="mt-1 space-y-0.5 sm:mt-2 sm:space-y-1.5">
         {sessions.map((session) => (
           <div key={session.key} className="flex items-center gap-1.5 sm:gap-3">
             <span
@@ -175,7 +177,7 @@ export function SessionTracker() {
             <span className="hidden w-24 shrink-0 font-mono text-[10px] text-muted-foreground sm:block">
               {formatClock(session.startMinutes)}–{formatClock(session.endMinutes)}
             </span>
-            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-secondary sm:h-1.5">
               <span
                 className={cn("block h-full rounded-full transition-[width] duration-700", session.isActive ? "bg-primary" : "bg-primary/35")}
                 style={{ width: `${session.progress}%` }}
