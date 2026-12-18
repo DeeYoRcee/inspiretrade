@@ -189,7 +189,10 @@ test("P176 levels UI: every level 1-39 is its OWN card (no range groups), detail
   assert.ok(page.includes("rewardsForLevel(L)"), "each card renders ITS level's case bundle");
   assert.ok(page.includes("COSMETIC_GIFTS_BY_LEVEL[L]"), "each card lists its own cosmetic gifts");
   assert.ok(page.includes("setDetailLevel"), "clicking a card opens the per-level detail view");
-  assert.ok(page.includes("totalXpForLevel(L).toLocaleString()"), "XP requirement rides each level card");
+  // P184 — the XP requirement still rides every row (now via the aligned
+  // right column: const xpNeed = totalXpForLevel(L) → xpNeed.toLocaleString())
+  assert.ok(page.includes("const xpNeed = totalXpForLevel(L)"), "XP requirement is derived per level");
+  assert.ok(page.includes("xpNeed.toLocaleString()"), "XP requirement rides each level card");
   // prop milestones (20/30) + titles (10/20/30) ride the individual rows
   assert.ok(page.includes("PROP_AMOUNT"), "prop milestone amounts ride the level rows");
   assert.ok(page.includes("LEVEL_TITLES.find((tt) => tt.level === L)"), "title milestones derive from shared LEVEL_TITLES");

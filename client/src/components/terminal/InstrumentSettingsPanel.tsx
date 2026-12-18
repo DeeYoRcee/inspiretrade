@@ -12,7 +12,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { RotateCcw, X, Lock } from "lucide-react";
+import { Check, RotateCcw, X, Lock } from "lucide-react";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useAuth } from "@/hooks/use-auth";
 import { applyChartSettings } from "@/lib/chart-persistence";
@@ -392,20 +392,27 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                       className={cn(
                         "relative h-14 overflow-hidden rounded-lg border transition-all",
                         active ? "border-primary ring-2 ring-primary/40" : "border-slate-700/60 hover:border-primary/40",
-                        locked && "opacity-60",
+                        locked && "opacity-80",
                       )}
                     >
                       {o.video ? (
-                        <video src={o.video} aria-hidden autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover" />
+                        <video src={o.video} aria-hidden autoPlay loop muted playsInline className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")} />
                       ) : o.img ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={o.img} aria-hidden className="absolute inset-0 h-full w-full object-cover" />
+                        <img src={o.img} aria-hidden className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")} />
                       ) : (
                         <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">None</span>
                       )}
                       <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-black/55 py-0.5 pl-1 pr-1 text-[9px] font-semibold text-white">
                         <span className="truncate">{o.label}</span>
-                        {locked && <Lock className="h-2.5 w-2.5 shrink-0 text-amber-300" />}
+                        {locked ? (
+                          <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/25 px-1 text-[8px] font-bold text-amber-300">
+                            <Lock className="h-2 w-2" />
+                            {acc.status === "vip" ? "VIP" : `Lv ${acc.minLevel ?? "?"}`}
+                          </span>
+                        ) : (
+                          <Check className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
+                        )}
                       </span>
                     </button>
                   );

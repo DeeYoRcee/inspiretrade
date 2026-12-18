@@ -125,6 +125,27 @@ test("P184-C — theme switching applies SYNCHRONOUSLY (setState + DOM swap, no 
 
 /* ─────────────────────────── Task D: prop hub glass bar ─────────────────── */
 
+test("P184-L — the landing: top-right auth actions, dimensional scene, NO fake prices", () => {
+  const page = read("../client/src/pages/AuthPage.tsx");
+  // header actions (both modes focus the SAME panel — no duplicate flows)
+  assert.ok(page.includes('gotoMode("signin")') && page.includes('gotoMode("signup")'), "Log In / Get Started");
+  assert.ok(page.includes('id="auth-panel"'), "the panel is the single scroll/focus target");
+  // the dimensional market scene replaced the flat candle svg in the hero
+  assert.ok(page.includes("<MarketScene3D"), "hero carries the 3D scene");
+  const scene = read("../client/src/components/landing/MarketScene.tsx");
+  assert.ok(scene.includes("it-hero-float") && scene.includes("it-hero-line"), "float + line animations");
+  assert.ok(!/price:/.test(scene), "the scene carries no numeric data");
+  // owner rule: NO invented live prices anywhere on the landing
+  assert.ok(!page.includes('price: "'), "fake prices removed from the floating chips");
+});
+
+test("P184-P5 — the prestige unlock watcher mounts on the dashboard", () => {
+  const dash = read("../client/src/pages/Dashboard.tsx");
+  assert.ok(dash.includes("<PrestigeUnlockWatcher />"), "watcher mounted");
+  const watcher = read("../client/src/components/prestige/PrestigeUnlock.tsx");
+  assert.ok(watcher.includes("preference-reduced") === false && watcher.includes("matchMedia") === false, "no duplicated reduced-motion logic beyond CSS");
+});
+
 test("P184-D — Custom / My challenges / Rankings live in ONE glass capsule bar", () => {
   const page = read("../client/src/pages/PropFirmPage.tsx");
   // one capsule container like the navbar: rounded-full + glass materials

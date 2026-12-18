@@ -2263,6 +2263,130 @@ var init_mail = __esm({
   }
 });
 
+// shared/prestige.ts
+var PRESTIGE_TIERS, prestigeTierByTitle;
+var init_prestige = __esm({
+  "shared/prestige.ts"() {
+    "use strict";
+    PRESTIGE_TIERS = [
+      {
+        id: "elite",
+        order: 1,
+        titleId: "prestige-elite",
+        frameId: "frame-prestige-elite",
+        ringId: "ring-prestige-elite",
+        titleName: "Elite",
+        frameName: "Elite Aegis",
+        ringName: "Elite Halo",
+        tagline: "Polished platinum, refined silver and a quiet blue energy \u2014 earned precision."
+      },
+      {
+        id: "sovereign",
+        order: 2,
+        titleId: "prestige-sovereign",
+        frameId: "frame-prestige-sovereign",
+        ringId: "ring-prestige-sovereign",
+        titleName: "Sovereign",
+        frameName: "Sovereign Sanctum",
+        ringName: "Sovereign Orbit",
+        tagline: "Rich gold over dark titanium, layered regal geometry with a commanding presence."
+      },
+      {
+        id: "mythic",
+        order: 3,
+        titleId: "prestige-mythic",
+        frameId: "frame-prestige-mythic",
+        ringId: "ring-prestige-mythic",
+        titleName: "Mythic",
+        frameName: "Mythic Obelisk",
+        ringName: "Mythic Halo",
+        tagline: "Obsidian, luminous crystal and controlled electric energy \u2014 the rarest tier."
+      }
+    ];
+    prestigeTierByTitle = (titleId) => PRESTIGE_TIERS.find((t) => t.titleId === titleId);
+  }
+});
+
+// api/_src/lib/prestige.ts
+var prestige_exports = {};
+__export(prestige_exports, {
+  PRESTIGE_THRESHOLDS: () => PRESTIGE_THRESHOLDS,
+  prestigeStatus: () => prestigeStatus,
+  prestigeTiersForProfit: () => prestigeTiersForProfit,
+  prestigeUnlocked: () => prestigeUnlocked,
+  syncPrestigeUnlocks: () => syncPrestigeUnlocks
+});
+function prestigeTiersForProfit(totalProfit) {
+  return PRESTIGE_TIERS.filter((t) => totalProfit >= PRESTIGE_THRESHOLDS[t.id]).map((t) => t.id);
+}
+async function qualifiedProfit(uid) {
+  const snap = await firestore().collection("prestigeProfit").doc(uid).get();
+  return Number(snap.data()?.total) || 0;
+}
+async function syncPrestigeUnlocks(uid) {
+  const [total, ecoSnap] = await Promise.all([
+    qualifiedProfit(uid),
+    rtdb().ref(`economy/${uid}/xpGrants/prestige`).get()
+  ]);
+  const markers = ecoSnap.val() || {};
+  const qualified = new Set(prestigeTiersForProfit(total));
+  for (const tier of PRESTIGE_TIERS) {
+    if (!qualified.has(tier.id) || markers[tier.id]) continue;
+    const at = Date.now();
+    const result = await rtdb().ref(`economy/${uid}/xpGrants/prestige/${tier.id}`).transaction((cur) => cur ? void 0 : at);
+    if (result?.committed) {
+      await logLedger({
+        type: "prestige_unlock",
+        uid,
+        tier: tier.id,
+        titleId: tier.titleId,
+        frameId: tier.frameId,
+        ringId: tier.ringId,
+        at
+      });
+    }
+  }
+  return prestigeStatus(uid);
+}
+async function prestigeStatus(uid) {
+  const [total, ecoSnap] = await Promise.all([
+    qualifiedProfit(uid),
+    rtdb().ref(`economy/${uid}/xpGrants/prestige`).get()
+  ]);
+  const markers = ecoSnap.val() || {};
+  const qualified = new Set(prestigeTiersForProfit(total));
+  return PRESTIGE_TIERS.map((t) => ({
+    id: t.id,
+    order: t.order,
+    titleId: t.titleId,
+    frameId: t.frameId,
+    ringId: t.ringId,
+    titleName: t.titleName,
+    frameName: t.frameName,
+    ringName: t.ringName,
+    tagline: t.tagline,
+    unlocked: qualified.has(t.id) || !!markers[t.id],
+    at: markers[t.id] ? Number(markers[t.id]) || null : null
+  }));
+}
+async function prestigeUnlocked(uid, tier) {
+  const snap = await rtdb().ref(`economy/${uid}/xpGrants/prestige/${tier}`).get();
+  return snap.exists() && !!snap.val();
+}
+var PRESTIGE_THRESHOLDS;
+var init_prestige2 = __esm({
+  "api/_src/lib/prestige.ts"() {
+    "use strict";
+    init_firebase();
+    init_prestige();
+    PRESTIGE_THRESHOLDS = {
+      elite: 1e4,
+      sovereign: 1e5,
+      mythic: 1e6
+    };
+  }
+});
+
 // api/_src/trading/store.ts
 var store_exports = {};
 __export(store_exports, {
@@ -2289,6 +2413,7 @@ __export(store_exports, {
   selectUsername: () => selectUsername,
   setLeverage: () => setLeverage
 });
+import * as adminNamespace2 from "firebase-admin";
 function writeEventTx(tx, uid, aid, type, data = {}) {
   tx.set(eventCol(uid, aid).doc(), {
     type,
@@ -2358,6 +2483,13 @@ function recordClose(state, tx, uid, aid, o) {
       aid,
       net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100
     });
+  }
+  if (state.account.type === "CHALLENGE" && o.pnl > 0) {
+    tx.set(
+      firestore().collection("prestigeProfit").doc(uid),
+      { total: admin2().firestore.FieldValue.increment(o.pnl), updatedAt: o.closedAt },
+      { merge: true }
+    );
   }
   return tradeId;
 }
@@ -3423,6 +3555,9 @@ async function placeOrder(uid, req) {
 async function withTradeXp(uid, p) {
   const result = await p;
   const xpAwarded = await awardTradeProfitXp(uid, result?.xpCloses ?? []).catch(() => null);
+  if (result?.xpCloses?.some((c) => c.accountType === "CHALLENGE" && c.pnl > 0)) {
+    void Promise.resolve().then(() => (init_prestige2(), prestige_exports)).then((m) => m.syncPrestigeUnlocks(uid)).catch(() => null);
+  }
   return { ...result, xpAwarded };
 }
 async function closePosition(uid, accountId, positionId, lots) {
@@ -3609,7 +3744,7 @@ async function cancelOrder(uid, accountId, orderId) {
     return { ok: true };
   });
 }
-var MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
+var admin2, MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
 var init_store = __esm({
   "api/_src/trading/store.ts"() {
     "use strict";
@@ -3626,6 +3761,7 @@ var init_store = __esm({
     init_prop_payout_core();
     init_mail();
     init_prop_payout_core();
+    admin2 = adminNamespace2.default ?? adminNamespace2;
     MAX_ACCOUNTS = 20;
     MAX_OPEN_POSITIONS = 30;
     MAX_PENDING_ORDERS = 30;
@@ -3823,6 +3959,8 @@ var TASKS = { seed: SEED_TASK };
 
 // api/_src/rewards/claim.ts
 init_xp();
+init_prestige2();
+init_prestige();
 init_plan_benefits();
 var AUTO_PROP_REWARDS = [
   { id: "prop5000", minLevel: 20, weekly: false, label: "2-Step $5,000", size: 5e3, ledger: "reward_prop5000_granted" },
@@ -3981,9 +4119,23 @@ var claim_default = handle(async (req, res) => {
       levelUp: grant.levelUp
     });
   }
+  if (action === "prestige-sync") {
+    const user2 = await requireUser(req);
+    const tiers = await syncPrestigeUnlocks(user2.uid);
+    return res.status(200).json({ ok: true, tiers });
+  }
   if (action === "title-equip") {
     const user2 = await requireUser(req);
     const titleId = String(body?.titleId || "");
+    const prestigeTier = prestigeTierByTitle(titleId);
+    if (prestigeTier) {
+      if (!await prestigeUnlocked(user2.uid, prestigeTier.id)) {
+        throw new HttpError(403, "TITLE_LOCKED", "This prestige title is not unlocked yet");
+      }
+      await rtdb().ref(`economy/${user2.uid}/equippedTitle`).set(titleId);
+      await logLedger({ type: "title_equip", uid: user2.uid, titleId, frame: null, prestige: prestigeTier.id });
+      return res.status(200).json({ ok: true, titleId, frame: null, prestige: prestigeTier.id });
+    }
     const title = levelTitleById(titleId);
     if (!title) throw new HttpError(400, "BAD_TITLE", "Unknown title");
     const eco = (await rtdb().ref(`economy/${user2.uid}`).get()).val() || {};

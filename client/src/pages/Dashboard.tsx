@@ -6,6 +6,7 @@ import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog"
 import { Leaderboard } from "@/components/dashboard/Leaderboard";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
 import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
+import { PrestigeUnlockWatcher } from "@/components/prestige/PrestigeUnlock";
 import PayoutCounter from "@/components/PayoutCounter";
 import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
@@ -141,6 +142,18 @@ export default function Dashboard() {
 
   const weeklyPnL = weeklyTrades.reduce((acc, t) => acc + t.profit, 0);
   const monthlyPnL = monthlyTrades.reduce((acc, t) => acc + t.profit, 0);
+  // P184 (owner) — phone cells are ~50px wide: "+12 345$" never fits and the
+  // value clipped to nothing ("profit/loss numbers invisible"). Compact
+  // money keeps every value inside the cell on phones; sm+ keeps the full
+  // number via the existing renderer below.
+  const compactPnl = (v: number) => {
+    const a = Math.abs(v);
+    const sign = v > 0 ? "+" : v < 0 ? "-" : "";
+    if (a >= 1_000_000) return `${sign}${(a / 1_000_000).toFixed(1)}M$`;
+    if (a >= 10_000) return `${sign}${(a / 1_000).toFixed(0)}k$`;
+    if (a >= 1_000) return `${sign}${(a / 1_000).toFixed(1)}k$`;
+    return `${sign}${a.toFixed(0)}$`;
+  };
 
   const getDayEmotion = (date: Date): string | null => {
     const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
@@ -170,6 +183,9 @@ export default function Dashboard() {
           P181 (owner) — phones get the SAME side-by-side arrangement as
           desktop (tracker 3/5, level 2/5, both compact) instead of stacking
           the tracker above the level card. */}
+      {/* P184 (owner) — the lifetime-profit prestige unlock reveal (fires
+          once per page load; silent unless a new tier unlocked) */}
+      <PrestigeUnlockWatcher />
       <div className="mb-6 grid grid-cols-5 gap-2 sm:gap-4 items-stretch">
         <div className="min-w-0 col-span-3 lg:col-span-4">
           <SessionTracker />
@@ -523,7 +539,10 @@ export default function Dashboard() {
                     // the card width evenly (long "+12000$" values used to inflate
                     // min-content and push the grid past the phone screen)
                     table: "w-full table-fixed border-collapse",
-                    head_row: "flex w-full gap-1",
+                    // P184 (owner) — the header row made phones show SEVEN
+                    // rows (header + 6 fixed weeks) and squeezed every cell;
+                    // phones now see exactly the 6 week rows
+                    head_row: "hidden sm:flex w-full gap-1",
                     head_cell: "text-muted-foreground rounded-md w-full font-normal text-[0.8rem]",
                     row: "flex w-full min-w-0 mt-2 gap-1",
                     // P172 (owner) — phone cells are small; md+ keeps the
@@ -531,7 +550,7 @@ export default function Dashboard() {
                     // month is ALWAYS 6 rows, and phone cells are h-11 so the
                     // profit/loss value fits under the day number (the old
                     // h-10 clipped it, which read as "profit and loss invisible")
-                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-11 sm:h-20",
+                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-14 sm:h-20",
                     day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
                     day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
                     day_today: "bg-accent text-accent-foreground",
@@ -570,13 +589,14 @@ export default function Dashboard() {
                               ? "border-[1.5px] border-destructive/80 shadow-[0_0_10px_rgba(239,68,68,0.3)]"
                               : "border border-border/20"
                         )}>
-                          <span className="font-medium text-xs sm:text-sm">{format(date, "d")}</span>
+                          <span className="font-medium text-[10px] sm:text-sm">{format(date, "d")}</span>
                           {hasTrades && (
                             <span className={cn(
-                              "flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden truncate px-0.5 pb-0.5 text-[10px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums",
+                              "flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden px-0.5 pb-0.5 text-[9px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums",
                               dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
                             )}>
-                              {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
+                              <span className="sm:hidden">{compactPnl(dayPnL)}</span>
+                              <span className="hidden sm:inline">{dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$</span>
                             </span>
                           )}
                           {emotion && (

@@ -30,6 +30,8 @@ import {
   XP_RULES, levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel, levelTitleById,
   boostedXp, VIP_XP_MULTIPLIER,
 } from "../../../shared/xp";
+import { prestigeUnlocked, syncPrestigeUnlocks } from "../lib/prestige.ts";
+import { prestigeTierByTitle } from "../../../shared/prestige.ts";
 import { tierForPlanValue, TIER_XP_MULTIPLIER } from "../../../shared/plan-benefits";
 
 /**
@@ -252,6 +254,15 @@ export default handle(async (req, res) => {
     });
   }
 
+  // P184 (owner) — LIFETIME PROFIT PRESTIGE: the client calls this on app
+  // open. Grants every due tier exactly once and returns the tier states —
+  // NEVER the qualification amounts (secrecy rule, shared/prestige.ts).
+  if (action === "prestige-sync") {
+    const user = await requireUser(req);
+    const tiers = await syncPrestigeUnlocks(user.uid);
+    return res.status(200).json({ ok: true, tiers });
+  }
+
   if (action === "title-equip") {
     // P76 — level titles replace badges. Equipping is SERVER-VALIDATED: the
     // title unlocks only at its level (server-authoritative economy.xp), and
@@ -259,6 +270,17 @@ export default handle(async (req, res) => {
     // profile renderer consumes.
     const user = await requireUser(req);
     const titleId = String(body?.titleId || "");
+    // P184 (owner) — PRESTIGE titles ride the same action: ownership comes
+    // from the prestige grant marker (server-gated), not from the level
+    const prestigeTier = prestigeTierByTitle(titleId);
+    if (prestigeTier) {
+      if (!(await prestigeUnlocked(user.uid, prestigeTier.id))) {
+        throw new HttpError(403, "TITLE_LOCKED", "This prestige title is not unlocked yet");
+      }
+      await rtdb().ref(`economy/${user.uid}/equippedTitle`).set(titleId);
+      await logLedger({ type: "title_equip", uid: user.uid, titleId, frame: null, prestige: prestigeTier.id });
+      return res.status(200).json({ ok: true, titleId, frame: null, prestige: prestigeTier.id });
+    }
     const title = levelTitleById(titleId);
     if (!title) throw new HttpError(400, "BAD_TITLE", "Unknown title");
     const eco = (await rtdb().ref(`economy/${user.uid}`).get()).val() || {};

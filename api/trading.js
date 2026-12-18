@@ -2267,6 +2267,129 @@ var init_mail = __esm({
   }
 });
 
+// shared/prestige.ts
+var PRESTIGE_TIERS;
+var init_prestige = __esm({
+  "shared/prestige.ts"() {
+    "use strict";
+    PRESTIGE_TIERS = [
+      {
+        id: "elite",
+        order: 1,
+        titleId: "prestige-elite",
+        frameId: "frame-prestige-elite",
+        ringId: "ring-prestige-elite",
+        titleName: "Elite",
+        frameName: "Elite Aegis",
+        ringName: "Elite Halo",
+        tagline: "Polished platinum, refined silver and a quiet blue energy \u2014 earned precision."
+      },
+      {
+        id: "sovereign",
+        order: 2,
+        titleId: "prestige-sovereign",
+        frameId: "frame-prestige-sovereign",
+        ringId: "ring-prestige-sovereign",
+        titleName: "Sovereign",
+        frameName: "Sovereign Sanctum",
+        ringName: "Sovereign Orbit",
+        tagline: "Rich gold over dark titanium, layered regal geometry with a commanding presence."
+      },
+      {
+        id: "mythic",
+        order: 3,
+        titleId: "prestige-mythic",
+        frameId: "frame-prestige-mythic",
+        ringId: "ring-prestige-mythic",
+        titleName: "Mythic",
+        frameName: "Mythic Obelisk",
+        ringName: "Mythic Halo",
+        tagline: "Obsidian, luminous crystal and controlled electric energy \u2014 the rarest tier."
+      }
+    ];
+  }
+});
+
+// api/_src/lib/prestige.ts
+var prestige_exports = {};
+__export(prestige_exports, {
+  PRESTIGE_THRESHOLDS: () => PRESTIGE_THRESHOLDS,
+  prestigeStatus: () => prestigeStatus,
+  prestigeTiersForProfit: () => prestigeTiersForProfit,
+  prestigeUnlocked: () => prestigeUnlocked,
+  syncPrestigeUnlocks: () => syncPrestigeUnlocks
+});
+function prestigeTiersForProfit(totalProfit) {
+  return PRESTIGE_TIERS.filter((t) => totalProfit >= PRESTIGE_THRESHOLDS[t.id]).map((t) => t.id);
+}
+async function qualifiedProfit(uid) {
+  const snap = await firestore().collection("prestigeProfit").doc(uid).get();
+  return Number(snap.data()?.total) || 0;
+}
+async function syncPrestigeUnlocks(uid) {
+  const [total, ecoSnap] = await Promise.all([
+    qualifiedProfit(uid),
+    rtdb().ref(`economy/${uid}/xpGrants/prestige`).get()
+  ]);
+  const markers = ecoSnap.val() || {};
+  const qualified = new Set(prestigeTiersForProfit(total));
+  for (const tier of PRESTIGE_TIERS) {
+    if (!qualified.has(tier.id) || markers[tier.id]) continue;
+    const at = Date.now();
+    const result = await rtdb().ref(`economy/${uid}/xpGrants/prestige/${tier.id}`).transaction((cur) => cur ? void 0 : at);
+    if (result?.committed) {
+      await logLedger({
+        type: "prestige_unlock",
+        uid,
+        tier: tier.id,
+        titleId: tier.titleId,
+        frameId: tier.frameId,
+        ringId: tier.ringId,
+        at
+      });
+    }
+  }
+  return prestigeStatus(uid);
+}
+async function prestigeStatus(uid) {
+  const [total, ecoSnap] = await Promise.all([
+    qualifiedProfit(uid),
+    rtdb().ref(`economy/${uid}/xpGrants/prestige`).get()
+  ]);
+  const markers = ecoSnap.val() || {};
+  const qualified = new Set(prestigeTiersForProfit(total));
+  return PRESTIGE_TIERS.map((t) => ({
+    id: t.id,
+    order: t.order,
+    titleId: t.titleId,
+    frameId: t.frameId,
+    ringId: t.ringId,
+    titleName: t.titleName,
+    frameName: t.frameName,
+    ringName: t.ringName,
+    tagline: t.tagline,
+    unlocked: qualified.has(t.id) || !!markers[t.id],
+    at: markers[t.id] ? Number(markers[t.id]) || null : null
+  }));
+}
+async function prestigeUnlocked(uid, tier) {
+  const snap = await rtdb().ref(`economy/${uid}/xpGrants/prestige/${tier}`).get();
+  return snap.exists() && !!snap.val();
+}
+var PRESTIGE_THRESHOLDS;
+var init_prestige2 = __esm({
+  "api/_src/lib/prestige.ts"() {
+    "use strict";
+    init_firebase();
+    init_prestige();
+    PRESTIGE_THRESHOLDS = {
+      elite: 1e4,
+      sovereign: 1e5,
+      mythic: 1e6
+    };
+  }
+});
+
 // api/_src/trading/store.ts
 var store_exports = {};
 __export(store_exports, {
@@ -2293,6 +2416,7 @@ __export(store_exports, {
   selectUsername: () => selectUsername,
   setLeverage: () => setLeverage
 });
+import * as adminNamespace2 from "firebase-admin";
 function writeEventTx(tx, uid, aid, type, data = {}) {
   tx.set(eventCol(uid, aid).doc(), {
     type,
@@ -2362,6 +2486,13 @@ function recordClose(state, tx, uid, aid, o) {
       aid,
       net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100
     });
+  }
+  if (state.account.type === "CHALLENGE" && o.pnl > 0) {
+    tx.set(
+      firestore().collection("prestigeProfit").doc(uid),
+      { total: admin2().firestore.FieldValue.increment(o.pnl), updatedAt: o.closedAt },
+      { merge: true }
+    );
   }
   return tradeId;
 }
@@ -3427,6 +3558,9 @@ async function placeOrder(uid, req) {
 async function withTradeXp(uid, p) {
   const result = await p;
   const xpAwarded = await awardTradeProfitXp(uid, result?.xpCloses ?? []).catch(() => null);
+  if (result?.xpCloses?.some((c) => c.accountType === "CHALLENGE" && c.pnl > 0)) {
+    void Promise.resolve().then(() => (init_prestige2(), prestige_exports)).then((m) => m.syncPrestigeUnlocks(uid)).catch(() => null);
+  }
   return { ...result, xpAwarded };
 }
 async function closePosition(uid, accountId, positionId, lots) {
@@ -3613,7 +3747,7 @@ async function cancelOrder(uid, accountId, orderId) {
     return { ok: true };
   });
 }
-var MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
+var admin2, MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
 var init_store = __esm({
   "api/_src/trading/store.ts"() {
     "use strict";
@@ -3630,6 +3764,7 @@ var init_store = __esm({
     init_prop_payout_core();
     init_mail();
     init_prop_payout_core();
+    admin2 = adminNamespace2.default ?? adminNamespace2;
     MAX_ACCOUNTS = 20;
     MAX_OPEN_POSITIONS = 30;
     MAX_PENDING_ORDERS = 30;
@@ -4184,7 +4319,7 @@ async function listChallengeTypes(activeOnly = false) {
   typesCache = { at: Date.now(), activeOnly, rows };
   return activeOnly ? rows.filter((r) => r.active !== false) : rows;
 }
-async function saveChallengeType(body, admin2) {
+async function saveChallengeType(body, admin3) {
   const type = sanitizeChallengeType(body);
   const now = Date.now();
   let id = String(body.id || "").trim();
@@ -4198,16 +4333,16 @@ async function saveChallengeType(body, admin2) {
     id = ref.id;
   }
   typesCache = null;
-  await writeAudit(admin2, "challenge_type_save", { challengeTypeId: id, name: type.name, size: type.size });
+  await writeAudit(admin3, "challenge_type_save", { challengeTypeId: id, name: type.name, size: type.size });
   return { id, ...type };
 }
-async function deleteChallengeType(id, admin2) {
+async function deleteChallengeType(id, admin3) {
   const ref = challengeTypesCol().doc(String(id || "").trim());
   const snap = await ref.get();
   if (!snap.exists) throw new HttpError(404, "NO_CHALLENGE_TYPE", "Challenge type not found");
   await ref.delete();
   typesCache = null;
-  await writeAudit(admin2, "challenge_type_delete", { challengeTypeId: id, name: snap.data()?.name });
+  await writeAudit(admin3, "challenge_type_delete", { challengeTypeId: id, name: snap.data()?.name });
   return { ok: true };
 }
 async function resolveTargetUid(body) {
@@ -4233,7 +4368,7 @@ function rulesFromTemplate(t) {
     maxTradingDays: t.maxTradingDays ?? null
   };
 }
-async function assignChallengeAccount(admin2, body) {
+async function assignChallengeAccount(admin3, body) {
   const uid = await resolveTargetUid(body);
   const typeId = String(body.typeId || "").trim();
   const snap = await challengeTypesCol().doc(typeId).get();
@@ -4246,7 +4381,7 @@ async function assignChallengeAccount(admin2, body) {
     challengeTypeId: t.id,
     challengeName: t.name
   });
-  await writeAudit(admin2, "account_assign", { uid, aid: account.id, challengeTypeId: t.id, name: t.name, size: t.size });
+  await writeAudit(admin3, "account_assign", { uid, aid: account.id, challengeTypeId: t.id, name: t.name, size: t.size });
   return { uid, account };
 }
 async function traderNames() {
@@ -4356,7 +4491,7 @@ async function accountDetail(uid, aid) {
     metrics
   };
 }
-async function setAccountState(admin2, body) {
+async function setAccountState(admin3, body) {
   const uid = String(body.uid || "").trim();
   const aid = String(body.aid || "").trim();
   const action = String(body.action || "");
@@ -4367,7 +4502,7 @@ async function setAccountState(admin2, body) {
   const acc = snap.data() || {};
   if (action === "suspend") {
     await accRef.update({ adminSuspended: true, suspendedAt: Date.now() });
-    await writeAudit(admin2, "account_suspend", { uid, aid, challengeName: acc.challengeName ?? null });
+    await writeAudit(admin3, "account_suspend", { uid, aid, challengeName: acc.challengeName ?? null });
     return { ok: true, adminSuspended: true };
   }
   if (action === "reactivate") {
@@ -4375,7 +4510,7 @@ async function setAccountState(admin2, body) {
       throw new HttpError(409, "ACCOUNT_FAILED", "A failed challenge can only be restored via Reset");
     }
     await accRef.update({ adminSuspended: false, suspendedAt: null });
-    await writeAudit(admin2, "account_reactivate", { uid, aid });
+    await writeAudit(admin3, "account_reactivate", { uid, aid });
     return { ok: true, adminSuspended: false };
   }
   if (action === "reset") {
@@ -4384,17 +4519,17 @@ async function setAccountState(admin2, body) {
       return null;
     });
     await resetAccount(uid, aid);
-    await writeAudit(admin2, "account_reset", { uid, aid, closed: Array.isArray(closeResult?.closed) ? closeResult.closed.length : 0 });
+    await writeAudit(admin3, "account_reset", { uid, aid, closed: Array.isArray(closeResult?.closed) ? closeResult.closed.length : 0 });
     return { ok: true, reset: true };
   }
   throw new HttpError(400, "BAD_ACTION", "action must be suspend | reactivate | reset");
 }
-async function writeAudit(admin2, action, details = {}) {
+async function writeAudit(admin3, action, details = {}) {
   try {
     await auditCol().add({
       at: Date.now(),
-      by: admin2.email || admin2.uid,
-      byUid: admin2.uid,
+      by: admin3.email || admin3.uid,
+      byUid: admin3.uid,
       action,
       ...details
     });
@@ -4418,9 +4553,9 @@ async function listAudit(filter = {}, limit = 100) {
   auditCache = { key: cacheKey, at: Date.now(), rows: page };
   return page;
 }
-async function setLeaderboardEnabled(enabled, admin2) {
-  await settingsDoc().set({ enabled: !!enabled, updatedAt: Date.now(), updatedBy: admin2.email || admin2.uid });
-  await writeAudit(admin2, "leaderboard_toggle", { enabled: !!enabled });
+async function setLeaderboardEnabled(enabled, admin3) {
+  await settingsDoc().set({ enabled: !!enabled, updatedAt: Date.now(), updatedBy: admin3.email || admin3.uid });
+  await writeAudit(admin3, "leaderboard_toggle", { enabled: !!enabled });
   return { enabled: !!enabled };
 }
 async function getLeaderboardEnabled() {
@@ -4431,7 +4566,7 @@ async function getLeaderboardEnabled() {
     return true;
   }
 }
-async function payoutSettle(admin2, body) {
+async function payoutSettle(admin3, body) {
   const uid = String(body.uid || "").trim();
   const aid = String(body.aid || "").trim();
   if (!uid || !aid) throw new HttpError(400, "BAD_TARGET", "uid and aid are required");
@@ -4444,11 +4579,11 @@ async function payoutSettle(admin2, body) {
   await accRef.update({
     payoutSettled: true,
     payoutSettledAt: Date.now(),
-    payoutSettledBy: admin2.email || admin2.uid,
+    payoutSettledBy: admin3.email || admin3.uid,
     payoutNote: String(body.note || "").slice(0, 300) || null,
     ...burn ? { status: "payout_burned", burnedAt: Date.now() } : {}
   });
-  await writeAudit(admin2, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
+  await writeAudit(admin3, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
   return { ok: true, burn, status: burn ? "payout_burned" : "active" };
 }
 var PAYOUT_MIRROR_STATUSES = ["all", ...PROP_PAYOUT_STATES];
@@ -4484,7 +4619,7 @@ async function listPayouts(status) {
   });
   return rows;
 }
-async function payoutTransition(admin2, body, to, opts = {}) {
+async function payoutTransition(admin3, body, to, opts = {}) {
   const uid = String(body.uid || "").trim();
   const aid = String(body.aid || "").trim();
   const pid = String(body.pid || "").trim();
@@ -4499,7 +4634,7 @@ async function payoutTransition(admin2, body, to, opts = {}) {
     const accSnap = await tx.get(accRef);
     const account = accSnap.data() || {};
     const res = transitionPayout(payout, to, {
-      by: admin2.email || admin2.uid,
+      by: admin3.email || admin3.uid,
       now,
       reference: opts.reference ?? null,
       note: opts.note ?? null,
@@ -4532,20 +4667,20 @@ async function payoutTransition(admin2, body, to, opts = {}) {
       });
     }
   }
-  await writeAudit(admin2, `payout_${to}`, { uid, aid, pid, amountUsd: result.payout.amountUsd, reference: opts.reference ?? null, note: opts.note ?? null });
+  await writeAudit(admin3, `payout_${to}`, { uid, aid, pid, amountUsd: result.payout.amountUsd, reference: opts.reference ?? null, note: opts.note ?? null });
   return { ok: true, payout: result.payout, accountPatch: result.accountPatch ?? null };
 }
-async function payoutApprove(admin2, body) {
-  return payoutTransition(admin2, body, "approved", { note: body?.note ?? null });
+async function payoutApprove(admin3, body) {
+  return payoutTransition(admin3, body, "approved", { note: body?.note ?? null });
 }
-async function payoutReject(admin2, body) {
+async function payoutReject(admin3, body) {
   if (body?.note == null || !String(body.note).trim()) {
     throw new HttpError(400, "NOTE_REQUIRED", "A rejection note is required so the trader knows why");
   }
-  return payoutTransition(admin2, body, "rejected", { note: String(body.note).slice(0, 300) });
+  return payoutTransition(admin3, body, "rejected", { note: String(body.note).slice(0, 300) });
 }
-async function payoutMarkPaid(admin2, body) {
-  return payoutTransition(admin2, body, "paid", {
+async function payoutMarkPaid(admin3, body) {
+  return payoutTransition(admin3, body, "paid", {
     reference: body?.reference ?? null,
     note: body?.note ?? null
   });
@@ -4891,11 +5026,11 @@ var adminRoutes = {
   async "admin-challenge-types"(_req, res) {
     json(res, 200, { types: await listChallengeTypes(false) });
   },
-  async "admin-challenge-type-save"(_req, res, admin2, body) {
-    json(res, 200, await saveChallengeType(body, admin2));
+  async "admin-challenge-type-save"(_req, res, admin3, body) {
+    json(res, 200, await saveChallengeType(body, admin3));
   },
-  async "admin-challenge-type-delete"(_req, res, admin2, body) {
-    json(res, 200, await deleteChallengeType(String(body?.id || ""), admin2));
+  async "admin-challenge-type-delete"(_req, res, admin3, body) {
+    json(res, 200, await deleteChallengeType(String(body?.id || ""), admin3));
   },
   async "admin-accounts"(req, res) {
     const url = new URL(req.url || "/", "http://localhost");
@@ -4908,30 +5043,30 @@ var adminRoutes = {
     if (!uid || !aid) throw Object.assign(new Error("uid and aid are required"), { status: 400 });
     json(res, 200, await accountDetail(uid, aid));
   },
-  async "admin-assign"(_req, res, admin2, body) {
-    json(res, 200, await assignChallengeAccount(admin2, body));
+  async "admin-assign"(_req, res, admin3, body) {
+    json(res, 200, await assignChallengeAccount(admin3, body));
   },
-  async "admin-payout-settled"(_req, res, admin2, body) {
-    json(res, 200, await payoutSettle(admin2, body));
+  async "admin-payout-settled"(_req, res, admin3, body) {
+    json(res, 200, await payoutSettle(admin3, body));
   },
   async "admin-payouts"(req, res) {
     const url = new URL(req.url || "/", "http://localhost");
     json(res, 200, { payouts: await listPayouts(url.searchParams.get("status") || "all") });
   },
-  async "admin-payout-approve"(_req, res, admin2, body) {
-    json(res, 200, await payoutApprove(admin2, body));
+  async "admin-payout-approve"(_req, res, admin3, body) {
+    json(res, 200, await payoutApprove(admin3, body));
   },
-  async "admin-payout-reject"(_req, res, admin2, body) {
-    json(res, 200, await payoutReject(admin2, body));
+  async "admin-payout-reject"(_req, res, admin3, body) {
+    json(res, 200, await payoutReject(admin3, body));
   },
-  async "admin-payout-paid"(_req, res, admin2, body) {
-    json(res, 200, await payoutMarkPaid(admin2, body));
+  async "admin-payout-paid"(_req, res, admin3, body) {
+    json(res, 200, await payoutMarkPaid(admin3, body));
   },
-  async "admin-account-action"(_req, res, admin2, body) {
-    json(res, 200, await setAccountState(admin2, body));
+  async "admin-account-action"(_req, res, admin3, body) {
+    json(res, 200, await setAccountState(admin3, body));
   },
-  async "admin-leaderboard-toggle"(_req, res, admin2, body) {
-    json(res, 200, await setLeaderboardEnabled(!!body?.enabled, admin2));
+  async "admin-leaderboard-toggle"(_req, res, admin3, body) {
+    json(res, 200, await setLeaderboardEnabled(!!body?.enabled, admin3));
   },
   async "admin-audit"(req, res) {
     const url = new URL(req.url || "/", "http://localhost");
@@ -5083,15 +5218,15 @@ var index_default = handle(async (req, res) => {
     const route2 = adminRoutes[action];
     if (!route2) return json(res, 400, { error: "BAD_ACTION", message: "Unknown admin action" });
     if (!ADMIN_GET_ACTIONS.has(action)) assertPost(req);
-    const admin2 = await requireUser(req);
-    const role = await getAdminRole(admin2);
+    const admin3 = await requireUser(req);
+    const role = await getAdminRole(admin3);
     const body = bodyOf(req);
     if (action === "admin-account-action") {
       assertRole(role, body?.action === "reset" ? "account.reset" : "account.suspend");
     } else {
       assertRole(role, ADMIN_MIN_ACTION[action] || "settings.write");
     }
-    return route2(req, res, admin2, body);
+    return route2(req, res, admin3, body);
   }
   const route = routes[action];
   if (!route) {

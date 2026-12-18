@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
+import { MarketScene3D } from "@/components/landing/MarketScene";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -174,14 +175,18 @@ function GoogleG() {
   );
 }
 
+// P184 (owner) — the landing shows NO invented prices: the floating chips are
+// decorative instrument badges (name + abstract sparkline glyph). Live data
+// stays inside the authenticated terminal; fake numbers never appear here.
 const SYMBOLS = [
-  { name: "XAUUSD", price: "4,391.20", delta: "+0.84%", up: true, top: "12%", left: "8%", dur: 7 },
-  { name: "EURUSD", price: "1.0842", delta: "-0.12%", up: false, top: "30%", left: "58%", dur: 8.5 },
-  { name: "BTCUSD", price: "96,410", delta: "+2.31%", up: true, top: "70%", left: "55%", dur: 9.5 },
+  { name: "XAUUSD", up: true, top: "12%", left: "8%", dur: 7 },
+  { name: "EURUSD", up: false, top: "30%", left: "58%", dur: 8.5 },
+  { name: "BTCUSD", up: true, top: "70%", left: "55%", dur: 9.5 },
 ];
 
-/** Floating candlestick cluster — lightweight SVG + transform animations. */
-function CandleScene({ reduced }: { reduced: boolean }) {
+/** Floating candlestick cluster — legacy mini variant kept for the FAQ art.
+ *  (The hero now carries MarketScene3D.) */
+function CandleSceneLegacy({ reduced }: { reduced: boolean }) {
   const candles = [
     { x: 10, o: 46, c: 30, wick: [22, 54], up: true },
     { x: 34, o: 34, c: 42, wick: [28, 50], up: false },
@@ -410,18 +415,51 @@ export default function AuthPage() {
           transition={{ delay: 0.25 + i * 0.06, duration: 0.4 }}
           className="group flex items-center gap-2.5 rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-3.5 py-2.5 transition-all duration-300 hover:border-primary/40 hover:bg-card/70 hover:-translate-y-0.5"
         >
-          <Icon className="h-4 w-4 shrink-0 text-primary/80 transition-colors group-hover:text-primary" />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60 group-hover:shadow-[0_0_20px_rgba(22,119,255,0.45)]">
+            <Icon className="h-4 w-4" />
+          </span>
           <span className="text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground whitespace-nowrap">{label}</span>
         </motion.div>
       ))}
     </div>
   );
 
+  // P184 (owner) — the top-right actions: Log In focuses the sign-in form,
+  // Get Started focuses registration. No new auth flows — the same panel.
+  const gotoMode = (m: Mode) => {
+    setMode(m);
+    setResetSent(false);
+    if (typeof document !== "undefined") {
+      document.getElementById("auth-panel")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    }
+  };
+
   return (
     <div className="min-h-dvh w-full bg-background text-foreground grid lg:grid-cols-[1.15fr_1fr]">
+      {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
+      <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 py-3 sm:px-8 sm:py-4">
+        <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-7 w-auto select-none object-contain sm:h-8" />
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full border border-border/50 bg-background/40 px-4 backdrop-blur-md transition-colors hover:border-primary/40 hover:text-primary"
+            onClick={() => gotoMode("signin")}
+          >
+            Log In
+          </Button>
+          <Button
+            size="sm"
+            className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-4 font-semibold text-white shadow-[0_0_18px_rgba(22,119,255,0.45)] transition-transform hover:scale-[1.03]"
+            onClick={() => gotoMode("signup")}
+          >
+            Get Started
+          </Button>
+        </div>
+      </header>
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-12"
+        className="relative hidden min-h-dvh lg:flex flex-col justify-center overflow-hidden border-r border-border/40 px-10 xl:px-16 py-16 pt-20"
         onMouseMove={onHeroMove}
         style={{
           background:
@@ -439,8 +477,9 @@ export default function AuthPage() {
             transition={{ duration: s.dur, repeat: Infinity, ease: "easeInOut" }}
           >
             <span className="text-[11px] font-semibold tracking-wide text-foreground">{s.name}</span>
-            <span className="font-number text-[11px] text-muted-foreground">{s.price}</span>
-            <span className={`text-[11px] font-medium ${s.up ? "text-success" : "text-destructive"}`}>{s.delta}</span>
+            <svg viewBox="0 0 34 12" className="h-3 w-8" aria-hidden>
+              <path d={s.up ? "M0,9 L6,6 L12,8 L18,4 L24,6 L30,2" : "M0,3 L6,6 L12,4 L18,8 L24,6 L30,10"} fill="none" stroke={s.up ? "#22c55e" : "#ef4444"} strokeWidth="1.4" strokeLinecap="round" opacity="0.9" />
+            </svg>
           </motion.div>
         ))}
 
@@ -458,7 +497,7 @@ export default function AuthPage() {
             <PayoutCounter variant="compact" />
           </div>
           <div className="mt-10 max-w-xl">
-            <CandleScene reduced={reduced} />
+            <MarketScene3D reduced={reduced} />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
@@ -468,7 +507,7 @@ export default function AuthPage() {
       </div>
 
       {/* ================= AUTH PANEL (right) ================================ */}
-      <div className="relative flex items-center justify-center p-4 sm:p-8 min-h-dvh"
+      <div id="auth-panel" className="relative flex scroll-mt-16 items-center justify-center p-4 pt-16 sm:p-8 sm:pt-16 min-h-dvh"
         style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
       >
         <Particles reduced={reduced} />
@@ -484,6 +523,14 @@ export default function AuthPage() {
             {/* P73 SEO: the page has ONE h1 (the desktop hero) — this mobile
                 branding line is a heading of the auth panel, not of the page */}
             <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
+          </div>
+
+          {/* P184 (owner) — the dimensional scene scales intelligently on
+              phones without pushing the auth form off the first screen */}
+          <div className="mb-5 lg:hidden">
+            <div className="mx-auto max-w-[320px]">
+              <MarketScene3D reduced={reduced} />
+            </div>
           </div>
 
           {/* P148 — compact LIVE PAYOUT COUNTER for mobile (the desktop hero
@@ -538,7 +585,7 @@ export default function AuthPage() {
                       placeholder="trader@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="pl-9 bg-background/50 border-border/50 focus:border-primary transition-colors h-10"
+                      className="pl-9 bg-background/50 border-border/50 transition-all focus:border-primary focus:ring-2 focus:ring-primary/25 h-10"
                       required
                     />
                   </div>
@@ -805,13 +852,14 @@ export default function AuthPage() {
                   </ul>
                 </div>
                 <div className="relative">
-                  <CandleScene reduced={reduced} />
+                  <CandleSceneLegacy reduced={reduced} />
                   <div className="mt-4 flex flex-wrap gap-2">
                     {SYMBOLS.map((s) => (
                       <span key={s.name} className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
                         <span className="text-[10px] font-bold tracking-wide">{s.name}</span>
-                        <span className="font-number text-[10px] text-muted-foreground">{s.price}</span>
-                        <span className={`text-[10px] font-medium ${s.up ? "text-success" : "text-destructive"}`}>{s.delta}</span>
+                        <svg viewBox="0 0 34 12" className="h-2.5 w-7" aria-hidden>
+                          <path d={s.up ? "M0,9 L6,6 L12,8 L18,4 L24,6 L30,2" : "M0,3 L6,6 L12,4 L18,8 L24,6 L30,10"} fill="none" stroke={s.up ? "#22c55e" : "#ef4444"} strokeWidth="1.4" strokeLinecap="round" opacity="0.9" />
+                        </svg>
                       </span>
                     ))}
                   </div>

@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { fileURLToPath } from "url";
 
 import {
@@ -203,15 +203,14 @@ test("P183 — the membership page: 3 tiers × Monthly|Yearly switch + real link
 test("P183 — theme switching: the full-page snapshot freeze is eliminated", () => {
   const ctx = read("../client/src/lib/theme-context.tsx");
   assert.ok(!ctx.includes("startViewTransition"), "the double full-page raster is retired");
-  const spread = read("../client/src/lib/theme-spread.ts");
-  assert.ok(spread.includes("clipPath"), "the lightweight layer animates compositor-only clip-path");
-  assert.ok(spread.includes("finishNow"), "rapid clicks finish the in-flight wave — never overlap");
-  assert.ok(spread.includes("prefers-reduced-motion"), "reduced motion still switches instantly");
-  assert.ok(spread.includes("spreadActive = false"), "guaranteed cleanup — no leaks on repeated switching");
+  // P184 (owner) — the ENTIRE transition was removed (performance over
+  // visuals): no spread file, no overlay, instant synchronous apply
+  assert.ok(!existsSync(new URL("../client/src/lib/theme-spread.ts", import.meta.url)), "the spread module is deleted");
+  assert.ok(!ctx.includes("runThemeSpread"), "no transition call in theme-context");
   const css = read("../client/src/index.css");
   assert.ok(!css.includes("::view-transition"), "no VT pseudo layers remain");
   const backdrop = read("../client/src/components/layout/ThemeBackdrop.tsx");
-  assert.ok(backdrop.includes("tickSpreadAware"), "backdrop canvases pause during the wave (no double GPU load)");
+  assert.ok(!backdrop.includes("tickSpreadAware") && !backdrop.includes("isThemeSpreadActive"), "backdrop runs its own plain rAF loop");
 });
 
 // ─────────────────────── calendar + levels (owner §2/§7) ──────────────────
@@ -219,7 +218,11 @@ test("P183 — theme switching: the full-page snapshot freeze is eliminated", ()
 test("P183 — mobile calendar: fixed 6 rows + profit/loss visible", () => {
   const dash = read("../client/src/pages/Dashboard.tsx");
   assert.ok(dash.includes("fixedWeeks"), "the month grid is always 6 week rows");
-  assert.ok(dash.includes("h-11 sm:h-20"), "phone cells grew to h-11 — the PnL line is not clipped");
+  // P184 (owner) — phones see exactly SIX rows: the weekday header is hidden
+  // and cells grew to h-14 so the compact P/L value is always visible
+  assert.ok(dash.includes("head_row: \"hidden sm:flex w-full gap-1\""), "the 7th row (weekday header) is hidden on phones");
+  assert.ok(dash.includes("h-14 sm:h-20"), "phone cells grew to h-14 — the PnL line is not clipped");
+  assert.ok(dash.includes("compactPnl"), "compact money format keeps every value inside the cell");
   assert.ok((dash.match(/hidden sm:block absolute bottom-0\.5/g) || []).length >= 2, "emotion/source dots hide on phones (they crowded out the PnL)");
 });
 

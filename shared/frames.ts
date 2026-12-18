@@ -60,6 +60,10 @@ export interface FrameDef {
   /** P182 (owner) — visual collectible rarity (galleries show the chip).
    *  METADATA ONLY — unlock rules stay exactly as configured. */
   rarity?: "common" | "rare" | "epic" | "legendary" | "exclusive";
+  /** P184 (owner) — LIFETIME PROFIT PRESTIGE cosmetics: the tier id these
+   *  belong to. Ownership is server-gated via the prestige grant marker
+   *  (economy/{uid}/xpGrants/prestige/<tier>), never by level or VIP. */
+  prestige?: "elite" | "sovereign" | "mythic";
 }
 
 /** P112 — pure gate shared by the API (frame-equip) and the client gallery:
@@ -305,6 +309,107 @@ const FRAMES_LIST: FrameDef[] = [
     labelBorder: "rgba(255, 214, 107, 0.65)",
     corners: "",
     exclusive: true,
+  },
+
+  // ═══════════ P184 (owner) — LIFETIME PROFIT PRESTIGE COLLECTION ═══════════
+  //     Three tiers — Elite / Sovereign / Mythic — each granting one TITLE,
+  //     one FRAME and one RING at once (server-gated by the prestige grant
+  //     marker; see shared/prestige.ts + api/_src/lib/prestige.ts). Every
+  //     tier has its own original shape, materials and visual language.
+  {
+    id: "frame-prestige-elite",
+    name: "Elite Aegis",
+    prestige: "elite",
+    rarity: "epic",
+    desc: "Polished platinum bezel with brushed-silver inner rails and a sapphire edge — precise, restrained, earned.",
+    ring: "linear-gradient(135deg, #f8fafc 0%, #cbd5e1 22%, #64748b 48%, #e2e8f0 62%, #475569 85%, #94a3b8 100%)",
+    innerRing: "linear-gradient(135deg, #e2e8f0 0%, #94a3b8 30%, #f1f5f9 55%, #64748b 80%, #e2e8f0 100%)",
+    edge: "#1e3a8a",
+    glow: "rgba(96, 165, 250, 0.45)",
+    labelText: "#dbeafe",
+    labelBorder: "rgba(96, 165, 250, 0.65)",
+    corners: "#93c5fd",
+    innerRing2: "linear-gradient(90deg, #bfdbfe 0%, #1e3a8a 30%, #dbeafe 60%, #1e40af 100%)",
+    shimmer: true,
+  },
+  {
+    id: "frame-prestige-sovereign",
+    name: "Sovereign Sanctum",
+    prestige: "sovereign",
+    rarity: "legendary",
+    desc: "Rich gold plates over a dark titanium core — layered regal geometry with double crown rails.",
+    ring: "linear-gradient(135deg, #fde68a 0%, #d4af37 20%, #6b5313 40%, #f6e2a0 55%, #3d3d44 68%, #d4af37 82%, #8a6a1f 100%)",
+    innerRing: "linear-gradient(135deg, #4a4a52 0%, #d4af37 25%, #1f1f24 50%, #f6e2a0 75%, #4a4a52 100%)",
+    innerRing2: "linear-gradient(90deg, #fde68a 0%, #8a6a1f 30%, #fff7cf 60%, #b8860b 100%)",
+    edge: "#160f02",
+    glow: "rgba(250, 204, 21, 0.42)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.7)",
+    corners: "#facc15",
+    shimmer: true,
+  },
+  {
+    id: "frame-prestige-mythic",
+    name: "Mythic Obelisk",
+    prestige: "mythic",
+    rarity: "exclusive",
+    desc: "Obsidian slab veined with luminous crystal, edged in chrome and live electric blue — the rarest frame on the platform.",
+    ring: "linear-gradient(135deg, #0b0b0d 0%, #2b2b33 18%, #67e8f9 30%, #0b0b0d 45%, #e0f2fe 52%, #0b0b0d 62%, #22d3ee 74%, #1c1917 88%, #38bdf8 100%)",
+    innerRing: "linear-gradient(135deg, #0ea5e9 0%, #0b0b0d 30%, #a5f3fc 55%, #0b0b0d 78%, #0ea5e9 100%)",
+    innerRing2: "linear-gradient(90deg, #67e8f9 0%, #164e63 35%, #e0f2fe 65%, #0e7490 100%)",
+    edge: "#67e8f9",
+    glow: "rgba(34, 211, 238, 0.5)",
+    labelText: "#a5f3fc",
+    labelBorder: "rgba(34, 211, 238, 0.7)",
+    corners: "#22d3ee",
+    shimmer: true,
+  },
+  {
+    id: "ring-prestige-elite",
+    name: "Elite Halo",
+    kind: "ring",
+    prestige: "elite",
+    rarity: "epic",
+    desc: "A refined platinum halo — twin silver bands, four sapphire studs and a quiet blue energy line.",
+    ring: "conic-gradient(from 0deg, #f8fafc 0deg 40deg, #94a3b8 40deg 80deg, #e2e8f0 80deg 130deg, #475569 130deg 170deg, #cbd5e1 170deg 220deg, #64748b 220deg 260deg, #f1f5f9 260deg 310deg, #94a3b8 310deg 360deg)",
+    innerRing: "conic-gradient(from 90deg, #e2e8f0 0%, #475569 25%, #f1f5f9 50%, #334155 75%, #e2e8f0 100%)",
+    edge: "#0f1c3d",
+    glow: "rgba(96, 165, 250, 0.4)",
+    labelText: "#dbeafe",
+    labelBorder: "rgba(96, 165, 250, 0.6)",
+    corners: "",
+  },
+  {
+    id: "ring-prestige-sovereign",
+    name: "Sovereign Orbit",
+    kind: "ring",
+    prestige: "sovereign",
+    rarity: "legendary",
+    desc: "A layered gold-and-titanium orbit — chunky crowned bezel, laurel plates and warm royal gleam.",
+    ring: "conic-gradient(from 0deg, #fde68a 0deg 14deg, #b8860b 14deg 30deg, #3d3d44 30deg 52deg, #d4af37 52deg 70deg, #f6e2a0 70deg 84deg, #4a3a10 84deg 104deg, #d4af37 104deg 128deg, #6b5313 128deg 142deg, #fde68a 142deg 160deg, #8a6a1f 160deg 184deg, #2b2b30 184deg 206deg, #fff7cf 206deg 220deg, #d4af37 220deg 246deg, #4a3a10 246deg 262deg, #f6e2a0 262deg 284deg, #b8860b 284deg 304deg, #3d3d44 304deg 326deg, #fde68a 326deg 344deg, #d4af37 344deg 360deg)",
+    innerRing: "conic-gradient(from 45deg, #f6e2a0 0%, #4a4a52 25%, #d4af37 50%, #1f1f24 75%, #f6e2a0 100%)",
+    edge: "#160f02",
+    glow: "rgba(250, 204, 21, 0.42)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.65)",
+    corners: "",
+  },
+  {
+    id: "ring-prestige-mythic",
+    name: "Mythic Halo",
+    kind: "ring",
+    prestige: "mythic",
+    rarity: "exclusive",
+    desc: "An obsidian halo cut with luminous crystal facets, wrapped in chrome and live electric energy — the ultimate prestige ring.",
+    ring: "repeating-conic-gradient(from 0deg, rgba(103, 232, 249, 0.16) 0deg 3deg, rgba(11, 11, 13, 0.5) 3deg 6deg), conic-gradient(from 0deg, #0b0b0d 0deg 24deg, #22d3ee 24deg 36deg, #0b0b0d 36deg 60deg, #a5f3fc 60deg 70deg, #1c1917 70deg 96deg, #67e8f9 96deg 108deg, #0b0b0d 108deg 132deg, #38bdf8 132deg 144deg, #18181b 144deg 170deg, #e0f2fe 170deg 180deg, #0b0b0d 180deg 206deg, #0ea5e9 206deg 218deg, #1c1917 218deg 244deg, #a5f3fc 244deg 254deg, #0b0b0d 254deg 278deg, #22d3ee 278deg 290deg, #18181b 290deg 316deg, #67e8f9 316deg 328deg, #0b0b0d 328deg 352deg, #38bdf8 352deg 360deg)",
+    innerRing: "conic-gradient(from 60deg, #164e63 0%, #0b0b0d 22%, #67e8f9 40%, #0b0b0d 58%, #0ea5e9 76%, #164e63 100%)",
+    innerRing2: "conic-gradient(from 30deg, #a5f3fc 0%, #1e3a8a 25%, #67e8f9 50%, #083344 75%, #a5f3fc 100%)",
+    edge: "#67e8f9",
+    glow: "rgba(34, 211, 238, 0.55)",
+    labelText: "#a5f3fc",
+    labelBorder: "rgba(34, 211, 238, 0.7)",
+    corners: "",
+    shimmer: true,
   },
 ];
 

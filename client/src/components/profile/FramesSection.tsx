@@ -68,8 +68,16 @@ export function FramesSection() {
 
   // P121 — award frames are always previewable; equip stays server-gated
   // (awards/<uid> grants) and the UI hides the equip button for them.
-  const unlocked = (f: FrameDef): boolean =>
-    f.award ? true : f.vipOnly ? isPremium : level >= frameLevelRequirement(f.id);
+  // P184 (owner) — PRESTIGE cosmetics unlock from the lifetime-profit grant
+  // marker (economy/{uid}/xpGrants/prestige/<tier>, written exactly once by
+  // the server). Locked prestige items stay PREVIEWABLE (elegant, colored)
+  // — only the equip is refused.
+  const prestigeMarkers = (economy as any)?.xpGrants?.prestige || {};
+  const unlocked = (f: FrameDef): boolean => {
+    if (f.award) return true;
+    if (f.prestige) return !!prestigeMarkers[f.prestige];
+    return f.vipOnly ? isPremium : level >= frameLevelRequirement(f.id);
+  };
 
   const applyFrame = async (id: string | null) => {
     if (frameBusy) return;
@@ -162,9 +170,15 @@ export function FramesSection() {
             );
           })()}
           {previewFrame && previewFrame !== equippedFor(previewFrame) && !getFrame(previewFrame)?.award && (
-            <Button size="sm" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(previewFrame)}>
-              {t("frameEquip")}
-            </Button>
+            getFrame(previewFrame)?.prestige && !unlocked(getFrame(previewFrame)!) ? (
+              <p className="max-w-[300px] rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-300">
+                {t("prestigeLockedNote")}
+              </p>
+            ) : (
+              <Button size="sm" className="w-full max-w-[300px] rounded-xl" disabled={frameBusy} onClick={() => applyFrame(previewFrame)}>
+                {t("frameEquip")}
+              </Button>
+            )
           )}
           {previewFrame && getFrame(previewFrame)?.award && (
             <p className="max-w-[300px] rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] leading-relaxed text-amber-300">
@@ -191,20 +205,26 @@ export function FramesSection() {
             <button
               key={f.id}
               type="button"
-              onClick={() => isUnlocked && setPreviewFrame(f.id)}
+              onClick={() => (isUnlocked || f.prestige) && setPreviewFrame(f.id)}
               aria-label={f.name}
-              disabled={!isUnlocked}
+              disabled={!isUnlocked && !f.prestige}
               className={cn(
                 "relative transition-transform",
-                isUnlocked && "hover:scale-[1.03]",
+                (isUnlocked || f.prestige) && "hover:scale-[1.03]",
                 previewFrame === f.id && "z-10 scale-[1.03]",
-                !isUnlocked && "cursor-not-allowed opacity-45 saturate-0",
+                !isUnlocked && !f.prestige && "cursor-not-allowed opacity-45 saturate-0",
+                !isUnlocked && f.prestige && "cursor-pointer opacity-90",
               )}
             >
               {/* P181 — ring defs tile as the CIRCULAR ring around an avatar
                   placeholder; band frames keep the rectangular tile */}
               {/* P182 — collectible rarity chip (visual metadata only) */}
-              {f.kind === "ring" && f.rarity && (
+              {f.prestige && (
+                <span className="absolute right-1.5 top-1.5 rounded-full border border-amber-400/50 bg-background/80 px-1.5 py-[1px] text-[8px] font-bold uppercase tracking-wider text-amber-300">
+                  Prestige
+                </span>
+              )}
+              {f.kind === "ring" && f.rarity && !f.prestige && (
                 <span className="absolute left-1.5 top-1.5 rounded-full border border-primary/40 bg-background/80 px-1.5 py-[1px] text-[8px] font-bold uppercase tracking-wider text-primary/90">
                   {f.rarity}
                 </span>
@@ -231,6 +251,11 @@ export function FramesSection() {
                         {req > 0 ? `LV ${req}` : ""}
                       </span>
                     )
+                  ) : f.prestige ? (
+                    <span className="flex flex-col items-center gap-1 text-amber-300">
+                      <Lock className="h-4 w-4" />
+                      <span className="text-[10px] font-bold">Prestige</span>
+                    </span>
                   ) : (
                     <span className="flex flex-col items-center gap-1 text-muted-foreground">
                       <Lock className="h-4 w-4" />

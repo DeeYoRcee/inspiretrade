@@ -9,6 +9,8 @@
  * Fills use the server price service — never a client-reported price.
  */
 import { HttpError, firestore, rtdb, logLedger } from "../lib/firebase";
+import * as adminNamespace from "firebase-admin";
+const admin = (adminNamespace as any).default ?? adminNamespace;
 import { pushNotif, pushTradeDigestNotif, utcDayKey, r2 } from "../lib/notify";
 import { getPlatformSettings, writeAdminAlert } from "../lib/platform";
 import { getInstrument } from "../../../shared/terminal";
@@ -235,6 +237,20 @@ function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: 
       aid,
       net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100,
     });
+  }
+  // P184 (owner) — LIFETIME PROFIT PRESTIGE counter: positive realized pnl
+  // from CHALLENGE (prop) accounts only, incremented ATOMICALLY inside the
+  // SAME transaction that writes the immutable trade doc. One increment per
+  // close event → partial closes each count their own realized profit; a
+  // loss never subtracts, swap/commission never touch it, demo/replay never
+  // reach this path (account type gate). Qualification = ONE doc read of
+  // prestigeProfit/{uid} (see lib/prestige.ts — thresholds stay server-only).
+  if (state.account.type === "CHALLENGE" && o.pnl > 0) {
+    tx.set(
+      firestore().collection("prestigeProfit").doc(uid),
+      { total: admin().firestore.FieldValue.increment(o.pnl), updatedAt: o.closedAt },
+      { merge: true },
+    );
   }
   return tradeId;
 }
@@ -1534,6 +1550,14 @@ export async function placeOrder(uid: string, req: PlaceOrderRequest) {
 async function withTradeXp(uid: string, p: Promise<{ xpCloses?: TradeXpCandidate[] } & Record<string, any>>): Promise<Record<string, any>> {
   const result = await p;
   const xpAwarded = await awardTradeProfitXp(uid, result?.xpCloses ?? []).catch(() => null);
+  // P184 (owner) — after a qualifying close commits, run the prestige
+  // unlock check once (fire-and-forget, idempotent — the marker transaction
+  // makes repeated calls no-ops). The client also re-syncs on app open.
+  if (result?.xpCloses?.some((c) => c.accountType === "CHALLENGE" && c.pnl > 0)) {
+    void import("../lib/prestige.ts")
+      .then((m) => m.syncPrestigeUnlocks(uid))
+      .catch(() => null);
+  }
   return { ...result, xpAwarded };
 }
 

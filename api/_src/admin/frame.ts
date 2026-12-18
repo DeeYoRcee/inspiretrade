@@ -25,6 +25,7 @@ import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../
 import { getAdminRole, writeAdminAlert } from "../lib/platform";
 import { vipEntitlement } from "../lib/vip";
 import { FRAMES, frameLockedForLevel } from "../../../shared/frames";
+import { prestigeUnlocked } from "../lib/prestige.ts";
 import { levelForXp } from "../../../shared/xp";
 
 function safeParse(raw: string): any {
@@ -105,6 +106,21 @@ const frame_default = handle(async (req, res) => {
     // P89 — the VIP frame requires an ACTIVE premium membership (server
     // truth via the same entitlement every VIP gate uses); the membership
     // expiry sweeps remove it automatically, this gate closes the loop
+    // P184 (owner) — PRESTIGE cosmetics require the lifetime-profit grant
+    // marker (economy/{uid}/xpGrants/prestige/<tier>, written exactly once
+    // by lib/prestige.ts). No marker → no equip, audited like the other gates.
+    if (def.prestige && !(await prestigeUnlocked(user.uid, def.prestige))) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Attempt to equip the locked prestige "${def.id}" without the grant`,
+        },
+        `frame-${def.id}-${user.uid}`,
+      );
+      throw new HttpError(403, "FRAME_LOCKED", "This prestige cosmetic is not unlocked yet");
+    }
     if (def.vipOnly && !(await vipEntitlement(user.uid))) {
       await writeAdminAlert(
         {

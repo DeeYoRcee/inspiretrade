@@ -25,6 +25,10 @@ const RING_IDS = new Set([
   "ring-sapphire-crown",
   "ring-emperor-gold",
   "ring-ceo-signet",
+  // P184 (owner) — the LIFETIME PROFIT PRESTIGE rings
+  "ring-prestige-elite",
+  "ring-prestige-sovereign",
+  "ring-prestige-mythic",
 ]);
 
 export function isRingDef(def: FrameDef | null | undefined): boolean {
@@ -318,24 +322,195 @@ export function RingArt({ def, className, children }: { def: FrameDef; className
     );
   }
 
-  // The wrapper is a full-width SQUARE (w-full + aspect-square): it RESERVES
-  // the ring's space (no overlap onto neighbouring tiles), the SVG fills it,
-  // and the avatar stays centered in the clear zone (r=54 of 200 → the avatar
-  // may occupy 54% of the wrapper). Galleries give the tile cell width.
+  if (def.id === "ring-prestige-elite") {
+    art = (
+      <>
+        <defs>
+          <linearGradient id={G("plat")} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#f8fafc" />
+            <stop offset="0.45" stopColor="#94a3b8" />
+            <stop offset="1" stopColor="#475569" />
+          </linearGradient>
+          <linearGradient id={G("plat2")} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#e2e8f0" />
+            <stop offset="1" stopColor="#64748b" />
+          </linearGradient>
+          <radialGradient id={G("sapp")} cx="0.35" cy="0.3" r="1">
+            <stop offset="0" stopColor="#bfdbfe" />
+            <stop offset="0.55" stopColor="#2563eb" />
+            <stop offset="1" stopColor="#172554" />
+          </radialGradient>
+          {glow("#60a5fa", 2.4, 0.8)}
+        </defs>
+        {/* twin platinum bands — thin, precise, elegant */}
+        <circle cx="100" cy="100" r="96" fill="none" stroke={`url(#${G("plat")})`} strokeWidth="5" />
+        <circle cx="100" cy="100" r="96" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="0.8" opacity="0.7" />
+        <circle cx="100" cy="100" r="90.5" fill="none" stroke={`url(#${G("plat2")})`} strokeWidth="2.2" />
+        {/* quiet blue energy line — slow pulse */}
+        <circle cx="100" cy="100" r="87" fill="none" stroke="#3b82f6" strokeWidth="1.4" strokeDasharray="150 260" strokeLinecap="round" filter={`url(#${G("glow")})`} className="p182-ring-rotor" style={{ animationDuration: "18s" }} />
+        {/* four sapphire studs on the diagonals */}
+        {[45, 135, 225, 315].map((deg) => {
+          const [cx, cy] = P(deg, 93);
+          return (
+            <g key={deg} filter={`url(#${G("glow")})`}>
+              <polygon points={poly([[cx, cy - 3.6], [cx + 3, cy], [cx, cy + 3.6], [cx - 3, cy]])} fill={`url(#${G("sapp")})`} stroke="#dbeafe" strokeWidth="0.5" />
+            </g>
+          );
+        })}
+        {ticks(24, 93, 1.6, 2.2, "#cbd5e1", 0.7)}
+        {sparkle(15, 97, 2.2, "#f8fafc", "p182-ring-pulse", 0)}
+        {sparkle(200, 96, 1.8, "#e2e8f0", "p182-ring-pulse", 1.4)}
+      </>
+    );
+  }
+
+  if (def.id === "ring-prestige-sovereign") {
+    art = (
+      <>
+        <defs>
+          <linearGradient id={G("gold")} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#fff7cf" />
+            <stop offset="0.45" stopColor="#d4af37" />
+            <stop offset="1" stopColor="#6b5313" />
+          </linearGradient>
+          <linearGradient id={G("titan")} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#4a4a52" />
+            <stop offset="1" stopColor="#1f1f24" />
+          </linearGradient>
+          <radialGradient id={G("ruby")} cx="0.35" cy="0.3" r="1">
+            <stop offset="0" stopColor="#fef3c7" />
+            <stop offset="0.5" stopColor="#f59e0b" />
+            <stop offset="1" stopColor="#78350f" />
+          </radialGradient>
+          {glow("#facc15", 2.6, 0.75)}
+        </defs>
+        {/* chunky layered 3D build: gold bezel over a dark titanium under-band */}
+        <circle cx="100" cy="100" r="97" fill="none" stroke={`url(#${G("titan")})`} strokeWidth="9" />
+        <circle cx="100" cy="100" r="97" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="0.9" />
+        <circle cx="100" cy="100" r="91" fill="none" stroke={`url(#${G("gold")})`} strokeWidth="6" />
+        <circle cx="100" cy="100" r="86" fill="none" stroke={`url(#${G("gold")})`} strokeWidth="1.6" />
+        {/* eight raised gold plates around the bezel (multi-layer depth) */}
+        {Array.from({ length: 8 }, (_, i) => {
+          const deg = i * 45 + 22;
+          const [x, y] = P(deg, 94);
+          return (
+            <rect key={deg} x={x - 4} y={y - 2.6} width="8" height="5.2" rx="1.4"
+              fill={`url(#${G("gold")})`} stroke="#6b5313" strokeWidth="0.55"
+              transform={`rotate(${deg} ${x} ${y})`} />
+          );
+        })}
+        {/* laurel pair — regal ornament */}
+        {[150, 210].map((base) =>
+          Array.from({ length: 5 }, (_, i) => {
+            const deg = base + i * 9;
+            const [cx, cy] = P(deg, 92.5);
+            return (
+              <ellipse key={`${base}-${i}`} cx={cx} cy={cy} rx="4.2" ry="1.7"
+                fill={`url(#${G("gold")})`} stroke="#6b5313" strokeWidth="0.45"
+                transform={`rotate(${deg + 90} ${cx} ${cy})`} opacity={0.95} />
+            );
+          }),
+        )}
+        {/* crowned gem cluster at the top */}
+        <g filter={`url(#${G("glow")})`}>
+          <rect x="92" y="0.6" width="16" height="5.4" rx="1.8" fill={`url(#${G("gold")})`} stroke="#6b5313" strokeWidth="0.6" />
+          <polygon points="100,8 110,21 100,34 90,21" fill={`url(#${G("ruby")})`} stroke="#fde68a" strokeWidth="0.8" />
+          <polygon points="100,12 105.6,21 100,30 94.4,21" fill="rgba(255,255,255,0.4)" opacity="0.8" />
+        </g>
+        <g className="p182-ring-rotor" style={{ animationDuration: "26s" }}>
+          {ticks(14, 83.5, 2, 2.6, "#f6e2a0", 0.55)}
+        </g>
+        {sparkle(120, 97, 2.4, "#fff7cf", "p182-ring-pulse", 0.6)}
+        {sparkle(300, 96, 2, "#fde68a", "p182-ring-pulse", 1.8)}
+      </>
+    );
+  }
+
+  if (def.id === "ring-prestige-mythic") {
+    art = (
+      <>
+        <defs>
+          <linearGradient id={G("obsid")} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#27272e" />
+            <stop offset="0.5" stopColor="#0b0b0d" />
+            <stop offset="1" stopColor="#18181b" />
+          </linearGradient>
+          <linearGradient id={G("crys")} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#a5f3fc" />
+            <stop offset="1" stopColor="#0e7490" />
+          </linearGradient>
+          <radialGradient id={G("core")} cx="0.35" cy="0.3" r="1">
+            <stop offset="0" stopColor="#cffafe" />
+            <stop offset="0.5" stopColor="#22d3ee" />
+            <stop offset="1" stopColor="#083344" />
+          </radialGradient>
+          {glow("#22d3ee", 2.8, 0.85)}
+        </defs>
+        {/* obsidian gear ring — notched facets */}
+        <circle cx="100" cy="100" r="95" fill="none" stroke={`url(#${G("obsid")})`} strokeWidth="10" />
+        {Array.from({ length: 16 }, (_, i) => {
+          const deg = i * 22.5;
+          const [x, y] = P(deg, 95);
+          return (
+            <rect key={deg} x={x - 3.2} y={y - 3.2} width="6.4" height="6.4" rx="1"
+              fill="#18181b" stroke="#3f3f46" strokeWidth="0.6"
+              transform={`rotate(${deg + 45} ${x} ${y})`} />
+          );
+        })}
+        <circle cx="100" cy="100" r="95" fill="none" stroke="rgba(103,232,249,0.35)" strokeWidth="0.9" />
+        {/* crystalline facet ring */}
+        <g filter={`url(#${G("glow")})`}>
+          {Array.from({ length: 10 }, (_, i) =>
+            shard(i * 36, i * 36 + 16, 82, 88, i % 2 ? `url(#${G("crys")})` : "rgba(165, 243, 252, 0.85)", "rgba(255,255,255,0.5)", 0.6, 0.95),
+          )}
+        </g>
+        {/* two counter-rotating electric arcs */}
+        <g className="p182-ring-rotor" style={{ animationDuration: "10s" }}>
+          <circle cx="100" cy="100" r="78" fill="none" stroke="#22d3ee" strokeWidth="1.6" strokeDasharray="90 200" strokeLinecap="round" />
+        </g>
+        <g className="p182-ring-rotor" style={{ animationDuration: "14s", animationDirection: "reverse" }}>
+          <circle cx="100" cy="100" r="74" fill="none" stroke="#a5f3fc" strokeWidth="1" strokeDasharray="40 260" strokeLinecap="round" />
+        </g>
+        {/* the prism crystal crown */}
+        <g filter={`url(#${G("glow")})`}>
+          <rect x="93" y="0" width="14" height="5" rx="1.8" fill={`url(#${G("obsid")})`} stroke="#67e8f9" strokeWidth="0.7" />
+          <polygon points="100,7.5 112,22 100,38 88,22" fill={`url(#${G("core")})`} stroke="#cffafe" strokeWidth="1" />
+          <polygon points="100,12 107.4,22 100,33 92.6,22" fill="rgba(255,255,255,0.42)" opacity="0.85" />
+        </g>
+        {/* orbiting energy motes */}
+        <g className="p182-ring-rotor" style={{ animationDuration: "8s" }}>
+          <circle cx="100" cy="14" r="2.2" fill="#67e8f9" filter={`url(#${G("glow")})`} />
+          <circle cx="186" cy="100" r="1.6" fill="#a5f3fc" filter={`url(#${G("glow")})`} />
+        </g>
+        {sparkle(60, 97, 2.6, "#cffafe", "p182-ring-pulse", 0.3)}
+        {sparkle(250, 96, 2.2, "#67e8f9", "p182-ring-pulse", 1.2)}
+      </>
+    );
+  }
+
+  // P184 FIX (owner) — the wrapper now SIZES TO THE AVATAR (w-fit + the child
+  // in normal flow), not to the parent container. Previously `w-full` let the
+  // ring blow up to the hero-card width (~380px) while the avatar stayed
+  // h-24 — the huge-ring bug on the profile. The SVG renders at 185% of the
+  // avatar, centered: the avatar then exactly fills the art's designed clear
+  // zone (r=54 of 200) and the band hugs it story-ring style on EVERY
+  // surface (hero, public profile, frames previews) with identical
+  // proportions. Overflow stays visible — the halo legitimately extends past
+  // the wrapper box.
   return (
     <span
       data-frame={def.id}
       data-variant="ring"
-      className={cn("relative block aspect-square w-full", className)}
+      className={cn("relative block aspect-square w-fit", className)}
     >
       <svg
         viewBox="0 0 200 200"
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible"
+        className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-[185%] w-[185%] -translate-x-1/2 -translate-y-1/2 overflow-visible"
       >
         {art}
       </svg>
-      <span className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center">
+      <span className="relative z-0 flex h-full w-full items-center justify-center">
         {children}
       </span>
     </span>

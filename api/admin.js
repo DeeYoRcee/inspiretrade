@@ -2203,6 +2203,129 @@ var init_mail = __esm({
   }
 });
 
+// shared/prestige.ts
+var PRESTIGE_TIERS;
+var init_prestige = __esm({
+  "shared/prestige.ts"() {
+    "use strict";
+    PRESTIGE_TIERS = [
+      {
+        id: "elite",
+        order: 1,
+        titleId: "prestige-elite",
+        frameId: "frame-prestige-elite",
+        ringId: "ring-prestige-elite",
+        titleName: "Elite",
+        frameName: "Elite Aegis",
+        ringName: "Elite Halo",
+        tagline: "Polished platinum, refined silver and a quiet blue energy \u2014 earned precision."
+      },
+      {
+        id: "sovereign",
+        order: 2,
+        titleId: "prestige-sovereign",
+        frameId: "frame-prestige-sovereign",
+        ringId: "ring-prestige-sovereign",
+        titleName: "Sovereign",
+        frameName: "Sovereign Sanctum",
+        ringName: "Sovereign Orbit",
+        tagline: "Rich gold over dark titanium, layered regal geometry with a commanding presence."
+      },
+      {
+        id: "mythic",
+        order: 3,
+        titleId: "prestige-mythic",
+        frameId: "frame-prestige-mythic",
+        ringId: "ring-prestige-mythic",
+        titleName: "Mythic",
+        frameName: "Mythic Obelisk",
+        ringName: "Mythic Halo",
+        tagline: "Obsidian, luminous crystal and controlled electric energy \u2014 the rarest tier."
+      }
+    ];
+  }
+});
+
+// api/_src/lib/prestige.ts
+var prestige_exports = {};
+__export(prestige_exports, {
+  PRESTIGE_THRESHOLDS: () => PRESTIGE_THRESHOLDS,
+  prestigeStatus: () => prestigeStatus,
+  prestigeTiersForProfit: () => prestigeTiersForProfit,
+  prestigeUnlocked: () => prestigeUnlocked,
+  syncPrestigeUnlocks: () => syncPrestigeUnlocks
+});
+function prestigeTiersForProfit(totalProfit) {
+  return PRESTIGE_TIERS.filter((t) => totalProfit >= PRESTIGE_THRESHOLDS[t.id]).map((t) => t.id);
+}
+async function qualifiedProfit(uid) {
+  const snap = await firestore().collection("prestigeProfit").doc(uid).get();
+  return Number(snap.data()?.total) || 0;
+}
+async function syncPrestigeUnlocks(uid) {
+  const [total, ecoSnap] = await Promise.all([
+    qualifiedProfit(uid),
+    rtdb().ref(`economy/${uid}/xpGrants/prestige`).get()
+  ]);
+  const markers = ecoSnap.val() || {};
+  const qualified = new Set(prestigeTiersForProfit(total));
+  for (const tier of PRESTIGE_TIERS) {
+    if (!qualified.has(tier.id) || markers[tier.id]) continue;
+    const at = Date.now();
+    const result = await rtdb().ref(`economy/${uid}/xpGrants/prestige/${tier.id}`).transaction((cur) => cur ? void 0 : at);
+    if (result?.committed) {
+      await logLedger({
+        type: "prestige_unlock",
+        uid,
+        tier: tier.id,
+        titleId: tier.titleId,
+        frameId: tier.frameId,
+        ringId: tier.ringId,
+        at
+      });
+    }
+  }
+  return prestigeStatus(uid);
+}
+async function prestigeStatus(uid) {
+  const [total, ecoSnap] = await Promise.all([
+    qualifiedProfit(uid),
+    rtdb().ref(`economy/${uid}/xpGrants/prestige`).get()
+  ]);
+  const markers = ecoSnap.val() || {};
+  const qualified = new Set(prestigeTiersForProfit(total));
+  return PRESTIGE_TIERS.map((t) => ({
+    id: t.id,
+    order: t.order,
+    titleId: t.titleId,
+    frameId: t.frameId,
+    ringId: t.ringId,
+    titleName: t.titleName,
+    frameName: t.frameName,
+    ringName: t.ringName,
+    tagline: t.tagline,
+    unlocked: qualified.has(t.id) || !!markers[t.id],
+    at: markers[t.id] ? Number(markers[t.id]) || null : null
+  }));
+}
+async function prestigeUnlocked(uid, tier) {
+  const snap = await rtdb().ref(`economy/${uid}/xpGrants/prestige/${tier}`).get();
+  return snap.exists() && !!snap.val();
+}
+var PRESTIGE_THRESHOLDS;
+var init_prestige2 = __esm({
+  "api/_src/lib/prestige.ts"() {
+    "use strict";
+    init_firebase();
+    init_prestige();
+    PRESTIGE_THRESHOLDS = {
+      elite: 1e4,
+      sovereign: 1e5,
+      mythic: 1e6
+    };
+  }
+});
+
 // api/_src/trading/store.ts
 var store_exports = {};
 __export(store_exports, {
@@ -2229,6 +2352,7 @@ __export(store_exports, {
   selectUsername: () => selectUsername,
   setLeverage: () => setLeverage
 });
+import * as adminNamespace2 from "firebase-admin";
 function writeEventTx(tx, uid, aid, type, data = {}) {
   tx.set(eventCol(uid, aid).doc(), {
     type,
@@ -2298,6 +2422,13 @@ function recordClose(state, tx, uid, aid, o) {
       aid,
       net: Math.round((o.pnl + o.swap - (o.commission || 0)) * 100) / 100
     });
+  }
+  if (state.account.type === "CHALLENGE" && o.pnl > 0) {
+    tx.set(
+      firestore().collection("prestigeProfit").doc(uid),
+      { total: admin2().firestore.FieldValue.increment(o.pnl), updatedAt: o.closedAt },
+      { merge: true }
+    );
   }
   return tradeId;
 }
@@ -3363,6 +3494,9 @@ async function placeOrder(uid, req) {
 async function withTradeXp(uid, p) {
   const result = await p;
   const xpAwarded = await awardTradeProfitXp(uid, result?.xpCloses ?? []).catch(() => null);
+  if (result?.xpCloses?.some((c) => c.accountType === "CHALLENGE" && c.pnl > 0)) {
+    void Promise.resolve().then(() => (init_prestige2(), prestige_exports)).then((m) => m.syncPrestigeUnlocks(uid)).catch(() => null);
+  }
   return { ...result, xpAwarded };
 }
 async function closePosition(uid, accountId, positionId, lots) {
@@ -3549,7 +3683,7 @@ async function cancelOrder(uid, accountId, orderId) {
     return { ok: true };
   });
 }
-var MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
+var admin2, MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
 var init_store = __esm({
   "api/_src/trading/store.ts"() {
     "use strict";
@@ -3566,6 +3700,7 @@ var init_store = __esm({
     init_prop_payout_core();
     init_mail();
     init_prop_payout_core();
+    admin2 = adminNamespace2.default ?? adminNamespace2;
     MAX_ACCOUNTS = 20;
     MAX_OPEN_POSITIONS = 30;
     MAX_PENDING_ORDERS = 30;
@@ -3742,7 +3877,7 @@ var init_xp_server = __esm({
 init_firebase();
 var gift_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
   const coins = Math.floor(Number(body.coins) || 0);
   const cases = Math.floor(Number(body.cases) || 0);
@@ -3762,7 +3897,7 @@ var gift_default = handle(async (req, res) => {
     }
     targetUid = resolved;
   }
-  const self = targetUid === admin2.uid;
+  const self = targetUid === admin3.uid;
   if (!self && coins < 0) throw new HttpError(400, "INVALID_AMOUNT", "Coins must be positive for other users");
   if (coins > (self ? 2e6 : 1e5)) {
     throw new HttpError(400, "AMOUNT_TOO_LARGE", self ? "Self-gift cap is 2,000,000" : "Gift exceeds limits (coins<=100000)");
@@ -3791,7 +3926,7 @@ var gift_default = handle(async (req, res) => {
     goldCases,
     tradingCases,
     note,
-    by: admin2.email || admin2.uid
+    by: admin3.email || admin3.uid
   });
   res.status(200).json({ ok: true, targetUid, coins: tx.snapshot.val().coins, cases: tx.snapshot.val().cases });
 });
@@ -3809,7 +3944,7 @@ init_xp_server();
 init_xp();
 var grant_vip_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const body = typeof req.body === "string" ? safeParse2(req.body) : req.body || {};
   const vip = body.vip === true || body.vip === "true";
   const PLAN_DAYS = { monthly: 30, yearly: 365 };
@@ -3858,7 +3993,7 @@ var grant_vip_default = handle(async (req, res) => {
     plan,
     grantDays,
     premiumUntil,
-    by: admin2.email || admin2.uid
+    by: admin3.email || admin3.uid
   });
   res.status(200).json({ ok: true, targetUid, vip, plan, grantDays, premiumUntil });
 });
@@ -3900,7 +4035,7 @@ var refundStampKey = (id) => `wd:${id}`;
 // api/_src/admin/withdrawals.ts
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var withdrawals_default = handle(async (req, res) => {
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const db3 = rtdb();
   if (req.method === "GET") {
     const snap = await db3.ref("withdrawals").once("value");
@@ -3963,7 +4098,7 @@ var withdrawals_default = handle(async (req, res) => {
       reason: action === "rejected" ? reason : null,
       payoutRef: action === "paid" && payoutRef ? payoutRef : null,
       processedAt: Date.now(),
-      processedBy: admin2.email || admin2.uid
+      processedBy: admin3.email || admin3.uid
     };
   }, false);
   let claim = await runClaim();
@@ -4024,7 +4159,7 @@ var withdrawals_default = handle(async (req, res) => {
       return {
         ...eco || { coins: 0, cases: 0 },
         coins: (eco?.coins || 0) + amount,
-        refunds: { ...eco?.refunds || {}, [refundStampKey(id)]: { amount, at: Date.now(), by: admin2.email || admin2.uid } },
+        refunds: { ...eco?.refunds || {}, [refundStampKey(id)]: { amount, at: Date.now(), by: admin3.email || admin3.uid } },
         updatedAt: Date.now()
       };
     });
@@ -4062,7 +4197,7 @@ var withdrawals_default = handle(async (req, res) => {
     type: action === "paid" ? "withdraw_paid" : "withdraw_rejected",
     target: targetUid,
     amount: current.amount,
-    by: admin2.email || admin2.uid,
+    by: admin3.email || admin3.uid,
     payoutRef: current.payoutRef || null,
     reason: action === "rejected" ? current.reason : void 0
   });
@@ -4299,7 +4434,7 @@ var creditStampKey = (id) => `dep:${id}`;
 // api/_src/admin/deposits.ts
 var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
 var deposits_default = handle(async (req, res) => {
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const db3 = rtdb();
   if (req.method === "GET") {
     const snap = await db3.ref("depositRequests").once("value");
@@ -4372,7 +4507,7 @@ var deposits_default = handle(async (req, res) => {
       status: action === "approve" ? "approved" : "rejected",
       reason: action === "reject" ? reason : null,
       processedAt: Date.now(),
-      processedBy: admin2.email || admin2.uid,
+      processedBy: admin3.email || admin3.uid,
       // P138 fix — read the callback's own value (cur): the old expression
       // referenced `current`, which is declared only AFTER the transaction
       // (TDZ ReferenceError), so EVERY approve/reject of a pending request
@@ -4488,7 +4623,7 @@ var deposits_default = handle(async (req, res) => {
       return {
         ...eco || { coins: 0, cases: 0 },
         coins: (eco?.coins || 0) + (current.amount || 0),
-        credits: { ...eco?.credits || {}, [stampKey]: { amount: current.amount || 0, at: Date.now(), by: admin2.email || admin2.uid } },
+        credits: { ...eco?.credits || {}, [stampKey]: { amount: current.amount || 0, at: Date.now(), by: admin3.email || admin3.uid } },
         updatedAt: Date.now()
       };
     });
@@ -4543,7 +4678,7 @@ var deposits_default = handle(async (req, res) => {
     type: action === "approve" ? "deposit_approved" : "deposit_rejected",
     target: targetUid,
     amount: current.amount,
-    by: admin2.email || admin2.uid,
+    by: admin3.email || admin3.uid,
     reference: current.reference || null,
     reason: action === "reject" ? reason : void 0,
     transactionRef: current.transactionRef || null
@@ -4609,7 +4744,7 @@ async function creditPayoutOnce(db3, uid, payoutId, amountUsd) {
   return !!(tx.committed && after?.payoutCredits?.[payoutId]);
 }
 var payouts_default = handle(async (req, res) => {
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const db3 = rtdb();
   const fdb = firestore();
   if (req.method === "GET") {
@@ -4672,7 +4807,7 @@ var payouts_default = handle(async (req, res) => {
         if (!accSnap.exists) throw new HttpError(404, "NO_ACCOUNT", "Account not found");
         const acc = accSnap.data();
         const res3 = transitionPayout(payout2, "paid", {
-          by: admin2.email || admin2.uid,
+          by: admin3.email || admin3.uid,
           now: Date.now(),
           // the payout is credited internally — the reference IS the credit
           reference: `site-balance:${payoutId}`,
@@ -4686,7 +4821,7 @@ var payouts_default = handle(async (req, res) => {
         tx.update(accRef, patch);
         return { payout: payout2, account: acc, next: res3.payout };
       }
-      const res2 = transitionPayout(payout2, "rejected", { by: admin2.email || admin2.uid, now: Date.now(), note });
+      const res2 = transitionPayout(payout2, "rejected", { by: admin3.email || admin3.uid, now: Date.now(), note });
       if (!res2.ok) throw new HttpError(409, res2.error || "BAD_TRANSITION", "Payout cannot be rejected");
       tx.set(payoutRef, res2.payout);
       if (res2.accountPatch) tx.update(accRef, res2.accountPatch);
@@ -4760,7 +4895,7 @@ var payouts_default = handle(async (req, res) => {
     account: aid,
     payoutId,
     amount: amountUsd,
-    by: admin2.email || admin2.uid
+    by: admin3.email || admin3.uid
   });
   payoutsCache = null;
   res.status(200).json({ ok: true, status: next.status, amountUsd });
@@ -4862,13 +4997,13 @@ function safeParse6(raw) {
 init_firebase();
 var chat_send_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const body = typeof req.body === "string" ? safeParse7(req.body) : req.body || {};
   const text = String(body.text || "").trim().slice(0, 300);
   if (!text) throw new HttpError(400, "EMPTY_TEXT", "Provide a message text");
-  const snap = await rtdb().ref(`users/${admin2.uid}/profile`).transaction((profile) => ({
+  const snap = await rtdb().ref(`users/${admin3.uid}/profile`).transaction((profile) => ({
     ...profile || {},
-    uid: admin2.uid,
+    uid: admin3.uid,
     ceo: true
   }));
   const username = typeof snap.value?.username === "string" ? snap.value.username : void 0;
@@ -4879,7 +5014,7 @@ var chat_send_default = handle(async (req, res) => {
     text: String(rtRaw.text ?? "").slice(0, 120)
   } : null;
   const message = {
-    uid: admin2.uid,
+    uid: admin3.uid,
     name: "CEO",
     ...username ? { username } : {},
     ceo: true,
@@ -4965,7 +5100,7 @@ init_firebase();
 var USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
 var set_username_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const body = typeof req.body === "string" ? safeParse9(req.body) : req.body || {};
   const username = String(body.username || "").trim();
   if (!USERNAME_RE.test(username)) {
@@ -4973,16 +5108,16 @@ var set_username_default = handle(async (req, res) => {
   }
   const key = username.toLowerCase();
   const db3 = rtdb();
-  const profileSnap = await db3.ref(`users/${admin2.uid}/profile`).once("value");
+  const profileSnap = await db3.ref(`users/${admin3.uid}/profile`).once("value");
   const profile = profileSnap.val() || {};
   const oldKey = typeof profile.username === "string" ? profile.username.toLowerCase() : "";
   const changedKey = oldKey !== key;
   if (changedKey) {
-    await db3.ref(`usernames/${key}`).set(admin2.uid);
+    await db3.ref(`usernames/${key}`).set(admin3.uid);
   }
-  await db3.ref(`users/${admin2.uid}/profile`).transaction((p) => ({
+  await db3.ref(`users/${admin3.uid}/profile`).transaction((p) => ({
     ...p || {},
-    uid: admin2.uid,
+    uid: admin3.uid,
     username,
     ceo: true,
     usernames: { ...p && p.usernames || {}, [key]: { username, at: Date.now() } }
@@ -4997,11 +5132,11 @@ var set_username_default = handle(async (req, res) => {
   if (live && live.uid) {
     await db3.ref(`publicProfiles/${key}/ceo`).set(true);
   }
-  await db3.ref(`privatePublicProfileSettings/${admin2.uid}`).transaction((s) => {
+  await db3.ref(`privatePublicProfileSettings/${admin3.uid}`).transaction((s) => {
     if (!s) return s;
     return { ...s, publishedUsername: key, updatedAt: Date.now() };
   });
-  await logLedger({ type: "owner_set_username", target: admin2.uid, username, by: admin2.email || admin2.uid });
+  await logLedger({ type: "owner_set_username", target: admin3.uid, username, by: admin3.email || admin3.uid });
   res.status(200).json({ ok: true, username, key });
 });
 function safeParse9(raw) {
@@ -5030,8 +5165,8 @@ async function mediaUpload(req, res) {
   assertPost(req);
   let uploader = "admin";
   try {
-    const admin2 = await requireAdmin(req);
-    uploader = String(admin2?.uid || "admin");
+    const admin3 = await requireAdmin(req);
+    uploader = String(admin3?.uid || "admin");
   } catch {
     const user = await requireUser(req);
     const [profile, adminFlag] = await Promise.all([
@@ -5266,7 +5401,7 @@ var MAX_LISTING_PRICE = 1e6;
 var USERNAME_RE3 = /^[a-zA-Z0-9_]{3,20}$/;
 var username_market_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const body = typeof req.body === "string" ? safeParse13(req.body) : req.body || {};
   const action = new URL(req.url || "/", "http://localhost").searchParams.get("action") || "";
   const db3 = rtdb();
@@ -5276,7 +5411,7 @@ var username_market_default = handle(async (req, res) => {
     const listing2 = snap.val();
     if (!listing2 || listing2.kind !== "username") throw new HttpError(404, "NO_LISTING", "Listing not found");
     await db3.ref(`market/${listingId}`).set(null);
-    await logLedger({ type: "username_unlist", listingId, usernameKey: listing2.usernameKey, by: admin2.email || admin2.uid });
+    await logLedger({ type: "username_unlist", listingId, usernameKey: listing2.usernameKey, by: admin3.email || admin3.uid });
     res.status(200).json({ ok: true });
     return;
   }
@@ -5292,11 +5427,11 @@ var username_market_default = handle(async (req, res) => {
     throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
   }
   const ownerUid = (await db3.ref(`usernames/${key}`).get()).val() || null;
-  if (ownerUid && ownerUid !== admin2.uid) {
+  if (ownerUid && ownerUid !== admin3.uid) {
     throw new HttpError(409, "USERNAME_TAKEN", "That username belongs to another user");
   }
-  if (ownerUid === admin2.uid) {
-    const profile = (await db3.ref(`users/${admin2.uid}/profile`).get()).val() || {};
+  if (ownerUid === admin3.uid) {
+    const profile = (await db3.ref(`users/${admin3.uid}/profile`).get()).val() || {};
     if (String(profile.username || "").toLowerCase() === key) {
       throw new HttpError(409, "PRIMARY_HANDLE", "Switch to another username first \u2014 the primary handle can't be sold from under the profile");
     }
@@ -5311,7 +5446,7 @@ var username_market_default = handle(async (req, res) => {
     kind: "username",
     username,
     usernameKey: key,
-    sellerUid: admin2.uid,
+    sellerUid: admin3.uid,
     sellerName: "InspireTrade",
     itemName: `@${username}`,
     fragmentId: "",
@@ -5320,7 +5455,7 @@ var username_market_default = handle(async (req, res) => {
     listedAt: Date.now()
   };
   await listingRef.set(listing);
-  await logLedger({ type: "username_list", listingId: listingRef.key, usernameKey: key, price, by: admin2.email || admin2.uid });
+  await logLedger({ type: "username_list", listingId: listingRef.key, usernameKey: key, price, by: admin3.email || admin3.uid });
   res.status(200).json({ ok: true, listing });
 });
 function safeParse13(raw) {
@@ -5369,7 +5504,7 @@ async function caseCounterRef(db3, uid, caseId) {
 }
 var cases_default = handle(async (req, res) => {
   assertPost(req);
-  const admin2 = await requireAdmin(req);
+  const admin3 = await requireAdmin(req);
   const db3 = rtdb();
   const action = getAction(req);
   const body = getBody(req);
@@ -5407,9 +5542,9 @@ var cases_default = handle(async (req, res) => {
     if (fragments.length < 1 || total <= 0 || total > 1e3) {
       throw new HttpError(400, "BAD_POOL", "The pool needs at least one fragment (total weight <= 1000)");
     }
-    const def = { name, fragments, createdBy: admin2.uid, createdAt: now };
+    const def = { name, fragments, createdBy: admin3.uid, createdAt: now };
     await db3.ref(`economyConfig/cases/${caseId}`).set(def);
-    await logLedger({ type: "case_create", uid: admin2.uid, caseId, name, fragments });
+    await logLedger({ type: "case_create", uid: admin3.uid, caseId, name, fragments });
     res.status(200).json({ ok: true, caseId, def });
     return;
   }
@@ -5423,7 +5558,7 @@ var cases_default = handle(async (req, res) => {
       throw new HttpError(404, "CASE_NOT_FOUND", `Case "${caseId}" does not exist`);
     }
     await db3.ref(`economyConfig/cases/${caseId}`).remove();
-    await logLedger({ type: "case_delete", uid: admin2.uid, caseId });
+    await logLedger({ type: "case_delete", uid: admin3.uid, caseId });
     res.status(200).json({ ok: true });
     return;
   }
@@ -5443,7 +5578,7 @@ var cases_default = handle(async (req, res) => {
     }
     const counter = await caseCounterRef(db3, targetUid, caseId);
     await counter.ref.transaction((c) => (c || 0) + count);
-    await logLedger({ type: "case_grant", uid: admin2.uid, targetUid, caseId, count });
+    await logLedger({ type: "case_grant", uid: admin3.uid, targetUid, caseId, count });
     res.status(200).json({ ok: true, caseName: counter.name });
     return;
   }
@@ -5695,6 +5830,106 @@ var FRAMES_LIST = [
     labelBorder: "rgba(255, 214, 107, 0.65)",
     corners: "",
     exclusive: true
+  },
+  // ═══════════ P184 (owner) — LIFETIME PROFIT PRESTIGE COLLECTION ═══════════
+  //     Three tiers — Elite / Sovereign / Mythic — each granting one TITLE,
+  //     one FRAME and one RING at once (server-gated by the prestige grant
+  //     marker; see shared/prestige.ts + api/_src/lib/prestige.ts). Every
+  //     tier has its own original shape, materials and visual language.
+  {
+    id: "frame-prestige-elite",
+    name: "Elite Aegis",
+    prestige: "elite",
+    rarity: "epic",
+    desc: "Polished platinum bezel with brushed-silver inner rails and a sapphire edge \u2014 precise, restrained, earned.",
+    ring: "linear-gradient(135deg, #f8fafc 0%, #cbd5e1 22%, #64748b 48%, #e2e8f0 62%, #475569 85%, #94a3b8 100%)",
+    innerRing: "linear-gradient(135deg, #e2e8f0 0%, #94a3b8 30%, #f1f5f9 55%, #64748b 80%, #e2e8f0 100%)",
+    edge: "#1e3a8a",
+    glow: "rgba(96, 165, 250, 0.45)",
+    labelText: "#dbeafe",
+    labelBorder: "rgba(96, 165, 250, 0.65)",
+    corners: "#93c5fd",
+    innerRing2: "linear-gradient(90deg, #bfdbfe 0%, #1e3a8a 30%, #dbeafe 60%, #1e40af 100%)",
+    shimmer: true
+  },
+  {
+    id: "frame-prestige-sovereign",
+    name: "Sovereign Sanctum",
+    prestige: "sovereign",
+    rarity: "legendary",
+    desc: "Rich gold plates over a dark titanium core \u2014 layered regal geometry with double crown rails.",
+    ring: "linear-gradient(135deg, #fde68a 0%, #d4af37 20%, #6b5313 40%, #f6e2a0 55%, #3d3d44 68%, #d4af37 82%, #8a6a1f 100%)",
+    innerRing: "linear-gradient(135deg, #4a4a52 0%, #d4af37 25%, #1f1f24 50%, #f6e2a0 75%, #4a4a52 100%)",
+    innerRing2: "linear-gradient(90deg, #fde68a 0%, #8a6a1f 30%, #fff7cf 60%, #b8860b 100%)",
+    edge: "#160f02",
+    glow: "rgba(250, 204, 21, 0.42)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.7)",
+    corners: "#facc15",
+    shimmer: true
+  },
+  {
+    id: "frame-prestige-mythic",
+    name: "Mythic Obelisk",
+    prestige: "mythic",
+    rarity: "exclusive",
+    desc: "Obsidian slab veined with luminous crystal, edged in chrome and live electric blue \u2014 the rarest frame on the platform.",
+    ring: "linear-gradient(135deg, #0b0b0d 0%, #2b2b33 18%, #67e8f9 30%, #0b0b0d 45%, #e0f2fe 52%, #0b0b0d 62%, #22d3ee 74%, #1c1917 88%, #38bdf8 100%)",
+    innerRing: "linear-gradient(135deg, #0ea5e9 0%, #0b0b0d 30%, #a5f3fc 55%, #0b0b0d 78%, #0ea5e9 100%)",
+    innerRing2: "linear-gradient(90deg, #67e8f9 0%, #164e63 35%, #e0f2fe 65%, #0e7490 100%)",
+    edge: "#67e8f9",
+    glow: "rgba(34, 211, 238, 0.5)",
+    labelText: "#a5f3fc",
+    labelBorder: "rgba(34, 211, 238, 0.7)",
+    corners: "#22d3ee",
+    shimmer: true
+  },
+  {
+    id: "ring-prestige-elite",
+    name: "Elite Halo",
+    kind: "ring",
+    prestige: "elite",
+    rarity: "epic",
+    desc: "A refined platinum halo \u2014 twin silver bands, four sapphire studs and a quiet blue energy line.",
+    ring: "conic-gradient(from 0deg, #f8fafc 0deg 40deg, #94a3b8 40deg 80deg, #e2e8f0 80deg 130deg, #475569 130deg 170deg, #cbd5e1 170deg 220deg, #64748b 220deg 260deg, #f1f5f9 260deg 310deg, #94a3b8 310deg 360deg)",
+    innerRing: "conic-gradient(from 90deg, #e2e8f0 0%, #475569 25%, #f1f5f9 50%, #334155 75%, #e2e8f0 100%)",
+    edge: "#0f1c3d",
+    glow: "rgba(96, 165, 250, 0.4)",
+    labelText: "#dbeafe",
+    labelBorder: "rgba(96, 165, 250, 0.6)",
+    corners: ""
+  },
+  {
+    id: "ring-prestige-sovereign",
+    name: "Sovereign Orbit",
+    kind: "ring",
+    prestige: "sovereign",
+    rarity: "legendary",
+    desc: "A layered gold-and-titanium orbit \u2014 chunky crowned bezel, laurel plates and warm royal gleam.",
+    ring: "conic-gradient(from 0deg, #fde68a 0deg 14deg, #b8860b 14deg 30deg, #3d3d44 30deg 52deg, #d4af37 52deg 70deg, #f6e2a0 70deg 84deg, #4a3a10 84deg 104deg, #d4af37 104deg 128deg, #6b5313 128deg 142deg, #fde68a 142deg 160deg, #8a6a1f 160deg 184deg, #2b2b30 184deg 206deg, #fff7cf 206deg 220deg, #d4af37 220deg 246deg, #4a3a10 246deg 262deg, #f6e2a0 262deg 284deg, #b8860b 284deg 304deg, #3d3d44 304deg 326deg, #fde68a 326deg 344deg, #d4af37 344deg 360deg)",
+    innerRing: "conic-gradient(from 45deg, #f6e2a0 0%, #4a4a52 25%, #d4af37 50%, #1f1f24 75%, #f6e2a0 100%)",
+    edge: "#160f02",
+    glow: "rgba(250, 204, 21, 0.42)",
+    labelText: "#ffd66b",
+    labelBorder: "rgba(255, 214, 107, 0.65)",
+    corners: ""
+  },
+  {
+    id: "ring-prestige-mythic",
+    name: "Mythic Halo",
+    kind: "ring",
+    prestige: "mythic",
+    rarity: "exclusive",
+    desc: "An obsidian halo cut with luminous crystal facets, wrapped in chrome and live electric energy \u2014 the ultimate prestige ring.",
+    ring: "repeating-conic-gradient(from 0deg, rgba(103, 232, 249, 0.16) 0deg 3deg, rgba(11, 11, 13, 0.5) 3deg 6deg), conic-gradient(from 0deg, #0b0b0d 0deg 24deg, #22d3ee 24deg 36deg, #0b0b0d 36deg 60deg, #a5f3fc 60deg 70deg, #1c1917 70deg 96deg, #67e8f9 96deg 108deg, #0b0b0d 108deg 132deg, #38bdf8 132deg 144deg, #18181b 144deg 170deg, #e0f2fe 170deg 180deg, #0b0b0d 180deg 206deg, #0ea5e9 206deg 218deg, #1c1917 218deg 244deg, #a5f3fc 244deg 254deg, #0b0b0d 254deg 278deg, #22d3ee 278deg 290deg, #18181b 290deg 316deg, #67e8f9 316deg 328deg, #0b0b0d 328deg 352deg, #38bdf8 352deg 360deg)",
+    innerRing: "conic-gradient(from 60deg, #164e63 0%, #0b0b0d 22%, #67e8f9 40%, #0b0b0d 58%, #0ea5e9 76%, #164e63 100%)",
+    innerRing2: "conic-gradient(from 30deg, #a5f3fc 0%, #1e3a8a 25%, #67e8f9 50%, #083344 75%, #a5f3fc 100%)",
+    edge: "#67e8f9",
+    glow: "rgba(34, 211, 238, 0.55)",
+    labelText: "#a5f3fc",
+    labelBorder: "rgba(34, 211, 238, 0.7)",
+    corners: "",
+    shimmer: true
   }
 ];
 var FRAMES = FRAMES_LIST;
@@ -5703,6 +5938,7 @@ var RINGS = FRAMES_LIST.filter((f) => f.kind === "ring");
 var FRAME_IDS = FRAMES_LIST.map((f) => f.id);
 
 // api/_src/admin/frame.ts
+init_prestige2();
 init_xp();
 function safeParse15(raw) {
   try {
@@ -5762,6 +5998,18 @@ var frame_default = handle(async (req, res) => {
         `frame-${def.id}-${user.uid}`
       );
       throw new HttpError(403, "FRAME_LOCKED", `This frame unlocks at trader level ${def.minLevel}`);
+    }
+    if (def.prestige && !await prestigeUnlocked(user.uid, def.prestige)) {
+      await writeAdminAlert(
+        {
+          type: "suspicious_activity",
+          severity: "warning",
+          uid: user.uid,
+          text: `Attempt to equip the locked prestige "${def.id}" without the grant`
+        },
+        `frame-${def.id}-${user.uid}`
+      );
+      throw new HttpError(403, "FRAME_LOCKED", "This prestige cosmetic is not unlocked yet");
     }
     if (def.vipOnly && !await vipEntitlement(user.uid)) {
       await writeAdminAlert(
@@ -5971,13 +6219,13 @@ var tasks_default = handle(async (req, res) => {
 // api/_src/admin/platform.ts
 init_firebase();
 init_platform();
-import * as adminNamespace2 from "firebase-admin";
+import * as adminNamespace3 from "firebase-admin";
 init_store();
 init_prices();
 init_terminal();
 init_trading_engine();
 init_roles();
-var adminPkg = adminNamespace2.default ?? adminNamespace2;
+var adminPkg = adminNamespace3.default ?? adminNamespace3;
 var MAX_LIST_USERS = 1e3;
 function db2() {
   return firestore();
@@ -5996,12 +6244,12 @@ async function traderNames() {
     return {};
   }
 }
-async function audit(admin2, action, details = {}) {
+async function audit(admin3, action, details = {}) {
   try {
     await db2().collection("propAudit").add({
       at: Date.now(),
-      by: admin2.email || admin2.uid,
-      byUid: admin2.uid,
+      by: admin3.email || admin3.uid,
+      byUid: admin3.uid,
       action,
       ...details
     });
@@ -6043,7 +6291,7 @@ async function flagNewUsers(users) {
     console.error("[admin] registration diff failed", e);
   }
 }
-async function listUsers(admin2, role, body) {
+async function listUsers(admin3, role, body) {
   assertRole(role, "users.read");
   const q = String(body?.q || body?.query || "").trim().toLowerCase();
   const status = String(body?.status || "all");
@@ -6087,7 +6335,7 @@ async function listUsers(admin2, role, body) {
   filtered.sort((a, b) => b.creationTime - a.creationTime);
   return { users: filtered.slice(0, 300), total: rows.length, filtered: filtered.length };
 }
-async function userDetail(admin2, role, body) {
+async function userDetail(admin3, role, body) {
   assertRole(role, "users.read");
   const uid = String(body?.uid || "").trim();
   if (!uid) throw new HttpError(400, "MISSING_UID", "uid is required");
@@ -6163,12 +6411,12 @@ async function userDetail(admin2, role, body) {
     activity
   };
 }
-async function setUserState(admin2, role, body) {
+async function setUserState(admin3, role, body) {
   assertRole(role, "user.suspend");
   const uid = String(body?.uid || "").trim();
   const action = String(body?.action || "");
   if (!uid) throw new HttpError(400, "MISSING_UID", "uid is required");
-  if (uid === admin2.uid) throw new HttpError(400, "SELF_ACTION", "Administrators cannot change their own access state");
+  if (uid === admin3.uid) throw new HttpError(400, "SELF_ACTION", "Administrators cannot change their own access state");
   if (action === "suspend" || action === "reactivate") {
     const disabled = action === "suspend";
     await adminAuth2().updateUser(uid, { disabled });
@@ -6176,10 +6424,10 @@ async function setUserState(admin2, role, body) {
     await writeAdminAlert({
       type: "user_state",
       severity: disabled ? "warning" : "info",
-      text: `User ${disabled ? "suspended" : "reactivated"} (${uid.slice(0, 8)}\u2026) by ${admin2.email || admin2.uid}`,
+      text: `User ${disabled ? "suspended" : "reactivated"} (${uid.slice(0, 8)}\u2026) by ${admin3.email || admin3.uid}`,
       uid
     });
-    await audit(admin2, `user_${action}`, { uid });
+    await audit(admin3, `user_${action}`, { uid });
     return { ok: true, disabled, restricted: disabled };
   }
   if (action === "restrict" || action === "unrestrict") {
@@ -6188,17 +6436,17 @@ async function setUserState(admin2, role, body) {
     await writeAdminAlert({
       type: "user_state",
       severity: restricted ? "warning" : "info",
-      text: `Trading ${restricted ? "restricted" : "unrestricted"} for ${uid.slice(0, 8)}\u2026 by ${admin2.email || admin2.uid}`,
+      text: `Trading ${restricted ? "restricted" : "unrestricted"} for ${uid.slice(0, 8)}\u2026 by ${admin3.email || admin3.uid}`,
       uid
     });
-    await audit(admin2, `user_${action}`, { uid });
+    await audit(admin3, `user_${action}`, { uid });
     return { ok: true, restricted };
   }
   throw new HttpError(400, "BAD_ACTION", "action must be suspend | reactivate | restrict | unrestrict");
 }
-async function purgeProfileStubs(admin2, role, body) {
+async function purgeProfileStubs(admin3, role, body) {
   assertRole(role, "user.note");
-  const uid = String(body?.uid || admin2.uid).trim();
+  const uid = String(body?.uid || admin3.uid).trim();
   if (!uid) throw new HttpError(400, "MISSING_UID", "uid is required");
   const dbR = rtdb();
   const registry = (await dbR.ref("usernames").once("value")).val() || {};
@@ -6224,22 +6472,22 @@ async function purgeProfileStubs(admin2, role, body) {
   await writeAdminAlert({
     type: "platform",
     severity: "info",
-    text: `Purged ${purged.length} public-profile stub(s) for ${uid.slice(0, 8)}\u2026 by ${admin2.email || admin2.uid}`,
+    text: `Purged ${purged.length} public-profile stub(s) for ${uid.slice(0, 8)}\u2026 by ${admin3.email || admin3.uid}`,
     uid
   });
-  await audit(admin2, "profile_stub_purge", { uid, purged });
+  await audit(admin3, "profile_stub_purge", { uid, purged });
   return { ok: true, uid, owned: targets, purged };
 }
-async function addNote(admin2, role, body) {
+async function addNote(admin3, role, body) {
   assertRole(role, "user.note");
   const uid = String(body?.uid || "").trim();
   const text = String(body?.text || "").trim().slice(0, 500);
   if (!uid || !text) throw new HttpError(400, "BAD_INPUT", "uid and text are required");
-  const ref = await rtdb().ref(`adminNotes/${uid}`).push({ at: Date.now(), by: admin2.email || admin2.uid, text });
-  await audit(admin2, "user_note", { uid });
+  const ref = await rtdb().ref(`adminNotes/${uid}`).push({ at: Date.now(), by: admin3.email || admin3.uid, text });
+  await audit(admin3, "user_note", { uid });
   return { ok: true, id: ref.key, text };
 }
-async function createAccount2(admin2, role, body) {
+async function createAccount2(admin3, role, body) {
   assertRole(role, "account.create");
   const uid = String(body?.uid || "").trim();
   if (!uid) throw new HttpError(400, "MISSING_UID", "uid is required");
@@ -6255,10 +6503,10 @@ async function createAccount2(admin2, role, body) {
     text: `DEMO account ${account.id.slice(0, 8)}\u2026 (${balance} USD) created for ${uid.slice(0, 8)}\u2026`,
     uid
   });
-  await audit(admin2, "account_create", { uid, aid: account.id, balance });
+  await audit(admin3, "account_create", { uid, aid: account.id, balance });
   return { uid, account };
 }
-async function analytics(admin2, role) {
+async function analytics(admin3, role) {
   assertRole(role, "analytics.read");
   const now = Date.now();
   const d30 = 30 * 864e5;
@@ -6308,7 +6556,7 @@ async function analytics(admin2, role) {
     activity: { tradesByDay: bucketByDay(tradeTimes.filter((t) => t && now - t < d30), 30, now) }
   };
 }
-async function liveMonitor(admin2, role) {
+async function liveMonitor(admin3, role) {
   assertRole(role, "monitor.read");
   const accSnap = await db2().collectionGroup("accounts").limit(300).get();
   const names = await traderNames();
@@ -6387,7 +6635,7 @@ async function liveMonitor(admin2, role) {
     openAccounts: candidates.length
   };
 }
-async function listAlerts(admin2, role) {
+async function listAlerts(admin3, role) {
   assertRole(role, "alerts.read");
   const snap = await rtdb().ref("adminAlerts").orderByChild("at").limitToLast(100).once("value");
   const val = snap.val() || {};
@@ -6395,7 +6643,7 @@ async function listAlerts(admin2, role) {
   const unread = alerts.filter((a) => !a.read).length;
   return { alerts, unread };
 }
-async function markAlertsRead(admin2, role, body) {
+async function markAlertsRead(admin3, role, body) {
   assertRole(role, "alerts.manage");
   const ids = Array.isArray(body?.ids) ? body.ids.slice(0, 100) : [];
   const snap = await rtdb().ref("adminAlerts").orderByChild("read").equalTo(false).once("value").catch(() => null);
@@ -6409,7 +6657,7 @@ async function markAlertsRead(admin2, role, body) {
   if (Object.keys(updates).length) await rtdb().ref("adminAlerts").update(Object.fromEntries(Object.keys(updates).map((id) => [`${id}/read`, true])));
   return { ok: true, marked: Object.keys(updates).length };
 }
-async function listRewardRequests(admin2, role, body) {
+async function listRewardRequests(admin3, role, body) {
   assertRole(role, "users.read");
   const snap = await rtdb().ref("rewardRequests").limitToLast(200).once("value").catch(() => null);
   const val = snap?.val() || {};
@@ -6417,7 +6665,7 @@ async function listRewardRequests(admin2, role, body) {
   const requests = Object.entries(val).map(([id, r]) => ({ id, ...r, username: names[r?.uid] || null })).sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0));
   return { ok: true, requests };
 }
-async function reviewReward(admin2, role, body) {
+async function reviewReward(admin3, role, body) {
   assertRole(role, "challenge.write");
   const requestId = String(body?.requestId || "");
   const decision = String(body?.decision || "");
@@ -6430,10 +6678,10 @@ async function reviewReward(admin2, role, body) {
   const scopedId = String(record.scopedId || record.rewardId);
   await rtdb().ref(`economy/${record.uid}/rewardClaims/${scopedId}/status`).set(decision);
   await ref.child("status").set(decision);
-  await ref.child("history").push({ status: decision, at: now, by: admin2.uid, note: String(body?.note || "") || null });
+  await ref.child("history").push({ status: decision, at: now, by: admin3.uid, note: String(body?.note || "") || null });
   await db2().collection("propAudit").add({
     kind: "reward-review",
-    adminUid: admin2.uid,
+    adminUid: admin3.uid,
     at: now,
     requestId,
     decision,
@@ -6442,7 +6690,7 @@ async function reviewReward(admin2, role, body) {
   });
   return { ok: true, requestId, decision };
 }
-async function listPaymentOrders(admin2, role, body) {
+async function listPaymentOrders(admin3, role, body) {
   assertRole(role, "users.read");
   const snap = await rtdb().ref("paymentIndex").limitToLast(200).once("value").catch(() => null);
   const val = snap?.val() || {};
@@ -6460,31 +6708,31 @@ async function listPaymentOrders(admin2, role, body) {
   }));
   return { ok: true, payments: rows };
 }
-async function getSettings(admin2, role) {
+async function getSettings(admin3, role) {
   assertRole(role, "settings.read");
   const snap = await db2().collection("platformSettings").doc("global").get();
   const raw = snap.exists ? snap.data() || {} : {};
   const settings = sanitizePlatformSettings({ ...raw });
   return { settings };
 }
-async function saveSettings(admin2, role, body) {
+async function saveSettings(admin3, role, body) {
   assertRole(role, "settings.write");
   const snap = await db2().collection("platformSettings").doc("global").get();
   const current = snap.exists ? sanitizePlatformSettings(snap.data() || {}) : void 0;
   const next = sanitizePlatformSettings(body?.settings || body || {}, current);
-  next.updatedBy = admin2.email || admin2.uid;
+  next.updatedBy = admin3.email || admin3.uid;
   await db2().collection("platformSettings").doc("global").set(next);
   invalidateSettingsCache();
   await writeAdminAlert({
     type: "settings_changed",
     severity: next.maintenanceMode ? "warning" : "info",
-    text: `Platform settings updated by ${admin2.email || admin2.uid}${next.maintenanceMode ? " \u2014 MAINTENANCE MODE ON" : ""}`,
+    text: `Platform settings updated by ${admin3.email || admin3.uid}${next.maintenanceMode ? " \u2014 MAINTENANCE MODE ON" : ""}`,
     details: { maintenance: next.maintenanceMode, symbolsMode: next.symbolsMode }
   });
-  await audit(admin2, "settings_save", { maintenance: next.maintenanceMode, symbolsMode: next.symbolsMode });
+  await audit(admin3, "settings_save", { maintenance: next.maintenanceMode, symbolsMode: next.symbolsMode });
   return { settings: next };
 }
-async function getRoles(admin2, role) {
+async function getRoles(admin3, role) {
   assertRole(role, "roles.read");
   const snap = await rtdb().ref("adminRoles").once("value");
   const val = snap.val() || {};
@@ -6496,23 +6744,23 @@ async function getRoles(admin2, role) {
   }));
   return { roles: users, myRole: role };
 }
-async function setRole(admin2, role, body) {
+async function setRole(admin3, role, body) {
   assertRole(role, "roles.write");
   const uid = String(body?.uid || "").trim();
   const target = String(body?.role || "");
   if (!uid || !ADMIN_ROLES.includes(target)) {
     throw new HttpError(400, "BAD_INPUT", `role must be one of ${ADMIN_ROLES.join(", ")}`);
   }
-  if (uid === admin2.uid) throw new HttpError(400, "SELF_ROLE", "Administrators cannot change their own role");
+  if (uid === admin3.uid) throw new HttpError(400, "SELF_ROLE", "Administrators cannot change their own role");
   await rtdb().ref(`adminRoles/${uid}`).set(target);
   await writeAdminAlert({
     type: "roles_changed",
     severity: "warning",
-    text: `Role ${target} granted to ${uid.slice(0, 8)}\u2026 by ${admin2.email || admin2.uid}`,
+    text: `Role ${target} granted to ${uid.slice(0, 8)}\u2026 by ${admin3.email || admin3.uid}`,
     uid,
     details: { role: target }
   });
-  await audit(admin2, "role_set", { uid, role: target });
+  await audit(admin3, "role_set", { uid, role: target });
   return { ok: true, uid, role: target };
 }
 
@@ -7026,8 +7274,8 @@ async function rejectPartner(db3, uid, reason) {
   throw new HttpError(409, "ALREADY_PROCESSED", `Reject did not land (record status: ${String(after?.status || "missing")}) \u2014 press Refresh and try again`);
 }
 var partners_default = handle(async (req, res) => {
-  const admin2 = await requireAdmin(req);
-  void admin2;
+  const admin3 = await requireAdmin(req);
+  void admin3;
   const db3 = rtdb();
   const body = safeParse16(req.body);
   const url = new URL(req.url || "/", "http://localhost");
@@ -7251,8 +7499,8 @@ async function handler(req, res) {
   const platformEntry = PLATFORM_ACTIONS[action];
   if (platformEntry) {
     try {
-      const admin2 = await requireUser(req);
-      const role = await getAdminRole(admin2);
+      const admin3 = await requireUser(req);
+      const role = await getAdminRole(admin3);
       let body = {};
       if (platformEntry.GET) {
         const url = new URL(req.url || "/", "http://localhost");
@@ -7260,7 +7508,7 @@ async function handler(req, res) {
       } else {
         body = typeof req.body === "string" ? safeParse17(req.body) : req.body || {};
       }
-      return await platformEntry.run(req, res, admin2, role, body);
+      return await platformEntry.run(req, res, admin3, role, body);
     } catch (e) {
       const status = e?.status || e?.statusCode || (String(e?.message || "").includes("token") ? 401 : 500);
       return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });

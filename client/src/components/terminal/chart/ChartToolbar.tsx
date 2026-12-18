@@ -309,6 +309,11 @@ export function ChartToolbar({
                 ).map((id) => [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].find((o) => o.id === id)!),
               ].map((o: { id: string; label: string; video?: string; img?: string }) => {
                 const active = readBgImage() === o.id;
+                // P184 (owner) — per-item OWNED/LOCKED state: locked options
+                // dim to grayscale and carry an amber "Lv N" / "VIP" chip, so
+                // a glance tells unlocked from locked
+                const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
+                const locked = !!o.id && !acc.allowed;
                 return (
                   <button
                     key={o.label}
@@ -332,24 +337,30 @@ export function ChartToolbar({
                     }}
                     className={cn(
                       "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
-                      active ? "bg-slate-800 text-primary" : "text-slate-300",
+                      active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
                     )}
                   >
                     {o.video
                       ? (
-                        <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
+                        <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
                           <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
                         </span>
                       )
                       : o.img
                       ? (
-                        <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
+                        <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={o.img} aria-hidden className="h-full w-full object-cover" />
                         </span>
                       )
                       : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
-                    <span className="truncate">{o.label}</span>
+                    <span className={cn("truncate", locked && "opacity-80")}>{o.label}</span>
+                    {locked && (
+                      <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/15 px-1 py-[1px] text-[8px] font-bold text-amber-300">
+                        <Lock className="h-2 w-2" />
+                        {acc.status === "vip" ? "VIP" : `Lv ${acc.minLevel ?? "?"}`}
+                      </span>
+                    )}
                   </button>
                 );
               })}

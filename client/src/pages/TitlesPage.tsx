@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff, ShieldCheck, CalendarDays, CalendarRange } from "lucide-react";
+import { Crown, Sparkles, Award, Gem, Target, TrendingUp, Medal, Trophy, Eye, EyeOff, ShieldCheck, CalendarDays, CalendarRange, Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { ref, update } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { useQueryClient } from "@tanstack/react-query";
@@ -8,8 +9,15 @@ import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useUserProfile } from "@/hooks/use-premium";
-import { useEconomy } from "@/hooks/use-economy";
+import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
 import { LEVEL_TITLES, levelForXp } from "@shared/xp";
+// P184 (owner) — the LIFETIME PROFIT PRESTIGE tiers (title + frame + ring at
+// once, server-gated exactly-once unlocks; amounts never leave the server)
+import { PRESTIGE_TIERS, type PrestigeTierId } from "@shared/prestige";
+import { getFrame } from "@shared/frames";
+import { ProfileFrame } from "@/components/profile/ProfileFrame";
+import { UserRound } from "lucide-react";
+import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
 import { cn } from "@/lib/utils";
@@ -54,6 +62,26 @@ export const LEVEL_TITLE_DEFS: TitleDef[] = LEVEL_TITLES.map((lt) => {
   const st = LEVEL_TITLE_STYLE[lt.id] ?? LEVEL_TITLE_STYLE.rookie;
   return { id: `level-${lt.id}`, label: lt.name, level: lt.level, description: st.blurb, ...st };
 });
+
+/** P184 (owner) — the three prestige TITLE chips (visual identity only). */
+export const PRESTIGE_TITLE_DEFS: TitleDef[] = PRESTIGE_TIERS.map((tier) => ({
+  id: tier.titleId,
+  label: tier.titleName,
+  color: tier.id === "mythic" ? "text-cyan-300" : tier.id === "sovereign" ? "text-amber-200" : "text-slate-200",
+  border: tier.id === "mythic" ? "border-cyan-400/70" : tier.id === "sovereign" ? "border-amber-400/70" : "border-slate-400/60",
+  bg: tier.id === "mythic"
+    ? "bg-gradient-to-br from-cyan-500/25 via-cyan-500/8 to-transparent"
+    : tier.id === "sovereign"
+      ? "bg-gradient-to-br from-amber-500/25 via-amber-500/10 to-transparent"
+      : "bg-gradient-to-br from-slate-400/22 via-slate-400/8 to-transparent",
+  glow: tier.id === "mythic"
+    ? "shadow-[0_0_24px_-4px_rgba(34,211,238,0.9)]"
+    : tier.id === "sovereign"
+      ? "shadow-[0_0_22px_-4px_rgba(250,204,21,0.85)]"
+      : "shadow-[0_0_20px_-6px_rgba(148,163,184,0.8)]",
+  icon: tier.id === "mythic" ? Gem : tier.id === "sovereign" ? Crown : Medal,
+  description: `Lifetime prestige ${tier.order} — ${tier.tagline}`,
+}));
 
 export const TITLE_DEFS: TitleDef[] = [
   {
@@ -197,6 +225,7 @@ export default function TitlesPage() {
   const { data: profile } = useUserProfile();
   // P99.6 — the XP economy drives the REAL level titles
   const { data: economy } = useEconomy();
+  const invalidateEconomy = useEconomyInvalidator();
   const traderLevel = levelForXp(Number((economy as any)?.xp) || 0);
   const titles = titlesForProfile(profile ? { ...profile, emailVerified: user?.emailVerified, level: traderLevel } : null);
   const ownedIds = new Set(titles.map((tt) => tt.id));
@@ -209,6 +238,23 @@ export default function TitlesPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [titleBusy, setTitleBusy] = useState<string | null>(null);
+  // P184 (owner) — prestige grant markers (economy/{uid}/xpGrants/prestige)
+  const prestigeMarkers = ((economy as any)?.xpGrants?.prestige || {}) as Record<PrestigeTierId, number>;
+  const equippedTitle = ((economy as any)?.equippedTitle || "") as string;
+  const [prestigeBusy, setPrestigeBusy] = useState(false);
+  const equipPrestigeTitle = async (titleId: string) => {
+    if (prestigeBusy) return;
+    setPrestigeBusy(true);
+    try {
+      await authedFetch("/api/rewards/claim", { action: "title-equip", titleId });
+      invalidateEconomy?.();
+      toast({ title: t("titleEquipped") });
+    } catch (e: any) {
+      toast({ title: t("serverError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" });
+    } finally {
+      setPrestigeBusy(false);
+    }
+  };
   const toggleTitle = async (id: string, show: boolean) => {
     if (!user) return;
     setTitleBusy(id);
@@ -313,6 +359,78 @@ export default function TitlesPage() {
             );
           })}
         </CardContent>
+      </Card>
+
+      {/* P184 (owner) — LIFETIME PROFIT PRESTIGE: three tiers, each holding a
+          title + frame + ring at once. Qualification is server-side
+          (cumulative realized profit on genuine prop accounts, exactly-once
+          grants) — the amounts are never shown anywhere. Locked tiers show
+          an elegant colored preview; unlocked tiers can equip the title. */}
+      <Card className="glass-panel border-cyan-500/25">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-lg"><Gem className="h-5 w-5 text-cyan-400" />{t("prestigeSectionTitle")}</CardTitle>
+          <CardDescription className="pt-1 text-xs">{t("prestigeSectionHint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-3">
+          {PRESTIGE_TIERS.map((tier) => {
+            const tierUnlocked = !!prestigeMarkers[tier.id];
+            const equipped = equippedTitle === tier.titleId;
+            return (
+              <div
+                key={tier.id}
+                className={cn(
+                  "relative flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-center transition-all",
+                  equipped
+                    ? "border-cyan-400/60 shadow-[0_0_24px_-6px_rgba(34,211,238,0.5)]"
+                    : tierUnlocked
+                      ? "border-border/60 bg-card/40"
+                      : "border-border/50 bg-card/20",
+                )}
+              >
+                {/* the tier's ring, previewed around an avatar placeholder */}
+                <div className="flex h-28 w-28 items-center justify-center">
+                  <ProfileFrame variant="ring" frame={tier.ringId}>
+                    <div className={cn(
+                      "flex h-12 w-12 items-center justify-center rounded-full",
+                      tierUnlocked ? "bg-card/70" : "bg-card/40",
+                    )}>
+                      <UserRound className={cn("h-6 w-6", tierUnlocked ? "text-muted-foreground" : "text-muted-foreground/50")} />
+                    </div>
+                  </ProfileFrame>
+                </div>
+                <span className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.22em]",
+                  tierUnlocked
+                    ? PRESTIGE_TITLE_DEFS.find((d) => d.id === tier.titleId)!.border + " " + PRESTIGE_TITLE_DEFS.find((d) => d.id === tier.titleId)!.color + " " + PRESTIGE_TITLE_DEFS.find((d) => d.id === tier.titleId)!.bg
+                    : "border-border/50 text-muted-foreground",
+                )}>
+                  Prestige {tier.order} · {tier.titleName}
+                </span>
+                <p className="text-[10px] leading-snug text-muted-foreground">{tier.tagline}</p>
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  <span className="rounded-md border border-border/50 bg-card/40 px-1.5 py-0.5 text-[9px] font-semibold text-foreground/80">{tier.frameName}</span>
+                  <span className="rounded-md border border-border/50 bg-card/40 px-1.5 py-0.5 text-[9px] font-semibold text-foreground/80">{tier.ringName}</span>
+                </div>
+                {tierUnlocked ? (
+                  equipped ? (
+                    <Badge variant="outline" className="gap-1 rounded-full border-emerald-500/60 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                      {t("titleEquipped")}
+                    </Badge>
+                  ) : (
+                    <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={prestigeBusy} onClick={() => equipPrestigeTitle(tier.titleId)}>
+                      {t("prestigeEquipTitle")}
+                    </Button>
+                  )
+                ) : (
+                  <Badge variant="outline" className="gap-1 rounded-full border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                    <Lock className="h-3 w-3" />{t("prestigeLocked")}
+                  </Badge>
+                )}
+              </div>
+            );
+          })}
+        </CardContent>
+        <p className="px-6 pb-4 text-[11px] leading-relaxed text-muted-foreground">{t("prestigeLockedNote")}</p>
       </Card>
 
       {/* P91 (owner) — FRAMES are their OWN section again (/frames + the
