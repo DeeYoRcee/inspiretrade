@@ -720,7 +720,8 @@ function StyleThumb({ id }: { id: BannerTemplate }) {
   );
 }
 
-function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: () => void }) {
+/* exported for the dev-only banner harness (client/banner-harness.html) */
+export function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: () => void }) {
   const { t } = useLanguage();
   const { toast } = useToast();
   const code = data.promoCode || "";
@@ -734,6 +735,15 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
   const [shareBusy, setShareBusy] = useState(false);
   const savedBanners: PartnerBannerRow[] = data.banners ?? [];
   const fmt = bannerFormatById(format)!;
+  // P186 R4 fix — Tailwind's content globs cover client/src only, so the
+  // aspect classes arriving through shared/partner-banner-styles.ts were
+  // never generated and the large preview collapsed to zero height. The
+  // literals live here instead.
+  const ASPECT_CLASS: Record<BannerFormat, string> = {
+    landscape: "aspect-[16/9]",
+    square: "aspect-square",
+    vertical: "aspect-[9/16]",
+  };
   // the currently previewed artwork is persisted content-addressed — show the
   // saved badge as soon as a generation succeeded for THIS style+format
   const existing = savedBanners.find((b) => b.template === template && (b.format ?? "landscape") === format && b.code === code);
@@ -871,7 +881,7 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
 
       {/* the large preview — the REAL AI-painted banner (data URL) with the
           website-rendered promo overlay: the artwork file has NO text */}
-      <div className={cn("relative mx-auto w-full overflow-hidden rounded-2xl border border-border/60 bg-black/70 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9)]", fmt.aspectCss)}>
+      <div className={cn("relative mx-auto w-full overflow-hidden rounded-2xl border border-border/60 bg-black/70 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9)]", ASPECT_CLASS[format])}>
         {preview ? (
           <img
             src={preview}

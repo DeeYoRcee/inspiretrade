@@ -13,6 +13,7 @@ export default {
       input: {
         main: new URL("../client/index.html", import.meta.url).pathname,
         harness: new URL("../client/multichart-harness.html", import.meta.url).pathname,
+        banner: new URL("../client/banner-harness.html", import.meta.url).pathname,
       },
     },
   },
