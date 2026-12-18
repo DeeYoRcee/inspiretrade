@@ -1,0 +1,14 @@
+HTTP/2 200 
+server: awselb/2.0
+date: Sat, 28 Nov 2026 06:39:04 GMT
+content-type: application/json
+content-length: 85
+x-request-id: 3049f0cc-30da-4e7e-ac7c-027d17272693
+x-ratelimit-remaining: 4
+x-ratelimit-limit: 5
+x-quota-used: 19
+x-quota-remaining: 9981
+x-quota-limit: 10000
+vary: Origin
+cache-control: no-store
+

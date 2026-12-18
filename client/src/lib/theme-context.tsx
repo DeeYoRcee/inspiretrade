@@ -4,7 +4,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { dashboardThemeAccess, type CosmeticAccess } from "@shared/cosmetics";
 import { levelForXp } from "@shared/xp";
-import { runThemeSpread } from "@/lib/theme-spread";
 
 export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "rain-traffic", "silver-surfer", "porsche", "vanquished-knight", "sword-girl", "blindfold", "cs2-nuke", "liquid", "seamless", "lake", "queen", "moonlight", "campfire", "mountains", "rainy-city", "fallen-knight-hd"] as const; // P96: storm removed (owner); P143: the 3 wallpapers RETIRED from site themes (owner — they live in the profile catalog only); P146: +3 owner video themes (Blindfold, CS2 Nuke, Liquid) — every owner theme now ships its REAL video file; P150: +4 owner video themes (Seamless dark-green/black, Lake dark-gray/black, Queen magenta/black, Moonlight blue)
 export type Theme = (typeof THEMES)[number];
@@ -58,17 +57,9 @@ export const THEME_LABELS: Record<Theme, string> = {
   moonlight: "Moonlight",
 };
 
-// P182 (owner) — THEME SPREAD TRANSITION origin: the LAST pointer-down
-// position (the theme chip the user actually clicked), defaulting to the
-// viewport center. One passive capture listener for the whole app; the
-// transition reads it at click time.
-let lastThemePointer = { x: 0, y: 0 };
-if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  lastThemePointer = { x: window.innerWidth / 2, y: window.innerHeight / 3 };
-  window.addEventListener("pointerdown", (e) => {
-    lastThemePointer = { x: e.clientX, y: e.clientY };
-  }, { capture: true, passive: true });
-}
+// P184 (owner) — the P182/P183 pointer-origin tracker existed ONLY to seed
+// the spread transition; the transition is removed, so the tracker (and its
+// global pointerdown listener) is gone with it.
 
 function isTheme(value: string | null): value is Theme {
   return value !== null && THEMES.includes(value as Theme);
@@ -124,26 +115,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (!dashboardThemeAccess(t, { isVip, level }).allowed) return;
     if (t === theme) return;
     try { localStorage.setItem("tj-theme-at", String(Date.now())); } catch { /* private mode */ }
-    // P182 + P183 (owner) — the new theme SPREADS from the clicked chip.
-    // P183 PERF REBUILD: the View Transitions snapshot (a synchronous FULL-PAGE
-    // raster of both themes — the measured freeze source on animation-heavy
-    // themes) is replaced by a lightweight compositor-only overlay in
-    // lib/theme-spread.ts: the DOM swap lands on frame 0 (old theme's
-    // animations/videos stop exactly once, never running alongside the new
-    // theme), and a shrinking clip-path disc of the old surface color reveals
-    // the new theme with a soft neon edge — no snapshot, no double paint, no
-    // overlap on rapid clicks, instant under prefers-reduced-motion.
-    const applyDom = () => {
-      const root = document.documentElement;
-      root.dataset.theme = t;
-      root.classList.toggle("light", t === "light");
-      root.classList.toggle("dark", t !== "light");
-    };
-    const played = runThemeSpread({ x: lastThemePointer.x, y: lastThemePointer.y }, applyDom, () => setTheme(t));
-    if (!played) {
-      applyDom();
-      setTheme(t);
-    }
+    // P184 (owner) — NO transition animation at all. The previous P182/P183
+    // spread wave was still the measured freeze source on animation-heavy
+    // themes, so the entire transition machinery is removed: picking a theme
+    // applies the DOM swap + React state SYNCHRONOUSLY in one pass. Every
+    // CSS animation and the backdrop canvas switch exactly once, on this
+    // frame — nothing overlays, defers or animates the change.
+    const root = document.documentElement;
+    root.dataset.theme = t;
+    root.classList.toggle("light", t === "light");
+    root.classList.toggle("dark", t !== "light");
+    setTheme(t);
   };
 
   useEffect(() => {

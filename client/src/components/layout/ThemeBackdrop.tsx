@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { usePerfTier, SCENE_LIMITS } from "@/lib/use-perf-tier";
-import { isThemeSpreadActive } from "@/lib/theme-spread";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 
@@ -185,20 +184,15 @@ function MoneyRainCanvas() {
       }
       raf = requestAnimationFrame(tick);
     };
-    // P183 PERF — during the theme-spread overlay the canvas skips its draw
-    // (the overlay covers it), so a switch never doubles the GPU load
-    const baseTick = tick;
-    const tickSpreadAware = (now: number) => {
-      if (isThemeSpreadActive()) { last = now; raf = requestAnimationFrame(tickSpreadAware); return; }
-      baseTick(now);
-    };
-    raf = requestAnimationFrame(tickSpreadAware);
+    // P184 (owner) — the theme-spread transition is gone; the canvas runs its
+    // own plain rAF loop and simply re-renders on the new theme's next frame
+    raf = requestAnimationFrame(tick);
     const onVisibility = () => {
       if (document.hidden) {
         cancelAnimationFrame(raf);
       } else {
         last = performance.now();
-        raf = requestAnimationFrame(tickSpreadAware);
+        raf = requestAnimationFrame(tick);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -310,20 +304,15 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
       }
       raf = requestAnimationFrame(tick);
     };
-    // P183 PERF — during the theme-spread overlay the canvas skips its draw
-    // (the overlay covers it), so a switch never doubles the GPU load
-    const baseTick = tick;
-    const tickSpreadAware = (now: number) => {
-      if (isThemeSpreadActive()) { last = now; raf = requestAnimationFrame(tickSpreadAware); return; }
-      baseTick(now);
-    };
-    raf = requestAnimationFrame(tickSpreadAware);
+    // P184 (owner) — the theme-spread transition is gone; the canvas runs its
+    // own plain rAF loop and simply re-renders on the new theme's next frame
+    raf = requestAnimationFrame(tick);
     const onVisibility = () => {
       if (document.hidden) {
         cancelAnimationFrame(raf);
       } else {
         last = performance.now();
-        raf = requestAnimationFrame(tickSpreadAware);
+        raf = requestAnimationFrame(tick);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);

@@ -478,13 +478,16 @@ var init_plan_benefits = __esm({
         monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
         yearly: "https://whop.com/checkout/plan_NRZsRwd0VgKR4"
       },
+      // P184 (owner) — the Pro+ and Premium checkout products were recreated on
+      // Whop; these are the EXACT new official checkout URLs (the Pro links above
+      // stay untouched).
       pro_plus: {
-        monthly: "https://whop.com/inspiretrade/monthly-pro-29",
-        yearly: "https://whop.com/inspiretrade/yearly-pro-aa"
+        monthly: "https://whop.com/checkout/plan_VSP4vlb146kGS",
+        yearly: "https://whop.com/checkout/plan_DoyBtrraJuSik"
       },
       premium: {
-        monthly: "https://whop.com/inspiretrade/monthly-premium-2b-6d4a",
-        yearly: "https://whop.com/inspiretrade/yearly-7f"
+        monthly: "https://whop.com/checkout/plan_af1bdR4PLt03r",
+        yearly: "https://whop.com/checkout/plan_PyI0jt8vusseb"
       }
     };
     WHOP_PLAN_TIER_BY_ID = {
@@ -492,12 +495,28 @@ var init_plan_benefits = __esm({
       // legacy "$4.99 Premium" → renamed Pro (monthly)
       plan_NRZsRwd0VgKR4: "pro",
       // legacy "$49.99 Premium" → renamed Pro (yearly)
-      plan_OloGrVT1gLT5y: "pro"
+      plan_OloGrVT1gLT5y: "pro",
       // legacy lifetime — honored, never sold
+      plan_VSP4vlb146kGS: "pro_plus",
+      // P184 — Monthly Pro+ $6.99
+      plan_DoyBtrraJuSik: "pro_plus",
+      // P184 — Yearly Pro+ $69.99
+      plan_af1bdR4PLt03r: "premium",
+      // P184 — Monthly Premium $9.99
+      plan_PyI0jt8vusseb: "premium"
+      // P184 — Yearly Premium $99.99
     };
     WHOP_PLAN_INTERVAL_BY_ID = {
       plan_52Mtr4TTs0xit: "monthly",
-      plan_NRZsRwd0VgKR4: "yearly"
+      plan_NRZsRwd0VgKR4: "yearly",
+      plan_VSP4vlb146kGS: "monthly",
+      // P184
+      plan_DoyBtrraJuSik: "yearly",
+      // P184
+      plan_af1bdR4PLt03r: "monthly",
+      // P184
+      plan_PyI0jt8vusseb: "yearly"
+      // P184
     };
   }
 });
@@ -4234,6 +4253,221 @@ async function partnerBannerSave(req, res, user, dbOverride) {
   });
 }
 
+// api/_src/referral/partner-banner-generate.ts
+init_firebase();
+import { createHash as createHash2, randomInt } from "crypto";
+import { readFile } from "fs/promises";
+import os from "os";
+import path from "path";
+
+// shared/partner-banner-styles.ts
+var BANNER_TEMPLATES = [
+  { id: "neon-trading", label: "Neon Trading", desc: "Futuristic 3D market hall, luminous candlestick towers, electric-blue light trails" },
+  { id: "black-luxury", label: "Black Luxury", desc: "Glossy black studio, chrome and titanium monoliths, premium reflections" },
+  { id: "finance-3d", label: "3D Finance", desc: "Floating metallic coins, layered glass, blue energy ribbons" },
+  { id: "market-terminal", label: "Market Terminal", desc: "Institutional trading room, layered chart screens, dark professional atmosphere" }
+];
+var BANNER_FORMATS = [
+  { id: "landscape", label: "16:9 Banner", desc: "Landscape promotional banner (websites, Telegram posts)", size: "1344x768", aspectCss: "aspect-[16/9]" },
+  { id: "square", label: "1:1 Post", desc: "Square social media artwork (Instagram feed)", size: "1024x1024", aspectCss: "aspect-square" },
+  { id: "vertical", label: "9:16 Story", desc: "Vertical promotional artwork (stories, reels, shorts)", size: "768x1344", aspectCss: "aspect-[9/16]" }
+];
+var STYLE_BASE = {
+  // A — NEON TRADING
+  "neon-trading": "Sophisticated futuristic cryptocurrency trading hall rendered in deep 3D: several towering translucent glass candlestick structures with luminous blue-and-white glowing bodies and thin bright wicks, rising at different heights from a polished black glass floor with realistic mirror reflections; layered curved glass trading panels floating in mid-air showing only abstract glowing line-charts and shape clusters (no readable content); volumetric electric-blue light trails sweeping through the scene, subtle fog, tiny floating light particles; deep architectural environment with distant neon-blue columns fading into darkness; cinematic depth of field, strong contrast between darkness and electric blue glow",
+  // B — BLACK LUXURY
+  "black-luxury": "Premium luxury-finance advertising scene in a deep glossy black studio: elegant 3D geometric structures \u2014 a polished chrome monolith, brushed titanium slabs, a faceted obsidian prism and thin brushed-aluminum rings \u2014 arranged as an expensive still-life composition; carefully controlled neon-blue rim-light highlights tracing the metal edges; dramatic studio lighting with soft gradient falloff, realistic ray-traced reflections and refractions on every metallic and glass surface; faint blue haze near the floor, pitch-black background with a subtle vignette; sophisticated, expensive, minimal but rich art direction",
+  // C — 3D FINANCE
+  "finance-3d": "Detailed three-dimensional financial environment: a constellation of floating minted-metal coins rendered as abstract blank discs (brushed gold-silver-blue alloy, NO symbols, NO numbers, NO engravings) orbiting at different depths; abstract financial structures \u2014 ascending staircases of glass slabs, a spiral of thin metal arcs, stacked translucent blocks suggesting growth; layered crystal-clear glass panels catching caustic light; electric-blue energy ribbons flowing between objects, soft blue volumetric glow; rich 3D geometry with realistic material details: micro-scratches on metal, frosted glass edges, specular highlights; cinematic studio lighting on a dark stage",
+  // D — MARKET TERMINAL
+  "market-terminal": "Professional institutional trading environment at night: a perspective arrangement of multiple large curved monitor displays floating in a dark trading room, every screen showing ONLY abstract candlestick visualizations \u2014 glowing green and blue wax-free chart columns with thin wicks over faint grid lines, with NO caption bars, NO menu strips, NO text rows at screen edges, NO axis numbers; layered terminal screens at different depths, some angled away creating strong perspective; dark professional atmosphere with subtle blue screen illumination spilling onto a brushed-metal desk surface; reflections of the screens on glossy surfaces, thin volumetric light beams, quiet high-tech mood; cinematic composition with deep visual depth"
+};
+var VARIANTS = {
+  "neon-trading": [
+    "Low wide-angle camera close to the floor looking up, the tallest candlestick tower dominating the left third of the frame, light trails curving from the foreground right into the depth, reflections stretching toward the viewer",
+    "Elevated three-quarter view from above the panels, the glass chart-column cluster arranged in a diagonal from bottom-right to center-left, a deep corridor of glowing columns receding into the far background",
+    "Eye-level centered corridor composition: symmetrical rows of glass candlesticks framing a bright focal tower at the vanishing point, light trails sweeping along both walls",
+    "Close-up macro angle on one candlestick group in the foreground right, sharp glowing details and caustics, the rest of the hall dissolving into blurred bokeh depth behind",
+    "Dutch-angle dynamic composition, the towers leaning through the frame from bottom-left to top-right, a wide blue light river flowing underneath, particles suspended mid-air",
+    "Side-profile cinematic view along a wall of layered glass panels, the candlestick silhouettes overlapping in layered depth planes, a single beam of blue light cutting diagonally through fog",
+    "Looking straight down a glowing marketplace aisle: candlestick towers line both sides like an avenue, the glossy floor mirroring them into a symmetrical vertical composition",
+    "Wide establishing shot with the market hall occupying the lower two thirds and a vast dark architectural ceiling above, thin neon-blue arches, the focal cluster glowing at the golden-ratio point"
+  ],
+  "black-luxury": [
+    "Single hero chrome monolith standing slightly right of center on a mirror-black floor, two smaller titanium slabs flanking it, one thin blue rim-light from the left, vast negative space on the left half",
+    "Isometric arrangement of faceted obsidian and brushed-aluminum geometry floating in a diagonal line, each piece catching a different blue edge-light, pitch-black background",
+    "Overhead studio still-life on a glossy black platform, concentric metal rings around a central chrome prism, soft blue gradient pooling beneath",
+    "Low dramatic angle looking up at a tall brushed-titanium slab, chrome sphere resting at its base, a controlled blue strip-light glowing along the wall behind",
+    "Composition of three staggered black-glass panels with polished metal frames receding to the right, thin blue light lines tracing their edges, reflections doubling every shape",
+    "Close luxury product-shot angle: a polished chrome torus interlocked with a matte obsidian cube on a reflective pedestal, dramatic blue kicker light from behind",
+    "Wide architectural composition with the metallic structures arranged like a minimalist city skyline on a black glass horizon, subtle blue horizon glow separating floor and void",
+    "Floating cluster of small chrome and titanium geometric shards orbiting a central glowing blue filament, shot from a three-quarter angle, dust particles catching the light"
+  ],
+  "finance-3d": [
+    "Coins ascending in a rising spiral around a central glass column, camera at a low three-quarter angle, blue energy ribbon wrapping upward, negative space in the upper left",
+    "A wide arc of coins launching from the bottom-left toward the upper-right corner with motion-trail light, layered glass slabs stepping up beneath them",
+    "Centered hero stack: three oversized blank coins balanced on a frosted-glass pedestal, smaller coins hovering around, blue caustic light pooling on the floor",
+    "Deep-perspective composition: coins receding in a tunnel-like formation toward a bright blue focal glow at the vanishing point, glass panels lining the path",
+    "Overhead view of coins scattered mid-air above a reflective black surface, forming an abstract rising chart-like curve of metallic discs",
+    "Side view of a coin waterfall \u2014 a vertical stream of discs falling in slow motion past layered glass shelves, one thin blue beam illuminating the stream",
+    "Coins clustered around an abstract toroidal energy loop in the center, arcs of light connecting them, shot from a dramatic low angle with strong foreground bokeh",
+    "Minimal composition with one giant blank coin dominating the right half in sharp detail, a constellation of tiny coins drifting left, soft blue atmosphere between"
+  ],
+  "market-terminal": [
+    "Straight-on view down a row of three curved monitors stepped in depth, each showing abstract glowing candlestick columns, reflections rippling across the desk in the foreground",
+    "Over-the-shoulder perspective from behind an empty seat: a large central screen plus two angled side screens forming a cockpit of charts, blue glow filling the dark room",
+    "Extreme wide shot of a curved wall of displays arranged in an arc, candlestick patterns glowing at different brightness levels, a thin aisle of light leading to them",
+    "Close-up on one terminal screen edge with extreme depth of field, the abstract chart melting into bokeh, two further screens floating softly out of focus behind",
+    "High angle looking across multiple layered desks of floating screens, rows of glowing charts diminishing into darkness, subtle blue haze stratifying the depth planes",
+    "Diagonal composition with one dominant angled screen from bottom-left to center-right, its abstract candlesticks oversized and detailed, secondary screens tiny in the deep background",
+    "Symmetrical setup: a central primary monitor flanked by two mirrored side displays, thin vertical light strips between them, everything reflected perfectly on the glossy black desk",
+    "Panoramic trading-room view at night, the screens forming a glowing horizon line across the middle of the frame, darkness above and brushed metal below"
+  ]
+};
+var FORMAT_NOTE = {
+  landscape: "Wide horizontal 16:9 cinematic composition with strong left-to-right flow; the focal subject sits off-center and a calm, darker negative-space zone is reserved on one side for a promotional text overlay added later by the website",
+  square: "Balanced square 1:1 composition; the hero subject is centered with breathing room, and the top and bottom bands stay calm and dark as negative space for a promotional text overlay added later",
+  vertical: "Tall vertical 9:16 composition; the subject rises through the frame from the lower third, and the upper third stays calm and dark as negative space for a promotional text overlay added later"
+};
+var BANNER_QUALITY_RULES = "Ultra-detailed professional fintech advertising artwork, premium 3D render quality, physically-based materials with realistic reflections, refractions, glass and metal, cinematic studio lighting, strong depth and atmosphere, sharp focus, high contrast, rich black-and-electric-blue color grading, clean balanced art direction, 8k advertising campaign quality";
+var BANNER_NO_TEXT_RULES = "Strictly no text of any kind: no words, no letters, no numbers, no typography, no logos, no watermarks, no brand marks, no labels, no captions, no signatures; no gibberish pseudo-text strips or blurred fake words on screens either; every screen or panel shows only abstract glowing shapes and chart columns";
+var BANNER_NEGATIVE_RULES = "Wax candles, burning flames, candelabras and birthday candles are strictly forbidden \u2014 the word candlestick always means a market-chart column: a translucent glass bar with a thin bright wick line, exactly like a trading chart; forbidden: empty flat gradients, plain abstract backgrounds, one lone lonely object, cheap stock-art look, blurry low-resolution rendering";
+var ANTI_GENERIC = "Rich detailed composition with multiple carefully arranged elements \u2014 NOT an empty gradient, not a plain abstract background, not a single lone object";
+function buildBannerPrompt(template, format, variant) {
+  const list = VARIANTS[template];
+  const composition = list[(variant % list.length + list.length) % list.length];
+  return [
+    STYLE_BASE[template],
+    `Composition for this exact image: ${composition}.`,
+    FORMAT_NOTE[format],
+    ANTI_GENERIC,
+    BANNER_NO_TEXT_RULES,
+    BANNER_NEGATIVE_RULES,
+    BANNER_QUALITY_RULES
+  ].join(". ");
+}
+var bannerVariantCount = (template) => VARIANTS[template].length;
+function pickBannerVariant(template, seed) {
+  const n = bannerVariantCount(template);
+  return Math.abs(Math.floor(seed)) % n;
+}
+
+// api/_src/referral/partner-banner-generate.ts
+var TEMPLATE_IDS = new Set(BANNER_TEMPLATES.map((t) => t.id));
+var FORMAT_BY_ID = new Map(BANNER_FORMATS.map((f) => [f.id, f]));
+var MAX_BYTES2 = 8 * 1024 * 1024;
+var TIMEOUT_MS = 55e3;
+async function loadImageConfig() {
+  if (process.env.ZAI_BASE_URL && process.env.ZAI_API_KEY) {
+    return {
+      baseUrl: String(process.env.ZAI_BASE_URL).replace(/\/+$/, ""),
+      apiKey: process.env.ZAI_API_KEY,
+      ...process.env.ZAI_TOKEN ? { token: process.env.ZAI_TOKEN } : {}
+    };
+  }
+  const paths = [path.join(process.cwd(), ".z-ai-config"), path.join(os.homedir(), ".z-ai-config"), "/etc/.z-ai-config"];
+  for (const p of paths) {
+    try {
+      const cfg = JSON.parse(await readFile(p, "utf8"));
+      if (cfg.baseUrl && cfg.apiKey) return { baseUrl: String(cfg.baseUrl).replace(/\/+$/, ""), apiKey: String(cfg.apiKey), ...cfg.token ? { token: String(cfg.token) } : {} };
+    } catch {
+    }
+  }
+  throw new HttpError(503, "GEN_NOT_CONFIGURED", "Image generation is not configured on this deployment");
+}
+async function generateImage(prompt, size) {
+  const cfg = await loadImageConfig();
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${cfg.apiKey}`,
+    "X-Z-AI-From": "Z"
+  };
+  if (cfg.chatId) headers["X-Chat-Id"] = cfg.chatId;
+  if (cfg.userId) headers["X-User-Id"] = cfg.userId;
+  if (cfg.token) headers["X-Token"] = cfg.token;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`${cfg.baseUrl}/images/generations`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prompt, size }),
+      signal: controller.signal
+    });
+  } catch (e) {
+    throw new HttpError(504, "GEN_TIMEOUT", /aborted|abort/i.test(String(e?.name || e?.message)) ? "Image generation timed out \u2014 try again" : `Image provider unreachable: ${String(e?.message || e).slice(0, 120)}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const body = (await res.text().catch(() => "")).slice(0, 200);
+    throw new HttpError(502, "GEN_FAILED", `Image provider error ${res.status}: ${body}`);
+  }
+  const j = await res.json().catch(() => null);
+  const item = j?.data?.[0];
+  if (item?.base64) {
+    const buf = Buffer.from(String(item.base64), "base64");
+    if (!buf.length) throw new HttpError(502, "GEN_EMPTY", "Provider returned an empty image");
+    return buf;
+  }
+  if (item?.url) {
+    const ir = await fetch(String(item.url), { signal: AbortSignal.timeout(2e4) }).catch(() => null);
+    if (!ir?.ok) throw new HttpError(502, "GEN_FETCH", "Could not download the generated image");
+    const buf = Buffer.from(await ir.arrayBuffer());
+    if (!buf.length) throw new HttpError(502, "GEN_EMPTY", "Provider returned an empty image");
+    return buf;
+  }
+  throw new HttpError(502, "GEN_BAD_RESPONSE", "Image provider returned no image");
+}
+function sniffMime(buf) {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) return "image/jpeg";
+  if (buf.length >= 12 && buf.subarray(0, 4).toString() === "RIFF" && buf.subarray(8, 12).toString() === "WEBP") return "image/webp";
+  return "image/png";
+}
+async function partnerBannerGenerate(req, res, user, dbOverride) {
+  await assertPost(req);
+  const db2 = dbOverride ?? rtdb();
+  const partner = (await db2.ref(`partners/${user.uid}`).get()).val();
+  if (partner?.status !== "approved") {
+    throw new HttpError(403, "NOT_A_PARTNER", "Partner program membership required");
+  }
+  const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
+  const template = String(body?.template || "");
+  if (!TEMPLATE_IDS.has(template)) throw new HttpError(400, "BAD_TEMPLATE", "Unknown banner template");
+  const format = String(body?.format || "landscape");
+  const fmt = FORMAT_BY_ID.get(format);
+  if (!fmt) throw new HttpError(400, "BAD_FORMAT", "Unknown banner format");
+  const seed = randomInt(1, 1e6);
+  const variant = pickBannerVariant(template, seed);
+  const prompt = buildBannerPrompt(template, format, variant);
+  const buf = await generateImage(prompt, fmt.size);
+  if (buf.length > MAX_BYTES2) throw new HttpError(502, "GEN_TOO_LARGE", "Generated image is unexpectedly large");
+  const mime = sniffMime(buf);
+  const hash = createHash2("sha256").update(buf).digest("hex").slice(0, 32);
+  const at = Date.now();
+  const code = String(partner?.promoCode?.code || "").toUpperCase();
+  await db2.ref(`publicMedia/${hash}`).set(`data:${mime};base64,${buf.toString("base64")}`);
+  await db2.ref(`publicMediaIndex/${hash}`).set({ mime, bytes: buf.length, by: user.uid, at, kind: "partner-banner" });
+  const banner = { hash, code, template, seed, variant, format, mime, bytes: buf.length, at };
+  await db2.ref(`partners/${user.uid}/banners/${hash}`).set(banner);
+  await logLedger({ type: "partner_banner_generate", uid: user.uid, code, template, format, variant, hash });
+  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+  return res.status(200).json({
+    ok: true,
+    banner: { ...banner, url: `/api/admin?action=media-get&id=${hash}` },
+    dataUrl
+  });
+}
+function safeParse4(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
 // api/_src/referral/index.ts
 var BONUS_NEW = 0;
 var REFERRAL_CASES = 0;
@@ -4244,7 +4478,7 @@ function newCode() {
   for (let i = 0; i < 7; i++) s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
   return s;
 }
-function safeParse4(raw) {
+function safeParse5(raw) {
   try {
     return JSON.parse(raw);
   } catch {
@@ -4253,12 +4487,12 @@ function safeParse4(raw) {
 }
 function bodyCode(req) {
   const url = new URL(req.url || "/", "http://localhost");
-  const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse5(req.body) : req.body || {};
   return String(body?.code || url.searchParams.get("code") || "").trim().toUpperCase();
 }
 function bodyClickedAt(req) {
   const url = new URL(req.url || "/", "http://localhost");
-  const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
+  const body = typeof req.body === "string" ? safeParse5(req.body) : req.body || {};
   const raw = Number(body?.clickedAt ?? url.searchParams.get("clickedAt")) || 0;
   return raw > 0 ? raw : null;
 }
@@ -4354,7 +4588,7 @@ var index_default = handle(async (req, res) => {
     });
   }
   if (action === "milestone") {
-    const body = typeof req.body === "string" ? safeParse4(req.body) : req.body || {};
+    const body = typeof req.body === "string" ? safeParse5(req.body) : req.body || {};
     const tierIdx = Number(body?.tier);
     const tier = REFERRAL_MILESTONES[tierIdx];
     if (!tier) throw new HttpError(400, "BAD_TIER", "Unknown milestone tier");
@@ -4430,7 +4664,8 @@ var index_default = handle(async (req, res) => {
   if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
   if (action === "partner-promo-set") return partnerPromoSet(req, res, user);
   if (action === "partner-banner-save") return partnerBannerSave(req, res, user);
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set|partner-banner-save)");
+  if (action === "partner-banner-generate") return partnerBannerGenerate(req, res, user);
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set|partner-banner-save|partner-banner-generate)");
 });
 export {
   index_default as default,

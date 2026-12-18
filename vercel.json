@@ -43,6 +43,9 @@
     },
     "api/trading.js": {
       "maxDuration": 60
+    },
+    "api/referral.js": {
+      "maxDuration": 60
     }
   },
   "regions": [

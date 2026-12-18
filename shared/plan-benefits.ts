@@ -72,13 +72,16 @@ export const WHOP_CHECKOUT_LINKS: Record<VipTier, Record<BillingInterval, string
     monthly: "https://whop.com/checkout/plan_52Mtr4TTs0xit",
     yearly: "https://whop.com/checkout/plan_NRZsRwd0VgKR4",
   },
+  // P184 (owner) — the Pro+ and Premium checkout products were recreated on
+  // Whop; these are the EXACT new official checkout URLs (the Pro links above
+  // stay untouched).
   pro_plus: {
-    monthly: "https://whop.com/inspiretrade/monthly-pro-29",
-    yearly: "https://whop.com/inspiretrade/yearly-pro-aa",
+    monthly: "https://whop.com/checkout/plan_VSP4vlb146kGS",
+    yearly: "https://whop.com/checkout/plan_DoyBtrraJuSik",
   },
   premium: {
-    monthly: "https://whop.com/inspiretrade/monthly-premium-2b-6d4a",
-    yearly: "https://whop.com/inspiretrade/yearly-7f",
+    monthly: "https://whop.com/checkout/plan_af1bdR4PLt03r",
+    yearly: "https://whop.com/checkout/plan_PyI0jt8vusseb",
   },
 };
 
@@ -87,12 +90,20 @@ export const WHOP_PLAN_TIER_BY_ID: Record<string, VipTier> = {
   plan_52Mtr4TTs0xit: "pro", // legacy "$4.99 Premium" → renamed Pro (monthly)
   plan_NRZsRwd0VgKR4: "pro", // legacy "$49.99 Premium" → renamed Pro (yearly)
   plan_OloGrVT1gLT5y: "pro", // legacy lifetime — honored, never sold
+  plan_VSP4vlb146kGS: "pro_plus", // P184 — Monthly Pro+ $6.99
+  plan_DoyBtrraJuSik: "pro_plus", // P184 — Yearly Pro+ $69.99
+  plan_af1bdR4PLt03r: "premium", // P184 — Monthly Premium $9.99
+  plan_PyI0jt8vusseb: "premium", // P184 — Yearly Premium $99.99
 };
 
 /** known Whop plan ids → billing interval (legacy lifetime has none) */
 export const WHOP_PLAN_INTERVAL_BY_ID: Record<string, BillingInterval> = {
   plan_52Mtr4TTs0xit: "monthly",
   plan_NRZsRwd0VgKR4: "yearly",
+  plan_VSP4vlb146kGS: "monthly", // P184
+  plan_DoyBtrraJuSik: "yearly", // P184
+  plan_af1bdR4PLt03r: "monthly", // P184
+  plan_PyI0jt8vusseb: "yearly", // P184
 };
 
 /**

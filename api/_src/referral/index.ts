@@ -27,6 +27,8 @@ import {
 } from "./partner.ts";
 // P181 (owner) — partner promo banner storage (content-addressed, own-code-only)
 import { partnerBannerSave } from "./partner-banner.ts";
+// P184 (owner) — partner promo banner AI GENERATION (image model, art-directed prompts)
+import { partnerBannerGenerate } from "./partner-banner-generate.ts";
 
 const BONUS_NEW = 0; // no INSP for the invited user (unchanged)
 const REFERRAL_CASES = 0; // no Inspire Cases for the REFERRER (milestones still pay)
@@ -336,6 +338,8 @@ export default handle(async (req, res) => {
   if (action === "partner-withdraw") return partnerWithdraw(req, res, user);
   if (action === "partner-promo-set") return partnerPromoSet(req, res, user);
   if (action === "partner-banner-save") return partnerBannerSave(req, res, user);
+  // P184 (owner) — REAL AI artwork generation (see ./partner-banner-generate.ts)
+  if (action === "partner-banner-generate") return partnerBannerGenerate(req, res, user);
 
-  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set|partner-banner-save)");
+  throw new HttpError(400, "BAD_ACTION", "Unknown referral action (use info|apply|promo-check|partner-info|partner-apply|partner-withdraw|partner-promo-set|partner-banner-save|partner-banner-generate)");
 });

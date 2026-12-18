@@ -22,15 +22,18 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import {
-  checkPromoCode, fetchPartnerInfo, requestPartnerWithdrawal, savePartnerBanner, setPartnerPromo,
+  checkPromoCode, fetchPartnerInfo, generatePartnerBanner, requestPartnerWithdrawal, savePartnerBanner, setPartnerPromo,
   submitPartnerApplication,
   type PartnerBannerRow, type PartnerChannel, type PartnerInfo,
 } from "@/lib/partner-api";
-// P181 (owner) — the promo banner generator: browser-canvas campaign art
-import { BANNER_TEMPLATES, bannerFileName, renderPartnerBanner, type BannerTemplate } from "@/lib/partner-banner";
+// P184 (owner) — the promo banner generator: REAL AI artwork. The art
+// directions, formats and composition variants live in the SHARED module
+// (the same source the server prompt builder uses) — no more canvas painter.
+import { BANNER_TEMPLATES, BANNER_FORMATS, bannerFormatById, type BannerTemplate, type BannerFormat } from "@shared/partner-banner-styles";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
 
 const PLATFORMS = [
@@ -659,69 +662,58 @@ function WithdrawForm({ available, min, onDone }: { available: number; min: numb
 // uniqueness) are enforced server-side; this UI only previews them.
 // ---------------------------------------------------------------------------
 /**
- * P181 (owner) — PROMO BANNER GENERATOR. Renders a professional InspireTrade
- * campaign banner for the partner's own promo code in the browser (4 brand
- * templates, deterministic seed = regenerate-safe), then saves it through
- * /api/referral?action=partner-banner-save (content-addressed → duplicate
- * requests land on the same node, no duplicates). Facts rendered: code,
- * partner name, verified commission — never invented claims.
+ * P184 (owner) — PROMO BANNER GENERATOR: REAL AI ARTWORK. The old version
+ * painted seeded gradients with Canvas2D (template art — the owner rejected
+ * it as generic). Now every banner is painted by the image-generation model
+ * server-side from art-directed prompts (shared/partner-banner-styles.ts):
+ * 4 styles × 8 composition variants × 3 formats, hard no-text rule. The
+ * generation IS the save (content-addressed server-side); the website still
+ * overlays the promo facts (code, name, CTA) as HTML — the artwork file
+ * itself contains no text at all. Failures surface as real errors — never a
+ * fake preview.
  */
 function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: () => void }) {
   const { t } = useLanguage();
   const { toast } = useToast();
   const code = data.promoCode || "";
   const [template, setTemplate] = useState<BannerTemplate>("neon-trading");
-  const [seed, setSeed] = useState(1);
+  const [format, setFormat] = useState<BannerFormat>("landscape");
   const [preview, setPreview] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(true);
+  const [previewMime, setPreviewMime] = useState("image/png");
+  const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const savedBanners: PartnerBannerRow[] = data.banners ?? [];
-  // dup-guard: the exact (template, seed) composition already saved for THIS code
-  const existing = savedBanners.find((b) => b.template === template && b.seed === seed && b.code === code);
+  const fmt = bannerFormatById(format)!;
+  // the currently previewed artwork is persisted content-addressed — show the
+  // saved badge as soon as a generation succeeded for THIS style+format
+  const existing = savedBanners.find((b) => b.template === template && (b.format ?? "landscape") === format && b.code === code);
 
-  useEffect(() => {
-    let alive = true;
+  const generate = async () => {
+    if (generating) return;
     setGenerating(true);
     setGenError(null);
-    renderPartnerBanner({
-      template,
-      code,
-      partnerName: data.application?.name ?? null,
-      commissionPct: data.commissionPct,
-      seed,
-    })
-      .then((url) => { if (alive) { setPreview(url); setGenerating(false); } })
-      .catch((e) => {
-        if (alive) {
-          setGenError(String((e as Error)?.message || e));
-          setGenerating(false);
-        }
-      });
-    return () => { alive = false; };
-  }, [template, seed, code, data.application?.name, data.commissionPct]);
-
-  const save = async () => {
-    if (!preview || saving) return;
-    if (existing) { toast({ title: t("bannerAlreadySaved") }); return; }
-    setSaving(true);
     try {
-      await savePartnerBanner({ code, template, seed, data: preview });
-      onRefetch();
+      const r = await generatePartnerBanner({ template, format });
+      setPreview(r.dataUrl);
+      setPreviewMime(r.banner?.mime || "image/png");
+      onRefetch(); // the generation was already saved server-side
       toast({ title: t("bannerSaved") });
     } catch (e: any) {
-      toast({ title: t("bannerError"), description: String(e?.message || "").slice(0, 140), variant: "destructive" });
+      setGenError(String(e?.message || e).slice(0, 160));
     } finally {
-      setSaving(false);
+      setGenerating(false);
     }
   };
+
+  const extFor = (mime: string) => (mime === "image/jpeg" ? "jpg" : mime === "image/webp" ? "webp" : "png");
+  const fileName = () => `inspiretrade-${code}-${template}-${format}.${extFor(previewMime)}`;
 
   const download = () => {
     if (!preview) return;
     const a = document.createElement("a");
     a.href = preview;
-    a.download = bannerFileName(code, template);
+    a.download = fileName();
     a.click();
   };
 
@@ -730,7 +722,7 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
     setShareBusy(true);
     try {
       const blob = await (await fetch(preview)).blob();
-      const file = new File([blob], bannerFileName(code, template), { type: "image/jpeg" });
+      const file = new File([blob], fileName(), { type: previewMime });
       const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
       if (nav.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
         await navigator.share({ files: [file], title: "InspireTrade", text: `Join InspireTrade with my code ${code}` });
@@ -761,7 +753,7 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
       </div>
       <p className="text-[11px] leading-snug text-muted-foreground">{t("bannerHint")}</p>
 
-      {/* template chips — the 4 brand compositions */}
+      {/* style chips — the four ART DIRECTIONS (each its own prompt family) */}
       <div className="flex flex-wrap gap-1.5">
         {BANNER_TEMPLATES.map((tpl) => (
           <button
@@ -777,23 +769,44 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
         ))}
       </div>
 
-      {/* preview — the REAL rendered banner (JPEG data URL) */}
-      <div className="relative overflow-hidden rounded-xl border border-border/60 bg-black/60">
+      {/* format chips — 16:9 / 1:1 / 9:16 advertising formats */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("bannerFormat")}:</span>
+        {BANNER_FORMATS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFormat(f.id)}
+            aria-pressed={format === f.id}
+            title={f.desc}
+            className={cnChip(format === f.id)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {/* preview — the REAL AI-painted banner (data URL from the provider) */}
+      <div className={cn("relative mx-auto w-full overflow-hidden rounded-xl border border-border/60 bg-black/60", fmt.aspectCss)}>
         {preview ? (
           <img
             src={preview}
             alt={t("bannerTitle")}
-            className="block aspect-[1200/630] w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover"
             loading="lazy"
           />
+        ) : genError ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center">
+            <span className="text-[11px] leading-snug text-red-400">{t("bannerError")}: {genError}</span>
+          </div>
         ) : (
-          <div className="flex aspect-[1200/630] w-full items-center justify-center text-xs text-muted-foreground">
-            {genError ? t("bannerError") : t("bannerGenerating")}
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 border border-dashed border-border/60 px-4 text-center">
+            <Sparkles className="h-5 w-5 text-primary/70" />
+            <p className="text-[11px] leading-snug text-muted-foreground">{t("bannerGenHint")}</p>
           </div>
         )}
-        {/* P182 (owner) — the PROMO INFORMATION LAYER is rendered BY THE
-            WEBSITE as a separate HTML overlay: the artwork itself (the saved /
-            downloaded / shared file) contains NO text at all. */}
+        {/* P184 — the PROMO INFORMATION LAYER is rendered BY THE WEBSITE as a
+            separate HTML overlay: the artwork file itself contains NO text. */}
         {preview && !generating && !genError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-gradient-to-t from-black/50 via-transparent to-black/35">
             <p className="text-[9px] font-semibold uppercase tracking-[0.3em] text-white/75 sm:text-[11px]">Partner Program</p>
@@ -810,24 +823,23 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
           </div>
         )}
         {generating && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
-          </div>
-        )}
-        {genError && (
-          <div className="flex items-center justify-between gap-2 bg-red-500/10 px-3 py-2">
-            <span className="min-w-0 truncate text-[11px] text-red-400">{genError}</span>
-            <Button size="sm" variant="outline" className="h-7 shrink-0 rounded-lg px-2 text-[11px]" onClick={() => setSeed((s) => s)}>
-              {t("bannerRetry")}
-            </Button>
+            <span className="text-[11px] text-muted-foreground">{t("bannerGenerating")}</span>
           </div>
         )}
       </div>
+      {genError && preview && (
+        <div className="flex items-center justify-between gap-2 bg-red-500/10 px-3 py-2">
+          <span className="min-w-0 truncate text-[11px] text-red-400">{genError}</span>
+        </div>
+      )}
 
-      {/* actions: regenerate · download · share · save */}
+      {/* actions: generate / regenerate · download · share (saving is automatic) */}
       <div className="flex flex-wrap gap-1.5">
-        <Button variant="outline" size="sm" className="rounded-xl" disabled={generating || !!genError} onClick={() => setSeed((s) => s + 1)}>
-          <RefreshCw className="mr-2 h-3.5 w-3.5" />{t("bannerRegenerate")}
+        <Button size="sm" className="rounded-xl" disabled={generating} onClick={generate}>
+          {generating ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : preview ? <RefreshCw className="mr-2 h-3.5 w-3.5" /> : <Sparkles className="mr-2 h-3.5 w-3.5" />}
+          {preview ? t("bannerRegenerate") : t("bannerGenerate")}
         </Button>
         <Button variant="outline" size="sm" className="rounded-xl" disabled={!preview} onClick={download}>
           <Download className="mr-2 h-3.5 w-3.5" />{t("bannerDownload")}
@@ -836,13 +848,9 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
           {shareBusy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Share2 className="mr-2 h-3.5 w-3.5" />}
           {t("bannerShare")}
         </Button>
-        <Button size="sm" className="rounded-xl" disabled={!preview || saving || !!existing} onClick={save}>
-          {saving ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-2 h-3.5 w-3.5" />}
-          {existing ? t("bannerSaved") : t("bannerSave")}
-        </Button>
       </div>
 
-      {/* previously saved banners — reload persistence proof, tap to open */}
+      {/* previously saved banners — persistence proof, tap to open */}
       {savedBanners.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("bannerSavedList")}</p>
@@ -853,10 +861,10 @@ function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefetch: ()
                 href={b.url}
                 target="_blank"
                 rel="noreferrer"
-                title={`${b.template} · #${b.seed} · ${new Date(b.at).toLocaleString()}`}
-                className="shrink-0 overflow-hidden rounded-lg border border-border/60 transition-colors hover:border-primary/60"
+                title={`${b.template}${b.format ? ` · ${b.format}` : ""} · ${new Date(b.at).toLocaleString()}`}
+                className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-black/40 transition-colors hover:border-primary/60"
               >
-                <img src={b.url} alt={b.template} className="h-14 w-auto" loading="lazy" />
+                <img src={b.url} alt={b.template} className="h-full w-full object-cover" loading="lazy" />
               </a>
             ))}
           </div>

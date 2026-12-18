@@ -34,13 +34,14 @@ test("P183 — exact tier benefits (multiplier / initial XP / cases / usernames)
   assert.deepEqual(PLAN_PRICES.yearly, { pro: 49.99, pro_plus: 69.99, premium: 99.99 });
 });
 
-test("P183 — the six OFFICIAL Whop checkout links (never fabricated)", () => {
+test("P184 (owner) — the six OFFICIAL Whop checkout links (never fabricated)", () => {
   assert.equal(WHOP_CHECKOUT_LINKS.pro.monthly, "https://whop.com/checkout/plan_52Mtr4TTs0xit");
   assert.equal(WHOP_CHECKOUT_LINKS.pro.yearly, "https://whop.com/checkout/plan_NRZsRwd0VgKR4");
-  assert.equal(WHOP_CHECKOUT_LINKS.pro_plus.monthly, "https://whop.com/inspiretrade/monthly-pro-29");
-  assert.equal(WHOP_CHECKOUT_LINKS.pro_plus.yearly, "https://whop.com/inspiretrade/yearly-pro-aa");
-  assert.equal(WHOP_CHECKOUT_LINKS.premium.monthly, "https://whop.com/inspiretrade/monthly-premium-2b-6d4a");
-  assert.equal(WHOP_CHECKOUT_LINKS.premium.yearly, "https://whop.com/inspiretrade/yearly-7f");
+  // P184 — Pro+ and Premium were recreated on Whop; the Pro links stay untouched
+  assert.equal(WHOP_CHECKOUT_LINKS.pro_plus.monthly, "https://whop.com/checkout/plan_VSP4vlb146kGS");
+  assert.equal(WHOP_CHECKOUT_LINKS.pro_plus.yearly, "https://whop.com/checkout/plan_DoyBtrraJuSik");
+  assert.equal(WHOP_CHECKOUT_LINKS.premium.monthly, "https://whop.com/checkout/plan_af1bdR4PLt03r");
+  assert.equal(WHOP_CHECKOUT_LINKS.premium.yearly, "https://whop.com/checkout/plan_PyI0jt8vusseb");
 });
 
 test("P183 — legacy plan values map to Pro (the original product WAS Pro)", () => {

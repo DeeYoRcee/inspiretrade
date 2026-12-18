@@ -39,6 +39,9 @@ export interface PartnerBannerRow {
   code: string;
   template: string;
   seed: number;
+  /** P184 — AI generations carry the composition variant + ad format too */
+  variant?: number;
+  format?: string;
   bytes: number;
   at: number;
   url: string;
@@ -137,4 +140,16 @@ export function savePartnerBanner(args: { code: string; template: string; seed: 
     ok: true;
     banner: { hash: string; code: string; template: string; seed: number; mime: string; bytes: number; at: number; url: string };
   }>("/api/referral?action=partner-banner-save", args);
+}
+
+/** P184 (owner) — generate REAL AI banner artwork server-side. The artwork is
+ *  painted from art-directed prompts (4 styles × 8 compositions × 3 formats),
+ *  saved content-addressed immediately, and returned as a data URL for the
+ *  instant preview — no second upload, no fake success on failure. */
+export function generatePartnerBanner(args: { template: string; format: string }) {
+  return authedFetch<{
+    ok: true;
+    banner: { hash: string; code: string; template: string; seed: number; variant?: number; format?: string; mime: string; bytes: number; at: number; url: string };
+    dataUrl: string;
+  }>("/api/referral?action=partner-banner-generate", args);
 }

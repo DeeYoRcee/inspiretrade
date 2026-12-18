@@ -1062,13 +1062,36 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
           </div>
         </div>
 
-        <div className="mb-5 flex items-center gap-2" role="tablist" aria-label="Prop Firm sections">
-          {tabs.map((item) => (
-            <button
-              key={item.id} role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}
-              className={`rounded-full px-4 py-1.5 text-sm transition-colors ${tab === item.id ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"}`}
-            >{item.label}</button>
-          ))}
+        {/* P184 (owner) — Custom / My challenges / Rankings live in ONE
+            liquid-glass capsule bar, styled like the dashboard navbar's pill
+            bar (rounded-full glass container + a glowing primary active pill
+            that travels between the three items). Icons: Target / Wallet /
+            Trophy match each section's own header. */}
+        <div
+          role="tablist"
+          aria-label="Prop Firm sections"
+          className="mb-5 flex min-w-full max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:min-w-0 sm:w-fit"
+        >
+          {tabs.map((item) => {
+            const active = tab === item.id;
+            const Icon = item.id === "custom" ? Target : item.id === "accounts" ? Wallet : Trophy;
+            return (
+              <button
+                key={item.id}
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(item.id)}
+                className={`relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs transition-colors sm:text-sm ${
+                  active
+                    ? "border border-primary/30 bg-primary/12 font-medium text-primary shadow-[0_0_18px_-4px_hsl(var(--primary)/0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
+                    : "border border-transparent text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </button>
+            );
+          })}
         </div>
 
         {/* P77 — the "Challenges" (marketplace) section is REMOVED. Standard
