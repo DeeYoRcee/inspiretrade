@@ -12017,10 +12017,15 @@ async function handler4(req, res) {
       return handler2(req, res);
     case "webhook":
       return handler3(req, res);
-    case "balance-subscribe": {
-      const user = await requireUser(req);
-      return balanceSubscribe(req, res, user);
-    }
+    case "balance-subscribe":
+      try {
+        const user = await requireUser(req);
+        return await balanceSubscribe(req, res, user);
+      } catch (e) {
+        const status = Number(e?.status) || 500;
+        if (status >= 500) console.error("[whop] balance-subscribe failed:", e?.message);
+        return res.status(status).json({ error: e?.code || "SERVER_ERROR", message: e?.message || "unexpected" });
+      }
     default:
       return res.status(400).json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook|balance-subscribe)" });
   }

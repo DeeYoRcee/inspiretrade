@@ -51,11 +51,18 @@ export default async function handler(req: any, res: any) {
       return verify(req, res);
     case "webhook":
       return webhook(req, res);
-    case "balance-subscribe": {
-      // authenticated like verify: the entitlement is written for the CALLER
-      const user = await requireUser(req);
-      return balanceSubscribe(req, res, user);
-    }
+    case "balance-subscribe":
+      // authenticated like verify: the entitlement is written for the CALLER.
+      // The auth/purchase errors are HttpErrors — answer them as JSON, never
+      // as an unhandled function crash (the anon probe must see 401, not 500).
+      try {
+        const user = await requireUser(req);
+        return await balanceSubscribe(req, res, user);
+      } catch (e: any) {
+        const status = Number(e?.status) || 500;
+        if (status >= 500) console.error("[whop] balance-subscribe failed:", e?.message);
+        return res.status(status).json({ error: e?.code || "SERVER_ERROR", message: e?.message || "unexpected" });
+      }
     default:
       return res
         .status(400)
