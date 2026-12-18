@@ -397,6 +397,7 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   );
                 })}
                 {/* P84 — VIP custom image tile: upload → content-addressed media id */}
+              </div>
               {(global.bgImage ?? "") !== "" && (
                 <label className="mt-2 block text-[10px] text-muted-foreground">
                   <span className="mb-0.5 flex items-center justify-between">
