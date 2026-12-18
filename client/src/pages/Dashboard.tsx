@@ -664,21 +664,23 @@ export default function Dashboard() {
             <AddTradeDialog />
           </div>
         </div>
-        {/* Phase 57: journal source filter — All / Prop / External / Manual / broker */}
-        <div className="flex flex-wrap items-center gap-1.5 mb-4">
+        {/* Phase 57: journal source filter — All / Prop / External / Manual / broker.
+            P185 R1 (owner) — all FOUR chips stay in ONE row on phones: the row
+            never wraps (flex-nowrap) and shrinks to fit any screen width. */}
+        <div className="flex flex-nowrap items-center gap-1 mb-4 sm:gap-1.5">
           {([["all", "All"], ["prop", "Prop"], ["external", "External"], ["manual", "Manual"]] as const).map(([key, label]) => (
             <button
               key={key}
               onClick={() => setSourceFilter(key)}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-all",
+                "inline-flex h-7 min-w-0 shrink items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-all sm:shrink-0 sm:gap-1.5 sm:px-3",
                 sourceFilter === key
                   ? "border-primary/60 bg-primary/15 text-primary"
                   : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground",
               )}
             >
-              {label}
-              <span className="rounded-full bg-background/60 px-1.5 text-[10px] font-number text-muted-foreground">
+              <span className="min-w-0">{label}</span>
+              <span className="shrink-0 rounded-full bg-background/60 px-1.5 text-[10px] font-number text-muted-foreground">
                 {key === "all" ? sourceStats.all.count : sourceStats[key].count}
               </span>
             </button>

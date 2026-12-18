@@ -139,7 +139,11 @@ export function BottomSheet({ open, onClose, title, children, bodyClassName, foo
             <span className="h-1 w-10 shrink-0 rounded-full bg-border" />
             <span className="max-w-full truncate text-sm font-semibold text-foreground">{title}</span>
           </div>
+          {/* P185 R1 (owner) — the X sits INSIDE the drag surface: without
+              stopping the pointerdown the header's setPointerCapture eats the
+              click and the X (and thus the sheet) can never close on touch */}
           <button
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onCloseRef.current()}
             aria-label="Close"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

@@ -4305,7 +4305,7 @@ async function probeCardPartner() {
         fee_payer: "business",
         reference,
         description: "InspireTrade card-route health probe (canceled immediately)",
-        success_url: `${process.env.APP_URL || "https://inspiretrade.site"}/wallet?payment=probe`,
+        success_url: `${process.env.APP_URL || "https://inspiretrade.app"}/wallet?payment=probe`,
         metadata: { probe: reference }
       }),
       signal: AbortSignal.timeout(15e3)

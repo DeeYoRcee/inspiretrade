@@ -124,7 +124,10 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   };
 
   return (
-    <div className="relative min-h-screen bg-background flex flex-col items-center justify-center px-4 py-12">
+    // P185 R1 (owner) — phones: content flows from the TOP. justify-center on
+    // a tall page pushed the header + billing toggle above the scrollable
+    // area, so the membership page looked EMPTY on phones.
+    <div className="relative min-h-screen bg-background flex flex-col items-center justify-start px-4 py-12 sm:justify-center">
       {onClose && (
         <Button
           variant="ghost"
@@ -180,7 +183,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       {pending && !isPremiumNow && (
         <div
           role="status"
-          className="w-full max-w-4xl mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm"
+          className="order-3 w-full max-w-4xl mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm"
         >
           <p className="flex items-center justify-center gap-2 font-semibold">
             <Clock className="w-4 h-4 text-amber-400" />
@@ -196,7 +199,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
 
       {/* §7 — subscription management for existing members (REAL tier shown) */}
       {isPremiumNow && (
-        <Card className="glass-panel border-primary/30 w-full max-w-4xl mb-6">
+        <Card className="glass-panel border-primary/30 order-3 w-full max-w-4xl mb-6">
           <CardContent className="p-5">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div className="flex items-center gap-2">
@@ -259,7 +262,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       )}
 
       {/* P183 — exactly THREE plan cards for the selected billing interval */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-5xl mb-8 items-stretch">
+      <div className="order-3 grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-5xl mb-8 items-stretch">
         {plans.map((p, i) => (
           <motion.div
             key={p.tier}
@@ -380,11 +383,11 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       </Dialog>
 
       {/* P183 — the Premium recurring rule, explained clearly */}
-      <p className="max-w-2xl mb-10 text-center text-xs leading-relaxed text-muted-foreground">
+      <p className="order-3 max-w-2xl mb-10 text-center text-xs leading-relaxed text-muted-foreground">
         {t("membershipRecurringNote")}
       </p>
 
-      <Card className="glass-panel border-border/40 w-full max-w-lg">
+      <Card className="glass-panel border-border/40 order-3 w-full max-w-lg">
         <CardContent className="p-6">
           <h3 className="font-display font-semibold mb-4 text-center">{t("premiumFeatures")}</h3>
           <ul className="space-y-2.5">

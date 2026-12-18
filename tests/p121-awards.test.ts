@@ -144,6 +144,6 @@ test("P121 — dashboard leaderboard: top 3 visible, ranks 4-10 scrollable", () 
   assert.ok(src.includes("const TOP_N = 10;"), "the list caps at 10");
   assert.ok(src.includes("entries.slice(0, 3).map((entry, i) => renderRow(entry, i))"), "the podium renders first");
   assert.ok(src.includes("entries.slice(3, TOP_N).map((entry, i) => renderRow(entry, i + 3))"), "ranks 4-10 continue in the scroll area");
-  assert.ok(src.includes("max-h-[10.5rem] space-y-2 overflow-y-auto"), "the scroll container shows ~3 rows before scrolling");
+  assert.ok(src.includes("max-h-[9.75rem] space-y-2 overflow-y-auto"), "the scroll container shows ~3 rows before scrolling (P185 R1: tightened to exactly three rows on every screen)");
   assert.ok(src.includes("MEDAL[i] ||"), "medal styling for the top 3 stays");
 });

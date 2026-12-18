@@ -92,8 +92,8 @@ export async function payProbe(role: AdminRole | null | undefined, res: any): Pr
       body: JSON.stringify({
         amount: "10.00", currency: "USD", fee_payer: "business", reference,
         description: "InspireTrade pay-probe (canceled immediately)",
-        success_url: "https://inspiretrade.site/wallet?payment=probe",
-        cancel_url: "https://inspiretrade.site/wallet?payment=probe",
+        success_url: "https://inspiretrade.app/wallet?payment=probe",
+        cancel_url: "https://inspiretrade.app/wallet?payment=probe",
         metadata: { probe: reference },
       }),
       signal: AbortSignal.timeout(15000),

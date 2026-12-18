@@ -21,7 +21,7 @@
  * everything flows in the normal page scroll. Grant/entitlement logic is
  * untouched: this file renders shared/server state only.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -94,6 +94,47 @@ function GiftThumb({ g, unlocked }: { g: CosmeticGift; unlocked: boolean }) {
       <span className={cn("block h-full w-full", `theme-dot-${g.id}`)} />
       {badge}
     </span>
+  );
+}
+
+/**
+ * P185 R1 (owner brief §2) — the PREMIUM GLASS metallic level emblem: a
+ * custom geometric shield in layered chrome (a three-stop metal gradient
+ * around a beveled inner panel), the user's ACTUAL current level, and a
+ * restrained neon-green accent arc (opacity pulse only — static under
+ * prefers-reduced-motion, no continuous heavy animation).
+ */
+function LevelEmblem({ level, accent = "#34d399" }: { level: number; accent?: string }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  return (
+    <svg viewBox="0 0 64 72" className="h-14 w-12 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)]" aria-hidden>
+      <defs>
+        <linearGradient id={`${uid}m`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f8fafc" />
+          <stop offset="0.42" stopColor="#8f9bb0" />
+          <stop offset="0.58" stopColor="#e2e8f0" />
+          <stop offset="1" stopColor="#3f4c63" />
+        </linearGradient>
+        <linearGradient id={`${uid}p`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#151b26" />
+          <stop offset="1" stopColor="#05070c" />
+        </linearGradient>
+        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor={accent} stopOpacity="0.2" />
+          <stop offset="0.5" stopColor={accent} stopOpacity="0.95" />
+          <stop offset="1" stopColor={accent} stopOpacity="0.2" />
+        </linearGradient>
+      </defs>
+      {/* the metallic shield shell */}
+      <path d="M32 2 L58 12 V40 C58 54 46 64 32 70 C18 64 6 54 6 40 V12 Z" fill={`url(#${uid}m)`} stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
+      {/* beveled inner panel */}
+      <path d="M32 8 L52 16 V40 C52 50 43 58.5 32 63.5 C21 58.5 12 50 12 40 V16 Z" fill={`url(#${uid}p)`} stroke="rgba(148,163,184,0.25)" strokeWidth="0.7" />
+      {/* green accent arc + the level number */}
+      <path d="M18 46 A15 15 0 0 1 46 46" fill="none" stroke={`url(#${uid}g)`} strokeWidth="2" strokeLinecap="round" className="p182-ring-pulse" />
+      <text x="32" y="40" textAnchor="middle" fontSize="17" fontWeight="900" fill="#f8fafc">{level}</text>
+      <text x="32" y="52" textAnchor="middle" fontSize="5.5" fontWeight="700" letterSpacing="2.2" fill={accent}>LEVEL</text>
+      <circle cx="32" cy="60" r="2" fill={accent} opacity="0.85" />
+    </svg>
   );
 }
 
@@ -387,160 +428,144 @@ export default function LevelsPage() {
             for levels 1-39 is on the row itself and the row still opens the
             detail dialog. Authoritative sources unchanged: rewardsForLevel,
             COSMETIC_GIFTS_BY_LEVEL, LEVEL_TITLES, LEVEL_REWARDS. */}
-        <Card className="glass-panel border-border/50">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base"><Package className="h-4.5 w-4.5 text-primary" />{t("caseBandsTitle")}</CardTitle>
+        {/* P185 R1 (owner) — PREMIUM GLASS container: deep translucent
+            charcoal glass, a subtle green ambient light, thin hairline borders
+            and layered depth. ONLY this section is restyled — every other
+            card on the page keeps its existing design. */}
+        <Card className="relative overflow-hidden rounded-2xl border border-white/[0.07] bg-[#070a0f]/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_30px_70px_-32px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+          {/* ambient green lighting + a controlled top reflection */}
+          <span aria-hidden className="pointer-events-none absolute -left-24 -top-28 h-80 w-80 rounded-full bg-emerald-500/[0.07] blur-3xl" />
+          <span aria-hidden className="pointer-events-none absolute -right-24 bottom-0 h-64 w-64 rounded-full bg-emerald-400/[0.05] blur-3xl" />
+          <span aria-hidden className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+          <CardHeader className="relative pb-3">
+            <CardTitle className="flex items-center gap-3.5 text-base">
+              {/* §2 — the 3D metallic emblem carries the user's ACTUAL level */}
+              <LevelEmblem level={level} />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex items-center gap-2">
+                  <Package className="h-4.5 w-4.5 text-emerald-400" />
+                  <span className="text-transparent bg-gradient-to-r from-foreground via-foreground to-emerald-300/80 bg-clip-text">{t("caseBandsTitle")}</span>
+                </span>
+                <span className="font-number text-[10px] font-medium tabular-nums text-muted-foreground">
+                  {xpTotal.toLocaleString()} XP · {t("traderLevel")} {level} · {style.name}
+                </span>
+              </span>
+            </CardTitle>
           </CardHeader>
-          <CardContent>
-            {/* P183 (owner) — SMART SCROLL WINDOW kept: auto-positions the
-                user's current level on open/level change and never hijacks
-                manual scrolling. */}
-            <div
-              ref={(el) => { scrollContainerRef.current = el; }}
-              className="overflow-y-auto overscroll-contain rounded-xl border border-border/40 max-h-[30rem]"
-              data-testid="level-rows-scroll"
-            >
-              {LEVEL_CARDS.map((L, idx) => {
-                const bundle = rewardsForLevel(L);
-                const claimed = isLevelClaimed(L);
-                const next = L === level + 1;
-                const current = L === level;
-                const mTitle = LEVEL_TITLES.find((tt) => tt.level === L);
-                const mProp = LEVEL_REWARDS.find((r) => r.level === L);
-                const gifts = COSMETIC_GIFTS_BY_LEVEL[L] ?? [];
+          <CardContent className="relative">
+          {/* §3 — the RIGHT-side progression list: the smart scroll window
+              (auto-positions the user's level, never hijacks manual scroll)
+              around a refined vertical rail. Every level 1-39 keeps its row:
+              emblem node on the rail, the REAL reward strip in the middle,
+              the XP requirement aligned right with a mini fill. */}
+          <div ref={scrollContainerRef} className="relative max-h-[30rem] overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]">
+            <span aria-hidden className="pointer-events-none absolute bottom-5 left-[1.15rem] top-5 w-px bg-gradient-to-b from-emerald-400/35 via-white/10 to-white/[0.03]" />
+            <div className="relative space-y-1.5">
+              {LEVEL_CARDS.map((L) => {
+                const s = levelStyleFor(L);
                 const skin = MILESTONE_SKIN[L];
-                const milestone = !!skin;
-                const counts = bundle
-                  ? [
-                      { n: bundle.inspire, icon: Package, tone: "text-sky-300 border-sky-500/40 bg-sky-500/10", label: "Inspire Case" },
-                      { n: bundle.gold, icon: Coins, tone: "text-amber-300 border-amber-500/40 bg-amber-500/10", label: "Gold Case" },
-                      { n: bundle.trading, icon: Briefcase, tone: "text-violet-300 border-violet-500/40 bg-violet-500/10", label: "Trading Case" },
-                    ].filter((c) => c.n > 0)
-                  : [];
-                const themeGift = gifts.find((g) => g.kind === "theme");
+                const claimed = isLevelClaimed(L);
+                const isCurrent = L === level;
+                const locked = L > level;
+                const bundle = rewardsForLevel(L);
+                const gift = COSMETIC_GIFTS_BY_LEVEL[L] || [];
+                const title = LEVEL_TITLES.find((tt) => tt.level === L);
+                const prop = LEVEL_REWARDS.find((r) => r.level === L && r.level in PROP_AMOUNT);
                 const xpNeed = totalXpForLevel(L);
-                const rowPct = Math.min(100, Math.max(0, (xpTotal / Math.max(1, xpNeed)) * 100));
+                const pct = Math.min(100, (xpTotal / Math.max(1, xpNeed)) * 100);
+                const nodeStyle = skin
+                  ? { background: skin.metal, borderColor: skin.edge, boxShadow: `0 0 20px ${skin.glow}, inset 0 1px 0 rgba(255,255,255,0.35)` }
+                  : s.gradient
+                    ? { background: s.gradient, borderColor: s.color, color: s.text, boxShadow: `0 0 18px ${s.color}44, inset 0 1px 0 rgba(255,255,255,0.25)` }
+                    : { background: `${s.color}1f`, borderColor: `${s.color}66`, color: s.color };
                 return (
-                  <button
+                  <div
                     key={L}
-                    type="button"
+                    ref={(el) => { if (isCurrent) currentRowRef.current = el; }}
                     onClick={() => setDetailLevel(L)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setDetailLevel(L); }}
                     className={cn(
-                      "relative flex w-full items-center gap-2.5 px-2.5 py-2 text-start transition-colors hover:bg-primary/[0.05]",
-                      idx > 0 && "border-t border-border/30",
-                      current
-                        ? "bg-primary/[0.08] shadow-[inset_3px_0_0] shadow-primary/60"
+                      "group/row relative flex cursor-pointer items-center gap-2.5 rounded-xl border px-2 py-1.5 text-left outline-none transition-all duration-200 sm:gap-3 sm:px-2.5 sm:py-2",
+                      isCurrent
+                        ? "border-emerald-400/50 bg-emerald-400/[0.08] shadow-[0_0_26px_-6px_rgba(52,211,153,0.5),inset_0_1px_0_rgba(255,255,255,0.08)]"
                         : claimed
-                          ? "bg-emerald-500/[0.05]"
-                          : "",
-                      milestone && "min-h-[4.25rem] py-2.5",
+                          ? "border-white/[0.08] bg-white/[0.035] hover:border-emerald-400/30 hover:bg-white/[0.06]"
+                          : "border-white/[0.06] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]",
+                      skin && "py-2.5 sm:py-3",
+                      locked && "opacity-70",
                     )}
                   >
-                    {/* RAIL — the connecting line + this level's emblem */}
-                    <span className="relative flex w-11 shrink-0 self-stretch items-center justify-center">
-                      <span
-                        className={cn(
-                          "absolute w-px bg-border/40",
-                          idx === 0 ? "bottom-0 top-1/2" : idx === LEVEL_CARDS.length - 1 ? "bottom-1/2 top-0" : "bottom-0 top-0",
-                          claimed && "bg-emerald-500/30",
-                        )}
-                      />
-                      <span
-                        ref={current ? (el) => { currentRowRef.current = el; } : undefined}
-                        className={cn(
-                          "relative z-10 flex h-9 w-9 items-center justify-center rounded-xl border font-number text-[11px] font-black",
-                          current && "ring-2 ring-primary/50",
-                          !milestone && (claimed
-                            ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
-                            : next
-                              ? "border-primary/50 bg-primary/10 text-primary"
-                              : "border-border/50 bg-muted/30 text-muted-foreground"),
-                        )}
-                        style={milestone && skin ? {
-                          background: skin.metal,
-                          color: skin.dark ? "#0f172a" : "#ffffff",
-                          borderColor: skin.edge,
-                          boxShadow: `0 0 16px ${skin.glow}${current ? ", 0 0 0 2px hsl(var(--primary)/0.5)" : ""}`,
-                        } : undefined}
-                      >
-                        {milestone ? <Award className="h-4 w-4" /> : L}
-                      </span>
+                    {/* §3 node — the metallic emblem rides the rail */}
+                    <span
+                      className="font-number relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-black"
+                      style={{ ...nodeStyle, ...(locked ? { filter: "grayscale(0.75) brightness(0.75)" } : null) }}
+                    >
+                      {L}
                     </span>
 
-                    {/* CONTENT — level label + reward strip */}
-                    <span className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className={cn(
-                          "text-[11px] font-bold",
-                          current ? "text-primary" : claimed ? "text-emerald-300" : "text-foreground/80",
-                        )}>
-                          Level&nbsp;{L}
-                        </span>
-                        {current && (
-                          <span className="rounded-full bg-primary/15 px-1.5 py-[1px] text-[8px] font-black uppercase tracking-[0.18em] text-primary">current</span>
+                    {/* middle — status + the REAL reward strip */}
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className={cn("shrink-0 text-[9px] font-bold uppercase tracking-wider", locked ? "text-muted-foreground/50" : "text-muted-foreground")}>Level&nbsp;{L}</span>
+                        {isCurrent ? (
+                          <span className="rounded-full border border-emerald-400/60 bg-emerald-400/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300">current</span>
+                        ) : claimed ? (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
                         )}
-                        {mTitle && skin && (
-                          <span
-                            className="rounded-full border px-2 py-[1px] text-[8px] font-black uppercase tracking-[0.14em]"
-                            style={{
-                              borderColor: skin.edge,
-                              background: skin.metal,
-                              color: skin.dark ? "#0f172a" : "#ffffff",
-                              boxShadow: `0 0 10px ${skin.glow}`,
-                            }}
-                          >
-                            {themeGift ? themeGift.label.replace(" theme", "") + " — " : ""}{mTitle.name}{mProp ? ` · ${PROP_AMOUNT[mProp.level]}` : ""}
+                        {title && (
+                          <span className={cn("truncate text-[10px] font-bold", locked ? "text-muted-foreground/70" : "text-amber-300/90")}>
+                            <Award className="mr-0.5 inline h-3 w-3 align-[-2px]" />{title.name}
                           </span>
                         )}
-                        {!claimed && !current && <Lock className="h-3 w-3 shrink-0 text-muted-foreground/40" />}
-                        {claimed && !current && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
+                        {skin && (
+                          <span className="rounded-full border border-white/25 bg-white/[0.07] px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.18em] text-white/80">milestone</span>
+                        )}
                       </span>
-                      {(counts.length > 0 || gifts.length > 0) && (
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          {counts.map((c) => (
-                            <span
-                              key={c.label + "-" + L}
-                              title={`${c.label} ×${c.n}`}
-                              className={cn(
-                                "relative flex h-9 w-9 items-center justify-center rounded-md border",
-                                !claimed && "grayscale brightness-[0.45]",
-                                c.tone,
-                              )}
-                            >
-                              <c.icon className="h-4 w-4" />
-                              <span className="absolute -bottom-1 -right-1 rounded-full border border-border/60 bg-background px-1 text-[8px] font-black leading-[1.35] text-foreground">×{c.n}</span>
+                      {/* §4 — reward previews: REAL assets, recognizable at a glance */}
+                      <span className="flex flex-wrap items-center gap-1">
+                        {bundle && (["inspire", "gold", "trading"] as const).map((k) => {
+                          const n = bundle[k];
+                          if (!n) return null;
+                          const Icon = CASE_ICONS[k];
+                          const tone = k === "inspire" ? "text-sky-300 border-sky-500/40 bg-sky-500/10" : k === "gold" ? "text-amber-300 border-amber-500/40 bg-amber-500/10" : "text-violet-300 border-violet-500/40 bg-violet-500/10";
+                          return (
+                            <span key={k} className={cn("inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold", tone, locked && "opacity-60 grayscale")}>
+                              <Icon className="h-3 w-3" />×{n}
                             </span>
-                          ))}
-                          {gifts.map((g) => <GiftThumb key={`${g.kind}:${g.id}`} g={g} unlocked={claimed} />)}
-                        </span>
-                      )}
+                          );
+                        })}
+                        {gift.slice(0, 3).map((g) => (
+                          <GiftThumb key={`${g.kind}:${g.id}`} g={g} unlocked={claimed} />
+                        ))}
+                        {gift.length > 3 && (
+                          <span className="rounded-md border border-border/50 px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">+{gift.length - 3}</span>
+                        )}
+                        {prop && (
+                          <span className={cn("inline-flex items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-black text-sky-300", locked && "opacity-60 grayscale")}>
+                            <Trophy className="h-3 w-3" />{PROP_AMOUNT[prop.level]}
+                          </span>
+                        )}
+                      </span>
                     </span>
 
-                    {/* RIGHT — the XP requirement, always aligned */}
-                    <span className="flex shrink-0 flex-col items-end justify-center gap-1">
-                      <span className={cn(
-                        "font-number text-[11px] font-bold tabular-nums",
-                        current ? "text-primary" : "text-muted-foreground",
-                      )}>
-                        {xpNeed.toLocaleString()}
+                    {/* §6 — the XP requirement, aligned right, with a mini fill */}
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      <span className={cn("font-number text-[10px] font-bold tabular-nums", locked ? "text-muted-foreground/60" : "text-foreground/80")}>
+                        {xpNeed.toLocaleString()} XP
                       </span>
-                      <span className="text-[8px] font-semibold uppercase tracking-[0.2em] text-muted-foreground/70">XP</span>
-                      <span className="h-0.5 w-12 overflow-hidden rounded-full bg-muted/50 sm:w-16">
-                        <span
-                          className="block h-full rounded-full transition-all"
-                          style={{ width: `${rowPct}%`, background: claimed ? "#34d399" : "hsl(var(--primary)/0.7)" }}
-                        />
-                      </span>
+                      <Progress value={pct} className={cn("h-1 w-12 sm:w-16", locked && "opacity-50")} />
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>
-            <p className="pt-2 text-[11px] text-muted-foreground">{t("rewardsScheduleNote")}</p>
+          </div>
           </CardContent>
         </Card>
-
-        {/* 1b — cosmetic gifts grouped by category */}
         <Card className="glass-panel border-border/50">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base"><Palette className="h-4.5 w-4.5 text-primary" />{t("cosmeticsTitle")}</CardTitle>

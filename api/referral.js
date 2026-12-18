@@ -4174,7 +4174,7 @@ async function partnerInfo(_req, res, user) {
     // the permanent referral link exists for every account (refCodes-backed,
     // collision-free); only APPROVED partners may DISPLAY or monetize it
     referralCode: approved ? String(codeNode || "") : null,
-    referralLink: approved && codeNode ? `https://inspiretrade.site/?ref=${String(codeNode)}` : null,
+    referralLink: approved && codeNode ? `https://inspiretrade.app/?ref=${String(codeNode)}` : null,
     // P175 — the partner's CUSTOM promo code (case-insensitive by storage
     // design: refCodes keys are always uppercase)
     promoCode: approved ? String(fresh.promoCode?.code || "") || null : null,

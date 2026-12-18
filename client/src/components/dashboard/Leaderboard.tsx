@@ -128,8 +128,9 @@ export function Leaderboard() {
         {/* P121 (owner) — the podium (ranks 1-3) is always visible; ranks
             4-10 sit in a compact scrollable area (max-height ≈ 3 rows). */}
         {entries.slice(0, 3).map((entry, i) => renderRow(entry, i))}
+        {/* P185 R1 (owner) — EXACTLY three rows visible; the rest scroll */}
         {entries.length > 3 && (
-          <div className="max-h-[10.5rem] space-y-2 overflow-y-auto pr-1 [scrollbar-width:thin]">
+          <div className="max-h-[9.75rem] space-y-2 overflow-y-auto pr-1 [scrollbar-width:thin]">
             {entries.slice(3, TOP_N).map((entry, i) => renderRow(entry, i + 3))}
           </div>
         )}

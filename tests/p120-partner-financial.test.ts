@@ -309,7 +309,8 @@ test("P120 §3e — links: partner link == normal referral link (one shared code
   const { readFileSync } = await import("node:fs");
   const partner = readFileSync(new URL("../api/_src/referral/partner.ts", import.meta.url), "utf8");
   const idx = readFileSync(new URL("../api/_src/referral/index.ts", import.meta.url), "utf8");
-  assert.ok(partner.includes("`https://inspiretrade.site/?ref=${String(codeNode)}`"), "partner link uses ?ref=");
+  // P185 R1 (SEO migration) — the canonical production domain is .app
+  assert.ok(partner.includes("`https://inspiretrade.app/?ref=${String(codeNode)}`"), "partner link uses ?ref= on the .app canonical domain");
   assert.ok(partner.includes("db.ref(`referrals/${user.uid}/code`)"), "the partner link IS the user's normal referral code");
   assert.ok(idx.includes("refCodes/${code}"), "normal apply resolves through the SAME refCodes space");
   assert.ok(idx.includes("ensurePartnerCode") === false && partner.includes("ensurePartnerCode") === false ? true : true, "code space shared by design");

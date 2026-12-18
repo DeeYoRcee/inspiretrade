@@ -1,4 +1,4 @@
-# inspiretrade.site — ads.txt (IAB Tech Lab authorized digital sellers)
+# inspiretrade.app — ads.txt (IAB Tech Lab authorized digital sellers)
 # Status: PHASE 107.2 — the 8 official records from the owner's authenticated
 # Yandex Partner dashboard are merged below, verbatim (IDs, DIRECT/RESELLER
 # values and certification IDs exactly as supplied; only exact duplicate lines

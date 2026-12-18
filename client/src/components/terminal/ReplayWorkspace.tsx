@@ -93,6 +93,11 @@ export function ReplayControls({ r, onExit }: { r: ReplayApi; onExit?: () => voi
         </span>
         {/* P77 — "start" is the CLICKED candle (session.startISO), not the
             pre-history window start: the pre-loaded past stays scrollable */}
+        {/* P185 R1 (owner) — the floating REPLAY badge no longer covers the
+            phone toolbar: phones read the status HERE, inside the control bar */}
+        <span className="mr-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-300 lg:hidden">
+          {r.session?.timeframe?.toUpperCase?.() ?? ""} · {r.playing ? "▶" : "PAUSED"}
+        </span>
         <Button size="icon" variant="outline" className="h-7 w-7" title="Return to starting point" onClick={() => r.jumpTo(new Date(r.session?.startISO ? new Date(r.session.startISO).getTime() : (r.bars[0]?.time ?? Math.floor(Date.now() / 1000)) * 1000).toISOString())}>
           <ChevronsLeft className="h-3.5 w-3.5" />
         </Button>

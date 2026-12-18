@@ -680,7 +680,7 @@ export default function WalletPage() {
                 <p className="font-number truncate font-semibold">WT-{certFor?.id?.slice(-8)?.toUpperCase()}</p>
               </div>
             </div>
-            <p className="mt-4 text-[9px] uppercase tracking-[0.25em] text-muted-foreground">inspiretrade.site · verified payout record</p>
+            <p className="mt-4 text-[9px] uppercase tracking-[0.25em] text-muted-foreground">inspiretrade.app · verified payout record</p>
           </div>
           <Button className="w-full rounded-xl" disabled={certBusy} onClick={downloadCertificate}>
             <FileDown className="mr-2 h-4 w-4" />{certBusy ? "…" : t("withdrawCertDownload")}

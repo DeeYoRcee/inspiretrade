@@ -335,7 +335,10 @@ export default function TerminalPage() {
         replayPositions={replayActive ? (chartPositions as any[]) : null}
         replayMarks={replayActive ? marks : null}
       />
-      {replayActive && <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2"><ReplayBadge status={`REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}`} /></div>}
+      {/* P185 R1 (owner) — the floating badge covered the phone toolbar; it
+          now renders on DESKTOP only. Phones read the same status from the
+          chip inside the replay control bar (ReplayWorkspace). */}
+      {replayActive && <div className="pointer-events-none absolute left-1/2 top-2 z-10 hidden -translate-x-1/2 lg:block"><ReplayBadge status={`REPLAY · ${r.session!.timeframe.toUpperCase()} · ${r.playing ? "playing" : "paused"}`} /></div>}
     </div>
   );
 

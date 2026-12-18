@@ -15,7 +15,7 @@
 const SITE = "https://inspiretrade.app";
 
 export const SEO_DEFAULTS = {
-  title: "InspireTrade — Trading Terminal, Trade Journal & Prop Firm Tools",
+  title: "InspireTrade - Everything about trading all in one place",
   description:
     "Professional trading terminal, free trade journal, prop firm tools, market news and an economic calendar for forex & crypto traders — free to start.",
   image: `${SITE}/logo.png`,
