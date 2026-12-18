@@ -446,8 +446,10 @@ export default function AuthPage() {
        column (~46% width) is the large 3D trading environment — never empty. */
     <div className={`min-h-dvh w-full bg-background text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-[1.08fr_0.92fr]"}`}>
       {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
-      <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 py-3 sm:px-8 sm:py-4">
-        <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-7 w-auto select-none object-contain sm:h-8" />
+      <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-4 py-3 sm:px-8 sm:py-4">
+        {/* P186 R1 fix — cap the wordmark: its intrinsic width (~212px at h-7)
+            pushed the Log In / Get Traded pair past narrow viewports */}
+        <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-7 w-auto max-w-[120px] select-none object-contain sm:h-8 sm:max-w-[150px]" />
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
