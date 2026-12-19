@@ -77,39 +77,17 @@ const MILESTONE_SKIN: Record<number, { metal: string; edge: string; glow: string
  * backgrounds render the actual /backgrounds photo (tint fallback), terminal
  * backgrounds play the actual clip. A ×1 quantity badge rides every thumb. */
 function GiftThumb({ g, unlocked }: { g: CosmeticGift; unlocked: boolean }) {
-  // P189 R1 (owner) — the compact chips from P188 lost the COLOR previews:
-  // each gift now shows a small REAL swatch (terminal clip thumbnail frame,
-  // profile image/tint, dashboard theme gradient) BESIDE its name — the
-  // media can't fail to render (static assets, no autoplay).
-  const dim = !unlocked ? "grayscale brightness-[0.45]" : "";
-  let swatch: React.ReactNode = null;
-  if (g.kind === "terminal-bg") {
-    const id = g.id.startsWith("video:") ? g.id.slice(6) : g.id;
-    swatch = (
-      <span className={cn("relative h-6 w-9 shrink-0 overflow-hidden rounded border border-border/50 bg-muted", dim)}>
-        <img src={`/bg-thumbs/${id}.jpg`} aria-hidden loading="lazy" alt="" className="h-full w-full object-cover" />
-      </span>
-    );
-  } else if (g.kind === "profile-bg") {
-    const def = PROFILE_BACKGROUNDS.find((b) => b.id === g.id);
-    swatch = (
-      <span
-        className={cn("relative h-6 w-9 shrink-0 overflow-hidden rounded border border-border/50 bg-muted", dim)}
-        style={!def?.src ? { background: def?.tint } : undefined}
-      >
-        {def?.src && <img src={def.src} aria-hidden loading="lazy" alt="" className="h-full w-full object-cover" />}
-      </span>
-    );
-  } else {
-    swatch = <span className={cn("block h-6 w-9 shrink-0 rounded border border-border/50", `theme-dot-${g.id}`, dim)} />;
-  }
+  // P190 R10 (owner) — theme / profile-background / terminal-background gift
+  // chips are the NAME ONLY (the P189 color swatches are removed): the word
+  // carries the reward, previews stay in the pickers.
+  void unlocked;
   return (
-    <span title={g.label} className="inline-flex max-w-[150px] shrink-0 items-center gap-1.5 truncate rounded-md border border-border/40 bg-muted/30 px-1 py-1 text-[9px] font-bold leading-tight text-muted-foreground/80">
-      {swatch}
-      <span className="truncate">{g.label.replace(" ✦", "")}</span>
+    <span title={g.label} className="inline-flex max-w-[150px] shrink-0 items-center rounded-md border border-border/40 bg-muted/30 px-2 py-1 text-[9px] font-bold leading-tight text-muted-foreground/80">
+      <span className="truncate">{g.label.replace(" \u2726", "")}</span>
     </span>
   );
 }
+
 
 
 
@@ -316,14 +294,16 @@ export default function LevelsPage() {
     { icon: Gift, label: t("xpSourceCaseInspire"), value: `+${XP_RULES.caseOpen.inspire} XP` },
     { icon: Gift, label: t("xpSourceCaseGold"), value: `+${XP_RULES.caseOpen.gold} XP` },
     { icon: Gift, label: t("xpSourceCaseTrading"), value: `+${XP_RULES.caseOpen.trading} XP` },
-    { icon: Crown, label: t("xpSourceVip"), value: `+${XP_RULES.vipFirst.xp} XP` },
+    // P190 R3 (owner) — the VIP and prop ranges show the BASE table values
+    // as a range (no VIP-multiplier dependence): +500–2,000 and +50–2,000.
+    { icon: Crown, label: t("xpSourceVip"), value: "+500–2,000 XP" },
     { icon: Users, label: t("xpSourceReferral"), value: `+${XP_RULES.referral.xp} XP` },
     // P77 — journal/replay/backtest rows removed (activity XP retired);
     // the prop-purchase row shows the $5K–$200K range compactly.
-    // P188 (owner) — values come straight from the shared tables: the prop
-    // range (P162 1.2× multiplier applied) and the P183 PROFIT XP rule.
-    { icon: Trophy, label: t("xpSourceProp"), value: `+${propXpForPurchase(5000)}–${propXpForPurchase(200000)} XP` },
-    { icon: TrendingUp, label: t("xpSourceTradeProfit"), value: "+1 XP / $1" },
+    // P190 R3 (owner) — base range, no multiplier math, "+1 XP / $1" flipped
+    // to the owner's "1$ = +1 XP" direction.
+    { icon: Trophy, label: t("xpSourceProp"), value: "+50–2,000 XP" },
+    { icon: TrendingUp, label: t("xpSourceTradeProfit"), value: "$1 = +1 XP" },
   ];
 
   const CASE_ICONS = { inspire: Package, gold: Coins, trading: Briefcase } as const;
@@ -604,28 +584,34 @@ export default function LevelsPage() {
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base"><Award className="h-4.5 w-4.5 text-primary" />{t("titlesTitle")}</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-2 sm:grid-cols-3">
+          {/* P190 R4 (owner) — the 5 tiles fit TWO rows on every screen and
+              the tiles are visibly smaller: 3 columns INCLUDING phones, a
+              compact inline layout (level chip + name on one line, frame
+              name below), smaller type and tighter padding. */}
+          <CardContent className="grid grid-cols-3 gap-1.5">
             {LEVEL_TITLES.map((title) => {
               const unlocked = level >= title.level;
               const equipped = equippedTitle === title.id;
               return (
                 <div key={title.id} className={cn(
-                  "flex flex-col items-center gap-1.5 rounded-xl border px-3 py-4 text-center transition-all duration-200 hover:-translate-y-0.5",
+                  "flex min-w-0 flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center transition-all duration-200",
                   equipped
-                    ? "border-emerald-500/50 bg-emerald-500/[0.07] shadow-[0_0_18px_-6px] shadow-emerald-500/30"
+                    ? "border-emerald-500/50 bg-emerald-500/[0.07] shadow-[0_0_14px_-6px] shadow-emerald-500/30"
                     : unlocked
                       ? "border-primary/50 bg-primary/[0.06]"
                       : "border-border/50 bg-card/20 opacity-70",
                 )}>
-                  <span className={cn("font-number text-2xl font-black", unlocked ? "text-primary" : "text-muted-foreground")}>{title.level}</span>
-                  <span className="text-sm font-bold leading-tight">{title.name}</span>
-                  <span className="text-[10px] text-muted-foreground">{t("titleFrame")}: {title.frame}</span>
-                  <Badge variant="outline" className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                  <span className="flex w-full items-center justify-center gap-1.5">
+                    <span className={cn("font-number rounded-md border border-border/50 bg-background/60 px-1.5 py-0.5 text-[11px] font-black leading-none", unlocked ? "text-primary" : "text-muted-foreground")}>{title.level}</span>
+                    <span className="truncate text-xs font-bold leading-tight">{title.name}</span>
+                  </span>
+                  <span className="w-full truncate text-[9px] text-muted-foreground">{t("titleFrame")}: {title.frame}</span>
+                  <Badge variant="outline" className={cn("rounded-full px-1.5 py-0 text-[8px] font-bold uppercase",
                     equipped ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300" : unlocked ? "border-sky-500/60 text-sky-300" : "border-border/60 text-muted-foreground")}>
                     {equipped ? t("titleEquipped") : unlocked ? t("titleUnlockable") : t("statusLocked")}
                   </Badge>
                   {unlocked && !equipped && (
-                    <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={equipMutation.isPending} onClick={() => equipMutation.mutate(title.id)}>
+                    <Button size="sm" variant="outline" className="h-6 rounded-md px-2 text-[10px]" disabled={equipMutation.isPending} onClick={() => equipMutation.mutate(title.id)}>
                       {t("titleEquip")}
                     </Button>
                   )}

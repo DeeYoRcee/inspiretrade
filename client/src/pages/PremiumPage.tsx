@@ -161,11 +161,8 @@ function PlanBenefits({ p, accent }: { p: PlanCatalogEntry; accent: string }) {
     { icon: PaletteIcon, node: <>{t("vipBenefitThemes")}</> },
     ...(p.tier === "pro_plus" ? [{ icon: LayoutGridIcon, node: <>{t("vipBenefitScreens4")}</> }] : []),
     ...(p.tier === "premium" ? [{ icon: LayoutGridIcon, node: <>{t("vipBenefitScreens6")}</>, premium: true }] : []),
-    ...(p.recurringXp > 0 ? [{
-      icon: RefreshCw,
-      node: <><b className="font-number">+{p.recurringXp} XP</b>&nbsp;{t("membershipRecurring")}</>,
-      premium: true,
-    }] : []),
+    // P190 R6 (owner) — the "+500 XP every month while active" line is off
+    // the plan cards; the recurring grant itself is untouched.
   ];
   return (
     <ul className="mb-6 space-y-2.5">
@@ -224,18 +221,25 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const invalidateEconomy = useEconomyInvalidator();
   const [payChoice, setPayChoice] = useState<PlanCatalogEntry | null>(null);
   const [balanceBusy, setBalanceBusy] = useState(false);
+  // P190 T1 (owner) — a client-generated purchase key makes a replayed click
+  // a server-side no-op; regenerated every time the pay dialog reopens.
+  const [purchaseKey, setPurchaseKey] = useState(() => crypto.randomUUID());
   const buyWithBalance = async (entry: PlanCatalogEntry) => {
     if (balanceBusy || !user) return;
     setBalanceBusy(true);
     try {
-      const res = await authedFetch<{ ok?: boolean; balance?: number; error?: string }>("/api/whop?action=balance-subscribe", {
-        tier: entry.tier, interval: entry.interval,
+      const res = await authedFetch<{ ok?: boolean; balance?: number; error?: string; extended?: boolean }>("/api/whop?action=balance-subscribe", {
+        tier: entry.tier, interval: entry.interval, purchaseKey,
       });
       if (!res?.ok) throw new Error(res?.error || "purchase failed");
       invalidateEconomy();
       queryClient.invalidateQueries({ queryKey: ["premiumStatus", user.uid] });
-      toast({ title: t("balanceBuyDone"), description: `${planDisplayName(entry.tier)} · ${entry.priceLabel}${entry.periodLabel}` });
+      toast({
+        title: t("balanceBuyDone"),
+        description: `${planDisplayName(entry.tier)} · ${entry.priceLabel}${entry.periodLabel}${res.extended ? " · renewed" : ""}`,
+      });
       setPayChoice(null);
+      setPurchaseKey(crypto.randomUUID()); // the next purchase gets a fresh key
     } catch (e: any) {
       const msg = String(e?.message || "");
       toast({
@@ -435,9 +439,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                 p.tier === "pro_plus" && "bg-gradient-to-r from-transparent via-amber-300/70 to-transparent",
                 isPremiumTier && "bg-gradient-to-r from-transparent via-amber-200/90 to-transparent",
               )} />
-              {/* royal-red underlight for the centerpiece */}
+              {/* P190 R7 (owner minimalism) — the underlight is subtler */}
               {isPremiumTier && (
-                <div aria-hidden className="absolute inset-x-8 bottom-0 h-24 rounded-full bg-rose-700/20 blur-2xl" />
+                <div aria-hidden className="absolute inset-x-12 bottom-0 h-14 rounded-full bg-rose-700/10 blur-2xl" />
               )}
               <CardContent className="relative flex flex-col flex-1 p-6">
                 {/* emblem + status identity */}
@@ -456,11 +460,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                   </div>
                   {p.highlight && !isPremiumTier && <Crown className="ms-auto h-4 w-4 text-primary" />}
                 </div>
-                {isPremiumTier && (
-                  <p className="mb-3 text-center text-[10px] font-bold uppercase tracking-[0.3em] text-amber-200/90">
-                    {t(royal.statusKey)}
-                  </p>
-                )}
+
                 {/* price */}
                 <div className="mb-5 flex items-baseline justify-center gap-1.5">
                   <span className={cn(

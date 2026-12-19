@@ -15,6 +15,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { MarketScene3D } from "@/components/landing/MarketScene";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
+import { HeroTerminal } from "@/components/landing/HeroTerminal";
 import { HeroPayoutChart } from "@/components/landing/HeroPayoutChart";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
@@ -784,12 +785,13 @@ export default function AuthPage() {
         </motion.div>
       </motion.div>
       ) : (
-        /* P184 R2 (owner) — the panel's replacement: an interactive 3D stack
-           of trading surfaces, shifted left; Log In / Get Traded reveal the
-           real auth panel on demand */
+        /* P190 R5b (owner) — the cramped 3D candle stack is replaced by a
+           FULL-HEIGHT live terminal: big animated candles, instrument tabs,
+           floating chips and an order ticket — the column owns the space
+           top-to-bottom instead of leaving awkward bands above and below. */
         <div className="relative flex min-h-dvh items-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20 lg:border-l lg:border-border/40">
-          <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }} />
-          <HeroPlayground reduced={reduced} />
+          <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(900px 560px at 55% 45%, hsl(142 71% 45% / 0.05), transparent 60%), radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }} />
+          <HeroTerminal reduced={reduced} />
         </div>
       )}
 

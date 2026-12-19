@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import {
-  checkPromoCode, fetchPartnerInfo, generatePartnerBanner, requestPartnerWithdrawal, setPartnerPromo,
+  checkPromoCode, fetchPartnerInfo, requestPartnerWithdrawal, savePartnerBanner, setPartnerPromo,
   submitPartnerApplication,
   type PartnerBannerRow, type PartnerChannel, type PartnerInfo,
 } from "@/lib/partner-api";
@@ -34,6 +34,7 @@ import {
 // directions, formats and composition variants live in the SHARED module
 // (the same source the server prompt builder uses) — no more canvas painter.
 import { BANNER_TEMPLATES, BANNER_FORMATS, bannerFormatById, type BannerTemplate, type BannerFormat } from "@shared/partner-banner-styles";
+import { renderPartnerBanner } from "@/lib/partner-banner";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
 
 const PLATFORMS = [
@@ -765,21 +766,28 @@ export function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefe
     return () => clearInterval(id);
   }, [generating]);
 
+  /* P190 R9 (owner) — the AI generation is REPLACED by the old P181 way:
+     the artwork is painted IN THE BROWSER from the template painter
+     (seeded Canvas2D — instant, free, never fails on a provider), then
+     saved through the existing content-addressed save endpoint. Same
+     4 styles, same promo overlay, same saved-banner list. */
   const generate = async () => {
     if (generating || cooldown > 0) return;
     setGenerating(true);
     setGenError(null);
+    const seed = Math.floor(Math.random() * 1_000_000_000);
     try {
-      const r = await generatePartnerBanner({ template, format });
-      setPreview(r.dataUrl);
-      setPreviewMime(r.banner?.mime || "image/png");
-      onRefetch(); // the generation was already saved server-side
+      const dataUrl = await renderPartnerBanner({ template, seed, code });
+      await savePartnerBanner({ code, template, seed, data: dataUrl });
+      setPreview(dataUrl);
+      setPreviewMime("image/jpeg");
+      onRefetch();
       toast({ title: t("bannerSaved") });
     } catch (e: any) {
       setGenError(String(e?.message || e).slice(0, 160));
     } finally {
       setGenerating(false);
-      setCooldown(Math.ceil(COOLDOWN_MS / 500));
+      setCooldown(3); // brief guard against double-clicks only
     }
   };
 
@@ -924,7 +932,7 @@ export function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefe
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <span className="text-[11px] text-muted-foreground">{t("bannerGenerating")}</span>
             <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground/70">
-              <Timer className="h-3 w-3" />{elapsed}s · 15–55s
+              <Timer className="h-3 w-3" />{elapsed}s
             </span>
           </div>
         )}

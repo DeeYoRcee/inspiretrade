@@ -11899,95 +11899,127 @@ init_plan_benefits();
 init_xp_server();
 var TIERS = ["pro", "pro_plus", "premium"];
 var INTERVALS = ["monthly", "yearly"];
-function periodEnd(interval) {
-  return Date.now() + (interval === "yearly" ? 365 : 30) * 864e5;
-}
+var TIER_RANK = { pro: 0, pro_plus: 1, premium: 2 };
+var round2 = (v) => Math.round(v * 100) / 100;
+var periodMs = (interval) => (interval === "yearly" ? 365 : 30) * 864e5;
 async function balanceSubscribe(req, res, user, dbOverride) {
   const body = typeof req.body === "string" ? safeJson(req.body) : req.body || {};
   const tier = String(body?.tier || "");
   const interval = String(body?.interval || "");
+  const purchaseKey = String(body?.purchaseKey || "").slice(0, 64);
   if (!TIERS.includes(tier)) throw bad(400, "BAD_TIER", "Unknown tier");
   if (!INTERVALS.includes(interval)) throw bad(400, "BAD_INTERVAL", "Unknown billing interval");
   const price = PLAN_PRICES[interval][tier];
   const database = dbOverride ?? rtdb();
   const coinsRef = database.ref(`economy/${user.uid}/coins`);
-  const coverRead = async () => Math.round((Number((await coinsRef.get()).val()) || 0) * 100) / 100;
-  const runDebit = () => {
-    let debited = false;
-    const tx = coinsRef.transaction((c) => {
-      const v = Math.round((Number(c) || 0) * 100) / 100;
-      if (v >= price) {
-        debited = true;
-        return Math.round((v - price) * 100) / 100;
-      }
-      debited = false;
-      return void 0;
-    }, false);
-    return { tx, debited: () => debited };
-  };
-  let attempt = runDebit();
-  let payTx = await attempt.tx;
-  if ((!payTx?.committed || !attempt.debited()) && await coverRead() >= price) {
-    attempt = runDebit();
-    payTx = await attempt.tx;
+  const profileRef = database.ref(`users/${user.uid}/profile`);
+  const membershipRef = database.ref(`whopMemberships/${user.uid}`);
+  const now0 = Date.now();
+  const prof = (await profileRef.get()).val() || {};
+  const activeTier = prof.isPremium ? prof.premiumPlan : null;
+  if (activeTier && TIER_RANK[activeTier] > TIER_RANK[tier]) {
+    await logLedger({ type: "premium_balance_downgrade_refused", uid: user.uid, from: activeTier, to: tier, at: now0 }).catch(() => {
+    });
+    throw bad(409, "DOWNGRADE_BLOCKED", `${activeTier === "pro" ? "PRO" : activeTier === "pro_plus" ? "PRO+" : "PREMIUM"} is active on your account \u2014 a lower tier can be purchased after it expires`);
   }
-  const after = Math.round((Number(payTx?.snapshot?.val?.()) || 0) * 100) / 100;
-  if (!payTx?.committed || !attempt.debited() || after < 0) {
+  const renewing = activeTier === tier;
+  let existingEnd = 0;
+  let existingMembershipId = null;
+  let existingSubscribedAt = null;
+  if (renewing) {
+    const m = (await membershipRef.get()).val() || {};
+    existingEnd = Number(m.renewalPeriodEnd) || Number(prof.premiumUntil) || 0;
+    existingMembershipId = typeof m.membershipId === "string" ? m.membershipId : null;
+    existingSubscribedAt = Number(m.subscribedAt) || null;
+  }
+  if (purchaseKey) {
+    const keyRef = database.ref(`orderKeys/${user.uid}_${purchaseKey}`);
+    const claim = await keyRef.transaction((cur) => cur ? void 0 : { tier, interval, at: now0 });
+    if (!claim?.committed) {
+      throw bad(409, "PURCHASE_KEY_USED", "This purchase was already processed");
+    }
+  }
+  const before = Number((await coinsRef.get()).val()) || 0;
+  const payTx = await coinsRef.transaction((c) => {
+    const v = round2(Number(c) || 0);
+    return v >= price ? round2(v - price) : v;
+  });
+  const after = round2(Number(payTx?.snapshot?.val?.()) || 0);
+  if (!payTx?.committed || after >= before) {
+    await logLedger({ type: "premium_balance_insufficient", uid: user.uid, tier, interval, price: String(price), balanceSeen: String(before), at: Date.now() }).catch(() => {
+    });
     throw bad(402, "INSUFFICIENT_BALANCE", "Not enough USD on the balance");
   }
-  const now = Date.now();
-  const membershipId = `balance:${tier}:${interval}:${now}`;
-  const profileRef = database.ref(`users/${user.uid}/profile`);
-  const profSnap = await profileRef.get();
-  const prof = profSnap.val() || {};
-  if (prof.isPremium && prof.premiumPlan === tier && prof.premiumInterval === interval) {
-    await coinsRef.transaction((c) => Math.round(((c || 0) + price) * 100) / 100);
-    throw bad(409, "ALREADY_ACTIVE", "This plan is already active on your account");
+  try {
+    const now = Date.now();
+    const period = periodMs(interval);
+    const extendFrom = renewing && existingEnd > now ? existingEnd : now;
+    const newEnd = extendFrom + period;
+    const membershipId = renewing && existingMembershipId ? existingMembershipId : `balance:${tier}:${interval}:${now}`;
+    const since = typeof prof.premiumSince === "number" ? prof.premiumSince : now;
+    await profileRef.update({
+      isPremium: true,
+      premiumPlan: tier,
+      premiumInterval: interval,
+      premiumSince: since,
+      premiumSource: "balance",
+      whopMembershipId: membershipId,
+      usernameCap: TIER_USERNAME_CAP[tier]
+    });
+    await membershipRef.update({
+      membershipId,
+      planId: `balance:${tier}:${interval}`,
+      planKey: interval,
+      tier,
+      interval,
+      status: "active",
+      valid: true,
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      renewalPeriodStart: extendFrom,
+      renewalPeriodEnd: newEnd,
+      manageUrl: null,
+      source: "balance",
+      lastEvent: renewing ? "balance_renewal_extend" : "balance_subscribe",
+      subscribedAt: renewing ? existingSubscribedAt ?? now : now,
+      updatedAt: now
+    });
+    await logLedger({
+      type: renewing ? "premium_balance_renewal" : "premium_balance_purchase",
+      uid: user.uid,
+      tier,
+      interval,
+      price: String(price),
+      extendedFrom: renewing ? extendFrom : null,
+      renewalPeriodEnd: newEnd,
+      membershipId,
+      at: now
+    }).catch(() => {
+    });
+    await grantVipWelcomeBundle(user.uid, membershipId, tier).catch(() => {
+    });
+    await grantXpOnce(database, user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier], now, (e) => logLedger(e)).catch(() => {
+    });
+    await grantPremiumRecurringXp(user.uid, { membershipId, tier, valid: true, status: "active", canceledAt: null, subscribedAt: renewing ? existingSubscribedAt ?? now : now, renewalPeriodStart: String(now) }).catch(() => {
+    });
+    const balanceAfter = round2(Number((await coinsRef.get()).val()) || 0);
+    return res.status(200).json({
+      ok: true,
+      tier,
+      interval,
+      price,
+      balance: balanceAfter,
+      membershipId,
+      extended: renewing,
+      renewalPeriodEnd: newEnd
+    });
+  } catch (e) {
+    await coinsRef.transaction((c) => round2((Number(c) || 0) + price)).catch(() => {
+    });
+    await logLedger({ type: "premium_balance_activation_refund", uid: user.uid, tier, interval, price: String(price), error: String(e?.message || e).slice(0, 160), at: Date.now() }).catch(() => {
+    });
+    throw e;
   }
-  const since = typeof prof.premiumSince === "number" ? prof.premiumSince : now;
-  await profileRef.update({
-    isPremium: true,
-    premiumPlan: tier,
-    premiumInterval: interval,
-    premiumSince: since,
-    premiumSource: "balance",
-    whopMembershipId: membershipId,
-    usernameCap: TIER_USERNAME_CAP[tier]
-  });
-  await database.ref(`whopMemberships/${user.uid}`).update({
-    membershipId,
-    planId: `balance:${tier}:${interval}`,
-    planKey: interval,
-    tier,
-    interval,
-    status: "active",
-    valid: true,
-    cancelAtPeriodEnd: false,
-    canceledAt: null,
-    renewalPeriodStart: now,
-    renewalPeriodEnd: periodEnd(interval),
-    manageUrl: null,
-    source: "balance",
-    lastEvent: "balance_subscribe",
-    subscribedAt: now,
-    updatedAt: now
-  });
-  await logLedger({ type: "premium_balance_purchase", uid: user.uid, tier, interval, price: String(price), membershipId, at: now });
-  await grantVipWelcomeBundle(user.uid, membershipId, tier).catch(() => {
-  });
-  await grantXpOnce(database, user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier], now, (e) => logLedger(e)).catch(() => {
-  });
-  await grantPremiumRecurringXp(user.uid, { membershipId, tier, valid: true, status: "active", canceledAt: null, subscribedAt: now, renewalPeriodStart: String(now) }).catch(() => {
-  });
-  const balanceAfter = (await coinsRef.get()).val() ?? 0;
-  return res.status(200).json({
-    ok: true,
-    tier,
-    interval,
-    price,
-    balance: balanceAfter,
-    membershipId
-  });
 }
 function safeJson(raw) {
   try {

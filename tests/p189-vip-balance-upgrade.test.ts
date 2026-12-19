@@ -167,15 +167,17 @@ test("P189 §9+§10 — exactly ONE effective active tier exists after every upg
   assert.equal(membership(tree).tier, "premium", "single membership record — no duplicate subscriptions");
 });
 
-test("P189 §11 — duplicate purchase while the SAME plan is active → 409 + full refund", async () => {
+test("P189 §11 (P190-updated) — a same-tier repurchase RENEWS (extends from the existing end); the replay-key guard covers duplicate callbacks", async () => {
+  // P190 owner rule: same tier + active subscription = RENEWAL, not a 409.
   const tree = account(20);
   const first = await buy(tree, "pro", "monthly");
   assert.equal(first.res.statusCode, 200);
-  const afterFirst = coins(tree);
+  const afterFirstCoins = coins(tree);
+  const endAfterFirst = membership(tree).renewalPeriodEnd;
   const second = await buy(tree, "pro", "monthly");
-  assert.equal(second.thrown?.status, 409, "already-active refused");
-  assert.equal(second.thrown?.code, "ALREADY_ACTIVE");
-  assert.ok(Math.abs(coins(tree) - afterFirst) < 1e-9, "the duplicate click refunded — never charged twice");
+  assert.equal(second.res.statusCode, 200, "same tier = renewal");
+  assert.ok(Math.abs(coins(tree) - (afterFirstCoins - 4.99)) < 1e-9, "the renewal charges its price exactly once");
+  assert.ok(membership(tree).renewalPeriodEnd > endAfterFirst, "the window extended");
 });
 
 test("P189 §12 — a failed (unknown tier) request activates nothing", async () => {

@@ -37,13 +37,16 @@ test("R2 — the crash class is contained: safe storage + dialog boundaries", ()
   assert.ok(chart.includes('label="Terminal settings"') && chart.includes('label="Chart layouts"'), "both dialogs wrapped");
 });
 
-test("R2 — landing: auth panel is revealed, Get Traded, 3D playground", () => {
+test("R2 — landing: auth panel is revealed, Get Traded, live terminal panel (P190-updated)", () => {
   const page = read("../client/src/pages/AuthPage.tsx");
   assert.ok(page.includes("authOpen"), "panel reveal state");
   assert.ok(page.includes("Get Traded"), "renamed CTA");
-  assert.ok(page.includes("<HeroPlayground"), "3D corner replaces the static panel");
-  const pg = read("../client/src/components/landing/HeroPlayground.tsx");
-  assert.ok(pg.includes("rotateX") && pg.includes("preserve-3d"), "pointer-driven 3D tilt");
+  // P190 R5b (owner) — the cramped 3D stack is replaced by the full-height
+  // live terminal; the tilt/perspective discipline carries over.
+  assert.ok(page.includes("<HeroTerminal"), "full-height live terminal replaces the static panel");
+  const pg = read("../client/src/components/landing/HeroTerminal.tsx");
+  assert.ok(pg.includes("rotateX") && pg.includes("perspective"), "pointer-driven 3D tilt");
+  assert.ok(pg.includes("XAUUSD") && pg.includes("Buy"), "instrument tabs + order ticket");
 });
 
 test("R2 — mobile fixes + VIP balance purchase", () => {
