@@ -42,7 +42,9 @@ export function ProfileFrame({
   compact?: boolean;
 }) {
   const def = getFrame(frame);
-  if (!def) return <div className={cn(variant === "card" ? "w-full" : "w-fit", className)}>{children}</div>;
+  // P187 R3 — ring-variant wrappers self-center (mx-auto) so the avatar is
+  // centered on the hero regardless of which branch renders
+  if (!def) return <div className={cn(variant === "card" ? "w-full" : "mx-auto w-fit", className)}>{children}</div>;
   // P182 (owner) — the RINGS family renders as premium SVG collectible art
   // (RingArt): layered chrome/gold/titanium, faceted crystals, neon energy
   // and subtle animation. Ring IDs/unlock/equip are unchanged. Frame-kind
@@ -141,7 +143,7 @@ export function ProfileFrame({
     <div
       data-frame={def.id}
       data-variant={variant}
-      className={cn("relative w-fit rounded-full p-[2px]", className)}
+      className={cn("relative mx-auto w-fit rounded-full p-[2px]", className)}
       style={{
         background: def.ring,
         boxShadow: def.glow

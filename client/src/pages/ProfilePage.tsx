@@ -693,14 +693,14 @@ export default function ProfilePage() {
           <Pencil className="h-4 w-4" />
           <span className="text-xs">{t("profileEdit")}</span>
         </Button>
-        <div className="relative flex justify-center">
+        <div className="relative">
           {/* P77 — the rectangular frame lives on the hero card.
               P184 (owner) — the avatar wears the equipped RING (its own
               circular slot, independent from the card frame).
-              P187 R3 (owner) — the wrapper centers the ring/avatar no matter
-              which ProfileFrame branch renders (no-frame w-fit, CSS band,
-              RingArt) — the avatar used to paint left, then jump to center
-              once the ring art resolved. */}
+              P187 R3 (owner) — CENTERING now lives in ProfileFrame itself:
+              every ring-variant branch (no-frame w-fit, CSS band, RingArt
+              crest) self-centers with mx-auto, so the avatar no longer
+              paints left and jumps to center once the ring art resolves. */}
           <ProfileFrame frame={equippedRing} variant="ring">
           {avatarVideoSrc || profileVideoSrc ? (
             <video
