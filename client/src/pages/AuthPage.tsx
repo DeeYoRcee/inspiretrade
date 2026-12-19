@@ -520,22 +520,6 @@ export default function AuthPage() {
         style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
       >
         <Particles reduced={reduced} />
-        {/* P189 R8 (owner) — the phone auth view carries the brand + the live
-            payout counter + the animated chart too (the desktop hero is
-            hidden under lg) */}
-        <div className="mb-6 w-full max-w-md lg:hidden">
-          <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="mb-5 h-8 w-auto select-none object-contain" />
-          <h2 className="font-display text-2xl font-semibold leading-tight text-foreground">
-            Everything About Trading.
-            <span className="block text-muted-foreground">All in One Place.</span>
-          </h2>
-          <div className="mt-4">
-            <PayoutCounter variant="compact" />
-          </div>
-          <div className="mt-4">
-            <HeroPayoutChart reduced={reduced} />
-          </div>
-        </div>
         {/* P184 R2 (owner) — close returns to the 3D playground */}
         <button
           type="button"
@@ -565,6 +549,16 @@ export default function AuthPage() {
             <div className="mx-auto max-w-[320px]">
               <MarketScene3D reduced={reduced} />
             </div>
+          </div>
+
+          {/* P189 R8 (owner) — the phone entry carries the LIVE payout counter
+              AND the animated market chart, same authoritative sources as the
+              desktop hero */}
+          <div className="mb-4 lg:hidden">
+            <PayoutCounter variant="compact" />
+          </div>
+          <div className="mb-6 lg:hidden">
+            <HeroPayoutChart reduced={reduced} />
           </div>
 
           <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
