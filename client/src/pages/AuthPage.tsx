@@ -15,6 +15,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { MarketScene3D } from "@/components/landing/MarketScene";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
+import { HeroPayoutChart } from "@/components/landing/HeroPayoutChart";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -478,7 +479,12 @@ export default function AuthPage() {
         }}
       >
         <Particles reduced={reduced} />
+        {/* P189 R8 (owner) — when Log In / Get Traded opens the panel, the
+            whole hero GLIDES left (motion, not a snap) and slightly recedes
+            so the auth column takes the stage. */}
         <motion.div
+          animate={authOpen && !reduced ? { x: -44, scale: 0.97, opacity: 0.92 } : { x: 0, scale: 1, opacity: 1 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
           style={reduced ? undefined : { transform: `perspective(900px) rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)` }}
           className="relative z-10 transition-transform duration-200 ease-out will-change-transform"
         >
@@ -490,6 +496,11 @@ export default function AuthPage() {
               desktop hero, real aggregate from /api/payout-stats */}
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
+          </div>
+          {/* P189 R8 (owner) — an ANIMATED live-market chart directly under
+              the Total Payouts counter on the entry screen */}
+          <div className="mt-5 max-w-2xl">
+            <HeroPayoutChart reduced={reduced} />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
@@ -509,6 +520,22 @@ export default function AuthPage() {
         style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
       >
         <Particles reduced={reduced} />
+        {/* P189 R8 (owner) — the phone auth view carries the brand + the live
+            payout counter + the animated chart too (the desktop hero is
+            hidden under lg) */}
+        <div className="mb-6 w-full max-w-md lg:hidden">
+          <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="mb-5 h-8 w-auto select-none object-contain" />
+          <h2 className="font-display text-2xl font-semibold leading-tight text-foreground">
+            Everything About Trading.
+            <span className="block text-muted-foreground">All in One Place.</span>
+          </h2>
+          <div className="mt-4">
+            <PayoutCounter variant="compact" />
+          </div>
+          <div className="mt-4">
+            <HeroPayoutChart reduced={reduced} />
+          </div>
+        </div>
         {/* P184 R2 (owner) — close returns to the 3D playground */}
         <button
           type="button"
@@ -538,12 +565,6 @@ export default function AuthPage() {
             <div className="mx-auto max-w-[320px]">
               <MarketScene3D reduced={reduced} />
             </div>
-          </div>
-
-          {/* P148 — compact LIVE PAYOUT COUNTER for mobile (the desktop hero
-              carries the same component) — same authoritative totals */}
-          <div className="mb-6 lg:hidden">
-            <PayoutCounter variant="compact" />
           </div>
 
           <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
@@ -643,7 +664,7 @@ export default function AuthPage() {
                     ones show a helpful hint; the field never blocks signup. */}
                 {mode === "signup" && (
                   <div className="space-y-1.5">
-                    <Label htmlFor="promo">Partner / Promo Code</Label>
+                    <Label htmlFor="promo">Partner / Promo Code <span className="font-normal text-muted-foreground">(optional)</span></Label>
                     <div className="relative">
                       <Ticket className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                       <Input

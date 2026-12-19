@@ -1434,7 +1434,8 @@ var init_xp = __esm({
     CUM_TABLE = buildCumTable();
     FOUNDATION = [
       // [id, name, color, minLevel, dark-text override for light fills]
-      ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+      // P188 (owner) — the 0-9 tier is just "Rookie" now
+      ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
       ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
       ["elite", "Elite Trader", "#3b82f6", 20, void 0],
       ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
@@ -11901,26 +11902,42 @@ var INTERVALS = ["monthly", "yearly"];
 function periodEnd(interval) {
   return Date.now() + (interval === "yearly" ? 365 : 30) * 864e5;
 }
-async function balanceSubscribe(req, res, user) {
+async function balanceSubscribe(req, res, user, dbOverride) {
   const body = typeof req.body === "string" ? safeJson(req.body) : req.body || {};
   const tier = String(body?.tier || "");
   const interval = String(body?.interval || "");
   if (!TIERS.includes(tier)) throw bad(400, "BAD_TIER", "Unknown tier");
   if (!INTERVALS.includes(interval)) throw bad(400, "BAD_INTERVAL", "Unknown billing interval");
   const price = PLAN_PRICES[interval][tier];
-  const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
-  const payTx = await coinsRef.transaction((c) => {
-    const v = c || 0;
-    return v >= price ? Math.round((v - price) * 100) / 100 : v;
-  });
-  const before = (await coinsRef.get()).val() || 0;
-  const after = payTx?.snapshot?.val?.() ?? 0;
-  if (!payTx?.committed || after >= before) {
+  const database = dbOverride ?? rtdb();
+  const coinsRef = database.ref(`economy/${user.uid}/coins`);
+  const coverRead = async () => Math.round((Number((await coinsRef.get()).val()) || 0) * 100) / 100;
+  const runDebit = () => {
+    let debited = false;
+    const tx = coinsRef.transaction((c) => {
+      const v = Math.round((Number(c) || 0) * 100) / 100;
+      if (v >= price) {
+        debited = true;
+        return Math.round((v - price) * 100) / 100;
+      }
+      debited = false;
+      return void 0;
+    }, false);
+    return { tx, debited: () => debited };
+  };
+  let attempt = runDebit();
+  let payTx = await attempt.tx;
+  if ((!payTx?.committed || !attempt.debited()) && await coverRead() >= price) {
+    attempt = runDebit();
+    payTx = await attempt.tx;
+  }
+  const after = Math.round((Number(payTx?.snapshot?.val?.()) || 0) * 100) / 100;
+  if (!payTx?.committed || !attempt.debited() || after < 0) {
     throw bad(402, "INSUFFICIENT_BALANCE", "Not enough USD on the balance");
   }
   const now = Date.now();
   const membershipId = `balance:${tier}:${interval}:${now}`;
-  const profileRef = rtdb().ref(`users/${user.uid}/profile`);
+  const profileRef = database.ref(`users/${user.uid}/profile`);
   const profSnap = await profileRef.get();
   const prof = profSnap.val() || {};
   if (prof.isPremium && prof.premiumPlan === tier && prof.premiumInterval === interval) {
@@ -11937,7 +11954,7 @@ async function balanceSubscribe(req, res, user) {
     whopMembershipId: membershipId,
     usernameCap: TIER_USERNAME_CAP[tier]
   });
-  await rtdb().ref(`whopMemberships/${user.uid}`).update({
+  await database.ref(`whopMemberships/${user.uid}`).update({
     membershipId,
     planId: `balance:${tier}:${interval}`,
     planKey: interval,
@@ -11958,7 +11975,7 @@ async function balanceSubscribe(req, res, user) {
   await logLedger({ type: "premium_balance_purchase", uid: user.uid, tier, interval, price: String(price), membershipId, at: now });
   await grantVipWelcomeBundle(user.uid, membershipId, tier).catch(() => {
   });
-  await grantXpOnce(rtdb(), user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier], now, (e) => logLedger(e)).catch(() => {
+  await grantXpOnce(database, user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier], now, (e) => logLedger(e)).catch(() => {
   });
   await grantPremiumRecurringXp(user.uid, { membershipId, tier, valid: true, status: "active", canceledAt: null, subscribedAt: now, renewalPeriodStart: String(now) }).catch(() => {
   });

@@ -20,7 +20,7 @@
  */
 import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, X, ExternalLink, RefreshCw, Loader2, Clock, Zap, Gift, Package, AtSign, Crown, Wallet } from "lucide-react";
+import { ArrowLeft, X, ExternalLink, RefreshCw, Loader2, Clock, Zap, Gift, Package, AtSign, Crown, Wallet, CalendarDays, BadgeCheck, Frame as FrameIcon, Palette as PaletteIcon, LayoutGrid as LayoutGridIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -152,6 +152,15 @@ function PlanBenefits({ p, accent }: { p: PlanCatalogEntry; accent: string }) {
     { icon: Gift, node: <><b className="font-number">{p.initialXp.toLocaleString()}</b>&nbsp;{t("membershipInitialXp")}</> },
     { icon: Package, node: <><b className="font-number">{p.casesPerType}×</b>&nbsp;{t("membershipCases")}</> },
     { icon: AtSign, node: <>{t("membershipUpTo")}&nbsp;<b className="font-number">{p.usernameCap}</b>&nbsp;{t("membershipUsernames")}</> },
+    // P189 R5 (owner) — the shared VIP cosmetics/allowances are listed on
+    // EVERY plan card, plus the workspace grid size per tier (Pro+ 2×2,
+    // Premium 2×3)
+    { icon: CalendarDays, node: <>{t("vipBenefitDaily")}</> },
+    { icon: BadgeCheck, node: <>{t("vipBenefitBadge")}</> },
+    { icon: FrameIcon, node: <>{t("vipBenefitFrame")}</> },
+    { icon: PaletteIcon, node: <>{t("vipBenefitThemes")}</> },
+    ...(p.tier === "pro_plus" ? [{ icon: LayoutGridIcon, node: <>{t("vipBenefitScreens4")}</> }] : []),
+    ...(p.tier === "premium" ? [{ icon: LayoutGridIcon, node: <>{t("vipBenefitScreens6")}</>, premium: true }] : []),
     ...(p.recurringXp > 0 ? [{
       icon: RefreshCw,
       node: <><b className="font-number">+{p.recurringXp} XP</b>&nbsp;{t("membershipRecurring")}</>,

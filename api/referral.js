@@ -623,7 +623,8 @@ var init_xp = __esm({
     CUM_TABLE = buildCumTable();
     FOUNDATION = [
       // [id, name, color, minLevel, dark-text override for light fills]
-      ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+      // P188 (owner) — the 0-9 tier is just "Rookie" now
+      ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
       ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
       ["elite", "Elite Trader", "#3b82f6", 20, void 0],
       ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
@@ -652,8 +653,8 @@ var init_xp = __esm({
       // daily login claim — +10 XP once per calendar day
       caseOpen: { inspire: 15, gold: 25, trading: 40 },
       // per successful case opening
-      vipFirst: { xp: 500 },
-      // FIRST successful VIP purchase in the lifetime
+      // P188 (owner) — the FIRST successful VIP purchase now grants +2000 XP
+      vipFirst: { xp: 2e3 },
       referral: { xp: 20 }
       // per valid completed referral (once per referred user)
     };
@@ -4542,6 +4543,11 @@ async function generateImage(prompt, size) {
   }
   if (!res.ok) {
     const body = (await res.text().catch(() => "")).slice(0, 200);
+    if (res.status === 401 && /missing X-Token/i.test(body)) {
+      await logLedger({ type: "partner_banner_generate_env_error", status: 401, hint: "ZAI_TOKEN missing" }).catch(() => {
+      });
+      throw new HttpError(503, "GEN_TOKEN_MISSING", "Image provider token is not configured on this deployment (set the ZAI_TOKEN environment variable) \u2014 generation is temporarily unavailable");
+    }
     throw new HttpError(502, "GEN_FAILED", `Image provider error ${res.status}: ${body}`);
   }
   const j = await res.json().catch(() => null);

@@ -77,25 +77,40 @@ const MILESTONE_SKIN: Record<number, { metal: string; edge: string; glow: string
  * backgrounds render the actual /backgrounds photo (tint fallback), terminal
  * backgrounds play the actual clip. A ×1 quantity badge rides every thumb. */
 function GiftThumb({ g, unlocked }: { g: CosmeticGift; unlocked: boolean }) {
-  // P188 R6 (owner) — the little video/photo/tint previews for profile
-  // backgrounds, dashboard themes and terminal backgrounds read as noise and
-  // the media often failed to render inside the row; EVERY gift now shows a
-  // compact TEXT chip with its name instead.
+  // P189 R1 (owner) — the compact chips from P188 lost the COLOR previews:
+  // each gift now shows a small REAL swatch (terminal clip thumbnail frame,
+  // profile image/tint, dashboard theme gradient) BESIDE its name — the
+  // media can't fail to render (static assets, no autoplay).
+  const dim = !unlocked ? "grayscale brightness-[0.45]" : "";
+  let swatch: React.ReactNode = null;
+  if (g.kind === "terminal-bg") {
+    const id = g.id.startsWith("video:") ? g.id.slice(6) : g.id;
+    swatch = (
+      <span className={cn("relative h-6 w-9 shrink-0 overflow-hidden rounded border border-border/50 bg-muted", dim)}>
+        <img src={`/bg-thumbs/${id}.jpg`} aria-hidden loading="lazy" alt="" className="h-full w-full object-cover" />
+      </span>
+    );
+  } else if (g.kind === "profile-bg") {
+    const def = PROFILE_BACKGROUNDS.find((b) => b.id === g.id);
+    swatch = (
+      <span
+        className={cn("relative h-6 w-9 shrink-0 overflow-hidden rounded border border-border/50 bg-muted", dim)}
+        style={!def?.src ? { background: def?.tint } : undefined}
+      >
+        {def?.src && <img src={def.src} aria-hidden loading="lazy" alt="" className="h-full w-full object-cover" />}
+      </span>
+    );
+  } else {
+    swatch = <span className={cn("block h-6 w-9 shrink-0 rounded border border-border/50", `theme-dot-${g.id}`, dim)} />;
+  }
   return (
-    <span
-      title={g.label}
-      className={cn(
-        "inline-flex max-w-[130px] shrink-0 items-center truncate rounded-md border px-1.5 py-1 text-[9px] font-bold leading-tight",
-        unlocked
-          ? "border-primary/40 bg-primary/[0.08] text-foreground/85"
-          : "border-border/40 bg-muted/30 text-muted-foreground/60 grayscale",
-      )}
-    >
-      <ImageIcon className="mr-0.5 h-2.5 w-2.5 shrink-0" />
-      {g.label.replace(" ✦", "")}
+    <span title={g.label} className="inline-flex max-w-[150px] shrink-0 items-center gap-1.5 truncate rounded-md border border-border/40 bg-muted/30 px-1 py-1 text-[9px] font-bold leading-tight text-muted-foreground/80">
+      {swatch}
+      <span className="truncate">{g.label.replace(" ✦", "")}</span>
     </span>
   );
 }
+
 
 
 /**

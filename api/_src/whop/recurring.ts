@@ -20,9 +20,9 @@
  * expired membership accrues nothing (and stops accruing from the cancel
  * moment).
  */
-import { rtdb, logLedger } from "../lib/firebase";
-import { grantXpOnce } from "../lib/xp-server";
-import { computePremiumPeriods, PREMIUM_RECURRING_XP } from "../../../shared/plan-benefits";
+import { rtdb, logLedger } from "../lib/firebase.ts";
+import { grantXpOnce } from "../lib/xp-server.ts";
+import { computePremiumPeriods, PREMIUM_RECURRING_XP } from "../../../shared/plan-benefits.ts";
 
 export interface RecurringMembershipRef {
   membershipId: string;

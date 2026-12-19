@@ -97,6 +97,14 @@ async function generateImage(prompt: string, size: string): Promise<Buffer> {
   }
   if (!res.ok) {
     const body = (await res.text().catch(() => "")).slice(0, 200);
+    // P189 R3 (owner report: generate "doesn't work") — the provider REQUIRES
+    // the X-Token header; a deployment missing the ZAI_TOKEN env 401s on
+    // every call. Surface the EXACT missing-env instruction instead of a
+    // generic provider error so the fix is a one-minute env change.
+    if (res.status === 401 && /missing X-Token/i.test(body)) {
+      await logLedger({ type: "partner_banner_generate_env_error", status: 401, hint: "ZAI_TOKEN missing" }).catch(() => {});
+      throw new HttpError(503, "GEN_TOKEN_MISSING", "Image provider token is not configured on this deployment (set the ZAI_TOKEN environment variable) — generation is temporarily unavailable");
+    }
     throw new HttpError(502, "GEN_FAILED", `Image provider error ${res.status}: ${body}`);
   }
   const j: any = await res.json().catch(() => null);

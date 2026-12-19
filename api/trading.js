@@ -665,7 +665,8 @@ var init_xp = __esm({
     CUM_TABLE = buildCumTable();
     FOUNDATION = [
       // [id, name, color, minLevel, dark-text override for light fills]
-      ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+      // P188 (owner) — the 0-9 tier is just "Rookie" now
+      ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
       ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
       ["elite", "Elite Trader", "#3b82f6", 20, void 0],
       ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],

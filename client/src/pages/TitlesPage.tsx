@@ -359,57 +359,10 @@ export default function TitlesPage() {
         </CardContent>
       </Card>
 
-      {/* P184 (owner) — LIFETIME PROFIT PRESTIGE: three tiers, each holding a
-          title + frame + ring at once. Qualification is server-side
-          (cumulative realized profit on genuine prop accounts, exactly-once
-          grants) — the amounts are never shown anywhere. Locked tiers show
-          an elegant colored preview; unlocked tiers can equip the title. */}
-      <Card className="glass-panel border-cyan-500/25">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-lg"><Gem className="h-5 w-5 text-cyan-400" />{t("prestigeSectionTitle")}</CardTitle>
-          <CardDescription className="pt-1 text-xs">{t("prestigeSectionHint")}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
-          {PRESTIGE_TIERS.map((tier) => {
-            const tierUnlocked = !!prestigeMarkers[tier.id];
-            const equipped = equippedTitle === tier.titleId;
-            return (
-              <div
-                key={tier.id}
-                className={cn(
-                  "relative flex flex-col items-center gap-2 rounded-2xl border px-3 py-4 text-center transition-all",
-                  equipped
-                    ? "border-cyan-400/60 shadow-[0_0_24px_-6px_rgba(34,211,238,0.5)]"
-                    : tierUnlocked
-                      ? "border-border/60 bg-card/40"
-                      : "border-border/50 bg-card/20",
-                )}
-              >
-                {/* P187 R4 + P188 R7 (owner) — titles, rings AND frames are
-                    OUT of this display: the card shows the tier's tagline
-                    and unlock state only. The prestige title still equips. */}
-                <p className="text-[10px] leading-snug text-muted-foreground">{tier.tagline}</p>
-                {tierUnlocked ? (
-                  equipped ? (
-                    <Badge variant="outline" className="gap-1 rounded-full border-emerald-500/60 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                      {t("titleEquipped")}
-                    </Badge>
-                  ) : (
-                    <Button size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-[11px]" disabled={prestigeBusy} onClick={() => equipPrestigeTitle(tier.titleId)}>
-                      {t("prestigeEquipTitle")}
-                    </Button>
-                  )
-                ) : (
-                  <Badge variant="outline" className="gap-1 rounded-full border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300">
-                    <Lock className="h-3 w-3" />{t("prestigeLocked")}
-                  </Badge>
-                )}
-              </div>
-            );
-          })}
-        </CardContent>
-        <p className="px-6 pb-4 text-[11px] leading-relaxed text-muted-foreground">{t("prestigeLockedNote")}</p>
-      </Card>
+      {/* P189 R4 (owner) — the Lifetime Prestige DISPLAY is removed entirely
+          (the owner no longer wants the section on the titles page). The
+          prestige TITLES remain fully functional: PRESTIGE_TITLE_DEFS above
+          keep them in the equippable titles grid, grants/markers untouched. */}
 
       {/* P91 (owner) — FRAMES are their OWN section again (/frames + the
           profile edit dialog); the Titles page lists titles only. */}

@@ -1679,3 +1679,20 @@ html.ads-off iframe[src*="adfox.ru"] {
 @media (prefers-reduced-motion: reduce) {
   .it-royal-float, .it-royal-glow { animation: none; }
 }
+
+/* P189 R8 — hero payout chart: slow scanning sheen (static artwork, no glow
+   animation beyond the sweep; respects reduced motion via .hidden toggle) */
+.hero-payout-chart { color: hsl(var(--foreground)); }
+.hero-sheen {
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.055) 46%, transparent 58%);
+  transform: translateX(-120%);
+  animation: hero-sheen-sweep 7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes hero-sheen-sweep {
+  0% { transform: translateX(-120%); }
+  55% { transform: translateX(120%); }
+  100% { transform: translateX(120%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-sheen { animation: none; }
+}

@@ -203,8 +203,21 @@ export function FramesSection() {
           compact nameplate so wide labels (TRADER OF THE MONTH/YEAR,
           EQUIPPED/EXCLUSIVE) can no longer overflow onto the neighbours. */}
       {/* P188 R4 (owner) — three columns on phones (smaller tiles) so the
-          catalog fits three-per-row like on wide screens */}
-      <div className="mx-auto grid w-full max-w-[640px] grid-cols-3 gap-2.5 sm:gap-4 sm:grid-cols-4">
+          catalog fits three-per-row like on wide screens.
+          P189 R6 (owner) — the RINGS tab gets the same tidy treatment: its
+          (currently single) tile is centered as a hero tile inside the same
+          capped gallery instead of dangling in the grid. */}
+      {tab === "rings" && (
+        <div className="mx-auto w-full max-w-[640px] text-center">
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">{t("ringsTabLabel")}</p>
+        </div>
+      )}
+      <div
+        className={cn(
+          "mx-auto grid w-full max-w-[640px] grid-cols-3 gap-2.5 sm:gap-4 sm:grid-cols-4",
+          tab === "rings" && "place-items-center",
+        )}
+      >
         {catalog.map((f) => {
           const req = frameLevelRequirement(f.id);
           const isUnlocked = unlocked(f);

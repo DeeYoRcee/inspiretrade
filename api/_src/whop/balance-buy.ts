@@ -26,7 +26,7 @@ import { rtdb, logLedger } from "../lib/firebase.ts";
 import { PLAN_PRICES, TIER_USERNAME_CAP, TIER_INITIAL_XP, type VipTier, type BillingInterval } from "../../../shared/plan-benefits.ts";
 import { grantVipWelcomeBundle } from "./welcome.ts";
 import { grantXpOnce } from "../lib/xp-server.ts";
-import { grantPremiumRecurringXp } from "./recurring";
+import { grantPremiumRecurringXp } from "./recurring.ts";
 
 const TIERS: VipTier[] = ["pro", "pro_plus", "premium"];
 const INTERVALS: BillingInterval[] = ["monthly", "yearly"];
@@ -35,7 +35,10 @@ function periodEnd(interval: BillingInterval): number {
   return Date.now() + (interval === "yearly" ? 365 : 30) * 86400_000;
 }
 
-export default async function balanceSubscribe(req: any, res: any, user: { uid: string }) {
+// P189 R7 — optional dbOverride: production always calls rtdb(); the handler
+// tests (tests/vip-balance-upgrade.test.ts) drive the REAL handler against a
+// transaction-capable mock — the same discipline as the banner pipeline.
+export default async function balanceSubscribe(req: any, res: any, user: { uid: string }, dbOverride?: any) {
   const body = typeof req.body === "string" ? safeJson(req.body) : (req.body || {});
   const tier = String(body?.tier || "");
   const interval = String(body?.interval || "") as BillingInterval;
@@ -43,7 +46,8 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
   if (!INTERVALS.includes(interval)) throw bad(400, "BAD_INTERVAL", "Unknown billing interval");
 
   const price = PLAN_PRICES[interval][tier as VipTier];
-  const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
+  const database = dbOverride ?? rtdb();
+  const coinsRef = database.ref(`economy/${user.uid}/coins`);
 
   // P187 R1 — THE "NOT ENOUGH BALANCE" BUG, fixed at the root: the old code
   // read `before` AFTER the transaction had already committed, so
@@ -82,7 +86,7 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
 
   const now = Date.now();
   const membershipId = `balance:${tier}:${interval}:${now}`;
-  const profileRef = rtdb().ref(`users/${user.uid}/profile`);
+  const profileRef = database.ref(`users/${user.uid}/profile`);
 
   // refuse a duplicate while the same plan is already active (from any source)
   const profSnap = await profileRef.get();
@@ -104,7 +108,7 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
     usernameCap: TIER_USERNAME_CAP[tier as VipTier],
   });
 
-  await rtdb().ref(`whopMemberships/${user.uid}`).update({
+  await database.ref(`whopMemberships/${user.uid}`).update({
     membershipId,
     planId: `balance:${tier}:${interval}`,
     planKey: interval,
@@ -127,10 +131,16 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
 
   // identical rewards to the Whop path — idempotent by their own markers
   await grantVipWelcomeBundle(user.uid, membershipId, tier as VipTier).catch(() => { /* never break the grant */ });
-  await grantXpOnce(rtdb(), user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier as VipTier], now, (e: any) => logLedger(e as any)).catch(() => { /* never break the grant */ });
+  await grantXpOnce(database, user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier as VipTier], now, (e: any) => logLedger(e as any)).catch(() => { /* never break the grant */ });
   await grantPremiumRecurringXp(user.uid, { membershipId, tier: tier as VipTier, valid: true, status: "active", canceledAt: null, subscribedAt: now, renewalPeriodStart: String(now) }).catch(() => { /* never break the grant */ });
 
   const balanceAfter = (await coinsRef.get()).val() ?? 0;
+  // P189 R7 — UPGRADE discipline: the profile update above REPLACES the old
+  // tier in place (one active tier per user — profile + the single
+  // whopMemberships node are the only subscription state; there is no second
+  // record to deactivate). The xp_first marker is per-TIER (`first:{tier}`),
+  // so upgrading grants the new tier's initial XP exactly once — and never
+  // re-grants the old tier's.
   return res.status(200).json({
     ok: true,
     tier,

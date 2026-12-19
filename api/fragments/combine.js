@@ -627,7 +627,8 @@ var init_xp = __esm({
     CUM_TABLE = buildCumTable();
     FOUNDATION = [
       // [id, name, color, minLevel, dark-text override for light fills]
-      ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+      // P188 (owner) — the 0-9 tier is just "Rookie" now
+      ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
       ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
       ["elite", "Elite Trader", "#3b82f6", 20, void 0],
       ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
@@ -652,12 +653,12 @@ var init_xp = __esm({
     ];
     LEVEL_STYLES = buildTiers();
     PROP_PURCHASE_XP = {
-      5e3: 30,
-      1e4: 50,
-      25e3: 80,
-      5e4: 150,
-      1e5: 250,
-      2e5: 400
+      5e3: 50,
+      1e4: 100,
+      25e3: 250,
+      5e4: 500,
+      1e5: 1e3,
+      2e5: 2e3
     };
     REWARD_SCHEDULE_MAX_LEVEL = 39;
     LEVEL_TITLES = [

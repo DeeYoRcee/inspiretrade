@@ -704,7 +704,8 @@ var init_xp = __esm({
     CUM_TABLE = buildCumTable();
     FOUNDATION = [
       // [id, name, color, minLevel, dark-text override for light fills]
-      ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+      // P188 (owner) — the 0-9 tier is just "Rookie" now
+      ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
       ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
       ["elite", "Elite Trader", "#3b82f6", 20, void 0],
       ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
@@ -733,18 +734,18 @@ var init_xp = __esm({
       // daily login claim — +10 XP once per calendar day
       caseOpen: { inspire: 15, gold: 25, trading: 40 },
       // per successful case opening
-      vipFirst: { xp: 500 },
-      // FIRST successful VIP purchase in the lifetime
+      // P188 (owner) — the FIRST successful VIP purchase now grants +2000 XP
+      vipFirst: { xp: 2e3 },
       referral: { xp: 20 }
       // per valid completed referral (once per referred user)
     };
     PROP_PURCHASE_XP = {
-      5e3: 30,
-      1e4: 50,
-      25e3: 80,
-      5e4: 150,
-      1e5: 250,
-      2e5: 400
+      5e3: 50,
+      1e4: 100,
+      25e3: 250,
+      5e4: 500,
+      1e5: 1e3,
+      2e5: 2e3
     };
     PROP_PURCHASE_XP_MULTIPLIER = 1.2;
     REWARD_SCHEDULE_MAX_LEVEL = 39;
@@ -3942,6 +3943,8 @@ function safeParse(raw) {
 init_firebase();
 init_xp_server();
 init_xp();
+init_plan_benefits();
+var TIERS = ["pro", "pro_plus", "premium"];
 var grant_vip_default = handle(async (req, res) => {
   assertPost(req);
   const admin3 = await requireAdmin(req);
@@ -3951,6 +3954,11 @@ var grant_vip_default = handle(async (req, res) => {
   const plan = String(body.plan || "").trim().slice(0, 40) || (vip ? "owner-grant" : "");
   const grantDays = PLAN_DAYS[plan] ?? 0;
   const premiumUntil = vip && grantDays > 0 ? Date.now() + grantDays * 864e5 : null;
+  const tierRaw = String(body.tier || "").trim();
+  const tier = TIERS.includes(tierRaw) ? tierRaw : null;
+  const premiumPlan = tier ?? (vip ? plan : null);
+  const premiumInterval = tier && (plan === "monthly" || plan === "yearly") ? plan : null;
+  const usernameCap = tier ? TIER_USERNAME_CAP[tier] : null;
   let targetUid = String(body.uid || "").trim();
   let targetEmail = "";
   if (!targetUid) {
@@ -3975,9 +3983,12 @@ var grant_vip_default = handle(async (req, res) => {
   }
   await rtdb().ref(`users/${targetUid}/profile`).update({
     isPremium: vip,
-    premiumPlan: vip ? plan : null,
+    premiumPlan: vip ? premiumPlan : null,
     vip,
     premiumSince: vip ? Date.now() : null,
+    premiumSource: vip && tier ? "owner" : null,
+    premiumInterval: vip ? premiumInterval : null,
+    usernameCap: vip ? usernameCap : null,
     // null clears a previous duration on revoke or on a permanent grant
     premiumUntil
   });
@@ -3991,11 +4002,12 @@ var grant_vip_default = handle(async (req, res) => {
     email: targetEmail,
     vip,
     plan,
+    tier,
     grantDays,
     premiumUntil,
     by: admin3.email || admin3.uid
   });
-  res.status(200).json({ ok: true, targetUid, vip, plan, grantDays, premiumUntil });
+  res.status(200).json({ ok: true, targetUid, vip, plan, tier, grantDays, premiumUntil });
 });
 function safeParse2(raw) {
   try {
@@ -4178,7 +4190,8 @@ var withdrawals_default = handle(async (req, res) => {
     category: "wallet",
     priority: action === "paid" ? "critical" : "important",
     title: action === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
-    body: action === "paid" ? `$${current.amount} payout via ${rail} has been sent${current.payoutRef ? ` \u2014 reference: ${current.payoutRef}` : ""}.` : `Your $${current.amount} withdrawal request was rejected: ${current.reason}. The full amount has been returned to your balance.`,
+    body: action === "paid" ? `Your withdrawal request has been approved and your payment has been sent. $${current.amount} via ${rail}${current.payoutRef ? ` \u2014 reference: ${current.payoutRef}` : ""}.` : `Your $${current.amount} withdrawal request was rejected: ${current.reason}. The full amount has been returned to your balance.`,
+    bodyUz: action === "paid" ? `Sizning pul yechish so\u2018rovingiz tasdiqlandi va to\u2018lov amalga oshirildi. $${current.amount} \xB7 ${rail}${current.payoutRef ? ` \u2014 havola: ${current.payoutRef}` : ""}.` : `Sizning $${current.amount} pul yechish so\u2018rovingiz rad etildi: ${current.reason}. To\u2018liq summa balansingizga qaytarildi.`,
     url: "/wallet",
     at: Date.now(),
     readAt: null
@@ -5747,190 +5760,34 @@ var FRAMES_LIST = [
     award: true,
     shimmer: true
   },
-  // --- P181 — RINGS (owner): a second cosmetics family living INSIDE the
-  //     Frames area as its own "Rings" section. Rings are premium circular
-  //     avatar rings rendered by the SAME ProfileFrame "ring" variant — the
-  //     visual identity comes entirely from these CSS values (gradients only,
-  //     no images), matching the brand: deep blacks + electric blue #1677FF.
+  // --- P187 R4 (owner) — COMPLETE RING SYSTEM REPLACEMENT: every previous
+  //     ring design is REMOVED (neon-pulse, crystal-bloom, sapphire-crown,
+  //     emperor-gold, the old CSS CEO Signet). ONE new design exists: the
+  //     static CEO Sovereign Crest (layered SVG — see RingArt.tsx), rendered
+  //     to REPLACE the avatar's circular border, strictly without animation.
   //     Equip/gates ride the unchanged frame pipeline (frames/<uid>,
-  //     /api/admin frame-equip) — the exclusive CEO ring is server-gated to
-  //     super_admin exactly like the CEO frame.
-  {
-    id: "ring-crystal-bloom",
-    rarity: "rare",
-    name: "Crystal Bloom",
-    kind: "ring",
-    desc: "Faceted ice-blue crystal ring \u2014 layered conic facets over deep navy with a slow light sweep.",
-    ring: "conic-gradient(from 0deg, #e0f2fe 0deg 20deg, #38bdf8 20deg 45deg, #0c4a6e 45deg 60deg, #7dd3fc 60deg 90deg, #1677ff 90deg 115deg, #082f49 115deg 135deg, #bae6fd 135deg 165deg, #1d4ed8 165deg 190deg, #e0f2fe 190deg 215deg, #0ea5e9 215deg 240deg, #0c4a6e 240deg 260deg, #93c5fd 260deg 290deg, #1677ff 290deg 315deg, #072a44 315deg 335deg, #7dd3fc 335deg 360deg)",
-    innerRing: "conic-gradient(from 90deg, #e0f2fe 0%, #1e3a8a 25%, #bae6fd 50%, #0c4a6e 75%, #e0f2fe 100%)",
-    edge: "#041220",
-    glow: "rgba(22, 119, 255, 0.38)",
-    shimmer: true,
-    labelText: "#bae6fd",
-    labelBorder: "rgba(56, 189, 248, 0.6)",
-    corners: ""
-  },
-  {
-    id: "ring-sapphire-crown",
-    rarity: "epic",
-    name: "Sapphire Crown",
-    kind: "ring",
-    desc: "Deep sapphire gem segments framed by polished silver \u2014 a regal crown of blue crystals.",
-    ring: "conic-gradient(from 15deg, #f1f5f9 0deg 14deg, #64748b 14deg 26deg, #2563eb 26deg 52deg, #1e3a8a 52deg 64deg, #dbeafe 64deg 78deg, #3b82f6 78deg 104deg, #172554 104deg 118deg, #e2e8f0 118deg 132deg, #1d4ed8 132deg 158deg, #0b1c46 158deg 172deg, #cbd5e1 172deg 186deg, #2563eb 186deg 212deg, #101c3f 212deg 226deg, #f1f5f9 226deg 240deg, #1e40af 240deg 266deg, #0b1c46 266deg 280deg, #e2e8f0 280deg 294deg, #3b82f6 294deg 320deg, #172554 320deg 334deg, #cbd5e1 334deg 348deg, #2563eb 348deg 360deg)",
-    innerRing: "conic-gradient(from 45deg, #f1f5f9 0%, #1e3a8a 30%, #dbeafe 55%, #172554 80%, #f1f5f9 100%)",
-    edge: "#050a18",
-    glow: "rgba(59, 130, 246, 0.34)",
-    labelText: "#bfdbfe",
-    labelBorder: "rgba(96, 165, 250, 0.6)",
-    corners: ""
-  },
-  {
-    id: "ring-emperor-gold",
-    rarity: "legendary",
-    name: "Emperor Gold",
-    kind: "ring",
-    desc: "Royal gold bezel holding sapphire crystal gems \u2014 the emperor's crown ring.",
-    ring: "conic-gradient(from 0deg, #fff7cf 0deg 12deg, #d4af37 12deg 24deg, #8a6a1f 24deg 36deg, #f6e2a0 36deg 48deg, #b8860b 48deg 60deg, #2563eb 60deg 84deg, #1e3a8a 84deg 96deg, #fde68a 96deg 108deg, #d4af37 108deg 126deg, #6b5313 126deg 138deg, #fff7cf 138deg 150deg, #d4af37 150deg 162deg, #8a6a1f 162deg 174deg, #f6e2a0 174deg 186deg, #b8860b 186deg 198deg, #3b82f6 198deg 222deg, #172554 222deg 234deg, #fde68a 234deg 246deg, #d4af37 246deg 264deg, #6b5313 264deg 276deg, #fff7cf 276deg 288deg, #d4af37 288deg 300deg, #8a6a1f 300deg 312deg, #f6e2a0 312deg 324deg, #b8860b 324deg 336deg, #1e40af 336deg 354deg, #172554 354deg 360deg)",
-    innerRing: "conic-gradient(from 60deg, #fde68a 0%, #8a6a1f 30%, #fff3c4 55%, #a5791c 80%, #fde68a 100%)",
-    edge: "#160f02",
-    glow: "rgba(250, 204, 21, 0.4)",
-    labelText: "#ffd66b",
-    labelBorder: "rgba(255, 214, 107, 0.65)",
-    corners: ""
-  },
-  {
-    id: "ring-neon-pulse",
-    rarity: "common",
-    name: "Neon Pulse",
-    kind: "ring",
-    desc: "Brushed dark steel split by a pulsing electric-blue neon line \u2014 the terminal aesthetic.",
-    ring: "conic-gradient(from 0deg, #1f2937 0deg 40deg, #1677ff 40deg 52deg, #1f2937 52deg 90deg, #60a5fa 90deg 100deg, #1f2937 100deg 140deg, #1677ff 140deg 152deg, #111827 152deg 190deg, #60a5fa 190deg 200deg, #1f2937 200deg 240deg, #1677ff 240deg 252deg, #111827 252deg 290deg, #60a5fa 290deg 300deg, #1f2937 300deg 340deg, #1677ff 340deg 352deg, #1f2937 352deg 360deg)",
-    innerRing: "conic-gradient(from 180deg, #374151 0%, #111827 30%, #4b5563 55%, #0b0f1a 80%, #374151 100%)",
-    edge: "#04070d",
-    glow: "rgba(22, 119, 255, 0.45)",
-    labelText: "#93c5fd",
-    labelBorder: "rgba(22, 119, 255, 0.65)",
-    corners: ""
-  },
-  //     CEO SIGNET — the exclusive ring: only the CEO account (super_admin,
-  //     server-enforced via the same exclusive gate as the CEO frame).
+  //     /api/admin frame-equip) — the ring is server-gated to super_admin
+  //     exactly like the CEO frame.
   {
     id: "ring-ceo-signet",
     rarity: "exclusive",
-    name: "CEO Signet",
+    name: "CEO Sovereign Crest",
     kind: "ring",
-    desc: "The CEO's exclusive signet ring \u2014 engraved 24k gold over black graphite with an electric-blue crystal core and a slow champagne gleam. Exclusive to the platform's CEO account.",
-    ring: "repeating-conic-gradient(from 0deg, rgba(255, 243, 199, 0.14) 0deg 2deg, rgba(52, 38, 6, 0.32) 2deg 4deg), conic-gradient(from 0deg, #fff7cf 0deg 14deg, #d4af37 14deg 28deg, #0b0b0d 28deg 46deg, #f6e2a0 46deg 60deg, #d4af37 60deg 74deg, #4a3a10 74deg 92deg, #1677ff 92deg 112deg, #60a5fa 112deg 122deg, #0b0b0d 122deg 140deg, #facc15 140deg 154deg, #7c611c 154deg 172deg, #fde68a 172deg 186deg, #d4af37 186deg 200deg, #0b0b0d 200deg 218deg, #1677ff 218deg 238deg, #93c5fd 238deg 248deg, #14120c 248deg 266deg, #f6e2a0 266deg 280deg, #d4af37 280deg 294deg, #6b5313 294deg 312deg, #fff7cf 312deg 326deg, #1e3a8a 326deg 344deg, #60a5fa 344deg 354deg, #fff7cf 354deg 360deg)",
-    innerRing: "conic-gradient(from 60deg, #2b2b30 0%, #0b0b0d 25%, #3d3524 50%, #0b0b0d 75%, #2b2b30 100%)",
-    innerRing2: "conic-gradient(from 30deg, #fde68a 0%, #1e3a8a 25%, #60a5fa 45%, #8a6a1f 70%, #fde68a 100%)",
-    edge: "#120f08",
-    glow: "rgba(250, 204, 21, 0.42)",
-    shimmer: true,
+    art: "ceo-crest",
+    desc: "The CEO's exclusive ring \u2014 sculpted gold and platinum, engraved detailing and a royal crystal crest. Static artwork, exclusively the platform CEO's.",
+    ring: "linear-gradient(180deg, #fdf3c0 0%, #ecc967 35%, #b8860b 70%, #6e5313 100%)",
+    edge: "#241a04",
+    glow: "rgba(250, 204, 21, 0.35)",
     labelText: "#ffd66b",
     labelBorder: "rgba(255, 214, 107, 0.65)",
     corners: "",
     exclusive: true
-  },
-  // ═══════════ P184 (owner) — LIFETIME PROFIT PRESTIGE COLLECTION ═══════════
-  //     Three tiers — Elite / Sovereign / Mythic — each granting one TITLE,
-  //     one FRAME and one RING at once (server-gated by the prestige grant
-  //     marker; see shared/prestige.ts + api/_src/lib/prestige.ts). Every
-  //     tier has its own original shape, materials and visual language.
-  {
-    id: "frame-prestige-elite",
-    name: "Elite Aegis",
-    prestige: "elite",
-    rarity: "epic",
-    desc: "Polished platinum bezel with brushed-silver inner rails and a sapphire edge \u2014 precise, restrained, earned.",
-    ring: "linear-gradient(135deg, #f8fafc 0%, #cbd5e1 22%, #64748b 48%, #e2e8f0 62%, #475569 85%, #94a3b8 100%)",
-    innerRing: "linear-gradient(135deg, #e2e8f0 0%, #94a3b8 30%, #f1f5f9 55%, #64748b 80%, #e2e8f0 100%)",
-    edge: "#1e3a8a",
-    glow: "rgba(96, 165, 250, 0.45)",
-    labelText: "#dbeafe",
-    labelBorder: "rgba(96, 165, 250, 0.65)",
-    corners: "#93c5fd",
-    innerRing2: "linear-gradient(90deg, #bfdbfe 0%, #1e3a8a 30%, #dbeafe 60%, #1e40af 100%)",
-    shimmer: true
-  },
-  {
-    id: "frame-prestige-sovereign",
-    name: "Sovereign Sanctum",
-    prestige: "sovereign",
-    rarity: "legendary",
-    desc: "Rich gold plates over a dark titanium core \u2014 layered regal geometry with double crown rails.",
-    ring: "linear-gradient(135deg, #fde68a 0%, #d4af37 20%, #6b5313 40%, #f6e2a0 55%, #3d3d44 68%, #d4af37 82%, #8a6a1f 100%)",
-    innerRing: "linear-gradient(135deg, #4a4a52 0%, #d4af37 25%, #1f1f24 50%, #f6e2a0 75%, #4a4a52 100%)",
-    innerRing2: "linear-gradient(90deg, #fde68a 0%, #8a6a1f 30%, #fff7cf 60%, #b8860b 100%)",
-    edge: "#160f02",
-    glow: "rgba(250, 204, 21, 0.42)",
-    labelText: "#ffd66b",
-    labelBorder: "rgba(255, 214, 107, 0.7)",
-    corners: "#facc15",
-    shimmer: true
-  },
-  {
-    id: "frame-prestige-mythic",
-    name: "Mythic Obelisk",
-    prestige: "mythic",
-    rarity: "exclusive",
-    desc: "Obsidian slab veined with luminous crystal, edged in chrome and live electric blue \u2014 the rarest frame on the platform.",
-    ring: "linear-gradient(135deg, #0b0b0d 0%, #2b2b33 18%, #67e8f9 30%, #0b0b0d 45%, #e0f2fe 52%, #0b0b0d 62%, #22d3ee 74%, #1c1917 88%, #38bdf8 100%)",
-    innerRing: "linear-gradient(135deg, #0ea5e9 0%, #0b0b0d 30%, #a5f3fc 55%, #0b0b0d 78%, #0ea5e9 100%)",
-    innerRing2: "linear-gradient(90deg, #67e8f9 0%, #164e63 35%, #e0f2fe 65%, #0e7490 100%)",
-    edge: "#67e8f9",
-    glow: "rgba(34, 211, 238, 0.5)",
-    labelText: "#a5f3fc",
-    labelBorder: "rgba(34, 211, 238, 0.7)",
-    corners: "#22d3ee",
-    shimmer: true
-  },
-  {
-    id: "ring-prestige-elite",
-    name: "Elite Halo",
-    kind: "ring",
-    prestige: "elite",
-    rarity: "epic",
-    desc: "A refined platinum halo \u2014 twin silver bands, four sapphire studs and a quiet blue energy line.",
-    ring: "conic-gradient(from 0deg, #f8fafc 0deg 40deg, #94a3b8 40deg 80deg, #e2e8f0 80deg 130deg, #475569 130deg 170deg, #cbd5e1 170deg 220deg, #64748b 220deg 260deg, #f1f5f9 260deg 310deg, #94a3b8 310deg 360deg)",
-    innerRing: "conic-gradient(from 90deg, #e2e8f0 0%, #475569 25%, #f1f5f9 50%, #334155 75%, #e2e8f0 100%)",
-    edge: "#0f1c3d",
-    glow: "rgba(96, 165, 250, 0.4)",
-    labelText: "#dbeafe",
-    labelBorder: "rgba(96, 165, 250, 0.6)",
-    corners: ""
-  },
-  {
-    id: "ring-prestige-sovereign",
-    name: "Sovereign Orbit",
-    kind: "ring",
-    prestige: "sovereign",
-    rarity: "legendary",
-    desc: "A layered gold-and-titanium orbit \u2014 chunky crowned bezel, laurel plates and warm royal gleam.",
-    ring: "conic-gradient(from 0deg, #fde68a 0deg 14deg, #b8860b 14deg 30deg, #3d3d44 30deg 52deg, #d4af37 52deg 70deg, #f6e2a0 70deg 84deg, #4a3a10 84deg 104deg, #d4af37 104deg 128deg, #6b5313 128deg 142deg, #fde68a 142deg 160deg, #8a6a1f 160deg 184deg, #2b2b30 184deg 206deg, #fff7cf 206deg 220deg, #d4af37 220deg 246deg, #4a3a10 246deg 262deg, #f6e2a0 262deg 284deg, #b8860b 284deg 304deg, #3d3d44 304deg 326deg, #fde68a 326deg 344deg, #d4af37 344deg 360deg)",
-    innerRing: "conic-gradient(from 45deg, #f6e2a0 0%, #4a4a52 25%, #d4af37 50%, #1f1f24 75%, #f6e2a0 100%)",
-    edge: "#160f02",
-    glow: "rgba(250, 204, 21, 0.42)",
-    labelText: "#ffd66b",
-    labelBorder: "rgba(255, 214, 107, 0.65)",
-    corners: ""
-  },
-  {
-    id: "ring-prestige-mythic",
-    name: "Mythic Halo",
-    kind: "ring",
-    prestige: "mythic",
-    rarity: "exclusive",
-    desc: "An obsidian halo cut with luminous crystal facets, wrapped in chrome and live electric energy \u2014 the ultimate prestige ring.",
-    ring: "repeating-conic-gradient(from 0deg, rgba(103, 232, 249, 0.16) 0deg 3deg, rgba(11, 11, 13, 0.5) 3deg 6deg), conic-gradient(from 0deg, #0b0b0d 0deg 24deg, #22d3ee 24deg 36deg, #0b0b0d 36deg 60deg, #a5f3fc 60deg 70deg, #1c1917 70deg 96deg, #67e8f9 96deg 108deg, #0b0b0d 108deg 132deg, #38bdf8 132deg 144deg, #18181b 144deg 170deg, #e0f2fe 170deg 180deg, #0b0b0d 180deg 206deg, #0ea5e9 206deg 218deg, #1c1917 218deg 244deg, #a5f3fc 244deg 254deg, #0b0b0d 254deg 278deg, #22d3ee 278deg 290deg, #18181b 290deg 316deg, #67e8f9 316deg 328deg, #0b0b0d 328deg 352deg, #38bdf8 352deg 360deg)",
-    innerRing: "conic-gradient(from 60deg, #164e63 0%, #0b0b0d 22%, #67e8f9 40%, #0b0b0d 58%, #0ea5e9 76%, #164e63 100%)",
-    innerRing2: "conic-gradient(from 30deg, #a5f3fc 0%, #1e3a8a 25%, #67e8f9 50%, #083344 75%, #a5f3fc 100%)",
-    edge: "#67e8f9",
-    glow: "rgba(34, 211, 238, 0.55)",
-    labelText: "#a5f3fc",
-    labelBorder: "rgba(34, 211, 238, 0.7)",
-    corners: "",
-    shimmer: true
   }
+  // P188 R7 (owner) — the three LIFETIME PROFIT PRESTIGE FRAME designs
+  // (Elite Aegis · Sovereign Sanctum · Mythic Obelisk) are REMOVED from the
+  // catalog. The prestige grant records keep their historical frameId (see
+  // shared/prestige.ts); the display no longer previews frames — the prestige
+  // tiers show their tagline + unlock state only.
 ];
 var FRAMES = FRAMES_LIST;
 var FRAMES_ONLY = FRAMES_LIST.filter((f) => (f.kind ?? "frame") === "frame");
@@ -7346,6 +7203,7 @@ var partners_default = handle(async (req, res) => {
         }
         const moved2 = await settleBalanceMove(db3, uid, wid, settled.status, amount2);
         if (!moved2) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished \u2014 retry in a moment");
+        await notifyPartnerWithdrawalSettled(db3, uid, wid, settled.status, amount2, settled.methodLabel || settled.method || null);
         await logLedger({ type: `partner_withdrawal_${settled.status}`, uid, requestId: wid, amount: amount2, resumed: true });
         return res.status(200).json({ ok: true, status: settled.status, resumed: true });
       }
@@ -7355,6 +7213,7 @@ var partners_default = handle(async (req, res) => {
       }
       const moved = await settleBalanceMove(db3, uid, wid, act, amount);
       if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished \u2014 retry in a moment");
+      await notifyPartnerWithdrawalSettled(db3, uid, wid, act, amount, after.methodLabel || after.method || null);
       await logLedger({ type: `partner_withdrawal_${act}`, uid, requestId: wid, amount, resumed: false });
       return res.status(200).json({ ok: true, status: act });
     }
@@ -7447,6 +7306,21 @@ var partners_default = handle(async (req, res) => {
     emails
   });
 });
+async function notifyPartnerWithdrawalSettled(db3, uid, wid, status, amount, methodLabel) {
+  const rail = methodLabel ? ` via ${methodLabel}` : "";
+  const amountStr = `$${amount.toFixed(2).replace(/\\.00$/, "")}`;
+  await db3.ref(`notifications/${uid}/partnerwd_${wid}`).set({
+    category: "wallet",
+    priority: status === "paid" ? "critical" : "important",
+    title: status === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
+    body: status === "paid" ? `Your withdrawal request has been approved and your payment has been sent. ${amountStr}${rail}.` : `Your commission withdrawal request was rejected \u2014 the full ${amountStr} has been returned to your available balance.`,
+    bodyUz: status === "paid" ? `Sizning pul yechish so\u2018rovingiz tasdiqlandi va to\u2018lov amalga oshirildi. ${amountStr}${rail}.` : `Komissiya yechish so\u2018rovingiz rad etildi \u2014 to\u2018liq ${amountStr} balansingizga qaytarildi.`,
+    url: "/wallet",
+    at: Date.now(),
+    readAt: null
+  }).catch(() => {
+  });
+}
 
 // api/_src/admin/index.ts
 init_platform();

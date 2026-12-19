@@ -9,8 +9,8 @@
  * race) can never double-grant. Revoking premium does NOT take the bundle
  * back — it was granted on the first purchase.
  */
-import { rtdb, logLedger } from "../lib/firebase";
-import { TIER_CASES_PER_TYPE, type VipTier } from "../../../shared/plan-benefits";
+import { rtdb, logLedger } from "../lib/firebase.ts";
+import { TIER_CASES_PER_TYPE, type VipTier } from "../../../shared/plan-benefits.ts";
 
 /**
  * P183 (owner) — the welcome bundle is TIER-based: the 3 case types
