@@ -20,4 +20,8 @@
   <url><loc>https://inspiretrade.app/trading-market-news</loc><lastmod>2026-12-18</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://inspiretrade.app/trading-performance-tracker</loc><lastmod>2026-12-18</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://inspiretrade.app/partner-program</loc><lastmod>2026-12-18</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://inspiretrade.app/terms</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://inspiretrade.app/privacy-policy</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://inspiretrade.app/risk-disclaimer</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://inspiretrade.app/pricing</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
 </urlset>

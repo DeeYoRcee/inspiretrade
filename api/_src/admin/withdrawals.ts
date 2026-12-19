@@ -246,6 +246,8 @@ export default handle(async (req, res) => {
 
   // P139 — notify through BOTH existing channels (the deposit flow already
   // does): the notification center and the user's own support thread.
+  // P187 R1 — the owner's exact wording joins the record bilingually:
+  // body (en) + bodyUz — the bell picks the language at render time.
   const rail = current.methodLabel || current.method || "crypto";
   // P155 — wallet category + priority (a paid payout is a financial event
   // → critical: never suppressible in the in-app history)
@@ -254,8 +256,11 @@ export default handle(async (req, res) => {
     priority: action === "paid" ? "critical" : "important",
     title: action === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
     body: action === "paid"
-      ? `$${current.amount} payout via ${rail} has been sent${current.payoutRef ? ` — reference: ${current.payoutRef}` : ""}.`
+      ? `Your withdrawal request has been approved and your payment has been sent. $${current.amount} via ${rail}${current.payoutRef ? ` — reference: ${current.payoutRef}` : ""}.`
       : `Your $${current.amount} withdrawal request was rejected: ${current.reason}. The full amount has been returned to your balance.`,
+    bodyUz: action === "paid"
+      ? `Sizning pul yechish so‘rovingiz tasdiqlandi va to‘lov amalga oshirildi. $${current.amount} · ${rail}${current.payoutRef ? ` — havola: ${current.payoutRef}` : ""}.`
+      : `Sizning $${current.amount} pul yechish so‘rovingiz rad etildi: ${current.reason}. To‘liq summa balansingizga qaytarildi.`,
     url: "/wallet", at: Date.now(), readAt: null,
   }).catch(() => {});
   await db.ref(`supportInbox/${targetUid}`).push({

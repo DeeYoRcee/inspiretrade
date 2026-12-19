@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { queryClient } from "./lib/queryClient";
+import { TermsPage, PrivacyPolicyPage, RiskDisclaimerPage, PricingPage } from "@/pages/LegalPages";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -664,6 +665,12 @@ function Router() {
         <Route path="/trading-market-news" component={MarketNewsLanding} />
         <Route path="/trading-performance-tracker" component={PerformanceTrackerLanding} />
         <Route path="/partner-program" component={PartnerProgramLanding} />
+        {/* P187 R7 — PUBLIC LEGAL + PRICING (payment-provider compliance;
+            no auth gate, self-canonical, in the sitemap) */}
+        <Route path="/terms" component={TermsPage} />
+        <Route path="/privacy-policy" component={PrivacyPolicyPage} />
+        <Route path="/risk-disclaimer" component={RiskDisclaimerPage} />
+        <Route path="/pricing" component={PricingPage} />
         <Route path="/prop-firm/:challengeId" component={AuthedShell} />
         <Route path="/prop-firm" component={AuthedShell} />
         <Route path="/leaderboard" component={AuthedShell} />

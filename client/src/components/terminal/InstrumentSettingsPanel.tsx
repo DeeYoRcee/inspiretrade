@@ -26,8 +26,7 @@ import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess } from "@shared/
 import { getInstrument } from "@shared/terminal";
 import {
   DEFAULT_SETTINGS, APPEARANCE_PRESETS, applyGridDefaultOff, type ChartSettings,
-  magnetModeOf,
-} from "@/components/terminal/chart/dialogs";
+  magnetModeOf, ChartThemeSwatch } from "@/components/terminal/chart/dialogs";
 import {
   getInstrumentSettings, updateInstrumentSettings, resetInstrumentSettings, useInstrumentSettings,
   type InstrumentSettings,
@@ -301,27 +300,7 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   onClick={() => setGlobalCfg(p.s)}
                   className="flex items-center gap-2 rounded-lg border border-slate-700/60 px-2 py-1.5 text-xs font-semibold text-slate-300 transition-all hover:border-primary/50 hover:text-primary"
                 >
-                  <svg viewBox="0 0 44 24" className="h-6 w-11 shrink-0 overflow-hidden rounded-md border border-slate-700/70" aria-hidden>
-                    <rect width="44" height="24" fill={p.s.bgColor} />
-                    <g stroke={p.s.gridColor} strokeWidth="0.7">
-                      <line x1="0" y1="8" x2="44" y2="8" />
-                      <line x1="0" y1="16" x2="44" y2="16" />
-                      <line x1="11" y1="0" x2="11" y2="24" />
-                      <line x1="22" y1="0" x2="22" y2="24" />
-                      <line x1="33" y1="0" x2="33" y2="24" />
-                    </g>
-                    <line x1="6" y1="7" x2="6" y2="17" stroke={p.s.wickUpColor || p.s.upColor} strokeWidth="1" />
-                    <rect x="4" y="9" width="4" height="6" fill={p.s.upColor} />
-                    <line x1="14" y1="6" x2="14" y2="18" stroke={p.s.wickDownColor || p.s.downColor} strokeWidth="1" />
-                    <rect x="12" y="8" width="4" height="7" fill={p.s.downColor} />
-                    <line x1="22" y1="5" x2="22" y2="15" stroke={p.s.wickUpColor || p.s.upColor} strokeWidth="1" />
-                    <rect x="20" y="7" width="4" height="6" fill={p.s.upColor} />
-                    <line x1="30" y1="8" x2="30" y2="19" stroke={p.s.wickDownColor || p.s.downColor} strokeWidth="1" />
-                    <rect x="28" y="10" width="4" height="7" fill={p.s.downColor} />
-                    <line x1="38" y1="4" x2="38" y2="13" stroke={p.s.wickUpColor || p.s.upColor} strokeWidth="1" />
-                    <rect x="36" y="6" width="4" height="5" fill={p.s.upColor} />
-                    <path d="M3,15 L11,12 L19,13 L27,9 L35,10 L42,6" fill="none" stroke={p.s.upColor} strokeWidth="1" opacity="0.75" strokeLinecap="round" />
-                  </svg>
+                  <ChartThemeSwatch s={p.s} />
                   {p.label}
                 </button>
               ))}

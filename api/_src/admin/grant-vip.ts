@@ -8,6 +8,10 @@
 import { HttpError, assertPost, handle, logLedger, requireAdmin, rtdb } from "../lib/firebase";
 import { grantXpOnce } from "../lib/xp-server";
 import { XP_RULES } from "../../../shared/xp";
+import { TIER_USERNAME_CAP, type VipTier } from "../../../shared/plan-benefits.ts";
+
+/** P187 R1 — the grantable tiers (the owner gifts the SAME plans as the shop). */
+const TIERS: VipTier[] = ["pro", "pro_plus", "premium"];
 
 export default handle(async (req, res) => {
   assertPost(req);
@@ -22,6 +26,15 @@ export default handle(async (req, res) => {
   const plan = String(body.plan || "").trim().slice(0, 40) || (vip ? "owner-grant" : "");
   const grantDays = PLAN_DAYS[plan] ?? 0;
   const premiumUntil = vip && grantDays > 0 ? Date.now() + grantDays * 86_400_000 : null;
+  // P187 R1 — the owner names the TIER (pro | pro_plus | premium): the profile
+  // then reads exactly like a purchased plan (premiumPlan=tier, the same
+  // username cap, premiumSource="owner"), so every tier-gated surface
+  // (multi-chart layouts, cases, themes) unlocks identically.
+  const tierRaw = String(body.tier || "").trim();
+  const tier = TIERS.includes(tierRaw as VipTier) ? (tierRaw as VipTier) : null;
+  const premiumPlan = tier ?? (vip ? plan : null);
+  const premiumInterval = tier && (plan === "monthly" || plan === "yearly") ? plan : null;
+  const usernameCap = tier ? TIER_USERNAME_CAP[tier] : null;
 
   let targetUid = String(body.uid || "").trim();
   let targetEmail = "";
@@ -47,9 +60,12 @@ export default handle(async (req, res) => {
   }
   await rtdb().ref(`users/${targetUid}/profile`).update({
     isPremium: vip,
-    premiumPlan: vip ? plan : null,
+    premiumPlan: vip ? premiumPlan : null,
     vip,
     premiumSince: vip ? Date.now() : null,
+    premiumSource: vip && tier ? "owner" : null,
+    premiumInterval: vip ? premiumInterval : null,
+    usernameCap: vip ? usernameCap : null,
     // null clears a previous duration on revoke or on a permanent grant
     premiumUntil,
   });
@@ -68,12 +84,13 @@ export default handle(async (req, res) => {
     email: targetEmail,
     vip,
     plan,
+    tier,
     grantDays,
     premiumUntil,
     by: admin.email || admin.uid,
   });
 
-  res.status(200).json({ ok: true, targetUid, vip, plan, grantDays, premiumUntil });
+  res.status(200).json({ ok: true, targetUid, vip, plan, tier, grantDays, premiumUntil });
 });
 
 function safeParse(raw: string): any {

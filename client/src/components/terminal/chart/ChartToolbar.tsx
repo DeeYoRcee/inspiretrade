@@ -13,7 +13,7 @@ import type { DrawingType } from "@/lib/drawings";
 import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/indicators-config";
 import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
-import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/chart/dialogs";
+import { APPEARANCE_PRESETS, ChartThemeSwatch, type ChartSettings } from "@/components/terminal/chart/dialogs";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { SYMBOLS } from "@/lib/news-api";
@@ -352,11 +352,8 @@ export function ChartToolbar({
                   onClick={() => { applyPreset(p.s); setThemeOpen(false); }}
                   className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-slate-800"
                 >
-                  {/* the theme's BACKGROUND is part of the preset — show it */}
-                  <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700" style={{ background: p.s.bgColor }}>
-                    <span className="absolute left-1 top-0.5 h-3 w-1.5 rounded-[1px]" style={{ background: p.s.upColor }} />
-                    <span className="absolute right-1 top-1 h-2.5 w-1.5 rounded-[1px]" style={{ background: p.s.downColor }} />
-                  </span>
+                  {/* P187 R3 — the same mini-chart preview the settings panel shows */}
+                  <ChartThemeSwatch s={p.s} className="h-5 w-9" />
                   {p.label}
                 </button>
               ))}

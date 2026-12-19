@@ -72,7 +72,7 @@ export function Leaderboard() {
       <div
         key={`${entry.name ?? "anon"}-${i}`}
         className={cn(
-          "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all",
+          "flex h-[3.5rem] items-center gap-3 rounded-xl px-3 transition-all",
           i === 0 && "bg-yellow-500/10 border border-yellow-500/30",
           i === 1 && "bg-slate-400/10 border border-slate-400/20",
           i === 2 && "bg-amber-700/10 border border-amber-700/20",
@@ -124,16 +124,18 @@ export function Leaderboard() {
           <span className="text-xs text-muted-foreground font-normal ml-auto">{t("topByXp")}</span>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2 pt-0">
-        {/* P121 (owner) — the podium (ranks 1-3) is always visible; ranks
-            4-10 sit in a compact scrollable area (max-height ≈ 3 rows). */}
-        {entries.slice(0, 3).map((entry, i) => renderRow(entry, i))}
-        {/* P185 R1 (owner) — EXACTLY three rows visible; the rest scroll */}
-        {entries.length > 3 && (
-          <div className="max-h-[9.75rem] space-y-2 overflow-y-auto pr-1 [scrollbar-width:thin]">
-            {entries.slice(3, TOP_N).map((entry, i) => renderRow(entry, i + 3))}
-          </div>
-        )}
+      <CardContent className="pt-0">
+        {/*
+          P187 R3 (owner) — the card opens showing EXACTLY ranks 1-2-3 and
+          nothing else: ALL rows (podium + 4..10) live in ONE scroll window
+          whose height fits exactly three fixed-height rows, so rank 4 starts
+          below the fold and the rest are read by scrolling. Row height is
+          pinned (h-[3.5rem], gap-2 → 3 × 56px + 2 × 8px = 184px = 11.5rem)
+          so the initial view can never leak a fourth row.
+        */}
+        <div className="max-h-[11.5rem] space-y-2 overflow-y-auto pr-1 [scrollbar-width:thin]">
+          {entries.slice(0, TOP_N).map((entry, i) => renderRow(entry, i))}
+        </div>
       </CardContent>
     </Card>
   );

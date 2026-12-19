@@ -45,14 +45,38 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
   const price = PLAN_PRICES[interval][tier as VipTier];
   const coinsRef = rtdb().ref(`economy/${user.uid}/coins`);
 
-  // the SAME atomic debit the market/prop purchases use
-  const payTx = await coinsRef.transaction((c: any) => {
-    const v = c || 0;
-    return v >= price ? Math.round((v - price) * 100) / 100 : v; // never negative
-  });
-  const before = (await coinsRef.get()).val() || 0;
-  const after = payTx?.snapshot?.val?.() ?? 0;
-  if (!payTx?.committed || after >= before) {
+  // P187 R1 — THE "NOT ENOUGH BALANCE" BUG, fixed at the root: the old code
+  // read `before` AFTER the transaction had already committed, so
+  // `after >= before` was ALWAYS true and every purchase — even one with a
+  // funded balance — answered 402 INSUFFICIENT_BALANCE. The debit now proves
+  // itself inside the transaction: an insufficient balance ABORTS the
+  // transaction (committed:false), a sufficient one debits exactly the price.
+  // P150 discipline applies verbatim (same bundled SDK): applyLocally:false —
+  // the callback must evaluate SERVER data, never a cold local cache — and a
+  // single guarded retry whose fresh re-read still shows the balance covers
+  // the price (a financial op is never retried blindly).
+  const coverRead = async () => Math.round((Number((await coinsRef.get()).val()) || 0) * 100) / 100;
+  const runDebit = () => {
+    let debited = false;
+    const tx = coinsRef.transaction((c: any) => {
+      const v = Math.round((Number(c) || 0) * 100) / 100;
+      if (v >= price) {
+        debited = true;
+        return Math.round((v - price) * 100) / 100;
+      }
+      debited = false;
+      return undefined; // clean abort — the row is untouched
+    }, false);
+    return { tx, debited: () => debited };
+  };
+  let attempt = runDebit();
+  let payTx = await attempt.tx;
+  if ((!payTx?.committed || !attempt.debited()) && (await coverRead()) >= price) {
+    attempt = runDebit();
+    payTx = await attempt.tx;
+  }
+  const after = Math.round((Number(payTx?.snapshot?.val?.()) || 0) * 100) / 100;
+  if (!payTx?.committed || !attempt.debited() || after < 0) {
     throw bad(402, "INSUFFICIENT_BALANCE", "Not enough USD on the balance");
   }
 

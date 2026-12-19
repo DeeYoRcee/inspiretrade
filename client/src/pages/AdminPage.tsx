@@ -98,6 +98,9 @@ export default function AdminPage() {
   // P64R4 user request — the owner chooses the grant duration explicitly:
   // monthly = 30 days, yearly = 365 days, permanent = open-ended (legacy).
   const [vipPlan, setVipPlan] = useState<"monthly" | "yearly" | "permanent">("monthly");
+  // P187 R1 — the owner gifts the SAME tiers the shop sells (pro/pro+/premium);
+  // the server maps the tier onto the purchased-plan profile fields.
+  const [vipTier, setVipTier] = useState<"pro" | "pro_plus" | "premium">("pro");
   const [claimName, setClaimName] = useState("");
   const [histBusy, setHistBusy] = useState(false);
   const [histLog, setHistLog] = useState("");
@@ -478,14 +481,15 @@ export default function AdminPage() {
   const vipMutation = useMutation({
     mutationFn: async ({ vip }: { vip: boolean }) => {
       const trimmed = vipTarget.trim();
-      const payload: Record<string, unknown> = { vip, plan: vipPlan };
+      const payload: Record<string, unknown> = { vip, plan: vipPlan, tier: vipTier };
       if (trimmed.includes("@")) payload.username = trimmed.replace("@", "").toLowerCase();
       else payload.uid = trimmed;
       return authedFetch("/api/admin?action=grant-vip", payload);
     },
     onSuccess: (_d, vars) => {
       // P64R4 — the toast states WHICH plan was granted and for how long
-      const label = vipPlan === "monthly" ? "Monthly · 30 days" : vipPlan === "yearly" ? "Yearly · 365 days" : "Permanent · no expiry";
+      const tierLabel = vipTier === "pro" ? "Pro" : vipTier === "pro_plus" ? "Pro+" : "Premium";
+      const label = `${tierLabel} · ${vipPlan === "monthly" ? "30 days" : vipPlan === "yearly" ? "365 days" : "no expiry"}`;
       toast({ title: vars.vip ? `${t("grantVipDone")} — ${label}` : t("grantVipRevokedDone") });
       setVipTarget("");
     },
@@ -594,6 +598,24 @@ export default function AdminPage() {
                     >
                       <span className="block text-xs font-semibold">{pl === "monthly" ? "Monthly" : pl === "yearly" ? "Yearly" : "Permanent"}</span>
                       <span className="block text-[9px] opacity-70">{pl === "monthly" ? "30 days" : pl === "yearly" ? "365 days" : "no expiry"}</span>
+                    </button>
+                  ))}
+                </div>
+                {/* P187 R1 — plan tier selector (pro / pro+ / premium) */}
+                <div className="grid grid-cols-3 gap-2">
+                  {([["pro", "Pro"], ["pro_plus", "Pro+"], ["premium", "Premium"]] as const).map(([tv, label]) => (
+                    <button
+                      key={tv}
+                      type="button"
+                      onClick={() => setVipTier(tv)}
+                      className={cn(
+                        "rounded-xl border px-2 py-2 text-center transition-colors",
+                        vipTier === tv
+                          ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                          : "border-border/60 text-muted-foreground hover:bg-muted/40",
+                      )}
+                    >
+                      <span className="block text-xs font-semibold">{label}</span>
                     </button>
                   ))}
                 </div>

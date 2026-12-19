@@ -75,7 +75,10 @@ const CATEGORY_LABEL: Record<NotifCategory, string> = {
  * legacy device log — nothing migrated or overwritten.
  */
 export function NotificationBell() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  // P187 R1 — withdrawal records carry the owner's Uzbek wording (bodyUz);
+  // uz readers see it verbatim, everyone else the English body.
+  const bodyFor = (n: NotifItem) => (language === "uz" && n.bodyUz ? n.bodyUz : n.body);
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const reduced = useReducedMotion();
@@ -100,7 +103,7 @@ export function NotificationBell() {
         if (active?.inAppToast !== false) {
           toast({
             title: n.title,
-            description: n.body ?? undefined,
+            description: bodyFor(n) ?? undefined,
           });
         }
       }
@@ -252,7 +255,7 @@ export function NotificationBell() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className={cn("block truncate text-xs", n.source === "synced" && !n.readAt ? "font-semibold text-foreground" : "font-medium text-foreground/90")}>{n.title}</span>
-                      {n.body && <span className="block truncate text-[10px] text-muted-foreground">{n.body}</span>}
+                      {bodyFor(n) && <span className="block truncate text-[10px] text-muted-foreground">{bodyFor(n)}</span>}
                       <span className="block text-[10px] text-muted-foreground">
                         {CATEGORY_LABEL[n.category] ?? n.category} · {timeAgo(n.at)}
                         {n.priority === "important" && !critical ? " · important" : critical ? " · critical" : ""}

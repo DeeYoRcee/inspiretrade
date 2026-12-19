@@ -136,8 +136,9 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
           <ProfileFrame frame={profile.ring} variant="ring">
           <div
             className={cn(
-              "relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 bg-emerald-100/10 text-2xl font-black text-emerald-50 shadow-[0_8px_40px_-8px_rgba(16,185,129,0.5)]",
-              profile.ceo ? "border-red-500" : profile.vip ? "border-amber-400" : "border-emerald-200/30",
+              // P187 R4 — an equipped ring REPLACES the circular border
+              "relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-emerald-100/10 text-2xl font-black text-emerald-50 shadow-[0_8px_40px_-8px_rgba(16,185,129,0.5)]",
+              profile.ring ? "" : profile.ceo ? "border-red-500 border-2" : profile.vip ? "border-amber-400 border-2" : "border-emerald-200/30 border-2",
             )}
           >
             {videoSrc ? (

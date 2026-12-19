@@ -303,10 +303,11 @@ export default handle(async (req: any, res: any) => {
         if (!Number.isFinite(amount) || amount <= 0) {
           throw new HttpError(400, "BAD_AMOUNT", "Withdrawal row carries an invalid amount");
         }
-        const moved = await settleBalanceMove(db, uid, wid, settled.status as "paid" | "rejected", amount);
-        if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished — retry in a moment");
-        await logLedger({ type: `partner_withdrawal_${settled.status}`, uid, requestId: wid, amount, resumed: true });
-        return res.status(200).json({ ok: true, status: settled.status, resumed: true });
+      const moved = await settleBalanceMove(db, uid, wid, settled.status as "paid" | "rejected", amount);
+      if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished — retry in a moment");
+      await notifyPartnerWithdrawalSettled(db, uid, wid, settled.status as "paid" | "rejected", amount, settled.methodLabel || settled.method || null);
+      await logLedger({ type: `partner_withdrawal_${settled.status}`, uid, requestId: wid, amount, resumed: true });
+      return res.status(200).json({ ok: true, status: settled.status, resumed: true });
       }
       const amount = Math.round(Number(after.amount) * 100) / 100;
       if (!Number.isFinite(amount) || amount <= 0) {
@@ -314,6 +315,7 @@ export default handle(async (req: any, res: any) => {
       }
       const moved = await settleBalanceMove(db, uid, wid, act as "paid" | "rejected", amount);
       if (!moved) throw new HttpError(503, "SETTLEMENT_RETRY", "Settlement unfinished — retry in a moment");
+      await notifyPartnerWithdrawalSettled(db, uid, wid, act as "paid" | "rejected", amount, after.methodLabel || after.method || null);
       await logLedger({ type: `partner_withdrawal_${act}`, uid, requestId: wid, amount, resumed: false });
       return res.status(200).json({ ok: true, status: act });
     }
@@ -406,3 +408,46 @@ export default handle(async (req: any, res: any) => {
     emails,
   });
 });
+
+/**
+ * P187 R1 — THE MISSING WITHDRAWAL NOTIFICATION (owner report: "when the
+ * Owner approves a withdrawal the user never learns the money was sent").
+ * The wallet-withdrawal path (admin/withdrawals.ts) has always written the
+ * notification; the PARTNER commission settle never did — fixed at the root.
+ *
+ * Idempotent by construction: one STABLE key `partnerwd_{wid}` written with
+ * .set() after the balance move has actually landed — a retry, a resume pass
+ * or a double owner-click rewrites the same record, never a duplicate. The
+ * paid body is bilingual (en + uz) per the owner's wording; paid is a
+ * financial event → critical priority (never suppressible in the history).
+ */
+async function notifyPartnerWithdrawalSettled(
+  db: ReturnType<typeof rtdb>,
+  uid: string,
+  wid: string,
+  status: "paid" | "rejected",
+  amount: number,
+  methodLabel: string | null,
+): Promise<void> {
+  const rail = methodLabel ? ` via ${methodLabel}` : "";
+  const amountStr = `$${amount.toFixed(2).replace(/\\.00$/, "")}`;
+  await db
+    .ref(`notifications/${uid}/partnerwd_${wid}`)
+    .set({
+      category: "wallet",
+      priority: status === "paid" ? "critical" : "important",
+      title: status === "paid" ? "Withdrawal approved" : "Withdrawal rejected",
+      body:
+        status === "paid"
+          ? `Your withdrawal request has been approved and your payment has been sent. ${amountStr}${rail}.`
+          : `Your commission withdrawal request was rejected — the full ${amountStr} has been returned to your available balance.`,
+      bodyUz:
+        status === "paid"
+          ? `Sizning pul yechish so‘rovingiz tasdiqlandi va to‘lov amalga oshirildi. ${amountStr}${rail}.`
+          : `Komissiya yechish so‘rovingiz rad etildi — to‘liq ${amountStr} balansingizga qaytarildi.`,
+      url: "/wallet",
+      at: Date.now(),
+      readAt: null,
+    })
+    .catch(() => { /* the settlement itself must never fail on a notification */ });
+}

@@ -387,9 +387,11 @@ export default function TitlesPage() {
                       : "border-border/50 bg-card/20",
                 )}
               >
-                {/* the tier's ring, previewed around an avatar placeholder */}
+                {/* P187 R4 (owner) — titles and rings are OUT of this
+                    display: the card previews the tier's FRAME only, with
+                    its tagline. The prestige title still equips below. */}
                 <div className="flex h-28 w-28 items-center justify-center">
-                  <ProfileFrame variant="ring" frame={tier.ringId}>
+                  <ProfileFrame variant="ring" frame={tier.frameId}>
                     <div className={cn(
                       "flex h-12 w-12 items-center justify-center rounded-full",
                       tierUnlocked ? "bg-card/70" : "bg-card/40",
@@ -398,18 +400,9 @@ export default function TitlesPage() {
                     </div>
                   </ProfileFrame>
                 </div>
-                <span className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.22em]",
-                  tierUnlocked
-                    ? PRESTIGE_TITLE_DEFS.find((d) => d.id === tier.titleId)!.border + " " + PRESTIGE_TITLE_DEFS.find((d) => d.id === tier.titleId)!.color + " " + PRESTIGE_TITLE_DEFS.find((d) => d.id === tier.titleId)!.bg
-                    : "border-border/50 text-muted-foreground",
-                )}>
-                  Prestige {tier.order} · {tier.titleName}
-                </span>
                 <p className="text-[10px] leading-snug text-muted-foreground">{tier.tagline}</p>
                 <div className="flex flex-wrap items-center justify-center gap-1">
                   <span className="rounded-md border border-border/50 bg-card/40 px-1.5 py-0.5 text-[9px] font-semibold text-foreground/80">{tier.frameName}</span>
-                  <span className="rounded-md border border-border/50 bg-card/40 px-1.5 py-0.5 text-[9px] font-semibold text-foreground/80">{tier.ringName}</span>
                 </div>
                 {tierUnlocked ? (
                   equipped ? (

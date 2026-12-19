@@ -10,10 +10,10 @@ test("frames: catalog is complete and unique", () => {
   // P89 (owner) — the level progression + the VIP membership frame + the
   // exclusive CEO bezel; P112 completes the milestone family (10/20/30/40/50);
   // P121 adds the three ELITE AWARD frames (week/month/year — previewable,
-  // owner-granted, never auto-unlocked). P181 (owner) adds the RINGS family:
-  // 5 circular rings appended to the SAME catalog; P184 (owner) adds the 6
-  // LIFETIME PROFIT PRESTIGE cosmetics (3 frames + 3 rings) — 21 defs total.
-  assert.equal(FRAMES.length, 21);
+  // owner-granted, never auto-unlocked). P181 (owner) added a RINGS family;
+  // P187 R4 (owner) — COMPLETE RING SYSTEM REPLACEMENT: every ring design
+  // is REMOVED except the single CEO-only Sovereign Crest — 14 defs total.
+  assert.equal(FRAMES.length, 14);
   assert.equal(FRAMES.filter((f: any) => f.award).length, 3, "exactly three award frames");
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {
@@ -36,19 +36,14 @@ test("frames: exactly two exclusive defs and both are CEO-only (frame + P181 rin
   assert.deepEqual(exclusive.map((f) => f.id).sort(), ["ceo", "ring-ceo-signet"]);
 });
 
-test("frames: the P181 RINGS family — 8 circular defs (4 universal + CEO + 3 P184 prestige)", () => {
+test("frames: the P187 R4 RINGS family — exactly ONE design, the CEO-only static Sovereign Crest", () => {
   const rings = FRAMES.filter((f) => f.kind === "ring");
-  assert.deepEqual(rings.map((f) => f.id), [
-    "ring-crystal-bloom", "ring-sapphire-crown", "ring-emperor-gold",
-    "ring-neon-pulse", "ring-ceo-signet",
-    // P184 (owner) — the lifetime-profit PRESTIGE rings (server-gated)
-    "ring-prestige-elite", "ring-prestige-sovereign", "ring-prestige-mythic",
-  ]);
-  assert.equal(rings.filter((f) => !f.exclusive && !f.prestige).length, 4, "four classic rings equippable by everyone");
-  assert.equal(rings.filter((f) => f.prestige).length, 3, "the three prestige rings are their own gated family");
-  for (const r of rings) {
-    assert.ok(r.ring.includes("conic") || r.ring.includes("repeating-conic"), `${r.id} carries a conic gradient`);
-  }
+  assert.deepEqual(rings.map((f) => f.id), ["ring-ceo-signet"]);
+  const crest = rings[0];
+  assert.equal(crest.exclusive, true, "CEO-only");
+  assert.equal(crest.art, "ceo-crest", "renders the static SVG crest");
+  assert.ok(!crest.shimmer, "strictly static — no shimmer/animation marker");
+  assert.ok(!crest.prestige, "no prestige rings anymore");
 });
 
 test("frames: getFrame resolves known ids and rejects junk", () => {

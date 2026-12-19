@@ -30,7 +30,7 @@
  * progression math comes from shared/xp (same functions the Levels page and
  * the server use).
  */
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Medal, Zap } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useEconomy } from "@/hooks/use-economy";
@@ -47,7 +47,22 @@ let playedThisLoad = false;
 const COUNT_MS = 2600;
 const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 
-export function TraderLevelCard() {
+/**
+ * P187 R6 — SMOOTH COUNT-UP (the owner reported a freeze/stutter during the
+ * animation). The rAF loop itself was never the problem: the animation
+ * started the instant `economy` landed — exactly when the heavy dashboard
+ * (charts, journal, leaderboard) is still mounting, so the animation frames
+ * were starved and the count visibly hitched. Fixes:
+ *   · the count starts on requestIdleCallback (timeout-guarded fallback) —
+ *     the main thread finishes mounting first, then the animation runs clean;
+ *   · the XP bar writes transform: scaleX() — compositor-only, no per-frame
+ *     layout/paint (width writes forced layout 60×/s);
+ *   · identical text values are skipped (no redundant style recalc);
+ *   · the card is memoized so unrelated dashboard re-renders can't churn it
+ *     mid-animation. Duration, easing, one-shot-per-load and the exact
+ *     landing on the REAL level are unchanged.
+ */
+export const TraderLevelCard = memo(function TraderLevelCard() {
   const { t } = useLanguage();
   const [, navigate] = useLocation();
   const { data: economy } = useEconomy();
@@ -82,23 +97,51 @@ export function TraderLevelCard() {
     setPhase("counting");
     const start = performance.now();
     let raf = 0;
+    let lastNum = "";
+    let lastXp = "";
+    let lastBar = -1;
     const tick = (now: number) => {
       const p = Math.min(1, (now - start) / COUNT_MS);
       const e = easeInOutCubic(p);
-      if (numRef.current) numRef.current.textContent = String(Math.round(e * level));
-      if (xpRef.current) xpRef.current.textContent = `XP ${Math.round(e * xp).toLocaleString()}`;
-      if (barRef.current) barRef.current.style.width = `${8 + e * 92}%`;
+      // write only what changed — identical writes still cost style recalc
+      const n = String(Math.round(e * level));
+      if (numRef.current && n !== lastNum) { numRef.current.textContent = n; lastNum = n; }
+      const x = `XP ${Math.round(e * xp).toLocaleString()}`;
+      if (xpRef.current && x !== lastXp) { xpRef.current.textContent = x; lastXp = x; }
+      // scaleX is compositor-only — the width write forced layout every frame
+      const step = Math.round((8 + e * 92) / 4) * 4 / 100;
+      if (barRef.current && step !== lastBar) {
+        barRef.current.style.transform = `scaleX(${Math.max(0.08, step)})`;
+        lastBar = step;
+      }
       if (p < 1) {
         raf = requestAnimationFrame(tick);
       } else {
         // land exactly on the REAL values — never a fake level
         if (numRef.current) numRef.current.textContent = String(level);
         if (xpRef.current) xpRef.current.textContent = `XP ${xp.toLocaleString()}`;
+        if (barRef.current) barRef.current.style.transform = "scaleX(1)";
         setPhase("done");
       }
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // P187 R6 — let the dashboard finish mounting before the animation
+    // claims frame budget (the stutter root cause)
+    const begin = () => { raf = requestAnimationFrame(tick); };
+    let idleId = 0;
+    let timerId = 0;
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof idle === "function") {
+      idleId = idle(begin, { timeout: 900 });
+    } else {
+      timerId = window.setTimeout(begin, 350);
+    }
+    return () => {
+      if (idleId && typeof (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback === "function") {
+        (window as unknown as { cancelIdleCallback: (h: number) => void }).cancelIdleCallback(idleId);
+      }
+      if (timerId) window.clearTimeout(timerId);
+      cancelAnimationFrame(raf);
+    };
   }, [economy, level, xp]);
 
   const counting = phase === "counting";
@@ -156,7 +199,7 @@ export function TraderLevelCard() {
           {counting ? (
             <>
               <span className="block h-2 w-full overflow-hidden rounded-full bg-secondary/60">
-                <span ref={barRef} className="block h-full rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ width: "8%" }} />
+                <span ref={barRef} className="block h-full w-full origin-left rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ transform: "scaleX(0.08)" }} />
               </span>
               <p ref={xpRef} className="mt-1 truncate text-[10px] text-muted-foreground">
                 XP 0
@@ -187,4 +230,4 @@ export function TraderLevelCard() {
       </div>
     </button>
   );
-}
+});

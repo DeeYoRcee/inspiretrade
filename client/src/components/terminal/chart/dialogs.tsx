@@ -108,6 +108,36 @@ export function applyGridDefaultOff(s: ChartSettings): ChartSettings {
   return { ...s, grid: false };
 }
 
+// P187 R3 (owner) — ONE shared preview for chart themes: the real MINI CHART
+// (theme background + grid + candles + trend line) previously rendered only
+// in the settings Appearance section; the chart-toolbar palette popover now
+// uses the exact same swatch ("preview logolari" — the owner's request).
+export function ChartThemeSwatch({ s, className = "h-6 w-11" }: { s: Partial<ChartSettings>; className?: string }) {
+  return (
+    <svg viewBox="0 0 44 24" className={`${className} shrink-0 overflow-hidden rounded-md border border-slate-700/70`} aria-hidden>
+      <rect width="44" height="24" fill={s.bgColor} />
+      <g stroke={s.gridColor} strokeWidth="0.7">
+        <line x1="0" y1="8" x2="44" y2="8" />
+        <line x1="0" y1="16" x2="44" y2="16" />
+        <line x1="11" y1="0" x2="11" y2="24" />
+        <line x1="22" y1="0" x2="22" y2="24" />
+        <line x1="33" y1="0" x2="33" y2="24" />
+      </g>
+      <line x1="6" y1="7" x2="6" y2="17" stroke={s.wickUpColor || s.upColor} strokeWidth="1" />
+      <rect x="4" y="9" width="4" height="6" fill={s.upColor} />
+      <line x1="14" y1="6" x2="14" y2="18" stroke={s.wickDownColor || s.downColor} strokeWidth="1" />
+      <rect x="12" y="8" width="4" height="7" fill={s.downColor} />
+      <line x1="22" y1="5" x2="22" y2="15" stroke={s.wickUpColor || s.upColor} strokeWidth="1" />
+      <rect x="20" y="7" width="4" height="6" fill={s.upColor} />
+      <line x1="30" y1="8" x2="30" y2="19" stroke={s.wickDownColor || s.downColor} strokeWidth="1" />
+      <rect x="28" y="10" width="4" height="7" fill={s.downColor} />
+      <line x1="38" y1="4" x2="38" y2="13" stroke={s.wickUpColor || s.upColor} strokeWidth="1" />
+      <rect x="36" y="6" width="4" height="5" fill={s.upColor} />
+      <path d="M3,15 L11,12 L19,13 L27,9 L35,10 L42,6" fill="none" stroke={s.upColor} strokeWidth="1" opacity="0.75" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** P64R2 user request — the chart theme list was reset to SIX presets
  *  (the old 12 are gone). Per-side border/wick colors ride along; undefined
  *  fields inherit the body color exactly like before.

@@ -50,29 +50,34 @@ function MetalDefs({ id, stops }: { id: string; stops: [string, string, string][
   );
 }
 
-/** PRO — a silver/platinum shield crest with a discreet crown line. */
+/** PRO — P187 R2 (owner): a MINIMAL icon instead of the layered crest — a
+    clean stroke shield, silver, no inner detailing. */
 function SilverCrest({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 56" className={className} aria-hidden>
-      <MetalDefs id="g-silver" stops={[["0", "#f4f6fa", "1"], ["0.45", "#c3c9d6", "1"], ["0.75", "#8b93a6", "1"], ["1", "#5f6779", "1"]]} />
-      <path d="M32 4 L52 10 V26 C52 38 44 46 32 52 C20 46 12 38 12 26 V10 Z" fill="url(#g-silver)" opacity="0.95" />
-      <path d="M32 7 L49 12 V26 C49 36.4 42.2 43.6 32 48.9 C21.8 43.6 15 36.4 15 26 V12 Z" fill="#0b0d12" opacity="0.55" />
-      <path d="M22 30 L25 22 L29 28 L32 19 L35 28 L39 22 L42 30 Z" fill="url(#g-silver)" />
-      <rect x="22" y="32" width="20" height="2.6" rx="1.3" fill="url(#g-silver)" opacity="0.9" />
+      <MetalDefs id="g-silver" stops={[["0", "#e8ecf3", "1"], ["0.5", "#aeb6c6", "1"], ["1", "#7d8598", "1"]]} />
+      <path
+        d="M32 6 L51 12 V27 C51 38.5 43.5 45.5 32 50 C20.5 45.5 13 38.5 13 27 V12 Z"
+        fill="none" stroke="url(#g-silver)" strokeWidth="2.6" strokeLinejoin="round"
+      />
+      <path d="M24 28 L29 22 L32 27 L35 22 L40 28" fill="none" stroke="url(#g-silver)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-/** PRO+ — a gold crest: crowned monogram plate with layered detailing. */
+/** PRO+ — P187 R2 (owner): minimal icon — the same clean shield with a small
+    plus badge, gold stroke. */
 function GoldCrest({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 56" className={className} aria-hidden>
-      <MetalDefs id="g-gold" stops={[["0", "#f9e9a8", "1"], ["0.4", "#ecc967", "1"], ["0.72", "#c69a34", "1"], ["1", "#8f6b1d", "1"]]} />
-      <circle cx="32" cy="28" r="22" fill="url(#g-gold)" opacity="0.92" />
-      <circle cx="32" cy="28" r="18.5" fill="#0b0a06" opacity="0.6" />
-      <path d="M21 33 L24.4 24 L28.6 30.4 L32 21.4 L35.4 30.4 L39.6 24 L43 33 Z" fill="url(#g-gold)" />
-      <rect x="21" y="34.6" width="22" height="2.8" rx="1.4" fill="url(#g-gold)" />
-      <circle cx="32" cy="19" r="1.6" fill="#fbe9b0" />
+      <MetalDefs id="g-gold" stops={[["0", "#f6e6a6", "1"], ["0.5", "#dfba55", "1"], ["1", "#a67c22", "1"]]} />
+      <path
+        d="M32 6 L51 12 V27 C51 38.5 43.5 45.5 32 50 C20.5 45.5 13 38.5 13 27 V12 Z"
+        fill="none" stroke="url(#g-gold)" strokeWidth="2.6" strokeLinejoin="round"
+      />
+      <path d="M24 27 L29 21.5 L32 26.5 L35 21.5 L40 27" fill="none" stroke="url(#g-gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="46.5" cy="18.5" r="7.5" fill="#120d05" stroke="url(#g-gold)" strokeWidth="2" />
+      <path d="M46.5 15.2 V21.8 M43.2 18.5 H49.8" stroke="url(#g-gold)" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -449,7 +454,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                 </div>
                 {isPremiumTier && (
                   <p className="mb-3 text-center text-[10px] font-bold uppercase tracking-[0.3em] text-amber-200/90">
-                    — {t("royalPrivilege")} —
+                    {t(royal.statusKey)}
                   </p>
                 )}
                 {/* price */}

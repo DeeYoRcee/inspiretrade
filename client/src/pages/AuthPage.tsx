@@ -925,6 +925,17 @@ export default function AuthPage() {
 
       {/* P153 (owner) — the auth-footer terms / privacy links open these texts */}
       <LegalDialog kind={legal} onClose={() => setLegal(null)} />
+
+      {/* P187 R7 (owner) — PUBLIC LEGAL FOOTER at the very bottom of the
+          landing: small, muted, restrained — full pages, not dialogs */}
+      <footer className="border-t border-border/40 py-6">
+        <nav aria-label="Legal" className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-5 gap-y-2 px-4 text-[11px] text-muted-foreground/70">
+          <a href="/terms" className="transition-colors hover:text-muted-foreground">Terms of Service</a>
+          <a href="/privacy-policy" className="transition-colors hover:text-muted-foreground">Privacy Policy</a>
+          <a href="/risk-disclaimer" className="transition-colors hover:text-muted-foreground">Risk Disclaimer</a>
+          <a href="/pricing" className="transition-colors hover:text-muted-foreground">Pricing</a>
+        </nav>
+      </footer>
     </div>
   );
 }

@@ -693,10 +693,14 @@ export default function ProfilePage() {
           <Pencil className="h-4 w-4" />
           <span className="text-xs">{t("profileEdit")}</span>
         </Button>
-        <div className="relative">
+        <div className="relative flex justify-center">
           {/* P77 — the rectangular frame lives on the hero card.
               P184 (owner) — the avatar wears the equipped RING (its own
-              circular slot, independent from the card frame) */}
+              circular slot, independent from the card frame).
+              P187 R3 (owner) — the wrapper centers the ring/avatar no matter
+              which ProfileFrame branch renders (no-frame w-fit, CSS band,
+              RingArt) — the avatar used to paint left, then jump to center
+              once the ring art resolved. */}
           <ProfileFrame frame={equippedRing} variant="ring">
           {avatarVideoSrc || profileVideoSrc ? (
             <video
@@ -709,8 +713,11 @@ export default function ProfilePage() {
               preload="metadata"
               onClick={() => setMediaView({ src: avatarVideoSrc || profileVideoSrc!, kind: "video" })}
               className={cn(
-                "mx-auto h-24 w-24 cursor-zoom-in rounded-full border-4 object-cover shadow-lg",
-                strokeTone.avatar,
+                // P187 R4 — an equipped ring REPLACES the circular border:
+                // no double circle, the crest occupies the border zone itself
+                "mx-auto h-24 w-24 cursor-zoom-in rounded-full object-cover shadow-lg",
+                !equippedRing && "border-4",
+                !equippedRing && strokeTone.avatar,
               )}
             />
           ) : avatarSrc ? (
@@ -719,16 +726,18 @@ export default function ProfilePage() {
               alt={displayName}
               onClick={() => setMediaView({ src: avatarSrc, kind: "image" })}
               className={cn(
-                "mx-auto h-24 w-24 cursor-zoom-in rounded-full border-4 object-cover shadow-lg",
-                strokeTone.avatar,
+                "mx-auto h-24 w-24 cursor-zoom-in rounded-full object-cover shadow-lg",
+                !equippedRing && "border-4",
+                !equippedRing && strokeTone.avatar,
               )}
               referrerPolicy="no-referrer"
             />
           ) : (
             <div
               className={cn(
-                "mx-auto flex h-24 w-24 items-center justify-center rounded-full border-4 text-3xl font-bold text-white shadow-lg",
-                strokeTone.border,
+                "mx-auto flex h-24 w-24 items-center justify-center rounded-full text-3xl font-bold text-white shadow-lg",
+                !equippedRing && "border-4",
+                !equippedRing && strokeTone.border,
               )}
               style={{ background: `linear-gradient(160deg, ${gradient[0]}, ${gradient[1]})` }}
             >

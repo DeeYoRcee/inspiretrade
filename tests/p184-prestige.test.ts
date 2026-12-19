@@ -27,15 +27,20 @@ test("P184-P — three tiers, each owning title + frame + ring in the existing c
   assert.deepEqual(ids, ["elite", "sovereign", "mythic"]);
   for (const tier of PRESTIGE_TIERS) {
     assert.ok(getFrame(tier.frameId), `${tier.frameId} in the frames catalog`);
-    assert.ok(getFrame(tier.ringId), `${tier.ringId} in the rings catalog`);
-    assert.equal(getFrame(tier.ringId)?.kind, "ring");
     assert.equal(getFrame(tier.frameId)?.prestige, tier.id);
-    assert.equal(getFrame(tier.ringId)?.prestige, tier.id);
     assert.ok(prestigeTierByTitle(tier.titleId)?.id === tier.id);
     assert.ok(prestigeTierByFrame(tier.ringId)?.id === tier.id);
   }
-  assert.equal(RINGS.filter((r) => r.prestige).length, 3, "3 prestige rings in the RINGS family");
-  assert.equal(FRAMES.filter((f) => f.prestige).length, 6, "6 prestige cosmetics total");
+  // P187 R4 (owner) — rings are REMOVED from the catalog: the grant records
+  // keep the historical ringId, but no ring defs render anymore (the display
+  // shows the tier's FRAME only). Exactly one ring exists (the CEO crest).
+  for (const tier of PRESTIGE_TIERS) {
+    assert.equal(getFrame(tier.ringId), null, `${tier.ringId} no longer in the catalog`);
+  }
+  assert.equal(RINGS.length, 1, "only the CEO Sovereign Crest remains");
+  assert.equal(RINGS[0].id, "ring-ceo-signet");
+  assert.equal(RINGS.filter((r) => r.prestige).length, 0, "no prestige rings");
+  assert.equal(FRAMES.filter((f) => f.prestige).length, 3, "3 prestige frames total");
 });
 
 test("P184-P — thresholds are internal: the CLIENT tree never carries them", () => {
@@ -113,10 +118,13 @@ test("P184-P — client surfaces: unlock reveal + titles section + gallery gatin
   const framesSection = read("../client/src/components/profile/FramesSection.tsx");
   assert.ok(framesSection.includes("prestigeMarkers"), "gallery gate reads the grant markers");
   assert.ok(framesSection.includes("Prestige"), "locked prestige tiles stay labeled + previewable");
-  const ringArt = read("../client/src/components/profile/RingArt.tsx");
-  for (const id of ["ring-prestige-elite", "ring-prestige-sovereign", "ring-prestige-mythic"]) {
-    assert.ok(ringArt.includes(`def.id === "${id}"`), `${id} has its own art`);
+  // P187 R4 (owner) — rings are gone from the catalog; the prestige card
+  // display shows the tier's FRAME (the ringId stays in the grant records).
+  const titlesPage = read("../client/src/pages/TitlesPage.tsx");
+  for (const chip of ["tier.ringName", "Prestige {tier.order}"]) {
+    assert.ok(!titlesPage.includes(chip), `prestige display dropped: ${chip}`);
   }
+  assert.ok(titlesPage.includes("frame={tier.frameId}"), "the prestige card previews the tier's frame");
 });
 
 test("P184-P — the qualification math behaves (wins aggregate, losses ignored)", () => {

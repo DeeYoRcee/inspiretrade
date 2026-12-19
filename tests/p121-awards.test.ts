@@ -139,11 +139,11 @@ test("P121 — LevelsPage hero no longer renders the road-ahead rows", () => {
   assert.ok(src.includes("levelStyleFor"), "the hero keeps level + rank + XP + per-level bar");
 });
 
-test("P121 — dashboard leaderboard: top 3 visible, ranks 4-10 scrollable", () => {
+test("P121 → P187 R3 — the leaderboard opens showing EXACTLY ranks 1-2-3; the rest scroll", () => {
   const src = read("../client/src/components/dashboard/Leaderboard.tsx");
   assert.ok(src.includes("const TOP_N = 10;"), "the list caps at 10");
-  assert.ok(src.includes("entries.slice(0, 3).map((entry, i) => renderRow(entry, i))"), "the podium renders first");
-  assert.ok(src.includes("entries.slice(3, TOP_N).map((entry, i) => renderRow(entry, i + 3))"), "ranks 4-10 continue in the scroll area");
-  assert.ok(src.includes("max-h-[9.75rem] space-y-2 overflow-y-auto"), "the scroll container shows ~3 rows before scrolling (P185 R1: tightened to exactly three rows on every screen)");
+  assert.ok(src.includes("entries.slice(0, TOP_N).map((entry, i) => renderRow(entry, i))"), "all rows live in ONE scroll window");
+  assert.ok(src.includes("max-h-[11.5rem]"), "the window fits exactly three fixed-height rows (3×56px + 2×8px = 184px)");
+  assert.ok(src.includes("h-[3.5rem]"), "row height is pinned so rank 4 never leaks into the initial view");
   assert.ok(src.includes("MEDAL[i] ||"), "medal styling for the top 3 stays");
 });

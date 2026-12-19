@@ -32,6 +32,8 @@ export interface NotifItem {
   category: NotifCategory;
   title: string;
   body?: string;
+  /** P187 R1 — the server writes the owner's Uzbek wording alongside (bodyUz); the bell picks by language */
+  bodyUz?: string;
   at: number;
   /** deep link — /news · /terminal?symbol=… · /wallet … */
   url?: string;
@@ -80,6 +82,7 @@ function remoteValToItems(val: Record<string, any> | null): NotifItem[] {
     category: normalizeNotifCategory(n?.category),
     title: String(n?.title ?? ""),
     body: n?.body ? String(n.body) : undefined,
+    bodyUz: n?.bodyUz ? String(n.bodyUz) : undefined,
     at: Number(n?.at ?? 0),
     url: n?.url ? String(n.url) : undefined,
     symbol: n?.symbol ? String(n.symbol) : undefined,

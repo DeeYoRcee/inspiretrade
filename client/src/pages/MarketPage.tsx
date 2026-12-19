@@ -270,8 +270,10 @@ export default function MarketPage() {
                           account on this market) is replaced by the PRICE in
                           dollars: collectible handles are sold for USD, so the
                           card leads with $X.XX instead of "@inspiretrade". */}
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span className="font-number font-bold text-primary">{formatUsdAmount(listing.price)}</span>
+                      {/* P187 R3 (owner) — the numeric price lived BOTH here and
+                          on the button below; only ONE copy stays: this line is
+                          the PRICE (USD) label, the button carries the amount. */}
+                      <div className="flex items-center justify-center text-xs text-muted-foreground">
                         <span className="text-[10px] uppercase tracking-wider">{t("priceUsdLabel")}</span>
                       </div>
                       {isAdmin ? (

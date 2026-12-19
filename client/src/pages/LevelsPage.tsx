@@ -53,6 +53,18 @@ import { cn } from "@/lib/utils";
 /* P184 (owner) — BATTLE-PASS MILESTONE SKINS: the special levels wear their
  * own metal (10 Silver · 20 Campfire ember · 30 Lake sapphire · 40 Expert
  * gold · 50 Pro glacier). Visual direction only — reward DATA is untouched. */
+/**
+ * P187 R5 (owner) — the DECADE PALETTE: every level numeral wears its
+ * decade's color band — 0-9 silver-white · 10-19 red · 20-29 blue · 30-39
+ * gold. Visual identity only; thresholds and rewards are untouched.
+ */
+const DECADE_PALETTE: Array<{ text: string; bg: string; border: string }> = [
+  { text: "#dbe3ee", bg: "rgba(148,163,184,0.10)", border: "rgba(203,213,225,0.35)" }, // 0-9 · silver-white
+  { text: "#fca5a5", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.40)" },     // 10-19 · red
+  { text: "#93c5fd", bg: "rgba(59,130,246,0.10)", border: "rgba(59,130,246,0.40)" },   // 20-29 · blue
+  { text: "#fcd34d", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.40)" },   // 30-39 · gold
+];
+
 const MILESTONE_SKIN: Record<number, { metal: string; edge: string; glow: string; dark?: boolean }> = {
   10: { metal: "linear-gradient(135deg,#f1f5f9,#94a3b8 48%,#475569)", edge: "rgba(226,232,240,0.7)", glow: "rgba(203,213,225,0.4)", dark: true },
   20: { metal: "linear-gradient(135deg,#ffd9a0,#e07b39 48%,#7c2d12)", edge: "rgba(253,186,116,0.7)", glow: "rgba(249,115,22,0.4)" },
@@ -459,11 +471,19 @@ export default function LevelsPage() {
               emblem node on the rail, the REAL reward strip in the middle,
               the XP requirement aligned right with a mini fill. */}
           <div ref={scrollContainerRef} className="relative max-h-[30rem] overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]">
-            <span aria-hidden className="pointer-events-none absolute bottom-5 left-[1.15rem] top-5 w-px bg-gradient-to-b from-emerald-400/35 via-white/10 to-white/[0.03]" />
-            <div className="relative space-y-1.5">
-              {LEVEL_CARDS.map((L) => {
-                const s = levelStyleFor(L);
-                const skin = MILESTONE_SKIN[L];
+            {/*
+              P187 R5 (owner) — PREMIUM GLASS MINIMALISM: the battle-pass
+              rows previously read as a stack of bordered mini-cards with
+              metal skins, glow shadows and a "milestone" chip on every
+              tenth level — removed. One compact row per level now sits on
+              hairline separators: decade-colored level numeral on the left,
+              the REAL reward strip in the middle, the XP requirement on the
+              right. The current level carries a restrained accent. Every
+              level 1-39, its rewards, the detail dialog and the
+              current-level auto-centering scroll are unchanged.
+            */}
+            <div>
+              {LEVEL_CARDS.map((L, idx) => {
                 const claimed = isLevelClaimed(L);
                 const isCurrent = L === level;
                 const locked = L > level;
@@ -473,11 +493,9 @@ export default function LevelsPage() {
                 const prop = LEVEL_REWARDS.find((r) => r.level === L && r.level in PROP_AMOUNT);
                 const xpNeed = totalXpForLevel(L);
                 const pct = Math.min(100, (xpTotal / Math.max(1, xpNeed)) * 100);
-                const nodeStyle = skin
-                  ? { background: skin.metal, borderColor: skin.edge, boxShadow: `0 0 20px ${skin.glow}, inset 0 1px 0 rgba(255,255,255,0.35)` }
-                  : s.gradient
-                    ? { background: s.gradient, borderColor: s.color, color: s.text, boxShadow: `0 0 18px ${s.color}44, inset 0 1px 0 rgba(255,255,255,0.25)` }
-                    : { background: `${s.color}1f`, borderColor: `${s.color}66`, color: s.color };
+                // §2 — the decade palette: 0-9 silver-white · 10-19 red ·
+                // 20-29 blue · 30-39 gold — the level numeral wears its band.
+                const dec = DECADE_PALETTE[Math.min(DECADE_PALETTE.length - 1, Math.floor(L / 10))] ?? DECADE_PALETTE[0];
                 return (
                   <div
                     key={L}
@@ -487,20 +505,22 @@ export default function LevelsPage() {
                     tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setDetailLevel(L); }}
                     className={cn(
-                      "group/row relative flex cursor-pointer items-center gap-2.5 rounded-xl border px-2 py-1.5 text-left outline-none transition-all duration-200 sm:gap-3 sm:px-2.5 sm:py-2",
+                      "group/row relative flex cursor-pointer items-center gap-2.5 px-1.5 py-2 text-left outline-none transition-colors duration-150 sm:gap-3 sm:px-2.5",
+                      idx > 0 && "border-t border-white/[0.045]",
                       isCurrent
-                        ? "border-emerald-400/50 bg-emerald-400/[0.08] shadow-[0_0_26px_-6px_rgba(52,211,153,0.5),inset_0_1px_0_rgba(255,255,255,0.08)]"
-                        : claimed
-                          ? "border-white/[0.08] bg-white/[0.035] hover:border-emerald-400/30 hover:bg-white/[0.06]"
-                          : "border-white/[0.06] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]",
-                      skin && "py-2.5 sm:py-3",
-                      locked && "opacity-70",
+                        ? "bg-emerald-400/[0.055] shadow-[inset_2px_0_0_0_rgba(52,211,153,0.65)]"
+                        : "hover:bg-white/[0.03]",
+                      locked && "opacity-60",
                     )}
                   >
-                    {/* §3 node — the metallic emblem rides the rail */}
+                    {/* left — the decade-colored level numeral (compact, quiet) */}
                     <span
-                      className="font-number relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-black"
-                      style={{ ...nodeStyle, ...(locked ? { filter: "grayscale(0.75) brightness(0.75)" } : null) }}
+                      className="font-number flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[13px] font-black"
+                      style={{
+                        background: dec.bg,
+                        borderColor: dec.border,
+                        color: dec.text,
+                      }}
                     >
                       {L}
                     </span>
@@ -510,19 +530,16 @@ export default function LevelsPage() {
                       <span className="flex items-center gap-1.5">
                         <span className={cn("shrink-0 text-[9px] font-bold uppercase tracking-wider", locked ? "text-muted-foreground/50" : "text-muted-foreground")}>Level&nbsp;{L}</span>
                         {isCurrent ? (
-                          <span className="rounded-full border border-emerald-400/60 bg-emerald-400/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-300">current</span>
+                          <span className="rounded-full border border-emerald-400/50 bg-emerald-400/10 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-emerald-300">current</span>
                         ) : claimed ? (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          <Check className="h-3 w-3 shrink-0 text-emerald-400/80" />
                         ) : (
-                          <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
+                          <Lock className="h-3 w-3 shrink-0 text-muted-foreground/40" />
                         )}
                         {title && (
-                          <span className={cn("truncate text-[10px] font-bold", locked ? "text-muted-foreground/70" : "text-amber-300/90")}>
+                          <span className={cn("truncate text-[10px] font-bold", locked ? "text-muted-foreground/70" : "text-amber-300/80")}>
                             <Award className="mr-0.5 inline h-3 w-3 align-[-2px]" />{title.name}
                           </span>
-                        )}
-                        {skin && (
-                          <span className="rounded-full border border-white/25 bg-white/[0.07] px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.18em] text-white/80">milestone</span>
                         )}
                       </span>
                       {/* §4 — reward previews: REAL assets, recognizable at a glance */}
@@ -531,9 +548,9 @@ export default function LevelsPage() {
                           const n = bundle[k];
                           if (!n) return null;
                           const Icon = CASE_ICONS[k];
-                          const tone = k === "inspire" ? "text-sky-300 border-sky-500/40 bg-sky-500/10" : k === "gold" ? "text-amber-300 border-amber-500/40 bg-amber-500/10" : "text-violet-300 border-violet-500/40 bg-violet-500/10";
+                          const tone = k === "inspire" ? "text-sky-300/90 border-sky-500/30 bg-sky-500/[0.08]" : k === "gold" ? "text-amber-300/90 border-amber-500/30 bg-amber-500/[0.08]" : "text-violet-300/90 border-violet-500/30 bg-violet-500/[0.08]";
                           return (
-                            <span key={k} className={cn("inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold", tone, locked && "opacity-60 grayscale")}>
+                            <span key={k} className={cn("inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold", tone, locked && "opacity-50 grayscale")}>
                               <Icon className="h-3 w-3" />×{n}
                             </span>
                           );
@@ -542,29 +559,29 @@ export default function LevelsPage() {
                           <GiftThumb key={`${g.kind}:${g.id}`} g={g} unlocked={claimed} />
                         ))}
                         {gift.length > 3 && (
-                          <span className="rounded-md border border-border/50 px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">+{gift.length - 3}</span>
+                          <span className="rounded-md border border-border/40 px-1.5 py-0.5 text-[9px] font-bold text-muted-foreground">+{gift.length - 3}</span>
                         )}
                         {prop && (
-                          <span className={cn("inline-flex items-center gap-0.5 rounded-md border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-black text-sky-300", locked && "opacity-60 grayscale")}>
+                          <span className={cn("inline-flex items-center gap-0.5 rounded-md border border-sky-500/30 bg-sky-500/[0.08] px-1.5 py-0.5 text-[10px] font-black text-sky-300/90", locked && "opacity-50 grayscale")}>
                             <Trophy className="h-3 w-3" />{PROP_AMOUNT[prop.level]}
                           </span>
                         )}
                       </span>
                     </span>
 
-                    {/* §6 — the XP requirement, aligned right, with a mini fill */}
+                    {/* right — the XP requirement with a hairline fill */}
                     <span className="flex shrink-0 flex-col items-end gap-1">
-                      <span className={cn("font-number text-[10px] font-bold tabular-nums", locked ? "text-muted-foreground/60" : "text-foreground/80")}>
+                      <span className={cn("font-number text-[10px] font-bold tabular-nums", locked ? "text-muted-foreground/50" : "text-foreground/75")}>
                         {xpNeed.toLocaleString()} XP
                       </span>
-                      <Progress value={pct} className={cn("h-1 w-12 sm:w-16", locked && "opacity-50")} />
+                      <Progress value={pct} className={cn("h-1 w-12 sm:w-16", locked && "opacity-40")} />
                     </span>
                   </div>
                 );
               })}
             </div>
           </div>
-          </CardContent>
+                    </CardContent>
         </Card>
         <Card className="glass-panel border-border/50">
           <CardHeader className="pb-3">

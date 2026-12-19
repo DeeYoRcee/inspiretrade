@@ -683,7 +683,7 @@ function Toolbar({
               className={pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-red-400" : undefined}
             />
           </div>
-          <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:flex">
+          <div className="hidden shrink-0 flex-nowrap items-center gap-x-4 whitespace-nowrap text-xs sm:flex">
           <Stat label="Balance" value={metrics ? `$${money(metrics.balance)}` : "—"} />
           <Stat label="Equity" value={metrics ? `$${money(metrics.equity)}` : "—"} />
           <Stat
