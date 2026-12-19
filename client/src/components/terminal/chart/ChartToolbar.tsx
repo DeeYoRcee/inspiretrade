@@ -13,6 +13,11 @@ import type { DrawingType } from "@/lib/drawings";
 import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/indicators-config";
 import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
+// P188 R1 (owner) — the toolbar popovers (chart type · background · theme)
+// used inline absolute panels: on phones the chart container's overflow-hidden
+// + stacking context clipped or buried them. Radix Popover portals the panel
+// to <body>, so it opens ABOVE the terminal on every device.
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { APPEARANCE_PRESETS, ChartThemeSwatch, type ChartSettings } from "@/components/terminal/chart/dialogs";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
@@ -66,13 +71,10 @@ export function ChartToolbar({
 
 
   const [typeOpen, setTypeOpen] = useState(false);
-  const typeRef = useRef<HTMLDivElement | null>(null);
   // Phase 34b: chart theme dropdown (minimal preset collection)
   const [themeOpen, setThemeOpen] = useState(false);
-  const themeRef = useRef<HTMLDivElement | null>(null);
   // P64R4 user request: chart BACKGROUND dropdown to the LEFT of the theme icon
   const [bgOpen, setBgOpen] = useState(false);
-  const bgRef = useRef<HTMLDivElement | null>(null);
   const { user } = useAuth();
   // PHASE 103 — optional shell-injected slots (mobile account chip)
   const slots = useToolbarSlots();
@@ -86,17 +88,6 @@ export function ChartToolbar({
   // P172 — the player level gates the level-reward terminal backgrounds
   const { level } = useTheme();
   // P125 — animated-scene intensity slider draft (null = follow the persisted value)
-  useEffect(() => {
-    if (!typeOpen && !themeOpen && !bgOpen) return;
-    const close = (e: MouseEvent) => {
-      if (typeRef.current && !typeRef.current.contains(e.target as Node)) setTypeOpen(false);
-      if (themeRef.current && !themeRef.current.contains(e.target as Node)) setThemeOpen(false);
-      if (bgRef.current && !bgRef.current.contains(e.target as Node)) setBgOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [typeOpen, themeOpen, bgOpen]);
-
   const readBgImage = (): string => {
     // P125 — retired anim ids normalize onto Cosmic Nebula so the active
     // marker can never point at a removed scene
@@ -157,34 +148,33 @@ export function ChartToolbar({
       </button>
 
       {/* chart type selector */}
-      <div ref={typeRef} className="relative">
-        <button
-          onClick={() => setTypeOpen((v) => !v)}
-          title="Chart type"
-          aria-label="Chart type"
-          aria-expanded={typeOpen}
-          className={`flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-700/70 px-2 text-[10px] font-semibold hover:bg-slate-800 ${typeOpen ? "bg-slate-800 text-slate-100" : "text-slate-300"}`}
-        >
-          {CHART_TYPES.find((c) => c.id === chartType)?.icon}
-          {CHART_TYPES.find((c) => c.id === chartType)?.label}
-        </button>
-        {typeOpen && (
-          <div className="absolute left-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
-            {CHART_TYPES.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => { onChartTypeChange(c.id); setTypeOpen(false); }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
-                  chartType === c.id ? "text-sky-300" : "text-slate-300",
-                )}
-              >
-                {c.icon} {c.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <Popover open={typeOpen} onOpenChange={setTypeOpen}>
+        <PopoverTrigger asChild>
+          <button
+            title="Chart type"
+            aria-label="Chart type"
+            aria-expanded={typeOpen}
+            className={`flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-700/70 px-2 text-[10px] font-semibold hover:bg-slate-800 ${typeOpen ? "bg-slate-800 text-slate-100" : "text-slate-300"}`}
+          >
+            {CHART_TYPES.find((c) => c.id === chartType)?.icon}
+            {CHART_TYPES.find((c) => c.id === chartType)?.label}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+          {CHART_TYPES.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => { onChartTypeChange(c.id); setTypeOpen(false); }}
+              className={cn(
+                "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                chartType === c.id ? "text-sky-300" : "text-slate-300",
+              )}
+            >
+              {c.icon} {c.label}
+            </button>
+          ))}
+        </PopoverContent>
+      </Popover>
 
       {/* PHASE 103 — the mobile shell injects the ACCOUNT chip here (before
           Indicators): the shell's own top strip is gone on phones, so this is
@@ -237,12 +227,13 @@ export function ChartToolbar({
       <div className="ml-auto flex items-center gap-0.5">
         {/* P64R4 user request — BACKGROUND sits to the LEFT of the theme
             (palette) icon: VIP-only image behind the candles. */}
-        <div ref={bgRef} className="relative">
-          <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen((v) => !v)}><ImageIcon className="h-4 w-4" /></ToolButton>
+        <Popover open={bgOpen} onOpenChange={setBgOpen}>
+          <PopoverTrigger asChild>
+            <ToolButton title="Chart background" active={bgOpen} onClick={() => {}}><ImageIcon className="h-4 w-4" /></ToolButton>
+          </PopoverTrigger>
           {/* P159 (owner) — 2-per-row grid: the single long column became
               a wall of options once every owner clip joined */}
-          {bgOpen && (
-            <div className="absolute right-0 top-7 z-40 w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+          <PopoverContent align="end" sideOffset={6} className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
               <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
                 Background {!bgIsVip && <Lock className="h-3 w-3" />}
               </p>
@@ -339,13 +330,13 @@ export function ChartToolbar({
                 </label>
               )}
               <p className="px-2 pb-1 pt-1 text-[9px] leading-snug text-slate-500">VIP only — animated layer behind the candles</p>
-            </div>
-          )}
-        </div>
-        <div ref={themeRef} className="relative">
-          <ToolButton title="Chart theme" active={themeOpen} onClick={() => setThemeOpen((v) => !v)}><Palette className="h-4 w-4" /></ToolButton>
-          {themeOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+          </PopoverContent>
+        </Popover>
+        <Popover open={themeOpen} onOpenChange={setThemeOpen}>
+          <PopoverTrigger asChild>
+            <ToolButton title="Chart theme" active={themeOpen} onClick={() => {}}><Palette className="h-4 w-4" /></ToolButton>
+          </PopoverTrigger>
+          <PopoverContent align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
               {APPEARANCE_PRESETS.map((p) => (
                 <button
                   key={p.id}
@@ -357,9 +348,8 @@ export function ChartToolbar({
                   {p.label}
                 </button>
               ))}
-            </div>
-          )}
-        </div>
+          </PopoverContent>
+        </Popover>
         <ToolButton title="Screenshot (PNG)" onClick={onScreenshot}><Camera className="h-4 w-4" /></ToolButton>
         <ToolButton title="General settings" onClick={onOpenSettings}><Settings className="h-4 w-4" /></ToolButton>
         <ToolButton title="Chart layouts" onClick={onOpenLayouts}><LayoutTemplate className="h-4 w-4" /></ToolButton>

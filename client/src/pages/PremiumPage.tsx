@@ -259,8 +259,11 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
     if (whopPendingMs(user.uid) == null && !isPremiumNow) setWhopPending(user.uid);
   };
 
+  // P188 R3 (owner) — overflow-hidden REMOVED: on phones the page is taller
+  // than the viewport and the clip made the bottom (cards, billing note,
+  // benefits) unreachable.
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#050506] text-foreground flex flex-col items-center justify-start px-4 py-12 sm:justify-center">
+    <div className="relative min-h-screen bg-[#050506] text-foreground flex flex-col items-center justify-start px-4 py-12">
       {/* royal backdrop — deep black/charcoal with restrained gold + red light */}
       <div
         aria-hidden
@@ -270,16 +273,8 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
             "radial-gradient(900px 420px at 50% -5%, rgba(240,212,124,0.09), transparent 60%), radial-gradient(700px 380px at 50% 105%, rgba(190,30,50,0.07), transparent 60%), radial-gradient(1200px 700px at 50% 50%, rgba(255,255,255,0.025), transparent 70%)",
         }}
       />
-      {onClose && (
-        <Button
-          variant="ghost"
-          onClick={onClose}
-          className="absolute top-5 left-5 z-20 gap-2 text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {t("backToDashboard")}
-        </Button>
-      )}
+      {/* P188 R3 (owner) — the top-left "Back to Dashboard" pill is gone; the
+          X close stays for the dialog contexts */}
       {onClose && (
         <button
           onClick={onClose}

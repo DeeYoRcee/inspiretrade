@@ -10,7 +10,7 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
 test("R2 → P187 R4 — the crest hugs the avatar's stroke and centers itself", () => {
   const art = read("../client/src/components/profile/RingArt.tsx");
-  assert.ok(art.includes("w-[118%]"), "SVG at 118% — the band lands exactly on the avatar's border zone");
+  assert.ok(art.includes("w-[108%]"), "SVG at 108% — compact game-frame fit (P188 R9)");
   assert.ok(art.includes("mx-auto"), "wrapper self-centers (no more edge-pinned avatar)");
   assert.ok(art.includes("pointer-events-none"), "the overlay never blocks the avatar");
   assert.ok(!art.includes("animation"), "strictly static artwork");

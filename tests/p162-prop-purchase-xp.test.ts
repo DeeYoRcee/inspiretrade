@@ -15,8 +15,10 @@ const read = (p: string): string => readFileSync(fileURLToPath(new URL(p, import
 test("P162 §1 — every size grants exactly base × 1.2 (Math.round policy, applied once)", () => {
   assert.equal(PROP_PURCHASE_XP_MULTIPLIER, 1.2);
   const expected: Record<string, [number, number]> = {
-    "5000": [30, 36], "10000": [50, 60], "25000": [80, 96],
-    "50000": [150, 180], "100000": [250, 300], "200000": [400, 480],
+    // P188 (owner) — the new size table, identical for all three types;
+    // the ×1.2 multiplier column unchanged
+    "5000": [50, 60], "10000": [100, 120], "25000": [250, 300],
+    "50000": [500, 600], "100000": [1000, 1200], "200000": [2000, 2400],
   };
   for (const [size, [oldV, newV]] of Object.entries(expected)) {
     assert.equal(PROP_PURCHASE_XP[Number(size)], oldV, `the BASE table stays untouched for ${size} (no retroactive rewriting of history)`);

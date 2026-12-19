@@ -130,7 +130,8 @@ export interface LevelStyle {
 
 const FOUNDATION: Array<[string, string, string, number, string | undefined]> = [
   // [id, name, color, minLevel, dark-text override for light fills]
-  ["rookie", "Rookie Trader", "#f8fafc", 0, "#0f172a"],
+  // P188 (owner) — the 0-9 tier is just "Rookie" now
+  ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
   ["skilled", "Skilled Trader", "#ef4444", 10, undefined],
   ["elite", "Elite Trader", "#3b82f6", 20, undefined],
   ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
@@ -256,18 +257,22 @@ export const WEEKLY_PROP_LEVEL = 100; // weekly free prop rewards eligibility
 export const XP_RULES = {
   dailyClaim: { xp: 10 }, // daily login claim — +10 XP once per calendar day
   caseOpen: { inspire: 15, gold: 25, trading: 40 }, // per successful case opening
-  vipFirst: { xp: 500 }, // FIRST successful VIP purchase in the lifetime
+  // P188 (owner) — the FIRST successful VIP purchase now grants +2000 XP
+  vipFirst: { xp: 2000 },
   referral: { xp: 20 }, // per valid completed referral (once per referred user)
 } as const;
 
 /** Prop-purchase XP by standard account size (P76 table; all challenge types). */
+/** P188 (owner) — NEW PROP-PURCHASE XP TABLE: identical for ALL three
+ *  challenge types (2-Step / 1-Step / Instant — the grant keys off the
+ *  purchased SIZE, never the type or the price). */
 export const PROP_PURCHASE_XP: Record<number, number> = {
-  5000: 30,
-  10000: 50,
-  25000: 80,
-  50000: 150,
-  100000: 250,
-  200000: 400,
+  5000: 50,
+  10000: 100,
+  25000: 250,
+  50000: 500,
+  100000: 1000,
+  200000: 2000,
 };
 
 /**

@@ -253,59 +253,11 @@ const FRAMES_LIST: FrameDef[] = [
     exclusive: true,
   },
 
-  // ═══════════ P184 (owner) — LIFETIME PROFIT PRESTIGE COLLECTION ═══════════
-  //     Three tiers — Elite / Sovereign / Mythic — each granting one TITLE,
-  //     one FRAME and one RING at once (server-gated by the prestige grant
-  //     marker; see shared/prestige.ts + api/_src/lib/prestige.ts). Every
-  //     tier has its own original shape, materials and visual language.
-  {
-    id: "frame-prestige-elite",
-    name: "Elite Aegis",
-    prestige: "elite",
-    rarity: "epic",
-    desc: "Polished platinum bezel with brushed-silver inner rails and a sapphire edge — precise, restrained, earned.",
-    ring: "linear-gradient(135deg, #f8fafc 0%, #cbd5e1 22%, #64748b 48%, #e2e8f0 62%, #475569 85%, #94a3b8 100%)",
-    innerRing: "linear-gradient(135deg, #e2e8f0 0%, #94a3b8 30%, #f1f5f9 55%, #64748b 80%, #e2e8f0 100%)",
-    edge: "#1e3a8a",
-    glow: "rgba(96, 165, 250, 0.45)",
-    labelText: "#dbeafe",
-    labelBorder: "rgba(96, 165, 250, 0.65)",
-    corners: "#93c5fd",
-    innerRing2: "linear-gradient(90deg, #bfdbfe 0%, #1e3a8a 30%, #dbeafe 60%, #1e40af 100%)",
-    shimmer: true,
-  },
-  {
-    id: "frame-prestige-sovereign",
-    name: "Sovereign Sanctum",
-    prestige: "sovereign",
-    rarity: "legendary",
-    desc: "Rich gold plates over a dark titanium core — layered regal geometry with double crown rails.",
-    ring: "linear-gradient(135deg, #fde68a 0%, #d4af37 20%, #6b5313 40%, #f6e2a0 55%, #3d3d44 68%, #d4af37 82%, #8a6a1f 100%)",
-    innerRing: "linear-gradient(135deg, #4a4a52 0%, #d4af37 25%, #1f1f24 50%, #f6e2a0 75%, #4a4a52 100%)",
-    innerRing2: "linear-gradient(90deg, #fde68a 0%, #8a6a1f 30%, #fff7cf 60%, #b8860b 100%)",
-    edge: "#160f02",
-    glow: "rgba(250, 204, 21, 0.42)",
-    labelText: "#ffd66b",
-    labelBorder: "rgba(255, 214, 107, 0.7)",
-    corners: "#facc15",
-    shimmer: true,
-  },
-  {
-    id: "frame-prestige-mythic",
-    name: "Mythic Obelisk",
-    prestige: "mythic",
-    rarity: "exclusive",
-    desc: "Obsidian slab veined with luminous crystal, edged in chrome and live electric blue — the rarest frame on the platform.",
-    ring: "linear-gradient(135deg, #0b0b0d 0%, #2b2b33 18%, #67e8f9 30%, #0b0b0d 45%, #e0f2fe 52%, #0b0b0d 62%, #22d3ee 74%, #1c1917 88%, #38bdf8 100%)",
-    innerRing: "linear-gradient(135deg, #0ea5e9 0%, #0b0b0d 30%, #a5f3fc 55%, #0b0b0d 78%, #0ea5e9 100%)",
-    innerRing2: "linear-gradient(90deg, #67e8f9 0%, #164e63 35%, #e0f2fe 65%, #0e7490 100%)",
-    edge: "#67e8f9",
-    glow: "rgba(34, 211, 238, 0.5)",
-    labelText: "#a5f3fc",
-    labelBorder: "rgba(34, 211, 238, 0.7)",
-    corners: "#22d3ee",
-    shimmer: true,
-  },
+  // P188 R7 (owner) — the three LIFETIME PROFIT PRESTIGE FRAME designs
+  // (Elite Aegis · Sovereign Sanctum · Mythic Obelisk) are REMOVED from the
+  // catalog. The prestige grant records keep their historical frameId (see
+  // shared/prestige.ts); the display no longer previews frames — the prestige
+  // tiers show their tagline + unlock state only.
 ];
 
 /** Catalog order is also the gallery order. */

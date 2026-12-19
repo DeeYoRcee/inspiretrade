@@ -791,16 +791,18 @@ export default function Dashboard() {
         {/* Phase 57: per-source stats — official prop performance always comes
             from the server-authoritative records; this strip classifies the
             journal mirrors only */}
-        <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {/* P188 R5 (owner) — the four source stats sit in ONE row on phones
+            (compact type) instead of a 2×2 block; identical on desktop */}
+        <div className="mb-6 grid grid-cols-4 gap-1.5 sm:gap-2">
           {([["all", "All trades"], ["prop", "Prop account"], ["external", "External brokers"], ["manual", "Manual"]] as const).map(([key, label]) => {
             const st = sourceStats[key];
             return (
-              <div key={key} className="rounded-2xl border border-border/50 bg-card/50 p-3 text-center">
-                <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</p>
-                <p className={cn("mt-1 font-number text-lg font-bold", st.netPnl > 0 ? "text-success" : st.netPnl < 0 ? "text-destructive" : "text-foreground")}>
+              <div key={key} className="rounded-xl border border-border/50 bg-card/50 p-1.5 text-center sm:rounded-2xl sm:p-3">
+                <p className="text-[7.5px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[10px] sm:tracking-widest">{label}</p>
+                <p className={cn("mt-0.5 font-number text-xs font-bold sm:mt-1 sm:text-lg", st.netPnl > 0 ? "text-success" : st.netPnl < 0 ? "text-destructive" : "text-foreground")}>
                   {st.netPnl >= 0 ? "+" : ""}${st.netPnl.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </p>
-                <p className="text-[10px] text-muted-foreground">{st.count} trades · {st.winRate.toFixed(0)}% win</p>
+                <p className="truncate text-[7.5px] text-muted-foreground sm:text-[10px]">{st.count} trades · {st.winRate.toFixed(0)}% win</p>
               </div>
             );
           })}

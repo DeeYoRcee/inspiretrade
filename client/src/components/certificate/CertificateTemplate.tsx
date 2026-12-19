@@ -19,7 +19,7 @@
  * matters. Reduced markup duplication: CertificatePage and PayoutCertificatePage
  * both render THIS component.
  */
-import type { Ref, ReactNode } from "react";
+import { useEffect, useRef, useState, type Ref, type ReactNode } from "react";
 
 export interface CertificateTemplateProps {
   /** element id used by html-to-image capture (document.getElementById) */
@@ -53,6 +53,13 @@ export interface CertificateTemplateProps {
 }
 
 const DARK = "linear-gradient(135deg, #0a0a0a 0%, #141414 55%, #1a1408 100%)";
+// P188 R8 (owner) — the certificate keeps the DESKTOP A4-landscape
+// composition on every device: the sheet renders at a fixed 1000×707 and is
+// uniformly SCALED to the container width (never re-flowed, never shrunk into
+// a different vertical layout). The scale lives on a wrapper div, so the
+// html-to-image capture (#sheetId) still grabs the full-resolution sheet.
+const BASE_W = 1000;
+const BASE_H = Math.round((BASE_W * 210) / 297);
 const GOLD_TEXT = "linear-gradient(120deg, #d4af37, #f9ec9f 40%, #d4af37 70%, #f5e08a)";
 const GOLD_FRAME = "linear-gradient(120deg, #d4af37, #f5e08a 30%, #a8842a 60%, #f5e08a 85%, #d4af37)";
 
@@ -73,20 +80,37 @@ export function CertificateTemplate({
   metaRows,
   footnote,
 }: CertificateTemplateProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? BASE_W;
+      setScale(Math.min(1, w / BASE_W));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <div ref={innerRef} className="flex justify-center">
+      <div ref={wrapRef} className="relative w-full max-w-[1000px]" style={scale < 1 ? { height: BASE_H * scale + 4 } : undefined}>
+        <div
+          className="absolute left-0 top-0 origin-top-left"
+          style={{ width: BASE_W, height: BASE_H, transform: `scale(${scale})` }}
+        >
       <div
         id={sheetId}
-        className="relative flex w-full max-w-[1000px] flex-col overflow-hidden rounded-sm p-1 sm:aspect-[297/210]"
+        className="relative flex w-full flex-col overflow-hidden rounded-sm p-1 aspect-[297/210]"
         style={{ background: DARK }}
       >
         {/* thick gold frame */}
         <div className="h-full rounded-sm" style={{ padding: "6px", background: GOLD_FRAME }}>
-          <div className="flex h-full w-full flex-col justify-between p-5 sm:p-[26px]" style={{ background: DARK }}>
+          <div className="flex h-full w-full flex-col justify-between p-[26px]" style={{ background: DARK }}>
             {/* header: logo · ID */}
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-9 w-auto object-contain sm:h-11" />
+                <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-11 w-auto object-contain" />
               </div>
               <div className="text-right">
                 <p className="text-[10px] uppercase tracking-[0.3em] text-[#f5e08a]">{headerIdLabel}</p>
@@ -99,7 +123,7 @@ export function CertificateTemplate({
             <div className="text-center">
               {kicker ? <p className="text-[11px] uppercase tracking-[0.45em] text-[#f5e08a]/80">{kicker}</p> : null}
               <h1
-                className={`text-3xl font-black uppercase tracking-[0.18em] text-transparent sm:text-5xl ${kicker ? "mt-1" : "mt-0"}`}
+                className={`text-5xl font-black uppercase tracking-[0.18em] text-transparent ${kicker ? "mt-1" : "mt-0"}`}
                 style={{ background: GOLD_TEXT, WebkitBackgroundClip: "text", backgroundClip: "text" }}
               >
                 {title}
@@ -111,7 +135,7 @@ export function CertificateTemplate({
             <div className="text-center">
               <p className="text-[11px] uppercase tracking-[0.3em] text-white/50">{presentedLabel}</p>
               <p
-                className="mt-1 text-2xl italic text-transparent sm:text-4xl"
+                className="mt-1 text-4xl italic text-transparent"
                 style={{
                   fontFamily: "Georgia, 'Times New Roman', serif",
                   letterSpacing: "0.06em",
@@ -126,17 +150,17 @@ export function CertificateTemplate({
             </div>
 
             {/* hero info box: label + big gold figure (+ payout meta / footnote) */}
-            <div className="mx-auto w-full max-w-2xl rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-5 py-4 text-center sm:px-6 sm:py-5">
+            <div className="mx-auto w-full max-w-2xl rounded-md border border-[#d4af37]/30 bg-[#d4af37]/5 px-6 py-5 text-center">
               <p className="text-[10px] uppercase tracking-[0.3em] text-white/50">{statLabel}</p>
               <p
-                className="mt-1 font-mono text-3xl font-bold leading-none sm:text-5xl"
+                className="mt-1 font-mono text-5xl font-bold leading-none"
                 style={{ background: GOLD_TEXT, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
               >
                 {statValue}
               </p>
               <div className="mx-auto mt-3 h-px w-56" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
               {metaRows && metaRows.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[9px] sm:text-[10px]">
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[10px]">
                   {metaRows.map(([k, v], i) => (
                     <span key={i} className="inline-flex items-center gap-1.5 whitespace-nowrap">
                       <span className="uppercase tracking-[0.2em] text-white/50">{k}</span>
@@ -146,7 +170,7 @@ export function CertificateTemplate({
                 </div>
               )}
               {footnote && (
-                <p className="mx-auto mt-2 max-w-xl text-center text-[9px] italic leading-snug text-white/45 sm:text-[10px]">
+                <p className="mx-auto mt-2 max-w-xl text-center text-[10px] italic leading-snug text-white/45">
                   {footnote}
                 </p>
               )}
@@ -163,7 +187,7 @@ export function CertificateTemplate({
                   <img
                     src="/signature.png"
                     alt="DeeYoRcee signature"
-                    className="mx-auto h-9 w-auto max-w-[150px] object-contain sm:h-11 sm:max-w-[180px]"
+                    className="mx-auto h-11 w-auto max-w-[180px] object-contain"
                     style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
                   />
                   <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
@@ -172,6 +196,8 @@ export function CertificateTemplate({
               </div>
             </div>
           </div>
+        </div>
+      </div>
         </div>
       </div>
     </div>

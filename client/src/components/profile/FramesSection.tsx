@@ -103,6 +103,10 @@ export function FramesSection() {
   const catalog = FRAMES.filter(
     (f) => (f.kind ?? "frame") === (tab === "rings" ? "ring" : "frame") && (f.award || !f.exclusive || isSuperAdmin),
   );
+  // P188 R9 (owner) — the Rings tab only appears when the viewer can actually
+  // see a ring (the CEO). Everyone else sees Frames only — no empty tab, no
+  // legacy clutter. The rings keep their own single-tile layout (centered).
+  const ringsVisible = FRAMES.some((f) => f.kind === "ring" && (!f.exclusive || isSuperAdmin));
   const selectedKind = getFrame(selected)?.kind ?? "frame";
 
   return (
@@ -115,11 +119,12 @@ export function FramesSection() {
         <p className="text-sm text-muted-foreground">{t("frameHint")}</p>
       </div>
 
-      {/* P181 — family tabs: Frames / Rings */}
+      {/* P181 — family tabs: Frames / Rings (the Rings tab renders only when
+          a ring is visible to this viewer — P188 R9) */}
       <div className="flex gap-1.5">
         {([
           { id: "frames" as const, label: t("framesNavLabel"), icon: FrameIcon },
-          { id: "rings" as const, label: t("ringsTabLabel"), icon: Circle },
+          ...(ringsVisible ? [{ id: "rings" as const, label: t("ringsTabLabel"), icon: Circle }] : []),
         ]).map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -197,7 +202,9 @@ export function FramesSection() {
           P133 (owner) — the grid is width-capped and the tiles use the
           compact nameplate so wide labels (TRADER OF THE MONTH/YEAR,
           EQUIPPED/EXCLUSIVE) can no longer overflow onto the neighbours. */}
-      <div className="mx-auto grid w-full max-w-[640px] grid-cols-2 gap-4 sm:grid-cols-4">
+      {/* P188 R4 (owner) — three columns on phones (smaller tiles) so the
+          catalog fits three-per-row like on wide screens */}
+      <div className="mx-auto grid w-full max-w-[640px] grid-cols-3 gap-2.5 sm:gap-4 sm:grid-cols-4">
         {catalog.map((f) => {
           const req = frameLevelRequirement(f.id);
           const isUnlocked = unlocked(f);

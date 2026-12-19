@@ -26,77 +26,78 @@ export function isRingDef(def: FrameDef | null | undefined): boolean {
   return def?.kind === "ring";
 }
 
-/** The single ring in the catalog — the CEO's sovereign crest. */
+/** The single ring in the catalog — the CEO's sovereign crest.
+ *
+ * P188 R9 (owner) — REDESIGNED for a compact, prestigious game-frame look:
+ * a tightly-fitted engraved band (champagne gold with brushed darker
+ * segments and platinum hairlines), four small set gems and a SMALL royal
+ * crest cluster at the bottom. Muted, realistic metal shading — no flat
+ * cartoon fills. Strictly static artwork.
+ */
 function CeoCrestSvg({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 120 120" className={className} aria-hidden>
+    <svg viewBox="0 0 132 132" className={className} aria-hidden>
       <defs>
-        {/* dimensional band metal: light crown → deep base (static shading) */}
-        <linearGradient id="cr-band" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fdf3c0" />
-          <stop offset="0.35" stopColor="#ecc967" />
-          <stop offset="0.7" stopColor="#b8860b" />
-          <stop offset="1" stopColor="#6e5313" />
+        <linearGradient id="cr-band" x1="0" y1="0" x2="0.18" y2="1">
+          <stop offset="0" stopColor="#f3e2a8" />
+          <stop offset="0.3" stopColor="#d9b452" />
+          <stop offset="0.62" stopColor="#a47a24" />
+          <stop offset="1" stopColor="#5f4512" />
         </linearGradient>
-        <linearGradient id="cr-band-in" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fffbe8" />
-          <stop offset="0.5" stopColor="#d9b452" />
-          <stop offset="1" stopColor="#8a6a1f" />
+        <linearGradient id="cr-band-dark" x1="0" y1="0" x2="0.2" y2="1">
+          <stop offset="0" stopColor="#c49a3c" />
+          <stop offset="0.55" stopColor="#8a6820" />
+          <stop offset="1" stopColor="#4a370f" />
         </linearGradient>
         <linearGradient id="cr-plat" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#eef2f8" />
-          <stop offset="0.55" stopColor="#aeb6c6" />
-          <stop offset="1" stopColor="#6d7588" />
+          <stop offset="0" stopColor="#e8edf4" />
+          <stop offset="0.55" stopColor="#9aa3b4" />
+          <stop offset="1" stopColor="#5f6779" />
         </linearGradient>
         <linearGradient id="cr-gem-blue" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#9ad4ff" />
-          <stop offset="0.45" stopColor="#1677ff" />
-          <stop offset="1" stopColor="#0a2f7a" />
+          <stop offset="0" stopColor="#8cc8ff" />
+          <stop offset="0.45" stopColor="#1d6fe0" />
+          <stop offset="1" stopColor="#0a2f6e" />
         </linearGradient>
         <linearGradient id="cr-gem-royal" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f26d7d" />
-          <stop offset="0.5" stopColor="#c0203c" />
-          <stop offset="1" stopColor="#6e0c1e" />
+          <stop offset="0" stopColor="#e86f7f" />
+          <stop offset="0.5" stopColor="#a91f36" />
+          <stop offset="1" stopColor="#5c0d1c" />
         </linearGradient>
-        {/* static painted sheen — a highlight, nothing moves */}
-        <radialGradient id="cr-sheen" cx="0.32" cy="0.22" r="0.6">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.28" />
-          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.05" />
+        <radialGradient id="cr-sheen" cx="0.34" cy="0.2" r="0.62">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.22" />
+          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.04" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </radialGradient>
       </defs>
 
-      {/* ── the band: occupies exactly the avatar's old border zone ── */}
-      <circle cx="60" cy="60" r="52" fill="none" stroke="#241a04" strokeWidth="11" />
-      <circle cx="60" cy="60" r="52" fill="none" stroke="url(#cr-band)" strokeWidth="9" />
-      {/* engraved double hairlines (craft detailing) */}
-      <circle cx="60" cy="60" r="55.5" fill="none" stroke="url(#cr-plat)" strokeWidth="1.2" opacity="0.85" />
-      <circle cx="60" cy="60" r="48.5" fill="none" stroke="url(#cr-band-in)" strokeWidth="1.6" opacity="0.9" />
-      {/* engraved tick notches around the band */}
-      <circle cx="60" cy="60" r="52" fill="none" stroke="#4a3a10" strokeWidth="7" strokeDasharray="1.6 6.5" opacity="0.55" />
+      {/* ── the engraved band: centers on the avatar's own border zone ──
+          avatar radius in this viewBox ≈ 61 · band spans 57.5→64.5 */}
+      <circle cx="66" cy="66" r="61" fill="none" stroke="#1c1404" strokeWidth="9" />
+      <circle cx="66" cy="66" r="61" fill="none" stroke="url(#cr-band)" strokeWidth="7" />
+      {/* brushed segmentation — four darker arcs (real metal, not flat) */}
+      <circle cx="66" cy="66" r="61" fill="none" stroke="url(#cr-band-dark)" strokeWidth="7" strokeDasharray="24 72" strokeDashoffset="12" opacity="0.85" />
+      {/* platinum hairlines inside + outside */}
+      <circle cx="66" cy="66" r="64.6" fill="none" stroke="url(#cr-plat)" strokeWidth="1" opacity="0.9" />
+      <circle cx="66" cy="66" r="57.4" fill="none" stroke="url(#cr-plat)" strokeWidth="1" opacity="0.75" />
+      {/* engraved tick notches */}
+      <circle cx="66" cy="66" r="61" fill="none" stroke="#3d2f0c" strokeWidth="4.5" strokeDasharray="1.3 5.4" opacity="0.6" />
 
-      {/* side flourishes — sculpted wing scrolls at 10 and 2 o'clock */}
-      <path d="M17 36 C10 30 9 20 15 13 C13 22 17 27 23 31 Z" fill="url(#cr-band)" stroke="#241a04" strokeWidth="1.2" />
-      <path d="M103 36 C110 30 111 20 105 13 C107 22 103 27 97 31 Z" fill="url(#cr-band)" stroke="#241a04" strokeWidth="1.2" />
+      {/* set gems (small, close to the band) */}
+      <circle cx="66" cy="5.4" r="2.6" fill="url(#cr-gem-blue)" stroke="#0a101c" strokeWidth="0.9" />
+      <circle cx="11.5" cy="44" r="2.6" fill="url(#cr-gem-blue)" stroke="#0a101c" strokeWidth="0.9" />
+      <circle cx="120.5" cy="44" r="2.6" fill="url(#cr-gem-blue)" stroke="#0a101c" strokeWidth="0.9" />
 
-      {/* set gems on the band (upper arc) */}
-      <circle cx="24" cy="30" r="3.4" fill="url(#cr-gem-blue)" stroke="#0b1220" strokeWidth="1" />
-      <circle cx="96" cy="30" r="3.4" fill="url(#cr-gem-blue)" stroke="#0b1220" strokeWidth="1" />
-      <circle cx="60" cy="9.5" r="3.1" fill="url(#cr-plat)" stroke="#10131a" strokeWidth="1" />
+      {/* compact bottom crest: two short wing scrolls + crown + royal crystal */}
+      <path d="M44 121 C38 118 34 112 35 105 C40 110 46 113 52 115 L56 122 Z" fill="url(#cr-band)" stroke="#1c1404" strokeWidth="1" />
+      <path d="M88 121 C94 118 98 112 97 105 C92 110 86 113 80 115 L76 122 Z" fill="url(#cr-band)" stroke="#1c1404" strokeWidth="1" />
+      <path d="M56 119 L55 110 L60.5 114 L66 107 L71.5 114 L77 110 L76 119 Z" fill="url(#cr-band)" stroke="#1c1404" strokeWidth="1.1" strokeLinejoin="round" />
+      <rect x="56.5" y="119" width="19" height="3.4" rx="1.7" fill="url(#cr-band-dark)" stroke="#1c1404" strokeWidth="0.8" />
+      <polygon points="66,107 70.4,113 66,120 61.6,113" fill="url(#cr-gem-royal)" stroke="#160307" strokeWidth="0.9" />
+      <polygon points="66,110.4 68.4,113.6 66,117 63.6,113.6" fill="url(#cr-gem-blue)" />
 
-      {/* ── the bottom crest cluster: wings + crown + royal crystal ── */}
-      {/* wings */}
-      <path d="M28 106 C20 100 15 91 17 82 C23 89 30 94 39 97 L46 108 Z" fill="url(#cr-band)" stroke="#241a04" strokeWidth="1.2" />
-      <path d="M92 106 C100 100 105 91 103 82 C97 89 90 94 81 97 L74 108 Z" fill="url(#cr-band)" stroke="#241a04" strokeWidth="1.2" />
-      {/* crown plate */}
-      <path d="M46 99 L44 88 L52 93 L60 84 L68 93 L76 88 L74 99 Z" fill="url(#cr-band)" stroke="#241a04" strokeWidth="1.4" strokeLinejoin="round" />
-      <rect x="47" y="99" width="26" height="4" rx="2" fill="url(#cr-band-in)" stroke="#241a04" strokeWidth="1" />
-      {/* royal crystal core with the electric-blue heart */}
-      <polygon points="60,84 66,92 60,104 54,92" fill="url(#cr-gem-royal)" stroke="#1a0508" strokeWidth="1" />
-      <polygon points="60,88 63.4,93 60,99 56.6,93" fill="url(#cr-gem-blue)" />
-
-      {/* static sheen across the upper-left quadrant */}
-      <circle cx="60" cy="60" r="52" fill="url(#cr-sheen)" />
+      {/* static sheen — painted highlight, nothing moves */}
+      <circle cx="66" cy="66" r="61" fill="url(#cr-sheen)" />
     </svg>
   );
 }
@@ -105,7 +106,9 @@ function CeoCrestSvg({ className }: { className?: string }) {
  * Ring renderer — the CEO crest overlays the avatar's border zone and the
  * face area stays fully transparent. Percentage sizing keeps the crest
  * aligned at every avatar size (profile hero, gallery tiles, prestige
- * previews): 118% of the wrapped avatar box ≈ the old 4px border ring.
+ * previews): 108% of the wrapped avatar box — the compact game-frame fit
+ * (P188 R9, owner): only slightly larger than the avatar, no surrounding-UI
+ * overlap. Realistic muted metals, compact crest cluster, strictly static.
  */
 export function RingArt({ def, className, children }: { def: FrameDef; className?: string; children: React.ReactNode }) {
   const showCrest = def.art === "ceo-crest";
@@ -113,7 +116,7 @@ export function RingArt({ def, className, children }: { def: FrameDef; className
     <div className={cn("relative mx-auto w-fit", className)}>
       {children}
       {showCrest && (
-        <span className="pointer-events-none absolute left-1/2 top-1/2 block w-[118%] max-w-none -translate-x-1/2 -translate-y-1/2">
+        <span className="pointer-events-none absolute left-1/2 top-1/2 block w-[108%] max-w-none -translate-x-1/2 -translate-y-1/2">
           <CeoCrestSvg className="h-auto w-full" />
         </span>
       )}

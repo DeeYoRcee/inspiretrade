@@ -15,8 +15,6 @@ import { LEVEL_TITLES, levelForXp } from "@shared/xp";
 // once, server-gated exactly-once unlocks; amounts never leave the server)
 import { PRESTIGE_TIERS, type PrestigeTierId } from "@shared/prestige";
 import { getFrame } from "@shared/frames";
-import { ProfileFrame } from "@/components/profile/ProfileFrame";
-import { UserRound } from "lucide-react";
 import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
@@ -387,23 +385,10 @@ export default function TitlesPage() {
                       : "border-border/50 bg-card/20",
                 )}
               >
-                {/* P187 R4 (owner) — titles and rings are OUT of this
-                    display: the card previews the tier's FRAME only, with
-                    its tagline. The prestige title still equips below. */}
-                <div className="flex h-28 w-28 items-center justify-center">
-                  <ProfileFrame variant="ring" frame={tier.frameId}>
-                    <div className={cn(
-                      "flex h-12 w-12 items-center justify-center rounded-full",
-                      tierUnlocked ? "bg-card/70" : "bg-card/40",
-                    )}>
-                      <UserRound className={cn("h-6 w-6", tierUnlocked ? "text-muted-foreground" : "text-muted-foreground/50")} />
-                    </div>
-                  </ProfileFrame>
-                </div>
+                {/* P187 R4 + P188 R7 (owner) — titles, rings AND frames are
+                    OUT of this display: the card shows the tier's tagline
+                    and unlock state only. The prestige title still equips. */}
                 <p className="text-[10px] leading-snug text-muted-foreground">{tier.tagline}</p>
-                <div className="flex flex-wrap items-center justify-center gap-1">
-                  <span className="rounded-md border border-border/50 bg-card/40 px-1.5 py-0.5 text-[9px] font-semibold text-foreground/80">{tier.frameName}</span>
-                </div>
                 {tierUnlocked ? (
                   equipped ? (
                     <Badge variant="outline" className="gap-1 rounded-full border-emerald-500/60 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">

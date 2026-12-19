@@ -4,7 +4,7 @@
  * row and this card takes the remaining 1/5 — the trader's Level at a glance.
  *
  * PHASE 104 — the 1000-LEVEL RANK & PRESTIGE display (owner spec §8):
- *   · current level + current rank (the shared tier config — Rookie Trader →
+ *   · current level + current rank (the shared tier config — Rookie →
  *     Trading Legend → the nine prestige tiers → Infinite Legend);
  *   · current XP, XP to the next level, per-level progress bar;
  *   · level 1000 shows MAX LEVEL and stops level progression (xpForNextLevel

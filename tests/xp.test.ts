@@ -88,9 +88,11 @@ test("PHASE 76 XP rules: exact amounts for every listed activity", () => {
   assert.equal(XP_RULES.caseOpen.inspire, 15);
   assert.equal(XP_RULES.caseOpen.gold, 25);
   assert.equal(XP_RULES.caseOpen.trading, 40);
-  assert.equal(XP_RULES.vipFirst.xp, 500);
+  // P188 (owner) — first VIP purchase now grants +2000 XP
+  assert.equal(XP_RULES.vipFirst.xp, 2000);
   assert.equal(XP_RULES.referral.xp, 20);
-  assert.deepEqual(PROP_PURCHASE_XP, { 5000: 30, 10000: 50, 25000: 80, 50000: 150, 100000: 250, 200000: 400 });
+  // P188 (owner) — identical for all three account types, keyed by SIZE
+  assert.deepEqual(PROP_PURCHASE_XP, { 5000: 50, 10000: 100, 25000: 250, 50000: 500, 100000: 1000, 200000: 2000 });
   // prop XP helper: exact per size, 0 for unlisted sizes (never invented)
   for (const [size, xp] of Object.entries(PROP_PURCHASE_XP)) {
     assert.equal(propXpForSize(Number(size)), xp);

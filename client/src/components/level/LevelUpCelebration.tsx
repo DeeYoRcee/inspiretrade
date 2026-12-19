@@ -166,7 +166,7 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
   const title = unlockedTitleForLevel(to);
   const prevTitle = unlockedTitleForLevel(from);
   const newTitle = title && title.id !== prevTitle?.id ? title : null;
-  // PHASE 104 — rank & prestige treatment: a tier ENTRY (Rookie Trader to
+  // PHASE 104 — rank & prestige treatment: a tier ENTRY (Rookie to
   // Skilled Trader, 99 to 100 TRADING LEGEND, any prestige tier, 1000) shows
   // the new rank name big in its own colors; the spec's special milestones
   // (100/200/300/500/900/1000) get a bigger celebration and the ultimate rank

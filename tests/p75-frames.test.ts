@@ -12,8 +12,10 @@ test("frames: catalog is complete and unique", () => {
   // P121 adds the three ELITE AWARD frames (week/month/year — previewable,
   // owner-granted, never auto-unlocked). P181 (owner) added a RINGS family;
   // P187 R4 (owner) — COMPLETE RING SYSTEM REPLACEMENT: every ring design
-  // is REMOVED except the single CEO-only Sovereign Crest — 14 defs total.
-  assert.equal(FRAMES.length, 14);
+  // is REMOVED except the single CEO-only Sovereign Crest.
+  // P188 R7 (owner) — the three prestige FRAME designs are removed too —
+  // 11 defs total (13 frames were: 13 - 3 prestige + 1 ring).
+  assert.equal(FRAMES.length, 11);
   assert.equal(FRAMES.filter((f: any) => f.award).length, 3, "exactly three award frames");
   assert.equal(new Set(FRAME_IDS).size, FRAMES.length, "frame ids must be unique");
   for (const f of FRAMES) {

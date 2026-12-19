@@ -78,7 +78,7 @@ test("P104 §4 — prestige progress + milestones (within-tier evolution)", () =
 
 test("P104 §2 — foundation names exactly as specified", () => {
   const NAMES = [
-    "Rookie Trader", "Skilled Trader", "Elite Trader", "Professional Trader",
+    "Rookie", "Skilled Trader", "Elite Trader", "Professional Trader",
     "Expert Trader", "Master Trader", "Senior Trader", "Grandmaster Trader",
     "Legendary Trader", "Elite Grandmaster",
   ];

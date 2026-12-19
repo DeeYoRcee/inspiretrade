@@ -28,8 +28,7 @@ import {
   Zap, BadgeCheck, Lock, Check, Clock, XCircle, PackageCheck,
   Gift, CalendarDays, Trophy, Award,
   Crown, Users, Layers, Palette, Image as ImageIcon, Monitor,
-  Package, Coins, Briefcase,
-} from "lucide-react";
+  Package, Coins, Briefcase, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -78,36 +77,26 @@ const MILESTONE_SKIN: Record<number, { metal: string; edge: string; glow: string
  * backgrounds render the actual /backgrounds photo (tint fallback), terminal
  * backgrounds play the actual clip. A ×1 quantity badge rides every thumb. */
 function GiftThumb({ g, unlocked }: { g: CosmeticGift; unlocked: boolean }) {
-  const common = "relative h-9 w-14 shrink-0 overflow-hidden rounded-md border border-border/50";
-  const dim = !unlocked ? "grayscale brightness-[0.45]" : "";
-  const badge = (
-    <span className="absolute bottom-0 right-0 rounded-tl bg-black/65 px-1 text-[8px] font-bold leading-[1.35] text-white">×1</span>
-  );
-  if (g.kind === "terminal-bg") {
-    const def = LEVEL_TERMINAL_BGS.find((b) => b.id === g.id);
-    return (
-      <span title={g.label} className={cn(common, dim)}>
-        {def?.video && <video src={def.video} aria-hidden autoPlay loop muted playsInline preload="metadata" className="h-full w-full object-cover" />}
-        {badge}
-      </span>
-    );
-  }
-  if (g.kind === "profile-bg") {
-    const def = PROFILE_BACKGROUNDS.find((b) => b.id === g.id);
-    return (
-      <span title={g.label} className={cn(common, dim)} style={!def?.src ? { background: def?.tint } : undefined}>
-        {def?.src && <img src={def.src} aria-hidden loading="lazy" alt="" className="h-full w-full object-cover" />}
-        {badge}
-      </span>
-    );
-  }
+  // P188 R6 (owner) — the little video/photo/tint previews for profile
+  // backgrounds, dashboard themes and terminal backgrounds read as noise and
+  // the media often failed to render inside the row; EVERY gift now shows a
+  // compact TEXT chip with its name instead.
   return (
-    <span title={g.label} className={cn(common, dim)}>
-      <span className={cn("block h-full w-full", `theme-dot-${g.id}`)} />
-      {badge}
+    <span
+      title={g.label}
+      className={cn(
+        "inline-flex max-w-[130px] shrink-0 items-center truncate rounded-md border px-1.5 py-1 text-[9px] font-bold leading-tight",
+        unlocked
+          ? "border-primary/40 bg-primary/[0.08] text-foreground/85"
+          : "border-border/40 bg-muted/30 text-muted-foreground/60 grayscale",
+      )}
+    >
+      <ImageIcon className="mr-0.5 h-2.5 w-2.5 shrink-0" />
+      {g.label.replace(" ✦", "")}
     </span>
   );
 }
+
 
 /**
  * P185 R1 (owner brief §2) — the PREMIUM GLASS metallic level emblem: a
@@ -316,9 +305,10 @@ export default function LevelsPage() {
     { icon: Users, label: t("xpSourceReferral"), value: `+${XP_RULES.referral.xp} XP` },
     // P77 — journal/replay/backtest rows removed (activity XP retired);
     // the prop-purchase row shows the $5K–$200K range compactly.
-    // P172 (owner) — the values now come straight from the shared table with
-    // the P162 1.2× multiplier applied (36 … 480), never a hardcoded guess.
+    // P188 (owner) — values come straight from the shared tables: the prop
+    // range (P162 1.2× multiplier applied) and the P183 PROFIT XP rule.
     { icon: Trophy, label: t("xpSourceProp"), value: `+${propXpForPurchase(5000)}–${propXpForPurchase(200000)} XP` },
+    { icon: TrendingUp, label: t("xpSourceTradeProfit"), value: "+1 XP / $1" },
   ];
 
   const CASE_ICONS = { inspire: Package, gold: Coins, trading: Briefcase } as const;

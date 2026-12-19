@@ -26,8 +26,9 @@ test("P184-P — three tiers, each owning title + frame + ring in the existing c
   const ids = PRESTIGE_TIERS.map((t) => t.id);
   assert.deepEqual(ids, ["elite", "sovereign", "mythic"]);
   for (const tier of PRESTIGE_TIERS) {
-    assert.ok(getFrame(tier.frameId), `${tier.frameId} in the frames catalog`);
-    assert.equal(getFrame(tier.frameId)?.prestige, tier.id);
+    // P188 R7 (owner) — the prestige FRAME designs are removed from the
+    // catalog; the grant config keeps the historical ids
+    assert.equal(getFrame(tier.frameId), null, `${tier.frameId} removed from the catalog`);
     assert.ok(prestigeTierByTitle(tier.titleId)?.id === tier.id);
     assert.ok(prestigeTierByFrame(tier.ringId)?.id === tier.id);
   }
@@ -40,7 +41,12 @@ test("P184-P — three tiers, each owning title + frame + ring in the existing c
   assert.equal(RINGS.length, 1, "only the CEO Sovereign Crest remains");
   assert.equal(RINGS[0].id, "ring-ceo-signet");
   assert.equal(RINGS.filter((r) => r.prestige).length, 0, "no prestige rings");
-  assert.equal(FRAMES.filter((f) => f.prestige).length, 3, "3 prestige frames total");
+  // P188 R7 (owner) — the prestige FRAME designs are removed from the
+  // catalog too; the grants keep their historical ids
+  for (const tier of PRESTIGE_TIERS) {
+    assert.equal(getFrame(tier.frameId), null, `${tier.frameId} frame design removed`);
+  }
+  assert.equal(FRAMES.filter((f) => f.prestige).length, 0, "no prestige frames anymore");
 });
 
 test("P184-P — thresholds are internal: the CLIENT tree never carries them", () => {
@@ -124,7 +130,8 @@ test("P184-P — client surfaces: unlock reveal + titles section + gallery gatin
   for (const chip of ["tier.ringName", "Prestige {tier.order}"]) {
     assert.ok(!titlesPage.includes(chip), `prestige display dropped: ${chip}`);
   }
-  assert.ok(titlesPage.includes("frame={tier.frameId}"), "the prestige card previews the tier's frame");
+  // P188 R7 (owner) — the prestige card shows tagline + unlock state only
+  assert.ok(!titlesPage.includes("frame={tier.frameId}"), "no frame preview in the prestige display");
 });
 
 test("P184-P — the qualification math behaves (wins aggregate, losses ignored)", () => {
