@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 // + stacking context clipped or buried them. Radix Popover portals the panel
 // to <body>, so it opens ABOVE the terminal on every device.
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { APPEARANCE_PRESETS, ChartThemeSwatch, type ChartSettings } from "@/components/terminal/chart/dialogs";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
@@ -33,6 +35,23 @@ import { useTheme } from "@/lib/theme-context";
 import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess, sortCosmeticsUnlockedFirst } from "@shared/cosmetics";
 
 
+
+/**
+ * P188 R1 — phone pickers: Radix Popper could not resolve its placement for
+ * anchors inside the phone terminal's horizontally-scrolled toolbar (the
+ * content wrapper stayed on its hidden `translate(0, -200%)` seed position
+ * — the panel appeared off-screen or "behind the terminal"). Phones get a
+ * portal bottom-sheet instead; desktop keeps the anchored Popover.
+ */
+function PhoneSheet({ open, onOpenChange, children }: { open: boolean; onOpenChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="fixed inset-x-0 bottom-0 top-auto left-0 right-0 w-full max-w-full translate-x-0 translate-y-0 rounded-t-2xl border-x-0 border-b-0 border-t border-slate-700 bg-slate-900 p-3 max-h-[72dvh] overflow-y-auto">
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function ChartToolbar({
   symbol,
@@ -70,6 +89,7 @@ export function ChartToolbar({
 }) {
 
 
+  const isPhone = useIsMobile();
   const [typeOpen, setTypeOpen] = useState(false);
   // Phase 34b: chart theme dropdown (minimal preset collection)
   const [themeOpen, setThemeOpen] = useState(false);
@@ -133,6 +153,123 @@ export function ChartToolbar({
     }
   };
 
+  // P188 R1 — picker bodies shared by the desktop Popover and the phone bottom-sheet
+  const bgBody = (
+    <>
+      <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                      Background {!bgIsVip && <Lock className="h-3 w-3" />}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                    {[
+                      { id: "", label: "None", video: "" },
+                      // P172 (owner) — the terminal catalog now lives in
+                      // shared/cosmetics.ts: FREE terminal backgrounds: none; the
+                      // ten LEVEL gifts unlock at their level (Rain@2 … Blindfold@50);
+                      // the eight Premium clips stay VIP-only. Legacy saved ids
+                      // (video:snow/knight/storm) still apply via the PriceChart
+                      // normalizer but are no longer offered here.
+                      // P182 (owner) — unlocked backgrounds first, then the locked
+                      // level gifts (ascending), then the VIP clips (catalog order)
+                      ...sortCosmeticsUnlockedFirst(
+                        [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].map((o) => o.id),
+                        (id) => terminalBgAccess(id, { isVip: bgIsVip, level }),
+                      ).map((id) => [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].find((o) => o.id === id)!),
+                    ].map((o: { id: string; label: string; video?: string; img?: string }) => {
+                      const active = readBgImage() === o.id;
+                      // P184 (owner) — per-item OWNED/LOCKED state: locked options
+                      // dim to grayscale and carry an amber "Lv N" / "VIP" chip, so
+                      // a glance tells unlocked from locked
+                      const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
+                      const locked = !!o.id && !acc.allowed;
+                      return (
+                        <button
+                          key={o.label}
+                          onClick={() => {
+                            // P172 — per-item gate: VIP clips need Premium, the
+                            // level gifts need the level (VIP alone never opens them)
+                            const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
+                            if (o.id && !acc.allowed) {
+                              setBgOpen(false);
+                              if (acc.status === "vip") {
+                                toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                                navigate("/premium");
+                              } else {
+                                toast({ title: "Level reward", description: `${o.label.replace(" ✦", "")} unlocks as a Level ${acc.minLevel} reward.` });
+                                navigate("/levels");
+                              }
+                              return;
+                            }
+                            setBgOpen(false);
+                            applyBgImage(o.id);
+                          }}
+                          className={cn(
+                            "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
+                            active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
+                          )}
+                        >
+                          {o.video
+                            ? (
+                              <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
+                                <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                              </span>
+                            )
+                            : o.img
+                            ? (
+                              <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={o.img} aria-hidden className="h-full w-full object-cover" />
+                              </span>
+                            )
+                            : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
+                          <span className={cn("truncate", locked && "opacity-80")}>{o.label}</span>
+                          {locked && (
+                            <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/15 px-1 py-[1px] text-[8px] font-bold text-amber-300">
+                              <Lock className="h-2 w-2" />
+                              {acc.status === "vip" ? "VIP" : `Lv ${acc.minLevel ?? "?"}`}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    </div>
+                    {readBgImage() && (
+                      <label className="mt-1 block px-2 pb-1 pt-0.5 text-[10px] text-slate-400">
+                        <span className="mb-0.5 flex items-center justify-between">
+                          <span>Transparency</span>
+                          <span className="text-slate-300">{Math.round((readBgOpacity() ?? 0.45) * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round((readBgOpacity() ?? 0.45) * 100)}
+                          onChange={(e) => {
+                            if (!bgIsVip) return;
+                            applyBgImage(readBgImage(), Number(e.target.value) / 100);
+                          }}
+                          className="w-full accent-amber-400"
+                        />
+                      </label>
+                    )}
+                    <p className="px-2 pb-1 pt-1 text-[9px] leading-snug text-slate-500">VIP only — animated layer behind the candles</p>
+                
+    </>
+  );
+  const themeBody = (
+    <>
+      {APPEARANCE_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => { applyPreset(p.s); setThemeOpen(false); }}
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-slate-800"
+                      >
+                        {/* P187 R3 — the same mini-chart preview the settings panel shows */}
+                        <ChartThemeSwatch s={p.s} className="h-5 w-9" />
+                        {p.label}
+                      </button>
+                    ))}
+    </>
+  );
   return (
     <div className="flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-900/80 px-1.5 py-1 sm:flex-wrap sm:overflow-x-visible">
       {/* P78 — one scrollable strip on small screens instead of wrapping into
@@ -148,9 +285,10 @@ export function ChartToolbar({
       </button>
 
       {/* chart type selector */}
-      <Popover open={typeOpen} onOpenChange={setTypeOpen}>
-        <PopoverTrigger asChild>
+      {isPhone ? (
+        <>
           <button
+            onClick={() => setTypeOpen(true)}
             title="Chart type"
             aria-label="Chart type"
             aria-expanded={typeOpen}
@@ -159,8 +297,35 @@ export function ChartToolbar({
             {CHART_TYPES.find((c) => c.id === chartType)?.icon}
             {CHART_TYPES.find((c) => c.id === chartType)?.label}
           </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+          <PhoneSheet open={typeOpen} onOpenChange={setTypeOpen}>
+            {CHART_TYPES.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => { onChartTypeChange(c.id); setTypeOpen(false); }}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded px-3 py-2.5 text-left text-sm hover:bg-slate-800",
+                  chartType === c.id ? "text-sky-300" : "text-slate-300",
+                )}
+              >
+                {c.icon} {c.label}
+              </button>
+            ))}
+          </PhoneSheet>
+        </>
+      ) : (
+        <Popover open={typeOpen} onOpenChange={setTypeOpen}>
+          <PopoverTrigger asChild>
+            <button
+              title="Chart type"
+              aria-label="Chart type"
+              aria-expanded={typeOpen}
+              className={`flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-700/70 px-2 text-[10px] font-semibold hover:bg-slate-800 ${typeOpen ? "bg-slate-800 text-slate-100" : "text-slate-300"}`}
+            >
+              {CHART_TYPES.find((c) => c.id === chartType)?.icon}
+              {CHART_TYPES.find((c) => c.id === chartType)?.label}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
           {CHART_TYPES.map((c) => (
             <button
               key={c.id}
@@ -173,8 +338,9 @@ export function ChartToolbar({
               {c.icon} {c.label}
             </button>
           ))}
-        </PopoverContent>
-      </Popover>
+          </PopoverContent>
+        </Popover>
+        )}
 
       {/* PHASE 103 — the mobile shell injects the ACCOUNT chip here (before
           Indicators): the shell's own top strip is gone on phones, so this is
@@ -227,129 +393,33 @@ export function ChartToolbar({
       <div className="ml-auto flex items-center gap-0.5">
         {/* P64R4 user request — BACKGROUND sits to the LEFT of the theme
             (palette) icon: VIP-only image behind the candles. */}
-        <Popover open={bgOpen} onOpenChange={setBgOpen}>
-          <PopoverTrigger asChild>
-            <ToolButton title="Chart background" active={bgOpen} onClick={() => {}}><ImageIcon className="h-4 w-4" /></ToolButton>
-          </PopoverTrigger>
-          {/* P159 (owner) — 2-per-row grid: the single long column became
-              a wall of options once every owner clip joined */}
-          <PopoverContent align="end" sideOffset={6} className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
-              <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                Background {!bgIsVip && <Lock className="h-3 w-3" />}
-              </p>
-              <div className="grid grid-cols-2 gap-1">
-              {[
-                { id: "", label: "None", video: "" },
-                // P172 (owner) — the terminal catalog now lives in
-                // shared/cosmetics.ts: FREE terminal backgrounds: none; the
-                // ten LEVEL gifts unlock at their level (Rain@2 … Blindfold@50);
-                // the eight Premium clips stay VIP-only. Legacy saved ids
-                // (video:snow/knight/storm) still apply via the PriceChart
-                // normalizer but are no longer offered here.
-                // P182 (owner) — unlocked backgrounds first, then the locked
-                // level gifts (ascending), then the VIP clips (catalog order)
-                ...sortCosmeticsUnlockedFirst(
-                  [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].map((o) => o.id),
-                  (id) => terminalBgAccess(id, { isVip: bgIsVip, level }),
-                ).map((id) => [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].find((o) => o.id === id)!),
-              ].map((o: { id: string; label: string; video?: string; img?: string }) => {
-                const active = readBgImage() === o.id;
-                // P184 (owner) — per-item OWNED/LOCKED state: locked options
-                // dim to grayscale and carry an amber "Lv N" / "VIP" chip, so
-                // a glance tells unlocked from locked
-                const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
-                const locked = !!o.id && !acc.allowed;
-                return (
-                  <button
-                    key={o.label}
-                    onClick={() => {
-                      // P172 — per-item gate: VIP clips need Premium, the
-                      // level gifts need the level (VIP alone never opens them)
-                      const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
-                      if (o.id && !acc.allowed) {
-                        setBgOpen(false);
-                        if (acc.status === "vip") {
-                          toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
-                          navigate("/premium");
-                        } else {
-                          toast({ title: "Level reward", description: `${o.label.replace(" ✦", "")} unlocks as a Level ${acc.minLevel} reward.` });
-                          navigate("/levels");
-                        }
-                        return;
-                      }
-                      setBgOpen(false);
-                      applyBgImage(o.id);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
-                      active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
-                    )}
-                  >
-                    {o.video
-                      ? (
-                        <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
-                          <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
-                        </span>
-                      )
-                      : o.img
-                      ? (
-                        <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={o.img} aria-hidden className="h-full w-full object-cover" />
-                        </span>
-                      )
-                      : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
-                    <span className={cn("truncate", locked && "opacity-80")}>{o.label}</span>
-                    {locked && (
-                      <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/15 px-1 py-[1px] text-[8px] font-bold text-amber-300">
-                        <Lock className="h-2 w-2" />
-                        {acc.status === "vip" ? "VIP" : `Lv ${acc.minLevel ?? "?"}`}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              </div>
-              {readBgImage() && (
-                <label className="mt-1 block px-2 pb-1 pt-0.5 text-[10px] text-slate-400">
-                  <span className="mb-0.5 flex items-center justify-between">
-                    <span>Transparency</span>
-                    <span className="text-slate-300">{Math.round((readBgOpacity() ?? 0.45) * 100)}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round((readBgOpacity() ?? 0.45) * 100)}
-                    onChange={(e) => {
-                      if (!bgIsVip) return;
-                      applyBgImage(readBgImage(), Number(e.target.value) / 100);
-                    }}
-                    className="w-full accent-amber-400"
-                  />
-                </label>
-              )}
-              <p className="px-2 pb-1 pt-1 text-[9px] leading-snug text-slate-500">VIP only — animated layer behind the candles</p>
-          </PopoverContent>
-        </Popover>
-        <Popover open={themeOpen} onOpenChange={setThemeOpen}>
-          <PopoverTrigger asChild>
-            <ToolButton title="Chart theme" active={themeOpen} onClick={() => {}}><Palette className="h-4 w-4" /></ToolButton>
-          </PopoverTrigger>
-          <PopoverContent align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
-              {APPEARANCE_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => { applyPreset(p.s); setThemeOpen(false); }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-slate-800"
-                >
-                  {/* P187 R3 — the same mini-chart preview the settings panel shows */}
-                  <ChartThemeSwatch s={p.s} className="h-5 w-9" />
-                  {p.label}
-                </button>
-              ))}
-          </PopoverContent>
-        </Popover>
+        {isPhone ? (
+          <>
+            <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen(true)}><ImageIcon className="h-4 w-4" /></ToolButton>
+            <ToolButton title="Chart theme" active={themeOpen} onClick={() => setThemeOpen(true)}><Palette className="h-4 w-4" /></ToolButton>
+            <PhoneSheet open={bgOpen} onOpenChange={setBgOpen}>{bgBody}</PhoneSheet>
+            <PhoneSheet open={themeOpen} onOpenChange={setThemeOpen}>{themeBody}</PhoneSheet>
+          </>
+        ) : (
+          <>
+            <Popover open={bgOpen} onOpenChange={setBgOpen}>
+              <PopoverTrigger asChild>
+                <ToolButton title="Chart background" active={bgOpen} onClick={() => {}}><ImageIcon className="h-4 w-4" /></ToolButton>
+              </PopoverTrigger>
+              <PopoverContent align="end" sideOffset={6} className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+                {bgBody}
+              </PopoverContent>
+            </Popover>
+            <Popover open={themeOpen} onOpenChange={setThemeOpen}>
+              <PopoverTrigger asChild>
+                <ToolButton title="Chart theme" active={themeOpen} onClick={() => {}}><Palette className="h-4 w-4" /></ToolButton>
+              </PopoverTrigger>
+              <PopoverContent align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+                {themeBody}
+              </PopoverContent>
+            </Popover>
+          </>
+        )}
         <ToolButton title="Screenshot (PNG)" onClick={onScreenshot}><Camera className="h-4 w-4" /></ToolButton>
         <ToolButton title="General settings" onClick={onOpenSettings}><Settings className="h-4 w-4" /></ToolButton>
         <ToolButton title="Chart layouts" onClick={onOpenLayouts}><LayoutTemplate className="h-4 w-4" /></ToolButton>
