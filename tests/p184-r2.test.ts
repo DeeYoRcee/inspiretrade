@@ -48,8 +48,9 @@ test("R2 — landing: auth panel is revealed, Get Traded, live terminal panel (P
   assert.ok(page.includes("<HeroXauChart") && page.includes("compact"), "full-height live XAUUSD chart + mobile preview");
   const pg = read("../client/src/components/landing/HeroXauChart.tsx");
   assert.ok(pg.includes("api.gold-api.com/price/XAU"), "the terminal's real gold-api tick source");
-  assert.ok(pg.includes("biquote.io/api/XAUUSD/history"), "the terminal's real biquote tail back-fill");
-  assert.ok(pg.includes("0.005"), "the P90 biquote level gate is kept");
+  assert.ok(pg.includes("fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT"), "the platform's own gold-futures klines for history (P159E instrument)");
+  assert.ok(pg.includes("api.binance.com/api/v3/klines?symbol=PAXGUSDT"), "PAXG spot klines fallback");
+  assert.ok(pg.includes("0.005"), "the P90 level gate protects the history join");
   assert.ok(!pg.includes("Math.random()"), "no synthetic candles anywhere");
 });
 

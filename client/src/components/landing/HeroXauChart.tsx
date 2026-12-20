@@ -3,28 +3,30 @@
  * professional XAUUSD candlestick chart (TradingView-grade, lightweight-charts
  * v5 — the same library the trading terminal uses).
  *
- * REAL DATA ONLY — the exact sources the terminal's spot pipeline uses
- * (client/src/lib/market-data.ts):
- *   · api.gold-api.com/price/XAU   — the primary 1s spot tick (same endpoint,
- *     same tick rounding, same anchor role);
- *   · biquote.io/api/XAUUSD/history?count=1000 — real observed ticks for the
- *     tail back-fill, WITH the same P90 level gate: the back-fill folds only
- *     when biquote's newest tick sits within 0.5% of the gold-api anchor
- *     (an off-level biquote episode poisoned chart segments once before).
- * Candles are aggregated client-side from those ticks (1m buckets → 1m/5m/
- * 15m/1H/4H/1D resample). No fake candles, no new backend, no auth needed —
- * both endpoints are the public feeds the terminal already relies on.
+ * REAL DATA ONLY — both sources already exist in the platform's market-data
+ * pipeline (client/src/lib/market-data.ts):
+ *   · api.gold-api.com/price/XAU — the live 1s spot tick (the terminal's
+ *     primary tick for XAU; same endpoint, same tick rounding, same anchor
+ *     role) — it folds into the current candle in real time;
+ *   · history — the Binance gold klines the platform itself treats as its
+ *     gold futures feed (P159E: XAUUSDT is a Binance-fed instrument of this
+ *     terminal): fapi/v1/klines (public, 500 bars per timeframe), with the
+ *     PAXG spot klines as the fallback. The SAME P90 level gate the terminal
+ *     applies to every back-fill protects the join: history is only used when
+ *     its newest close sits within 0.5% of the live gold-api spot — a basis
+ *     outlier never paints the hero, and no synthetic candle is ever drawn.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createChart, ColorType, CandlestickSeries, type IChartApi, type ISeriesApi, type CandlestickData, type UTCTimestamp } from "lightweight-charts";
+import { createChart, ColorType, CandlestickSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { cn } from "@/lib/utils";
 
 type Tick = { price: number; ts: number }; // ts = epoch seconds
 type Bar = { time: UTCTimestamp; open: number; high: number; low: number; close: number };
 
-const TF_MINUTES = { "1m": 1, "5m": 5, "15m": 15, "1H": 60, "4H": 240, "1D": 1440 } as const;
-type Tf = keyof typeof TF_MINUTES;
+const TF_STEP = { "1m": 60, "5m": 300, "15m": 900, "1H": 3600, "4H": 14400, "1D": 86400 } as const;
+type Tf = keyof typeof TF_STEP;
 const TFS: Tf[] = ["1m", "5m", "15m", "1H", "4H", "1D"];
+const BINANCE_INTERVAL: Record<Tf, string> = { "1m": "1m", "5m": "5m", "15m": "15m", "1H": "1h", "4H": "4h", "1D": "1d" };
 
 const XAU_TICK = 0.01;
 
@@ -46,36 +48,50 @@ async function fetchGoldSpot(): Promise<{ price: number; at: number } | null> {
   }
 }
 
-/** the terminal's exact back-fill semantics: real biquote ticks, gated on the
- *  gold-api level (±0.5%) so an off-level episode never paints the hero. */
-async function fetchBiquoteTicks(): Promise<Tick[]> {
-  const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), 6000);
-  try {
-    const res = await fetch("https://biquote.io/api/XAUUSD/history?count=1000", { signal: controller.signal });
-    clearTimeout(abortTimer);
-    if (!res.ok) return [];
-    const rows: any[] = await res.json();
-    if (!Array.isArray(rows) || !rows.length) return [];
-    const anchor = await fetchGoldSpot();
-    const newest = Number(rows[0]?.mid ?? rows[0]?.last);
-    if (anchor && Number.isFinite(newest) && Math.abs(newest - anchor.price) / anchor.price > 0.005) return [];
-    const out: Tick[] = [];
-    for (const r of [...rows].reverse()) {
-      const price = Math.round(Number(r?.mid ?? r?.last) / XAU_TICK) * XAU_TICK;
-      const ts = Math.floor(Date.parse(r?.timestamp || "") / 1000);
-      if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(ts)) continue;
-      out.push({ price, ts });
+/** the terminal's own gold-futures klines (public, no auth), gated on the
+ *  live gold-api spot level — the P90 back-fill discipline, unchanged. */
+async function fetchHistoryBars(tf: Tf): Promise<Bar[]> {
+  const spot = await fetchGoldSpot();
+  if (!spot) return [];
+  const interval = BINANCE_INTERVAL[tf];
+  const attempts = [
+    `https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval=${interval}&limit=500`,
+    `https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${interval}&limit=500`,
+  ];
+  for (const url of attempts) {
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(abortTimer);
+      if (!res.ok) continue;
+      const rows: any[] = await res.json();
+      if (!Array.isArray(rows) || !rows.length) continue;
+      const bars: Bar[] = rows.map((k) => ({
+        time: Math.floor(Number(k[0]) / 1000) as UTCTimestamp,
+        open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]),
+      })).filter((b) => [b.open, b.high, b.low, b.close].every(Number.isFinite) && b.high > 0);
+      if (!bars.length) continue;
+      const newest = bars[bars.length - 1].close;
+      // P90 gate: a basis outlier (>0.5% off the true gold spot) refuses the
+      // whole back-fill, exactly like the terminal's biquote tail gate
+      if (Math.abs(newest - spot.price) / spot.price > 0.005) continue;
+      return bars;
+    } catch {
+      clearTimeout(abortTimer);
     }
-    return out;
-  } catch {
-    clearTimeout(abortTimer);
-    return [];
   }
+  return [];
 }
 
-function aggregate(ticks: Tick[], tfMinutes: number): Bar[] {
-  const step = tfMinutes * 60;
+function foldTick(ticks: Tick[], tick: Tick): Tick[] {
+  const out = ticks.length >= 7200 ? ticks.slice(ticks.length - 7200) : ticks.slice();
+  out.push(tick);
+  return out;
+}
+
+function aggregateTicks(ticks: Tick[], tf: Tf): Bar[] {
+  const step = TF_STEP[tf];
   const buckets = new Map<number, Bar>();
   for (const { price, ts } of ticks) {
     const b = Math.floor(ts / step) * step;
@@ -90,18 +106,14 @@ function aggregate(ticks: Tick[], tfMinutes: number): Bar[] {
   return [...buckets.values()].sort((a, b) => a.time - b.time);
 }
 
-function foldTick(ticks: Tick[], tick: Tick): Tick[] {
-  const out = ticks.length >= 3600 ? ticks.slice(ticks.length - 3600) : ticks.slice();
-  out.push(tick);
-  return out;
-}
-
-export function HeroXauChart({ reduced = false, compact = false, defaultTf = "1m" }: { reduced?: boolean; compact?: boolean; defaultTf?: Tf }) {
+export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m" }: { reduced?: boolean; compact?: boolean; defaultTf?: Tf }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const ticksRef = useRef<Tick[]>([]);
+  const histRef = useRef<Bar[]>([]);
   const [tf, setTf] = useState<Tf>(defaultTf);
+  const [histTf, setHistTf] = useState<Tf | null>(null); // the TF the loaded history belongs to
   const [last, setLast] = useState<{ price: number; dir: 1 | -1 | 0 } | null>(null);
   const [status, setStatus] = useState<"loading" | "live" | "connecting">("loading");
 
@@ -137,39 +149,45 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "1m
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact]);
 
-  // ── history bootstrap (REAL ticks only) ─────────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const ticks = await fetchBiquoteTicks();
-      if (cancelled) return;
-      ticksRef.current = ticks;
-      const anchor = ticks.length ? ticks[ticks.length - 1].price : (await fetchGoldSpot())?.price ?? null;
-      if (anchor != null) {
-        setStatus("live");
-        setLast((p) => ({ price: anchor, dir: p && anchor !== p.price ? (anchor > p.price ? 1 : -1) : 0 }));
-      }
-      applyTf(tf);
-    })();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  /** compose = loaded history (trimmed before the live bucket) + the real
+   *  live gold ticks aggregated into the current bucket. When the kline close
+   *  and the live spot disagree at the join (>0.5% — impossible while the
+   *  gate holds, kept as belt-and-braces), the chart stays live-only. */
+  const composeBars = (whichTf: Tf): Bar[] => {
+    const step = TF_STEP[whichTf];
+    const liveStart = Math.floor(Date.now() / 1000 / step) * step;
+    const hist = histTf === whichTf ? histRef.current.filter((b) => b.time < liveStart) : [];
+    const live = aggregateTicks(ticksRef.current, whichTf);
+    if (hist.length && live.length && Math.abs(hist[hist.length - 1].close - live[0].open) / live[0].open > 0.005) {
+      return live;
+    }
+    return [...hist, ...live];
+  };
 
-  const applyTf = (next: Tf) => {
-    const bars = aggregate(ticksRef.current, TF_MINUTES[next]);
+  const paint = (whichTf: Tf) => {
+    const bars = composeBars(whichTf);
     seriesRef.current?.setData(bars);
     const chart = chartRef.current;
     if (chart && bars.length) {
-      // P194 — with a short real history (quiet hours / weekend: biquote only
-      // holds the last session's ticks) show the WHOLE set — a tail-only
-      // window would paint one lone live candle after the market-closed gap.
       const from = bars.length <= 160 ? 0 : Math.max(0, bars.length - (compact ? 44 : 96));
       chart.timeScale().setVisibleLogicalRange({ from, to: bars.length + 3 });
     }
   };
 
-  // TF switch re-aggregates the SAME real tick set — nothing refetched, nothing faked
-  useEffect(() => { applyTf(tf); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [tf]);
+  // ── history bootstrap + TF switch (real klines per timeframe) ────────────
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const bars = await fetchHistoryBars(tf);
+      if (cancelled) return;
+      histRef.current = bars;
+      setHistTf(bars.length ? tf : null);
+      setStatus(bars.length ? "live" : "connecting");
+      paint(tf);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tf, compact]);
 
   // ── live tick: the SAME 1s gold-api poll the terminal's spot feed runs ──
   useEffect(() => {
@@ -181,11 +199,13 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "1m
         const spot = await fetchGoldSpot();
         if (!spot) return;
         const prev = ticksRef.current.length ? ticksRef.current[ticksRef.current.length - 1] : null;
-        if (prev && spot.price === prev.price) return;
         ticksRef.current = foldTick(ticksRef.current, { price: spot.price, ts: Math.floor(spot.at / 1000) });
-        const bars = aggregate(ticksRef.current, TF_MINUTES[tf]);
-        const tail = bars[bars.length - 1];
-        if (tail && seriesRef.current) seriesRef.current.update(tail);
+        const tail = aggregateTicks(ticksRef.current, tf);
+        const lastTail = tail[tail.length - 1];
+        if (lastTail && seriesRef.current) {
+          // incremental update of the CURRENT bucket only — cheap and smooth
+          seriesRef.current.update(lastTail);
+        }
         setStatus("live");
         setLast({ price: spot.price, dir: prev && spot.price !== prev.price ? (spot.price > prev.price ? 1 : -1) : 0 });
       } finally {
@@ -196,11 +216,12 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "1m
   }, [tf]);
 
   const changePct = useMemo(() => {
-    const ticks = ticksRef.current;
-    if (!last || ticks.length < 2) return null;
-    const first = ticks[Math.max(0, ticks.length - 240)].price;
-    return ((last.price - first) / first) * 100;
-  }, [last, tf]); // re-derived per tick / per TF
+    if (!last) return null;
+    const hist = histTf === tf ? histRef.current : [];
+    const ref = hist.length ? hist[hist.length - 1].close : ticksRef.current[0]?.price;
+    if (!ref) return null;
+    return ((last.price - ref) / ref) * 100;
+  }, [last, tf, histTf]);
 
   return (
     <div
