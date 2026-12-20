@@ -86,7 +86,10 @@ export interface WhopSubscription {
   /** P183 — billing interval of the active subscription (null = unknown) */
   interval: BillingInterval | null;
   status: string | null;
-  currentPeriodEnd: string | null;
+  /** epoch ms — normalized from the server's number-or-ISO string (P194) */
+  currentPeriodEnd: number | null;
+  /** epoch ms — the real first-purchase timestamp, null when unknown (P194) */
+  subscribedAt: number | null;
   /** epoch ms — when premium was first obtained (null = unknown) */
   premiumSince: number | null;
   /** PHASE 103 — epoch ms: the exact VIP access end (admin grants only;
@@ -112,7 +115,16 @@ export function parseWhopSubscription(data: unknown): WhopSubscription {
     plan,
     interval,
     status: typeof d.status === "string" ? d.status : null,
-    currentPeriodEnd: typeof d.currentPeriodEnd === "string" ? d.currentPeriodEnd : null,
+    // P194 — the server sends this as epoch-ms (balance branch) OR an ISO
+    // string (whop branch); the old parser accepted strings only, which
+    // silently DROPPED the renewal date for balance purchases. Normalize
+    // everything to epoch ms.
+    currentPeriodEnd: d.currentPeriodEnd == null ? null
+      : typeof d.currentPeriodEnd === "number" ? d.currentPeriodEnd
+      : (Number.isNaN(Date.parse(String(d.currentPeriodEnd))) ? null : Date.parse(String(d.currentPeriodEnd))),
+    // P194 — the real first-purchase timestamp (whop subscribe / the balance
+    // mirror writes it too); null = the record does not exist (admin grants).
+    subscribedAt: typeof d.subscribedAt === "number" ? d.subscribedAt : null,
     premiumSince: typeof d.premiumSince === "number" ? d.premiumSince : null,
     premiumUntil: typeof d.premiumUntil === "number" ? d.premiumUntil : null,
     manageUrl: typeof d.manageUrl === "string" && d.manageUrl.startsWith("https://") ? d.manageUrl : null,

@@ -18,7 +18,7 @@
  * - the separate "Premium Features" section is REMOVED — every plan's
  *   benefits now live inside its own card (brief §5)
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, X, ExternalLink, RefreshCw, Loader2, Clock, Zap, Gift, Package, AtSign, Crown, Wallet, CalendarDays, BadgeCheck, Frame as FrameIcon, Palette as PaletteIcon, LayoutGrid as LayoutGridIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -168,6 +168,35 @@ function PlanBenefits({ p, accent }: { p: PlanCatalogEntry; accent: string }) {
   );
 }
 
+/** P194 — localized compact "time remaining" from a backend timestamp.
+ *  uz uses full words (no plural suffix exists in the language); the other
+ *  languages use the unambiguous short forms. */
+function whopRemainingText(msLeft: number, language: string): string {
+  const totalMin = Math.max(0, Math.floor(msLeft / 60000));
+  const days = Math.floor(totalMin / 1440);
+  const hours = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  if (language === "uz") {
+    if (days > 0) return `${days} kun ${hours} soat qoldi`;
+    if (hours > 0) return `${hours} soat ${mins} daqiqa qoldi`;
+    return `${mins} daqiqa qoldi`;
+  }
+  if (language === "ru") {
+    const d = days > 0 ? [`${days}д`] : [];
+    const h = hours > 0 || days > 0 ? [`${hours}ч`] : [];
+    const m = days === 0 ? [`${mins}м`] : [];
+    return `осталось ${[...d, ...h, ...m].join(" ")}`;
+  }
+  if (language === "ar") {
+    if (days > 0) return `متبقي ${days}ي ${hours}س`;
+    if (hours > 0) return `متبقي ${hours}س ${mins}د`;
+    return `متبقي ${mins}د`;
+  }
+  if (days > 0) return `${days}d ${hours}h left`;
+  if (hours > 0) return `${hours}h ${mins}m left`;
+  return `${mins}m left`;
+}
+
 export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -188,6 +217,20 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   // PHASE 103 — the exact VIP end time (admin grants carry premiumUntil;
   // Whop subscriptions show the renewal date instead)
   const premiumUntil = sub.data?.premiumUntil ?? null;
+  // P194 (owner) — the real purchase timestamp from the backend (whop
+  // subscribe / the balance mirror); null = unknown, never fabricated.
+  const subscribedAt = sub.data?.subscribedAt ?? null;
+  // the access actually runs to the next renewal (whop) or the entitlement
+  // end (balance/admin) — whichever the backend reports first
+  const accessEnd = periodEnd ?? premiumUntil;
+  // live "time remaining" — re-ticked every 30s from the backend timestamp
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!accessEnd) return;
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, [accessEnd]);
+  const msLeft = accessEnd ? accessEnd - nowTick : null;
 
   const plans = PLAN_CATALOG.filter((p) => p.interval === billing);
   const activeTierLabel = planDisplayName(plan);
@@ -379,9 +422,23 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
               ) : periodEnd ? (
                 <div>
                   <p className="text-xs text-muted-foreground">{t("whopRenews")}</p>
-                  <p className="text-sm font-semibold font-number">{whopFormatDate(periodEnd, language)}</p>
+                  <p className="text-sm font-semibold font-number">{whopFormatExpiry(periodEnd, language)}</p>
                 </div>
               ) : null}
+              {subscribedAt ? (
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("whopPurchased")}</p>
+                  <p className="text-sm font-semibold font-number">{whopFormatDate(new Date(subscribedAt).toISOString(), language)}</p>
+                </div>
+              ) : null}
+              {msLeft != null && (
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("whopRemaining")}</p>
+                  <p className={cn("text-sm font-semibold font-number", msLeft <= 0 ? "text-destructive" : "text-success")}>
+                    {msLeft <= 0 ? t("whopExpired") : whopRemainingText(msLeft, language)}
+                  </p>
+                </div>
+              )}
               <div className="ms-auto flex items-center gap-2">
                 <Button size="sm" variant="ghost" onClick={reverify} disabled={sub.isFetching} className="gap-1.5">
                   {sub.isFetching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}

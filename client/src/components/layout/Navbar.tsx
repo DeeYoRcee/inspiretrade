@@ -87,14 +87,14 @@ export function Navbar() {
             })}
           </nav>}
 
-          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/[0.10] bg-white/[0.06] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_24px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 sm:gap-1 lg:order-3")}>
+          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/[0.10] bg-white/[0.06] px-1 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-14px_rgba(0,0,0,0.8)] backdrop-blur-[18px] backdrop-saturate-150 sm:gap-1 sm:p-1 lg:order-3")}>
             {economy && (
               <>
                 {/* Phase 34b: compact capsule — the raw balance pushed the
                     header pill wider on every claim; icon + compact number
                     (full value in the tooltip / wallet page) keeps it fixed.
                     P75 — the account balance is displayed in USD. */}
-                <button onClick={() => navigate("/wallet")} className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
+                <button onClick={() => navigate("/wallet")} className="flex h-7 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10 sm:h-8" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
                   {/* P83 — the small $ glyph is gone: the formatted amount
                       already carries "$", so the capsule read "$ $0.00" */}
                   <span className="font-number whitespace-nowrap tabular-nums">{formatUsdAmount(economy.coins, { compact: true })}</span>
@@ -105,7 +105,7 @@ export function Navbar() {
                 phones it lives here, one tap away, beside Theme/Account (the
                 INSP capsule also opens /wallet). Icon-only where space is
                 tight; the label rides on aria-label/title. */}
-            <button onClick={() => navigate("/wallet")} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:hidden" aria-label={t("wallet")} title={t("wallet")}>
+            <button onClick={() => navigate("/wallet")} className="flex h-7 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-8 md:hidden" aria-label={t("wallet")} title={t("wallet")}>
               <Wallet className="h-4 w-4" />
             </button>
             {isPremium && <div className="hidden items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary lg:flex"><Crown className="h-3 w-3" />Premium</div>}
@@ -113,7 +113,7 @@ export function Navbar() {
             <NotificationBell />
 
             <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label="Theme" title={`Theme: ${THEME_LABELS[theme]}`} className="h-9 gap-1.5 rounded-full px-2.5"><Palette className="h-4 w-4" /><span className="hidden text-xs sm:inline sm:text-sm">Theme</span></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label="Theme" title={`Theme: ${THEME_LABELS[theme]}`} className="h-8 gap-1.5 rounded-full px-2.5 sm:h-9"><Palette className="h-4 w-4" /><span className="hidden text-xs sm:inline sm:text-sm">Theme</span></Button></DropdownMenuTrigger>
               {/* P64R user request: the navbar dropdown no longer spills twelve
                   themes down the screen — five quick themes (plus the active
                   one when it is not among them) and a "More themes…" entry
@@ -128,7 +128,7 @@ export function Navbar() {
             </DropdownMenu>
 
             <DropdownMenu modal={false} onOpenChange={(o) => { if (!o) setLangOpen(false); }}>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label={t("settings")} title={t("settings")} className="hidden h-9 gap-1.5 rounded-full px-2.5 md:inline-flex"><Settings className="h-4 w-4" /><span className="hidden text-xs sm:inline sm:text-sm">{t("settings")}</span></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label={t("settings")} title={t("settings")} className="hidden h-8 gap-1.5 rounded-full px-2.5 sm:h-9 md:inline-flex"><Settings className="h-4 w-4" /><span className="hidden text-xs sm:inline sm:text-sm">{t("settings")}</span></Button></DropdownMenuTrigger>
               {/* settings accordion: the 4 languages stay COLLAPSED behind a
                   single Language row until it is clicked (the old always-open
                   list pushed everything far down); theme section removed —
@@ -164,7 +164,7 @@ export function Navbar() {
             <AllSettingsDialog open={allSettingsOpen} onClose={() => setAllSettingsOpen(false)} />
 
             <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label={t("account")} className="h-9 w-9 rounded-full p-0 md:w-auto md:px-2.5"><UserRound className="h-4 w-4 md:hidden" /><span className="hidden md:inline">{t("account")}</span></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label={t("account")} className="h-8 w-9 rounded-full p-0 sm:h-9 md:w-auto md:px-2.5"><UserRound className="h-4 w-4 md:hidden" /><span className="hidden md:inline">{t("account")}</span></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="glass-panel w-52 border-border/60"><div className="truncate px-3 py-2 text-xs text-muted-foreground">{user.email}</div><DropdownMenuSeparator /><DropdownMenuItem onSelect={(e) => { e.preventDefault(); setAllSettingsOpen(true); }} className="cursor-pointer gap-2 md:hidden"><Settings className="h-4 w-4" />{t("settings")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/profile")} className="cursor-pointer gap-2"><UserIcon className="h-4 w-4" />{t("profile")}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => navigate("/levels")} className="cursor-pointer gap-2"><Zap className="h-4 w-4" />{t("traderLevel")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/titles")} className="cursor-pointer gap-2"><Award className="h-4 w-4" />{t("titles")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/frames")} className="cursor-pointer gap-2"><Frame className="h-4 w-4" />{t("framesNavLabel")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/inventory")} className="cursor-pointer gap-2"><Package className="h-4 w-4" />{t("inventory")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/certificate")} className="cursor-pointer gap-2"><Award className="h-4 w-4" />{t("certificate")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/wallet")} className="cursor-pointer gap-2"><Wallet className="h-4 w-4" />{t("wallet")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/wallet#referral")} className="cursor-pointer gap-2"><Users className="h-4 w-4" />{t("referral")}</DropdownMenuItem><DropdownMenuItem onSelect={() => navigate("/partner")} className="cursor-pointer gap-2"><Handshake className="h-4 w-4" />{t("partnerMenu")}</DropdownMenuItem>{isAdmin && <DropdownMenuItem onSelect={() => navigate("/admin")} className="cursor-pointer gap-2 text-emerald-400"><ShieldCheck className="h-4 w-4" />{t("adminPanel")}</DropdownMenuItem>}{!isPremium && <DropdownMenuItem onSelect={() => navigate("/premium")} className="cursor-pointer gap-2 text-primary"><Crown className="h-4 w-4" />{t("getPremium")}</DropdownMenuItem>}<DropdownMenuSeparator /><DropdownMenuItem onSelect={() => setShowConfirm(true)} className="cursor-pointer gap-2 text-destructive focus:text-destructive"><LogOut className="h-4 w-4" />{t("logout")}</DropdownMenuItem></DropdownMenuContent>
             </DropdownMenu>

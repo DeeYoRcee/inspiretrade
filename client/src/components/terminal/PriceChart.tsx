@@ -3480,6 +3480,7 @@ export function PriceChart({
       <ChartToolbar
         symbol={symbol}
         indicators={indicators}
+        portalContainer={isChartFs ? wrapperRef.current : null}
         onAddIndicator={(type) => commitIndicators([...indicatorsRef.current, newIndicatorConfig(type)])}
         onIndicatorToggle={(id) => commitIndicators(indicatorsRef.current.map((i) => (i.id === id ? { ...i, visible: !i.visible } : i)))}
         onIndicatorRemove={removeIndicator}

@@ -41,12 +41,16 @@ test("R2 — landing: auth panel is revealed, Get Traded, live terminal panel (P
   const page = read("../client/src/pages/AuthPage.tsx");
   assert.ok(page.includes("authOpen"), "panel reveal state");
   assert.ok(page.includes("Get Traded"), "renamed CTA");
-  // P190 R5b (owner) — the cramped 3D stack is replaced by the full-height
-  // live terminal; the tilt/perspective discipline carries over.
-  assert.ok(page.includes("<HeroTerminal"), "full-height live terminal replaces the static panel");
-  const pg = read("../client/src/components/landing/HeroTerminal.tsx");
-  assert.ok(pg.includes("rotateX") && pg.includes("perspective"), "pointer-driven 3D tilt");
-  assert.ok(pg.includes("XAUUSD") && pg.includes("Buy"), "instrument tabs + order ticket");
+  // P194 (owner) — the decorative demo terminal is replaced by the BIG
+  // professional XAUUSD chart (A variant), wired to the SAME real spot
+  // pipeline the terminal uses (gold-api 1s ticks + gated biquote tail);
+  // the mobile entry becomes content-first with a small live XAU preview.
+  assert.ok(page.includes("<HeroXauChart") && page.includes("compact"), "full-height live XAUUSD chart + mobile preview");
+  const pg = read("../client/src/components/landing/HeroXauChart.tsx");
+  assert.ok(pg.includes("api.gold-api.com/price/XAU"), "the terminal's real gold-api tick source");
+  assert.ok(pg.includes("biquote.io/api/XAUUSD/history"), "the terminal's real biquote tail back-fill");
+  assert.ok(pg.includes("0.005"), "the P90 biquote level gate is kept");
+  assert.ok(!pg.includes("Math.random()"), "no synthetic candles anywhere");
 });
 
 test("R2 — mobile fixes + VIP balance purchase", () => {

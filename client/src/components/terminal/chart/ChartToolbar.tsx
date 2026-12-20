@@ -60,6 +60,11 @@ export function ChartToolbar({
   onOpenSettings, onOpenLayouts, onOpenSearch, onReset, onFullscreen,
   onOpenAlerts, onOpenReplay,
   chartType, onChartTypeChange,
+  /** P194 — while the chart is browser-fullscreen the fullscreened element is
+      the TOP layer; Radix portals default to <body>, which renders BEHIND it,
+      so the theme / background / type popovers were invisible in fullscreen.
+      When provided, the popovers portal into the fullscreen element itself. */
+  portalContainer,
   canUndo, canRedo, onUndo, onRedo, onScreenshot,
 }: {
   symbol: string;
@@ -81,6 +86,7 @@ export function ChartToolbar({
   onOpenReplay: () => void;
   chartType: ChartType;
   onChartTypeChange: (t: ChartType) => void;
+  portalContainer?: HTMLElement | null;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -325,7 +331,7 @@ export function ChartToolbar({
               {CHART_TYPES.find((c) => c.id === chartType)?.label}
             </button>
           </PopoverTrigger>
-          <PopoverContent align="start" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+          <PopoverContent container={portalContainer} align="start" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
           {CHART_TYPES.map((c) => (
             <button
               key={c.id}
@@ -406,7 +412,7 @@ export function ChartToolbar({
               <PopoverTrigger asChild>
                 <ToolButton title="Chart background" active={bgOpen} onClick={() => {}}><ImageIcon className="h-4 w-4" /></ToolButton>
               </PopoverTrigger>
-              <PopoverContent align="end" sideOffset={6} className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+              <PopoverContent container={portalContainer} align="end" sideOffset={6} className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
                 {bgBody}
               </PopoverContent>
             </Popover>
@@ -414,7 +420,7 @@ export function ChartToolbar({
               <PopoverTrigger asChild>
                 <ToolButton title="Chart theme" active={themeOpen} onClick={() => {}}><Palette className="h-4 w-4" /></ToolButton>
               </PopoverTrigger>
-              <PopoverContent align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+              <PopoverContent container={portalContainer} align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
                 {themeBody}
               </PopoverContent>
             </Popover>

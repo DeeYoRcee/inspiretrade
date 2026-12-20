@@ -148,7 +148,7 @@ export function NotificationBell() {
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={(o) => { setOpen(o); setConfirmClear(false); if (o) refresh(); }}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={t("notifications")} title={t("notifications")} className="relative h-9 w-9 rounded-full p-0">
+        <Button variant="ghost" size="sm" aria-label={t("notifications")} title={t("notifications")} className="relative h-8 w-9 rounded-full p-0 sm:h-9">
           {/* P160 #7 — the bell morphs (scale+tilt spring) between its
               idle and has-unread states instead of a hard swap */}
           <motion.span

@@ -14,9 +14,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
-import { MarketScene3D } from "@/components/landing/MarketScene";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
-import { HeroTerminal } from "@/components/landing/HeroTerminal";
+import { HeroXauChart } from "@/components/landing/HeroXauChart";
 import { HeroPayoutChart } from "@/components/landing/HeroPayoutChart";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
@@ -545,27 +544,6 @@ export default function AuthPage() {
             <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
           </div>
 
-          {/* P184 (owner) — the dimensional scene scales intelligently on
-              phones without pushing the auth form off the first screen.
-              P191 R3 (owner): once Log In / Get Traded is tapped, the phone
-              shows ONLY the form — the scene, counter and chart are entry
-              art, not part of the sign-in step. */}
-          <div className={cn("mb-5 lg:hidden", authOpen && "hidden")}>
-            <div className="mx-auto max-w-[320px]">
-              <MarketScene3D reduced={reduced} />
-            </div>
-          </div>
-
-          {/* P189 R8 (owner) — the phone entry carries the LIVE payout counter
-              AND the animated market chart, same authoritative sources as the
-              desktop hero. P191 R3: hidden once the auth step is opened. */}
-          <div className={cn("mb-4 lg:hidden", authOpen && "hidden")}>
-            <PayoutCounter variant="compact" />
-          </div>
-          <div className={cn("mb-6 lg:hidden", authOpen && "hidden")}>
-            <HeroPayoutChart reduced={reduced} />
-          </div>
-
           <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
             <div className="p-6 sm:p-8">
               <div className="hidden lg:flex items-center gap-2.5 mb-6">
@@ -793,9 +771,37 @@ export default function AuthPage() {
            FULL-HEIGHT live terminal: big animated candles, instrument tabs,
            floating chips and an order ticket — the column owns the space
            top-to-bottom instead of leaving awkward bands above and below. */
-        <div className="relative flex min-h-dvh items-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20 lg:border-l lg:border-border/40">
+        <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20 lg:border-l lg:border-border/40">
           <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(900px 560px at 55% 45%, hsl(142 71% 45% / 0.05), transparent 60%), radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }} />
-          <HeroTerminal reduced={reduced} />
+          {/* P194 A variant (owner) — the decorative demo terminal is GONE: the
+              desktop right column is a BIG professional XAUUSD candlestick
+              chart (lightweight-charts, terminal styling) wired to the SAME
+              real spot pipeline the trading terminal uses — gold-api 1s ticks
+              + the gated biquote tail back-fill. No fake candles. */}
+          <div className="relative z-10 hidden w-full lg:block">
+            <HeroXauChart reduced={reduced} />
+          </div>
+          {/* P194 mobile entry (owner task 3) — content-first: headline →
+              description → Total Payouts → the SAME six feature tiles as the
+              desktop left column → a small live XAUUSD preview. The auth form
+              stays one tap away via the header's Log In / Get Traded buttons
+              (P191 kept: once opened, the phone shows ONLY the form). */}
+          <div className="relative z-10 flex flex-col gap-5 lg:hidden">
+            <div>
+              <h2 className="font-display text-3xl font-semibold leading-[1.12] tracking-tight text-foreground">
+                Everything About Trading.
+                <span className="block text-muted-foreground">All in One Place.</span>
+              </h2>
+              <p className="mt-3 max-w-lg text-sm leading-relaxed text-muted-foreground">
+                Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
+              </p>
+            </div>
+            <div className="max-w-md">
+              <PayoutCounter variant="compact" />
+            </div>
+            {ecosystemGrid}
+            <HeroXauChart reduced={reduced} compact />
+          </div>
         </div>
       )}
 

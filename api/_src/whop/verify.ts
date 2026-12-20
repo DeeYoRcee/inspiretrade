@@ -77,6 +77,9 @@ export default async function handler(req: any, res: any) {
     && profile.isPremium === true
     && (!("premiumUntil" in profile) || (Number(profile.premiumUntil) || 0) > Date.now());
   if (balanceOwned) {
+    // P194 — surface the real first-purchase timestamp (the balance mirror
+    // writes subscribedAt on every balance subscription/renewal)
+    const balSub = await db.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
     return res.status(200).json({
       isPremium: true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
@@ -85,6 +88,7 @@ export default async function handler(req: any, res: any) {
       premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
       currentPeriodEnd: Number(profile.premiumUntil) || null,
       premiumUntil: Number(profile.premiumUntil) || null,
+      subscribedAt: typeof balSub?.val?.() === "number" ? balSub.val() : null,
       manageUrl: null,
       source: "balance",
       configured: true,
@@ -94,10 +98,12 @@ export default async function handler(req: any, res: any) {
   const apiKey = process.env.WHOP_API_KEY;
   if (!apiKey) {
     // not configured — trust the persisted profile only, never fabricate
+    const ncSub = await db.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
     return res.status(200).json({
       isPremium: profile.isPremium === true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null, currentPeriodEnd: null, manageUrl: null,
+      subscribedAt: typeof ncSub?.val?.() === "number" ? ncSub.val() : null,
       premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
       // PHASE 103 — the owner-facing exact expiry: admin grants carry
       // premiumUntil (30/365 days); surface it so Get Premium can show the
@@ -165,6 +171,7 @@ export default async function handler(req: any, res: any) {
         premiumSince: since,
         currentPeriodEnd: best.renewal_period_end ?? null,
         premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
+        subscribedAt,
         manageUrl: best.manage_url ?? null,
         source: "whop",
         configured: true,
