@@ -96,7 +96,7 @@ function foldTick(ticks: Tick[], tick: Tick): Tick[] {
   return out;
 }
 
-export function HeroXauChart({ reduced = false, compact = false, defaultTf = "15m" }: { reduced?: boolean; compact?: boolean; defaultTf?: Tf }) {
+export function HeroXauChart({ reduced = false, compact = false, defaultTf = "1m" }: { reduced?: boolean; compact?: boolean; defaultTf?: Tf }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -160,7 +160,11 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "15
     seriesRef.current?.setData(bars);
     const chart = chartRef.current;
     if (chart && bars.length) {
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - (compact ? 44 : 96)), to: bars.length + 3 });
+      // P194 — with a short real history (quiet hours / weekend: biquote only
+      // holds the last session's ticks) show the WHOLE set — a tail-only
+      // window would paint one lone live candle after the market-closed gap.
+      const from = bars.length <= 160 ? 0 : Math.max(0, bars.length - (compact ? 44 : 96));
+      chart.timeScale().setVisibleLogicalRange({ from, to: bars.length + 3 });
     }
   };
 
