@@ -72,11 +72,18 @@ async function fetchHistoryBars(tf: Tf): Promise<Bar[]> {
         open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]),
       })).filter((b) => [b.open, b.high, b.low, b.close].every(Number.isFinite) && b.high > 0);
       if (!bars.length) continue;
+      // P90 discipline at the join: the kline close must sit near the true
+      // gold-api spot. A small basis (<0.5%) passes as-is; a larger but
+      // stable basis (PAXG can trade ~0.5-1% off spot) is LEVEL-ALIGNED with
+      // ONE uniform ratio — every bar keeps its real market shape, only the
+      // displayed level matches the platform's gold quote, so the live
+      // candle continues the history seamlessly. An absurd basis (>2%,
+      // i.e. bad data) refuses the attempt entirely.
       const newest = bars[bars.length - 1].close;
-      // P90 gate: a basis outlier (>0.5% off the true gold spot) refuses the
-      // whole back-fill, exactly like the terminal's biquote tail gate
-      if (Math.abs(newest - spot.price) / spot.price > 0.005) continue;
-      return bars;
+      const ratio = spot.price / newest;
+      if (!Number.isFinite(ratio) || ratio <= 0 || Math.abs(ratio - 1) > 0.02) continue;
+      if (Math.abs(ratio - 1) <= 0.005) return bars;
+      return bars.map((b) => ({ time: b.time, open: b.open * ratio, high: b.high * ratio, low: b.low * ratio, close: b.close * ratio }));
     } catch {
       clearTimeout(abortTimer);
     }
