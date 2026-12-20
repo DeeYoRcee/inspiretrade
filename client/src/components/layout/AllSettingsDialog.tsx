@@ -17,7 +17,11 @@ export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: (
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!v ? onClose() : null)}>
-      <DialogContent className="max-h-[82dvh] w-[min(94vw,640px)] overflow-y-auto rounded-2xl border-border/60 bg-card p-4">
+      {/* P198 (owner) — the account All-Settings (language + theme) dialog
+          now uses the SAME glass as the dashboard/prop/rewards/terminal/
+          market/wallet/news surfaces: bg-card/60 + backdrop-blur, not the
+          opaque bg-card plate. */}
+      <DialogContent className="glass-panel max-h-[82dvh] w-[min(94vw,640px)] overflow-y-auto rounded-2xl border-border/50 bg-card/60 p-4 shadow-2xl backdrop-blur-xl">
         <h2 className="flex items-center gap-2 text-base font-bold">
           <Palette className="h-4.5 w-4.5 text-primary" /> All settings
         </h2>

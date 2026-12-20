@@ -15,8 +15,7 @@ import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, Cal
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
-import { HeroXauChart } from "@/components/landing/HeroXauChart";
-import { HeroCandleArt } from "@/components/landing/HeroCandleArt";
+import { HeroCandleArt, HeroMiniCandles } from "@/components/landing/HeroCandleArt";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -498,12 +497,13 @@ export default function AuthPage() {
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
           </div>
-          {/* P196 (owner) — the mini chart under Total Payouts now renders
-              REAL XAUUSD candles (same pipeline as the hero: gold-api 1s
-              spot + gated Binance klines) with proper bodies and wicks —
-              the synthetic Math.random SVG is retired. */}
+          {/* P198 (owner) — the live XAUUSD preview is GONE from the landing
+              hero: the slot under Total Payouts is now a compact decorative
+              candle illustration (same height, transparent, no labels,
+              no live data — the real XAUUSD pipeline lives on untouched in
+              the terminal/market pages). */}
           <div className="mt-5 max-w-2xl">
-            <HeroXauChart reduced={reduced} bare defaultTf="1m" />
+            <HeroMiniCandles className="h-28 w-full sm:h-32" />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
@@ -803,7 +803,11 @@ export default function AuthPage() {
               <PayoutCounter variant="compact" />
             </div>
             {ecosystemGrid}
-            <HeroXauChart reduced={reduced} compact />
+            {/* P198 — the mobile preview slot: decorative mini candles
+                instead of the live XAUUSD chart (no labels, no live data) */}
+            <div className="mt-4 max-w-md">
+              <HeroMiniCandles className="h-28 w-full sm:h-32" />
+            </div>
           </div>
         </div>
       )}

@@ -41,17 +41,24 @@ test("R2 — landing: auth panel is revealed, Get Traded, live terminal panel (P
   const page = read("../client/src/pages/AuthPage.tsx");
   assert.ok(page.includes("authOpen"), "panel reveal state");
   assert.ok(page.includes("Get Traded"), "renamed CTA");
-  // P194 (owner) — the decorative demo terminal is replaced by the BIG
-  // professional XAUUSD chart (A variant), wired to the SAME real spot
-  // pipeline the terminal uses (gold-api 1s ticks + gated biquote tail);
-  // the mobile entry becomes content-first with a small live XAU preview.
-  assert.ok(page.includes("<HeroXauChart") && page.includes("compact"), "full-height live XAUUSD chart + mobile preview");
-  const pg = read("../client/src/components/landing/HeroXauChart.tsx");
-  assert.ok(pg.includes("api.gold-api.com/price/XAU"), "the terminal's real gold-api tick source");
-  assert.ok(pg.includes("fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT"), "the platform's own gold-futures klines for history (P159E instrument)");
-  assert.ok(pg.includes("api.binance.com/api/v3/klines?symbol=PAXGUSDT"), "PAXG spot klines fallback");
-  assert.ok(pg.includes("0.005"), "the P90 level gate protects the history join");
-  assert.ok(!pg.includes("Math.random()"), "no synthetic candles anywhere");
+  // P198 (owner) — BOTH hero chart slots are now DECORATIVE illustrations:
+  // the desktop right half renders the layered HeroCandleArt composition and
+  // the compact slot under Total Payouts (desktop + mobile) renders
+  // HeroMiniCandles — no live chart, no labels, no market data on the
+  // landing hero. The real XAUUSD pipeline is untouched and lives in the
+  // market-data lib used by the terminal/market pages (pinned below).
+  assert.ok(page.includes("<HeroCandleArt"), "desktop: layered candle illustration");
+  assert.ok(page.includes("<HeroMiniCandles"), "compact slot: mini candle illustration");
+  assert.ok(!page.includes("HeroXauChart"), "the live hero chart component is retired");
+  assert.ok(!page.includes("XAUUSD · live"), "no XAUUSD LIVE label on the landing hero");
+  const art = read("../client/src/components/landing/HeroCandleArt.tsx");
+  assert.ok(art.includes("HeroMiniCandles"), "the mini variant ships in the same file");
+  assert.ok(art.includes("prefers-reduced-motion"), "reduced-motion contract");
+  assert.ok(!art.includes("Math.random()") && !art.includes("gold-api") && !art.includes("binance"), "no random, no market APIs");
+  assert.ok(art.includes("hc-line") && art.includes("sheen"), "glowing trend line + 3D sheen");
+  const md = read("../client/src/lib/market-data.ts");
+  assert.ok(md.includes("api.gold-api.com/price/XAU") || md.includes("gold-api.com"), "the real gold tick pipeline survives in market-data");
+  assert.ok(md.includes("fapi.binance.com") || md.includes("PAXGUSDT"), "the klines pipeline survives in market-data");
 });
 
 test("R2 — mobile fixes + VIP balance purchase", () => {
