@@ -145,7 +145,84 @@ export function LevelUpWatcher() {
   };
 
   if (!show) return null;
-  return <LevelUpOverlay from={show.from} to={show.to} onClose={close} soundOn={soundOn} onToggleSound={toggleSound} reduced={reduced} t={t} />;
+  // P191 R9 (owner) — level-up rewards arrive as a bottom-right NOTIFICATION
+  // (the way the news push appears), not a fullscreen modal.
+  return <LevelUpToast from={show.from} to={show.to} onClose={close} soundOn={soundOn} onToggleSound={toggleSound} t={t} />;
+}
+
+/** P191 R9 (owner) — the news-style level-up notification: slides in at the
+    bottom-right, lists EVERY reward the level just granted, auto-dismisses
+    after 10 seconds (sound toggle kept). */
+export function LevelUpToast({ from, to, onClose, soundOn, onToggleSound, t }: {
+  from: number; to: number; onClose: () => void; soundOn: boolean; onToggleSound: () => void; t: (k: string) => string;
+}) {
+  const style = levelStyleFor(to);
+  const prevStyle = levelStyleFor(from);
+  const rewards = rewardsForLevel(to);
+  const gifts = cosmeticsForLevel(to);
+  const title = unlockedTitleForLevel(to);
+  const prevTitle = unlockedTitleForLevel(from);
+  const newTitle = title && title.id !== prevTitle?.id ? title : null;
+  const giftIcon = (kind: string) =>
+    kind === "theme" ? <Palette className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+      : kind === "profile-bg" ? <ImageIcon className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+        : <Monitor className="h-3.5 w-3.5 shrink-0 text-violet-300" />;
+
+  useEffect(() => {
+    const id = window.setTimeout(onClose, 10000);
+    return () => window.clearTimeout(id);
+  }, [onClose, to]);
+
+  return (
+    <motion.div
+      role="status" aria-live="polite"
+      initial={{ opacity: 0, x: 60, y: 20 }}
+      animate={{ opacity: 1, x: 0, y: 0 }}
+      exit={{ opacity: 0, x: 40 }}
+      transition={{ type: "spring", stiffness: 260, damping: 24 }}
+      className="fixed bottom-4 right-4 z-[100] w-[330px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-2xl shadow-black/60 backdrop-blur-xl"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+    >
+      <div className="flex items-center gap-2 border-b border-border/40 px-3.5 py-2.5" style={{ background: `linear-gradient(90deg, ${style.color}14, transparent 70%)` }}>
+        <PartyPopper className="h-4 w-4 shrink-0" style={{ color: style.color }} />
+        <span className="font-number text-sm font-black tracking-wide" style={{ color: style.color }}>
+          {t("levelUpTitle")} {to}
+        </span>
+        <span className="truncate text-[11px] font-semibold text-muted-foreground">{style.name}</span>
+        <span className="ms-auto flex shrink-0 items-center gap-1">
+          <button type="button" onClick={onToggleSound} aria-label="sound" className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground">
+            {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+          </button>
+          <button type="button" onClick={onClose} aria-label="close" className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </span>
+      </div>
+      <div className="space-y-1.5 px-3.5 py-3">
+        {newTitle && (
+          <p className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />{newTitle.name}
+          </p>
+        )}
+        {rewards && rewards.inspire + rewards.gold + rewards.trading > 0 && (
+          <p className="flex items-center gap-1.5 text-[11px] text-foreground/90">
+            <Sparkles className="h-3 w-3 shrink-0" style={{ color: style.color }} />
+            {rewards.inspire > 0 && `${rewards.inspire}× Inspire Case`}
+            {rewards.gold > 0 && `${rewards.inspire > 0 ? " · " : ""}${rewards.gold}× Gold Case`}
+            {rewards.trading > 0 && `${rewards.inspire + rewards.gold > 0 ? " · " : ""}${rewards.trading}× Trading Case`}
+          </p>
+        )}
+        {gifts.map((g: any, i: number) => (
+          <p key={`g${i}`} className="flex items-center gap-1.5 text-[11px] text-foreground/90">
+            {giftIcon(g.kind)}<span className="truncate">{g.label}</span>
+          </p>
+        ))}
+        {!rewards && !gifts.length && !newTitle && (
+          <p className="text-[11px] text-muted-foreground">{t("levelUpTitle")} {from} → {to}</p>
+        )}
+      </div>
+    </motion.div>
+  );
 }
 
 /** exported for the dev harness — the watcher itself never mounts the overlay

@@ -222,10 +222,15 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
           + its bar) and the 100-999 milestone line are gone from the card;
           only the XP total stays under the level progress. */}
       <div className="space-y-1">
-        <p className="flex items-center gap-1 font-number text-[10px] text-muted-foreground">
+        {/* P191 R6 (owner) — on PHONES the raw XP-total line becomes the plain
+            "Trader Level" label; desktop keeps the XP total. */}
+        <p className="hidden items-center gap-1 font-number text-[10px] text-muted-foreground sm:flex">
           {isMax
             ? <><Zap className="h-2.5 w-2.5 text-amber-400" />{t("dashLevelMaxBadge")}</>
             : t("dashLevelTotal").replace("{n}", xp.toLocaleString())}
+        </p>
+        <p className="flex items-center gap-1 text-[10px] font-semibold tracking-wide text-muted-foreground sm:hidden">
+          <Zap className="h-2.5 w-2.5 text-amber-400" />{t("dashLevelTitle")}
         </p>
       </div>
     </button>

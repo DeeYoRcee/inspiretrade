@@ -514,6 +514,13 @@ img[src="/logo.png"] {
   from { transform: scale(1); opacity: 0.72; }
   to { transform: scale(1.05); opacity: 0.95; }
 }
+/* P191 R5 (owner) — on PHONES the CR7 cut-out poster is clearly larger
+   (52vw was ~200px — the figure read as a tiny ornament). */
+@media (max-width: 640px) {
+  :root[data-theme="cr7"] body::after {
+    max-width: min(94vw, 560px);
+  }
+}
 /* ---- P66 — CR7 & Knight scenes (the vader/Skywalker pattern) ------------
    A fixed red/steel glow + the cut-out poster breathing at the bottom. Both
    are GPU-cheap (opacity/transform) and respect prefers-reduced-motion. */

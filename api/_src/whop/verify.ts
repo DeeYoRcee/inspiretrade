@@ -65,6 +65,32 @@ export default async function handler(req: any, res: any) {
   const profileSnap = await db.ref(`users/${uid}/profile`).once("value");
   const profile = (profileSnap.val() || {}) as Record<string, unknown>;
 
+  // P191 R4 (owner report: "balance'dan premium oldim, pul yechildi lekin
+  // premium berilmayapti") — a LIVE balance-purchased entitlement is
+  // AUTHORITATIVE over anything the whop side still says: while
+  // premiumSource === "balance" and its premiumUntil is in the future, this
+  // endpoint returns the balance tier WITHOUT running the whop re-sync that
+  // used to overwrite the profile back to the older whop membership (the
+  // exact report of "PRO replaced my just-bought PREMIUM"). Only after the
+  // balance entitlement expires does the normal whop sync take over again.
+  const balanceOwned = profile.premiumSource === "balance"
+    && profile.isPremium === true
+    && (!("premiumUntil" in profile) || (Number(profile.premiumUntil) || 0) > Date.now());
+  if (balanceOwned) {
+    return res.status(200).json({
+      isPremium: true,
+      plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
+      interval: typeof profile.premiumInterval === "string" ? profile.premiumInterval : null,
+      status: "active",
+      premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      currentPeriodEnd: Number(profile.premiumUntil) || null,
+      premiumUntil: Number(profile.premiumUntil) || null,
+      manageUrl: null,
+      source: "balance",
+      configured: true,
+    });
+  }
+
   const apiKey = process.env.WHOP_API_KEY;
   if (!apiKey) {
     // not configured — trust the persisted profile only, never fabricate

@@ -144,6 +144,17 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     return;
   }
   const now = Date.now();
+  // P191 R4 — a LIVE balance-purchased entitlement outranks every whop-side
+  // event: while premiumSource === "balance" and premiumUntil is in the
+  // future, whop webhooks (for the OLD membership the user had before the
+  // balance purchase) must never overwrite or revoke the profile.
+  const profSnap = await db.ref(`users/${uid}/profile`).get().catch(() => null);
+  const prof = (profSnap?.val?.() || {}) as Record<string, any>;
+  if (prof.premiumSource === "balance" && prof.isPremium === true
+      && (!("premiumUntil" in prof) || (Number(prof.premiumUntil) || 0) > now)) {
+    await logLedger({ type: "whop_entitlement_deferred_to_balance", uid, membershipId: m.id, status: decision.status, event: lastEvent, at: now }).catch(() => {});
+    return;
+  }
   const prevSnap = await db.ref(`whopMemberships/${uid}/subscribedAt`).get().catch(() => null);
   const subscribedAt = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : now;
   const rec = {

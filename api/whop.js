@@ -11528,6 +11528,21 @@ async function handler2(req, res) {
   const db2 = rtdb();
   const profileSnap = await db2.ref(`users/${uid}/profile`).once("value");
   const profile = profileSnap.val() || {};
+  const balanceOwned = profile.premiumSource === "balance" && profile.isPremium === true && (!("premiumUntil" in profile) || (Number(profile.premiumUntil) || 0) > Date.now());
+  if (balanceOwned) {
+    return res.status(200).json({
+      isPremium: true,
+      plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
+      interval: typeof profile.premiumInterval === "string" ? profile.premiumInterval : null,
+      status: "active",
+      premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      currentPeriodEnd: Number(profile.premiumUntil) || null,
+      premiumUntil: Number(profile.premiumUntil) || null,
+      manageUrl: null,
+      source: "balance",
+      configured: true
+    });
+  }
   const apiKey = process.env.WHOP_API_KEY;
   if (!apiKey) {
     return res.status(200).json({
@@ -11754,6 +11769,13 @@ async function applyMembership(m, uid, lastEvent, whop) {
     return;
   }
   const now = Date.now();
+  const profSnap = await db2.ref(`users/${uid}/profile`).get().catch(() => null);
+  const prof = profSnap?.val?.() || {};
+  if (prof.premiumSource === "balance" && prof.isPremium === true && (!("premiumUntil" in prof) || (Number(prof.premiumUntil) || 0) > now)) {
+    await logLedger({ type: "whop_entitlement_deferred_to_balance", uid, membershipId: m.id, status: decision.status, event: lastEvent, at: now }).catch(() => {
+    });
+    return;
+  }
   const prevSnap = await db2.ref(`whopMemberships/${uid}/subscribedAt`).get().catch(() => null);
   const subscribedAt = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : now;
   const rec = {
@@ -11963,6 +11985,11 @@ async function balanceSubscribe(req, res, user, dbOverride) {
       premiumInterval: interval,
       premiumSince: since,
       premiumSource: "balance",
+      // P191 R4 — the balance entitlement carries its OWN expiry on the
+      // profile: while premiumUntil is in the future, verify and the whop
+      // webhook treat it as AUTHORITATIVE and never overwrite it with the
+      // (older) whop-side membership.
+      premiumUntil: newEnd,
       whopMembershipId: membershipId,
       usernameCap: TIER_USERNAME_CAP[tier]
     });

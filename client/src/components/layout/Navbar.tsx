@@ -58,14 +58,14 @@ export function Navbar() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <header className="sticky top-0 z-50 w-full shrink-0 border-b border-border/50 bg-background/95 backdrop-blur-md">
+      <header className="sticky top-0 z-50 w-full shrink-0 border-b border-white/[0.08] bg-background/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] backdrop-blur-2xl backdrop-saturate-150">
         {/* P172 (owner, item 10) — the logo and the action pill must NEVER
             overlap: the row wraps instead of clipping (was flex-nowrap with a
             wrap only below 380px, which still overlapped in the 381-520px
             band). xl keeps the classic single-row layout. */}
         <div className="container mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-2 px-2.5 py-2 sm:px-4 sm:gap-x-3 lg:min-h-16 lg:flex-nowrap">
           <button onClick={() => navigate("/")} aria-label="InspireTrade home" className="order-1 flex h-10 min-w-0 shrink items-center"><img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-6 w-auto max-w-[96px] min-w-0 shrink object-contain sm:h-9 sm:max-w-[130px] sm:shrink-0" /></button>
-          {user && <nav aria-label="Main navigation" className="order-3 -mx-3 hidden w-[calc(100%+1.5rem)] min-w-0 items-center overflow-x-auto md:flex rounded-none border-t border-border/40 bg-card/60 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:order-2 lg:mx-auto lg:w-auto lg:max-w-full lg:justify-center lg:overflow-visible lg:rounded-full lg:border lg:border-white/10 lg:border-border/60 lg:bg-black/40 lg:backdrop-blur-[18px] lg:p-1 lg:pt-1 lg:shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)]">
+          {user && <nav aria-label="Main navigation" className="order-3 -mx-3 hidden w-[calc(100%+1.5rem)] min-w-0 items-center overflow-x-auto md:flex rounded-none border-t border-border/40 bg-card/60 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:order-2 lg:mx-auto lg:w-auto lg:max-w-full lg:justify-center lg:overflow-visible lg:rounded-full lg:border lg:border-white/[0.10] lg:border-border/60 lg:bg-white/[0.06] lg:backdrop-blur-[18px] lg:backdrop-saturate-150 lg:p-1 lg:pt-1 lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-14px_rgba(0,0,0,0.8)]">
             {navItems.map(({ href, label, icon: Icon }) => {
               const active = href === "/" ? location === "/" : location.startsWith(href);
               return (
@@ -87,7 +87,7 @@ export function Navbar() {
             })}
           </nav>}
 
-          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.7)] sm:gap-1 lg:order-3")}>
+          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/[0.10] bg-white/[0.06] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_24px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 sm:gap-1 lg:order-3")}>
             {economy && (
               <>
                 {/* Phase 34b: compact capsule — the raw balance pushed the

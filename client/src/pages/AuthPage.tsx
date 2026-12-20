@@ -4,6 +4,7 @@ import {
   signInWithPopup, signInWithRedirect, sendPasswordResetEmail, sendEmailVerification,
 } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
+import { cn } from "@/lib/utils";
 import { applySeo } from "@/lib/seo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -545,8 +546,11 @@ export default function AuthPage() {
           </div>
 
           {/* P184 (owner) — the dimensional scene scales intelligently on
-              phones without pushing the auth form off the first screen */}
-          <div className="mb-5 lg:hidden">
+              phones without pushing the auth form off the first screen.
+              P191 R3 (owner): once Log In / Get Traded is tapped, the phone
+              shows ONLY the form — the scene, counter and chart are entry
+              art, not part of the sign-in step. */}
+          <div className={cn("mb-5 lg:hidden", authOpen && "hidden")}>
             <div className="mx-auto max-w-[320px]">
               <MarketScene3D reduced={reduced} />
             </div>
@@ -554,11 +558,11 @@ export default function AuthPage() {
 
           {/* P189 R8 (owner) — the phone entry carries the LIVE payout counter
               AND the animated market chart, same authoritative sources as the
-              desktop hero */}
-          <div className="mb-4 lg:hidden">
+              desktop hero. P191 R3: hidden once the auth step is opened. */}
+          <div className={cn("mb-4 lg:hidden", authOpen && "hidden")}>
             <PayoutCounter variant="compact" />
           </div>
-          <div className="mb-6 lg:hidden">
+          <div className={cn("mb-6 lg:hidden", authOpen && "hidden")}>
             <HeroPayoutChart reduced={reduced} />
           </div>
 

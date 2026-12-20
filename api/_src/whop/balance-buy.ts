@@ -132,6 +132,11 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
       premiumInterval: interval,
       premiumSince: since,
       premiumSource: "balance",
+      // P191 R4 — the balance entitlement carries its OWN expiry on the
+      // profile: while premiumUntil is in the future, verify and the whop
+      // webhook treat it as AUTHORITATIVE and never overwrite it with the
+      // (older) whop-side membership.
+      premiumUntil: newEnd,
       whopMembershipId: membershipId,
       usernameCap: TIER_USERNAME_CAP[tier as VipTier],
     });

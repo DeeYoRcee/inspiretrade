@@ -83,26 +83,10 @@ function GoldCrest({ className }: { className?: string }) {
 }
 
 /** PREMIUM — the royal crown: dimensional, gem-set, softly luminous. */
+/* P191 R2 (owner) — the gem-set dimensional crown is replaced by a plain,
+   minimal stroke crown everywhere the old one appeared (hero + plan card). */
 function RoyalCrown({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 72 52" className={className} aria-hidden>
-      <MetalDefs id="g-royal" stops={[["0", "#fdf3c0", "1"], ["0.38", "#f0d47c", "1"], ["0.7", "#cf9f3a", "1"], ["1", "#93701f", "1"]]} />
-      <MetalDefs id="g-royal-red" stops={[["0", "#ff8a8a", "1"], ["0.55", "#d3304a", "1"], ["1", "#7c1226", "1"]]} />
-      {/* soft halo */}
-      <ellipse cx="36" cy="30" rx="26" ry="16" fill="#f0d47c" opacity="0.1" />
-      {/* band */}
-      <path d="M14 40 H58 V46 Q36 50 14 46 Z" fill="url(#g-royal)" />
-      {/* crown body with arched spikes */}
-      <path d="M14 40 L12 20 Q18 26 23 18 Q28 26 33 17 L36 12 L39 17 Q44 26 49 18 Q54 26 60 20 L58 40 Z" fill="url(#g-royal)" />
-      {/* inner shading for the dimensional read */}
-      <path d="M18 38 L17 24 L23 20 L28 27 L36 15 L44 27 L49 20 L55 24 L54 38 Z" fill="#120d05" opacity="0.42" />
-      {/* gems */}
-      <circle cx="36" cy="31" r="2.6" fill="url(#g-royal-red)" />
-      <circle cx="25" cy="33" r="1.7" fill="url(#g-royal-red)" opacity="0.9" />
-      <circle cx="47" cy="33" r="1.7" fill="url(#g-royal-red)" opacity="0.9" />
-      <circle cx="36" cy="12" r="1.8" fill="#fdf3c0" />
-    </svg>
-  );
+  return <Crown className={cn("h-8 w-8 text-amber-300/90", className)} />;
 }
 
 /* ─────────────────────── Tier visual identity ─────────────────────── */
@@ -224,6 +208,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   // P190 T1 (owner) — a client-generated purchase key makes a replayed click
   // a server-side no-op; regenerated every time the pay dialog reopens.
   const [purchaseKey, setPurchaseKey] = useState(() => crypto.randomUUID());
+  // P191 R4 (owner) — after a successful balance purchase the page says it
+  // plainly: "Congratulations — you are now a PREMIUM user".
+  const [celebrate, setCelebrate] = useState<string | null>(null);
   const buyWithBalance = async (entry: PlanCatalogEntry) => {
     if (balanceBusy || !user) return;
     setBalanceBusy(true);
@@ -240,6 +227,7 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
       });
       setPayChoice(null);
       setPurchaseKey(crypto.randomUUID()); // the next purchase gets a fresh key
+      setCelebrate(entry.tier);
     } catch (e: any) {
       const msg = String(e?.message || "");
       toast({
@@ -304,8 +292,8 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
         animate={{ opacity: 1, y: 0 }}
         className="relative z-10 text-center mb-8"
       >
-        <div className={cn("mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full border border-amber-300/30 bg-gradient-to-b from-amber-300/[0.1] to-transparent", !reduced && "it-royal-float")}>
-          <RoyalCrown className="h-12 w-auto drop-shadow-[0_4px_18px_rgba(240,212,124,0.35)]" />
+        <div className={cn("mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-amber-300/25 bg-gradient-to-b from-amber-300/[0.08] to-transparent", !reduced && "it-royal-float")}>
+          <Crown className="h-7 w-7 text-amber-300/90" />
         </div>
         <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-300/25 bg-amber-300/[0.06] px-4 py-1.5">
           <Crown className="w-3.5 h-3.5 text-amber-300/90" />
@@ -412,7 +400,15 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
         </Card>
       )}
 
-      {isPremiumNow && (
+      {/* P191 R4 (owner) — the congratulations strip replaces the plain hint
+          right after a successful balance purchase */}
+      {celebrate && (
+        <p className="relative z-10 flex items-center justify-center gap-2 w-full max-w-4xl mb-3 rounded-xl border border-emerald-500/40 bg-emerald-500/[0.08] px-4 py-2.5 text-sm font-semibold text-emerald-300 text-center">
+          <Crown className="w-4 h-4 shrink-0" />
+          {t("vipCongrats").replace("{tier}", celebrate === "premium" ? "PREMIUM" : celebrate === "pro_plus" ? "PRO+" : "PRO")}
+        </p>
+      )}
+      {isPremiumNow && !celebrate && (
         <p className="relative z-10 flex items-center justify-center gap-2 w-full max-w-4xl mb-4 text-xs text-muted-foreground text-center">
           <Crown className="w-3.5 h-3.5 text-primary shrink-0" />
           {t("whopExtendHint")}

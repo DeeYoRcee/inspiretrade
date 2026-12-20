@@ -181,7 +181,9 @@ export default function RewardsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
-            <Coins className="h-4 w-4" /> {formatUsdAmount(coins)}
+            {/* P191 R7 (owner) — the legacy INSP coin glyph is gone from the
+                USD balance everywhere; the amount carries the $ sign itself */}
+            {formatUsdAmount(coins)}
           </Badge>
         {/* P77 — the balance badge shows USD (P76 currency switch); per-case counts live in the Cases card below */}
         </div>
@@ -192,10 +194,13 @@ export default function RewardsPage() {
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center justify-between gap-2 text-lg">
-            <span className="flex items-center gap-2"><Zap className="h-5 w-5 text-primary" />{t("traderLevel")}</span>
+            {/* P191 R8 (owner) — on phones BOTH the title and the tier chip
+                hold a single line: smaller type + nowrap instead of wrapping
+                to two rows */}
+            <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-base sm:text-lg"><Zap className="h-5 w-5 shrink-0 text-primary" /><span className="truncate">{t("traderLevel")}</span></span>
             {/* PHASE 104 — legend/ultimate tiers wear the iridescent badge */}
             <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold uppercase tracking-wider ${levelStyle.animated ? "it-rank-badge-shimmer" : ""}`}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:px-2.5 sm:py-1 sm:text-xs ${levelStyle.animated ? "it-rank-badge-shimmer" : ""}`}
               style={levelStyle.gradient
                 ? { borderColor: `${levelStyle.color}66`, background: levelStyle.gradient, color: levelStyle.text }
                 : { borderColor: `${levelStyle.color}66`, color: levelStyle.color, background: `${levelStyle.color}14` }}

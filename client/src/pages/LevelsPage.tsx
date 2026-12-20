@@ -99,35 +99,23 @@ function GiftThumb({ g, unlocked }: { g: CosmeticGift; unlocked: boolean }) {
  * prefers-reduced-motion, no continuous heavy animation).
  */
 function LevelEmblem({ level, accent = "#34d399" }: { level: number; accent?: string }) {
+  // P191 R8 (owner) — MINIMALISM: the layered 3D metallic shield is replaced
+  // by a flat, hairline-stroked shield tinted with the LEVEL'S OWN color
+  // (accent = levelStyle color), one accent ring, the number, nothing else.
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   return (
-    <svg viewBox="0 0 64 72" className="h-14 w-12 shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)]" aria-hidden>
+    <svg viewBox="0 0 64 72" className="h-14 w-12 shrink-0" aria-hidden>
       <defs>
-        <linearGradient id={`${uid}m`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#f8fafc" />
-          <stop offset="0.42" stopColor="#8f9bb0" />
-          <stop offset="0.58" stopColor="#e2e8f0" />
-          <stop offset="1" stopColor="#3f4c63" />
-        </linearGradient>
         <linearGradient id={`${uid}p`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#151b26" />
+          <stop offset="0" stopColor="#0c1118" />
           <stop offset="1" stopColor="#05070c" />
         </linearGradient>
-        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor={accent} stopOpacity="0.2" />
-          <stop offset="0.5" stopColor={accent} stopOpacity="0.95" />
-          <stop offset="1" stopColor={accent} stopOpacity="0.2" />
-        </linearGradient>
       </defs>
-      {/* the metallic shield shell */}
-      <path d="M32 2 L58 12 V40 C58 54 46 64 32 70 C18 64 6 54 6 40 V12 Z" fill={`url(#${uid}m)`} stroke="rgba(255,255,255,0.35)" strokeWidth="1" />
-      {/* beveled inner panel */}
-      <path d="M32 8 L52 16 V40 C52 50 43 58.5 32 63.5 C21 58.5 12 50 12 40 V16 Z" fill={`url(#${uid}p)`} stroke="rgba(148,163,184,0.25)" strokeWidth="0.7" />
-      {/* green accent arc + the level number */}
-      <path d="M18 46 A15 15 0 0 1 46 46" fill="none" stroke={`url(#${uid}g)`} strokeWidth="2" strokeLinecap="round" className="p182-ring-pulse" />
-      <text x="32" y="40" textAnchor="middle" fontSize="17" fontWeight="900" fill="#f8fafc">{level}</text>
-      <text x="32" y="52" textAnchor="middle" fontSize="5.5" fontWeight="700" letterSpacing="2.2" fill={accent}>LEVEL</text>
-      <circle cx="32" cy="60" r="2" fill={accent} opacity="0.85" />
+      <path d="M32 4 L56 13 V40 C56 53 45 62.5 32 68 C19 62.5 8 53 8 40 V13 Z" fill={`url(#${uid}p)`} stroke={accent} strokeOpacity="0.55" strokeWidth="1.4" />
+      <path d="M32 10 L50 17 V40 C50 50 42 57.5 32 62 C22 57.5 14 50 14 40 V17 Z" fill="none" stroke="rgba(148,163,184,0.18)" strokeWidth="0.7" />
+      <path d="M19 45 A14 14 0 0 1 45 45" fill="none" stroke={accent} strokeWidth="2.2" strokeLinecap="round" opacity="0.9" />
+      <text x="32" y="40" textAnchor="middle" fontSize="16" fontWeight="900" fill="#f8fafc">{level}</text>
+      <text x="32" y="52" textAnchor="middle" fontSize="5" fontWeight="700" letterSpacing="2" fill={accent}>LEVEL</text>
     </svg>
   );
 }
@@ -436,14 +424,15 @@ export default function LevelsPage() {
           <span aria-hidden className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
           <CardHeader className="relative pb-3">
             <CardTitle className="flex items-center gap-3.5 text-base">
-              {/* §2 — the 3D metallic emblem carries the user's ACTUAL level */}
-              <LevelEmblem level={level} />
+              {/* §2 — the emblem carries the user's ACTUAL level, tinted with
+                  the level's own color, nudged slightly upward (P191 R8) */}
+              <span className="-translate-y-1.5 shrink-0"><LevelEmblem level={level} accent={style.color} /></span>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="flex items-center gap-2">
                   <Package className="h-4.5 w-4.5 text-emerald-400" />
                   <span className="text-transparent bg-gradient-to-r from-foreground via-foreground to-emerald-300/80 bg-clip-text">{t("caseBandsTitle")}</span>
                 </span>
-                <span className="font-number text-[10px] font-medium tabular-nums text-muted-foreground">
+                <span className="whitespace-nowrap font-number text-[10px] font-medium tabular-nums text-muted-foreground">
                   {xpTotal.toLocaleString()} XP · {t("traderLevel")} {level} · {style.name}
                 </span>
               </span>
