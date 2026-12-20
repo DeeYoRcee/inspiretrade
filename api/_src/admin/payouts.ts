@@ -80,7 +80,7 @@ export default handle(async (req, res) => {
     });
     const rows: any[] = [];
     const seenUid = new Set<string>();
-    const profiles: Record<string, { email: string | null; name: string | null }> = {};
+    const profiles: Record<string, { email: string | null; name: string | null; nickname: string | null }> = {};
     for (const d of [...pend.docs, ...appr.docs, ...paid.docs]) {
       const v = d.data() as any;
       const row = { payoutId: d.id, ...v };
@@ -90,8 +90,18 @@ export default handle(async (req, res) => {
     await Promise.all([...seenUid].map(async (uid) => {
       try {
         const u = await fdb.collection("users").doc(uid).get();
-        profiles[uid] = { email: u.get("email") || null, name: u.get("displayName") || null };
-      } catch { profiles[uid] = { email: null, name: null }; }
+        profiles[uid] = { email: u.get("email") || null, name: u.get("displayName") || null, nickname: null };
+      } catch { profiles[uid] = { email: null, name: null, nickname: null }; }
+    }));
+    // P197 (owner) — the queue must show the trader's NICKNAME (the chosen
+    // handle, users/{uid}/profile/username) instead of a bare "Trader"
+    // fallback: some accounts carry no Firestore displayName at all.
+    await Promise.all([...seenUid].map(async (uid) => {
+      try {
+        const p = await db.ref(`users/${uid}/profile/username`).get();
+        const nick = typeof p.val() === "string" ? p.val() : "";
+        if (nick) profiles[uid].nickname = nick;
+      } catch { /* nickname is best-effort */ }
     }));
     // P192 R10 (owner) — the CEO sees the ISSUED CERTIFICATE on settled rows:
     // the payout certificate mirror (written at approval) rides along with
@@ -205,7 +215,14 @@ export default handle(async (req, res) => {
   try {
     const u = await fdb.collection("users").doc(uid).get();
     const email = u.get("email") || null;
-    const name = u.get("displayName") || "Trader";
+    // P197 (owner) — nickname first: the certificate and the email should
+    // carry the trader's chosen handle, falling back to displayName.
+    let name = u.get("displayName") || "Trader";
+    try {
+      const p = await db.ref(`users/${uid}/profile/username`).get();
+      const nick = typeof p.val() === "string" ? p.val() : "";
+      if (nick) name = nick;
+    } catch { /* nickname is best-effort */ }
     if (email) {
       await sendPayoutEmail(
         action === "approve" ? "payout_approved" : "payout_rejected",

@@ -16,6 +16,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { HeroXauChart } from "@/components/landing/HeroXauChart";
+import { HeroCandleArt } from "@/components/landing/HeroCandleArt";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -772,20 +773,16 @@ export default function AuthPage() {
            FULL-HEIGHT live terminal: big animated candles, instrument tabs,
            floating chips and an order ticket — the column owns the space
            top-to-bottom instead of leaving awkward bands above and below. */
-        <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20 lg:border-l lg:border-border/40">
-          <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(900px 560px at 55% 45%, hsl(142 71% 45% / 0.05), transparent 60%), radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }} />
-          {/* P194 A variant (owner) — the decorative demo terminal is GONE: the
-              desktop right column is a BIG professional XAUUSD candlestick
-              chart (lightweight-charts, terminal styling) wired to the SAME
-              real spot pipeline the trading terminal uses — gold-api 1s ticks
-              + the gated biquote tail back-fill. No fake candles. */}
-          {/* P196 (owner) — the chart fills the ENTIRE right half of the first
-              screen (100% width, full height below the global header,
-              edge-to-edge — no card, no side padding); nothing else shares
-              the column. The global header (logo + Log In / Get Traded)
-              overlays its own strip on top. */}
-          <div className="relative z-10 hidden w-full lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-[52px] lg:block">
-            <HeroXauChart reduced={reduced} fill />
+        /* P197 — no column border/wash: the page background flows
+           continuously across BOTH hero columns */
+        <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20">
+          {/* P197 (owner) — the right half is a DECORATIVE animated candlestick
+              illustration, not a live chart: transparent SVG candles (hand-
+              crafted series, CSS reveal/drift/glow + a one-shot trend-line
+              draw) sitting directly on the page background. No panel, no
+              grid, no axes, no labels — nothing else shares the column. */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[52px] hidden lg:block" aria-hidden>
+            <HeroCandleArt className="h-full w-full" />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →
               description → Total Payouts → the SAME six feature tiles as the

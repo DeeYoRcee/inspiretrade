@@ -28,7 +28,9 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
 
   const trades = allTrades?.filter(t => category === "ALL" || t.category === category) || [];
   const totalTrades = trades.length;
-  const totalProfit = trades.reduce((acc, trade) => acc + trade.profit, 0);
+  // P197 (owner) — coerce defensively: one non-numeric profit used to
+  // concatenate the whole sum into a stretched digit string
+  const totalProfit = trades.reduce((acc, trade) => acc + (Number(trade.profit) || 0), 0);
   const winningTrades = trades.filter((t) => t.profit > 0).length;
   const winRate = totalTrades > 0 ? (winningTrades / totalTrades) * 100 : 0;
 

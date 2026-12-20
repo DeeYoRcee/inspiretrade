@@ -4,6 +4,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check, ImageUp, Headphones, Award } from "lucide-react";
 import { CertificateTemplate } from "@/components/certificate/CertificateTemplate"; // P192 R10 — payout certificate view
+// P197 (owner) — PNG/PDF download for the owner's payout-certificate dialog
+import { ExportStage, CertificateExportSheet, captureExportSheet, saveCapture } from "@/components/certificate/CertificateExport";
+import { Download, FileDown, ImageIcon, Loader2 } from "lucide-react";
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { invalidateHistRangeCache } from "@/lib/market-data";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
@@ -353,6 +356,30 @@ export default function AdminPage() {
   const [depReceipt, setDepReceipt] = useState<{ dataUrl: string; id: string } | null>(null);
   // P192 R10 (owner) — the payout certificate inspector
   const [viewCert, setViewCert] = useState<any>(null);
+  // P197 (owner) — the certificate dialog is now DOWNLOADABLE: same fixed-sheet
+  // capture pipeline as the trader's certificate page (byte-identical PNG/PDF).
+  const [certExporting, setCertExporting] = useState(false);
+  const [busyCertDl, setBusyCertDl] = useState<string | null>(null);
+  const downloadOwnerCert = async (format: "png" | "pdf") => {
+    if (!viewCert || busyCertDl || certExporting) return;
+    setBusyCertDl(format);
+    setCertExporting(true);
+    try {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+      await new Promise((r) => setTimeout(r, 300));
+      const dataUrl = await captureExportSheet();
+      if (!dataUrl) throw new Error("sheet missing");
+      await saveCapture(dataUrl, `InspireTrade-Payout-Certificate-${viewCert.payoutId || "payout"}`, format);
+    } catch {
+      toast({ title: "Download failed", description: "The certificate could not be captured — try again.", variant: "destructive" });
+    } finally {
+      setCertExporting(false);
+      setBusyCertDl(null);
+    }
+  };
+  const certName = viewCert
+    ? viewCert.certificate?.traderName || (viewCert.trader?.nickname ? viewCert.trader.nickname : null) || viewCert.traderName || viewCert.trader?.name || "Trader"
+    : "";
   const [rejectRow, setRejectRow] = useState<{ uid: string; id: string; reference: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   // P139 — withdrawal rejects state their reason too (same dialog as deposits)
@@ -1287,15 +1314,23 @@ export default function AdminPage() {
             </DialogHeader>
             {viewCert && (
               <div className="max-h-[70vh] overflow-y-auto">
+                <div className="flex items-center justify-end gap-1.5 pb-2">
+                  <Button size="sm" variant="outline" className="rounded-full border-amber-500/40 bg-amber-500/10 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20" disabled={busyCertDl === "png"} onClick={() => void downloadOwnerCert("png")}>
+                    {busyCertDl === "png" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ImageIcon className="mr-1 h-3.5 w-3.5" />} PNG
+                  </Button>
+                  <Button size="sm" variant="outline" className="rounded-full border-amber-500/40 bg-amber-500/10 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20" disabled={busyCertDl === "pdf"} onClick={() => void downloadOwnerCert("pdf")}>
+                    {busyCertDl === "pdf" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FileDown className="mr-1 h-3.5 w-3.5" />} PDF
+                  </Button>
+                </div>
                 <CertificateTemplate
                   sheetId="admin-payout-cert"
                   headerIdLabel="Payout ID"
-                  headerId={viewCert.pid}
+                  headerId={viewCert.payoutId || viewCert.pid || ""}
                   kicker=""
                   title="Payout Certificate"
                   subtitle=""
                   presentedLabel={t("certificatePresentedTo")}
-                  name={viewCert.traderName || viewCert.trader?.name || "Trader"}
+                  name={certName}
                   statLabel="Payout Amount"
                   statValue={`$${Number(viewCert.amountUsd).toFixed(2)}`}
                   footerDateLabel="Paid"
@@ -1303,6 +1338,26 @@ export default function AdminPage() {
                 />
               </div>
             )}
+            {/* P197 — off-screen fixed-proportion capture sheet for the downloads */}
+            <ExportStage active={certExporting}>
+              {viewCert && (
+                <CertificateExportSheet
+                  id="cert-export-node"
+                  headerIdLabel="Payout ID"
+                  headerId={viewCert.payoutId || viewCert.pid || ""}
+                  kicker=""
+                  title="Payout Certificate"
+                  subtitle=""
+                  presentedLabel={t("certificatePresentedTo")}
+                  name={certName}
+                  statLabel="Payout Amount"
+                  statValue={`$${Number(viewCert.amountUsd).toFixed(2)} USD`}
+                  footerDateLabel="Paid"
+                  footerDate={viewCert.paidAt ? new Date(viewCert.paidAt).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }) : ""}
+                  footnote="This payout has been approved and credited to the trader's InspireTrade balance."
+                />
+              )}
+            </ExportStage>
           </DialogContent>
         </Dialog>
 
@@ -1338,14 +1393,16 @@ export default function AdminPage() {
                 <p className="py-6 text-center text-sm text-muted-foreground">No open payout requests.</p>
               )}
               {payouts.map((d) => (
-                <div key={d.payoutId + d.uid} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/50 px-4 py-3">
+                <div key={`${d.payoutId}:${d.uid}:${d.aid || ""}`} className={cn("flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card/50 px-4 py-3", d.status === "pending" ? "border-border/50" : "border-border/30 opacity-80")}>
                   <div className="min-w-0">
                     <p className="font-number text-sm font-bold text-amber-400">
                       ${Number(d.amountUsd).toFixed(2)}
                       <span className="ml-2 text-[11px] font-normal text-muted-foreground">
                         {d.kind === "instant" ? "Instant" : d.kind === "1step" ? "1-Step" : d.kind === "2step" ? "2-Step" : "Custom"} ·
                         acct {String(d.aid || "").slice(0, 8)}… ·
-                        {d.trader?.email || d.trader?.name || `uid ${String(d.uid).slice(0, 8)}…`}
+                        {d.trader?.nickname
+                          ? `@${d.trader.nickname}`
+                          : d.trader?.name || d.trader?.email || `uid ${String(d.uid).slice(0, 8)}…`}
                       </span>
                     </p>
                     <p className="truncate text-[11px] text-muted-foreground">
@@ -1366,25 +1423,38 @@ export default function AdminPage() {
                       </Button>
                     )}
                     <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[d.status] || "")}>
-                      {d.status}
+                      {d.status === "paid" ? "settled" : d.status}
                     </Badge>
-                    <Button
-                      size="sm"
-                      className="h-8 gap-1 rounded-full bg-emerald-600 text-white hover:bg-emerald-500"
-                      disabled={payoutMutation.isPending}
-                      onClick={() => payoutMutation.mutate({ uid: d.uid, aid: d.aid, payoutId: d.payoutId, action: "approve", amountUsd: Number(d.amountUsd) })}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />Approve → balance
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 gap-1 rounded-full border-red-500/40 text-red-400 hover:bg-red-500/10"
-                      disabled={payoutMutation.isPending}
-                      onClick={() => payoutMutation.mutate({ uid: d.uid, aid: d.aid, payoutId: d.payoutId, action: "reject", amountUsd: Number(d.amountUsd) })}
-                    >
-                      <XCircle className="h-3.5 w-3.5" />{t("reject") || "Reject"}
-                    </Button>
+                    {/* P197 (owner) — approve/reject belong ONLY to open rows
+                        (pending / resumable approved). Settled (paid) rows stay
+                        read-only: re-acting on them always 409'd, which read
+                        like dead buttons, and their reappearance read like
+                        unprocessed work. */}
+                    {(d.status === "pending" || d.status === "approved") ? (
+                      <>
+                        <Button
+                          size="sm"
+                          className="h-8 gap-1 rounded-full bg-emerald-600 text-white hover:bg-emerald-500"
+                          disabled={payoutMutation.isPending}
+                          onClick={() => payoutMutation.mutate({ uid: d.uid, aid: d.aid, payoutId: d.payoutId, action: "approve", amountUsd: Number(d.amountUsd) })}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />Approve → balance
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1 rounded-full border-red-500/40 text-red-400 hover:bg-red-500/10"
+                          disabled={payoutMutation.isPending}
+                          onClick={() => payoutMutation.mutate({ uid: d.uid, aid: d.aid, payoutId: d.payoutId, action: "reject", amountUsd: Number(d.amountUsd) })}
+                        >
+                          <XCircle className="h-3.5 w-3.5" />{t("reject") || "Reject"}
+                        </Button>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />settled
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
