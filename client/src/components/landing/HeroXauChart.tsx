@@ -240,7 +240,7 @@ export function HeroXauChart({ reduced = false, compact = false, bare = false, d
         // P197 — bare re-uses the original translucent mini-chart look
         "relative w-full rounded-2xl border border-border/50 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.85)]",
         bare ? "bg-card/30 backdrop-blur-md" : "bg-[#0b1220]",
-        compact ? "" : "h-[clamp(420px,52vh,560px)]",
+        compact || bare ? "" : "h-[clamp(420px,52vh,560px)]",
       )}
       role="img"
       aria-label="XAUUSD live candlestick chart — real gold spot data"
