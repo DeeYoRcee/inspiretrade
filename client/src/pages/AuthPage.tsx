@@ -16,7 +16,6 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { HeroXauChart } from "@/components/landing/HeroXauChart";
-import { HeroPayoutChart } from "@/components/landing/HeroPayoutChart";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -498,10 +497,12 @@ export default function AuthPage() {
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
           </div>
-          {/* P189 R8 (owner) — an ANIMATED live-market chart directly under
-              the Total Payouts counter on the entry screen */}
+          {/* P196 (owner) — the mini chart under Total Payouts now renders
+              REAL XAUUSD candles (same pipeline as the hero: gold-api 1s
+              spot + gated Binance klines) with proper bodies and wicks —
+              the synthetic Math.random SVG is retired. */}
           <div className="mt-5 max-w-2xl">
-            <HeroPayoutChart reduced={reduced} />
+            <HeroXauChart reduced={reduced} bare defaultTf="1m" />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
@@ -778,8 +779,13 @@ export default function AuthPage() {
               chart (lightweight-charts, terminal styling) wired to the SAME
               real spot pipeline the trading terminal uses — gold-api 1s ticks
               + the gated biquote tail back-fill. No fake candles. */}
-          <div className="relative z-10 hidden w-full lg:block">
-            <HeroXauChart reduced={reduced} />
+          {/* P196 (owner) — the chart fills the ENTIRE right half of the first
+              screen (100% width, full height below the global header,
+              edge-to-edge — no card, no side padding); nothing else shares
+              the column. The global header (logo + Log In / Get Traded)
+              overlays its own strip on top. */}
+          <div className="relative z-10 hidden w-full lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-[52px] lg:block">
+            <HeroXauChart reduced={reduced} fill />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →
               description → Total Payouts → the SAME six feature tiles as the

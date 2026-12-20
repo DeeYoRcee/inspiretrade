@@ -113,7 +113,7 @@ function aggregateTicks(ticks: Tick[], tf: Tf): Bar[] {
   return [...buckets.values()].sort((a, b) => a.time - b.time);
 }
 
-export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m" }: { reduced?: boolean; compact?: boolean; defaultTf?: Tf }) {
+export function HeroXauChart({ reduced = false, compact = false, fill = false, bare = false, defaultTf = "5m" }: { reduced?: boolean; compact?: boolean; /** P196 — fill: the desktop hero fills the WHOLE right column (100vh, edge-to-edge, no card frame) */ fill?: boolean; /** P196 — bare: the mini chart under Total Payouts — candles only, no header/TF chrome */ bare?: boolean; defaultTf?: Tf }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -237,14 +237,16 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m
   return (
     <div
       className={cn(
-        "relative w-full overflow-hidden rounded-2xl border border-border/50 bg-[#0b1220] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.85)]",
-        compact ? "" : "h-[clamp(420px,52vh,560px)]",
+        "relative w-full bg-[#0b1220]",
+        // fill: the chart IS the right half — edge-to-edge, no card chrome
+        fill ? "h-full border-0 shadow-none" : "rounded-2xl border border-border/50 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.85)]",
+        !fill && (compact ? "" : "h-[clamp(420px,52vh,560px)]"),
       )}
       role="img"
       aria-label="XAUUSD live candlestick chart — real gold spot data"
     >
       {/* header row — symbol · LIVE · price · change */}
-      <div className="flex items-center gap-2.5 border-b border-white/[0.07] px-3.5 py-2.5">
+      <div className={cn("flex items-center gap-2.5 border-b border-white/[0.07] px-3.5 py-2.5", fill ? "px-6 py-3" : "", bare ? "hidden" : "")}>
         <span className="font-number text-sm font-bold tracking-wide text-foreground sm:text-base">XAUUSD</span>
         <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5">
           <span className={cn("h-1.5 w-1.5 rounded-full bg-emerald-400", reduced ? "" : "animate-pulse")} />
@@ -260,7 +262,7 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m
         </span>
       </div>
       {/* timeframe selector — the terminal's own row layout */}
-      <div className="flex items-center gap-1 px-3 pt-2">
+      <div className={cn("flex items-center gap-1 px-3 pt-2", bare ? "hidden" : "")}>
         {TFS.map((t) => (
           <button
             key={t}
@@ -277,7 +279,14 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m
         ))}
         {status === "connecting" && <span className="ms-auto text-[10px] text-slate-500">connecting…</span>}
       </div>
-      <div ref={hostRef} className={compact ? "h-44 w-full" : "h-[calc(100%-5.6rem)] w-full"} />
+      {bare && (
+        <div className="pointer-events-none absolute left-3 top-2.5 z-10 flex items-center gap-2">
+          <span className={cn("h-1.5 w-1.5 rounded-full bg-emerald-400", reduced ? "" : "animate-pulse")} />
+          <span className="text-[9px] font-semibold uppercase tracking-[0.22em] text-slate-400">XAUUSD · live</span>
+          {last && <span className="font-number text-[11px] font-bold tabular-nums text-emerald-300">${last.price.toFixed(2)}</span>}
+        </div>
+      )}
+      <div ref={hostRef} className={fill ? "h-[calc(100%-4.1rem)] w-full" : compact ? "h-44 w-full" : bare ? "h-32 w-full sm:h-28" : "h-[calc(100%-5.6rem)] w-full"} />
     </div>
   );
 }
