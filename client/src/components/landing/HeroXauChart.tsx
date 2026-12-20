@@ -160,10 +160,13 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m
    *  live gold ticks aggregated into the current bucket. When the kline close
    *  and the live spot disagree at the join (>0.5% — impossible while the
    *  gate holds, kept as belt-and-braces), the chart stays live-only. */
-  const composeBars = (whichTf: Tf): Bar[] => {
+  /** P194 R4 — the history TF is passed EXPLICITLY: reading the state here
+   *  saw the stale closure when paint() ran right after setHistTf(), and the
+   *  chart painted live-only bars (near-empty pane). */
+  const composeBars = (whichTf: Tf, histWhich: Tf | null): Bar[] => {
     const step = TF_STEP[whichTf];
     const liveStart = Math.floor(Date.now() / 1000 / step) * step;
-    const hist = histTf === whichTf ? histRef.current.filter((b) => b.time < liveStart) : [];
+    const hist = histWhich === whichTf ? histRef.current.filter((b) => b.time < liveStart) : [];
     const live = aggregateTicks(ticksRef.current, whichTf);
     if (hist.length && live.length && Math.abs(hist[hist.length - 1].close - live[0].open) / live[0].open > 0.005) {
       return live;
@@ -171,8 +174,8 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m
     return [...hist, ...live];
   };
 
-  const paint = (whichTf: Tf) => {
-    const bars = composeBars(whichTf);
+  const paint = (whichTf: Tf, histWhich: Tf | null) => {
+    const bars = composeBars(whichTf, histWhich);
     seriesRef.current?.setData(bars);
     const chart = chartRef.current;
     if (chart && bars.length) {
@@ -188,9 +191,10 @@ export function HeroXauChart({ reduced = false, compact = false, defaultTf = "5m
       const bars = await fetchHistoryBars(tf);
       if (cancelled) return;
       histRef.current = bars;
-      setHistTf(bars.length ? tf : null);
+      const which = bars.length ? tf : null;
+      setHistTf(which);
       setStatus(bars.length ? "live" : "connecting");
-      paint(tf);
+      paint(tf, which);
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
