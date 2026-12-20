@@ -1372,7 +1372,7 @@ html.ads-off iframe[src*="adfox.ru"] {
    (LED pulse, light sweep) pause when the tab is hidden and collapse under
    prefers-reduced-motion. Sizes are em-based inside viewport-clamped roots,
    so mobile scales without horizontal overflow. */
-.p149-size-panel { font-size: clamp(1.55rem, 0.95rem + 1.5vw, 2.05rem); }
+.p149-size-panel { font-size: clamp(1.4rem, 0.9rem + 1.35vw, 2.05rem); }
 .p149-size-compact { font-size: clamp(1.1rem, 0.85rem + 0.8vw, 1.5rem); }
 .p149-ticker-wrap {
   position: relative;

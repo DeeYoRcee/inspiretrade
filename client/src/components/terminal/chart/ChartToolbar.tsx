@@ -3,7 +3,7 @@
  * add-menu + active chips, symbol search, settings, layouts, reset, fullscreen.
  * Every button is wired; nothing decorative.
  */
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Camera, ChevronDown, Eye, EyeOff, Image as ImageIcon, LayoutTemplate, Lock, Maximize2, Palette, Plus, Redo2,
   RotateCcw, Rewind, Settings, Undo2, X, SlidersHorizontal, Waves,
@@ -464,9 +464,15 @@ function AreaIcon() {
   );
 }
 
-function ToolButton({ title, onClick, disabled, children, active }: { title: string; onClick: () => void; disabled?: boolean; active?: boolean; children: React.ReactNode }) {
+/* P193 R2 — the toolbar buttons are now forwardRef components: the theme
+   and background buttons sit inside <PopoverTrigger asChild>, and Radix needs
+   the forwarded ref to find its ANCHOR — without it every chart popover
+   positioned itself off-screen (y ≈ -532) and the theme / background panels
+   were impossible to open on desktop. */
+const ToolButton = React.forwardRef<HTMLButtonElement, { title: string; onClick: () => void; disabled?: boolean; active?: boolean; children: React.ReactNode }>(function ToolButton({ title, onClick, disabled, children, active }, ref) {
   return (
     <button
+      ref={ref}
       title={title}
       aria-label={title}
       onClick={onClick}
@@ -476,7 +482,7 @@ function ToolButton({ title, onClick, disabled, children, active }: { title: str
       {children}
     </button>
   );
-}
+});
 
 // re-export for the params dialog in dialogs.tsx
 export { SlidersHorizontal };

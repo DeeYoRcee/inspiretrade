@@ -79,7 +79,11 @@ test("P149 §6 — mobile responsiveness: em-based cells, viewport-clamped sizes
   assert.ok(css.includes("width: 0.64em;") && css.includes("height: 1.3em;"), "cells scale in em with the clamped root");
   assert.ok(css.includes(".p149-ticker-wrap") && css.includes("max-width: 100%"), "the board never overflows its container");
   const dash = read("../client/src/pages/Dashboard.tsx");
-  assert.ok(dash.includes("xl:grid-cols-[minmax(0,1fr)_380px]"), "wide ticker column beside Community Stats on desktop, stacked on smaller screens");
+  // P193 R1 (owner) — the ticker dropped BELOW the stats card on laptops
+  // narrower than 1280px; the side-by-side layout now starts at lg (1024px)
+  // with a slightly narrower column, so it sits to the RIGHT of Community
+  // Stats on every laptop and stacks only on phones/tablets.
+  assert.ok(dash.includes("lg:grid-cols-[minmax(0,1fr)_360px]"), "wide ticker column beside Community Stats from lg, stacked on smaller screens");
 });
 
 test("P149 §7 — reduced-motion accessibility: instant swaps, no roll/sweep/pulse", () => {

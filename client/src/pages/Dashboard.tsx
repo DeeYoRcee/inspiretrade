@@ -237,9 +237,12 @@ export default function Dashboard() {
       {/* Community stats — P101.3 user request: full width (Top Currencies
           was removed in P101, leaving an empty right half in the old 2-col row).
           P148/P149 — the LIVE PAYOUT TICKER (mechanical digit-cell odometer)
-          sits directly next to it (wide right column on xl, stacked below on
-          smaller screens; the stats card is untouched). */}
-      <div className="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px] items-stretch">
+          sits directly next to it. P193 R1 (owner): the counter DROPPED BELOW
+          the stats card on smaller laptops — the side-by-side layout now
+          starts at `lg` (1024px) instead of `xl` (1280px), with a slightly
+          narrower column and a panel font that steps down on those screens
+          so the odometer always fits; the stats card is untouched. */}
+      <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] items-stretch">
       <div className="min-w-0">
       {(() => {
         const PERIODS: { key: StatsPeriod; label: string }[] = [
