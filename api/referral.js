@@ -3757,6 +3757,7 @@ var init_xp_server = __esm({
     init_level_rewards();
     init_firebase();
     init_vip();
+    init_plan_benefits();
     FREE_PROP_LEVEL = 30;
   }
 });

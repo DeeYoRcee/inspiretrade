@@ -71,16 +71,17 @@ export default handle(async (req, res) => {
     }
     // two automatic single-field indexes — no composite index needed
     // (P98.6: a missing/building COLLECTION_GROUP index is a clean 503, not a ledgered 500)
-    const [pend, appr] = await Promise.all([
+    const [pend, appr, paid] = await Promise.all([
       fdb.collectionGroup("payouts").where("status", "==", "pending").limit(100).get(),
       fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get(),
+      fdb.collectionGroup("payouts").where("status", "==", "paid").limit(60).get(),
     ]).catch((e) => {
       throw indexReadyError(e);
     });
     const rows: any[] = [];
     const seenUid = new Set<string>();
     const profiles: Record<string, { email: string | null; name: string | null }> = {};
-    for (const d of [...pend.docs, ...appr.docs]) {
+    for (const d of [...pend.docs, ...appr.docs, ...paid.docs]) {
       const v = d.data() as any;
       const row = { payoutId: d.id, ...v };
       rows.push(row);
@@ -92,8 +93,18 @@ export default handle(async (req, res) => {
         profiles[uid] = { email: u.get("email") || null, name: u.get("displayName") || null };
       } catch { profiles[uid] = { email: null, name: null }; }
     }));
+    // P192 R10 (owner) — the CEO sees the ISSUED CERTIFICATE on settled rows:
+    // the payout certificate mirror (written at approval) rides along with
+    // every paid/approved payout in the list.
+    await Promise.all(rows.map(async (row) => {
+      if (row.status !== "paid" && row.status !== "approved") return;
+      try {
+        const cert = await fdb.collection("payoutCertificates").doc(row.uid).collection("certs").doc(row.payoutId).get();
+        if (cert.exists) row.certificate = cert.data();
+      } catch { /* certificate view is best-effort */ }
+    }));
     rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    const payload = { ok: true, asOf: Date.now(), payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) };
+    const payload = { ok: true, asOf: Date.now(), payouts: rows.slice(0, 160).map((r) => ({ ...r, trader: profiles[r.uid] || null })) };
     payoutsCache = { at: Date.now(), payload };
     return res.status(200).json(payload);
   }

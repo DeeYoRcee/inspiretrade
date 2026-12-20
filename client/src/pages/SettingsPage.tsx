@@ -4,7 +4,7 @@
  * instrument/trading/notifications/data/shortcuts).
  */
 import { useState } from "react";
-import { Check, Globe2, Palette, Settings2 , Lock } from "lucide-react";
+import { Check, Globe2, Palette, Settings2 , Lock, Crown } from "lucide-react";
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { useTheme, useThemeChipGuard, THEMES, THEME_LABELS, type Theme } from "@/lib/theme-context";
 import { sortCosmeticsUnlockedFirst } from "@shared/cosmetics"; // P182 (owner) — unlocked themes first
@@ -80,8 +80,18 @@ export default function SettingsPage() {
               >
                 <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full border border-foreground/20", `theme-dot-${th}`)} />
                 <span className="truncate">{THEME_LABELS[th]}</span>
-                <span className="ml-auto flex w-3.5 shrink-0 justify-center">
-                  {locked ? <Lock className="h-3 w-3" /> : theme === th && <Check className="h-3.5 w-3.5" />}
+                {/* P192 R3 (owner) — next to the lock, a tiny badge shows HOW
+                    the theme opens: a crown for VIP themes, the level number
+                    for level rewards */}
+                <span className="ml-auto flex shrink-0 items-center justify-center gap-0.5">
+                  {locked ? (
+                    <>
+                      {acc.status === "vip"
+                        ? <Crown className="h-3 w-3 text-amber-400" />
+                        : <span className="font-number text-[9px] font-bold text-muted-foreground">{acc.minLevel}</span>}
+                      <Lock className="h-3 w-3" />
+                    </>
+                  ) : theme === th && <Check className="h-3.5 w-3.5" />}
                 </span>
               </button>
             );

@@ -31,7 +31,15 @@ export default function PublicProfilePage({ username, embedded = false }: { user
   const validUsername = /^[a-zA-Z0-9_]{3,20}$/.test(username);
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-background">
+    /* P192 R9 (owner) — phones could not scroll the lower half of a public
+       profile: inside the app shell `min-h-screen` resolves to the VISIBLE
+       main area and `overflow-hidden` clipped everything past it, so the
+       scrolling surface never saw the content. The shell variant now grows
+       freely (only horizontal bleed is clipped); the standalone page keeps
+       its full-height canvas. */
+    <main className={embedded
+      ? "relative overflow-x-hidden bg-background"
+      : "relative min-h-screen overflow-x-hidden bg-background"}>
       <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-emerald-500/[0.07] blur-[100px]" />
       <div className="pointer-events-none absolute -bottom-48 -left-40 h-[32rem] w-[32rem] rounded-full bg-cyan-500/[0.05] blur-[100px]" />
 

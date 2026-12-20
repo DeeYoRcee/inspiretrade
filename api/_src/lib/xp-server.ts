@@ -42,6 +42,29 @@ export function caseXpForType(caseType: string): number {
  * Idempotent XP grant. `refKey` must uniquely identify the real-world action
  * (order id, claim id, referred uid, day id, payment reference...).
  */
+/** P192 R7 (owner) — the VIP initial XP (Pro 500 / Pro+ 1000 / Premium 2000)
+ *  is granted ONCE per ACCOUNT: the very first VIP purchase of ANY tier.
+ *  Upgrades to a higher tier, renewals and balance re-purchases never
+ *  re-grant it. The family-level check covers the legacy per-tier markers
+ *  ("first:pro" etc.) too, so accounts that earned their first-tier XP
+ *  before this rule never receive a second payout. */
+import { TIER_INITIAL_XP } from "../../../shared/plan-benefits.ts";
+
+export async function grantVipFirstXpOnce(
+  db: Rtdb,
+  uid: string,
+  tier: "pro" | "pro_plus" | "premium",
+  now: number,
+  log?: (entry: Record<string, unknown>) => Promise<void>,
+): Promise<void> {
+  try {
+    const fam = await db.ref(`economy/${uid}/xpGrants/vip_first`).get();
+    const val = fam.val();
+    if (fam.exists() && val && typeof val === "object" && Object.keys(val).length) return;
+  } catch { /* a failed read falls through to the marker engine (still once) */ }
+  await grantXpOnce(db, uid, "vip_first", "first:vip", TIER_INITIAL_XP[tier], now, log);
+}
+
 export async function grantXpOnce(
   db: Rtdb,
   uid: string,

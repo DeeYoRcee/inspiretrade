@@ -347,7 +347,7 @@ function LoadingScreen() {
     <div className="min-h-screen flex items-center justify-center">
       {/* P191 R10 (owner) — the splash wordmark was overflowing phones; it
           is MUCH smaller now and never wider than the viewport */}
-      <img src="/logo.png" alt="InspireTrade" draggable={false} className="h-6 max-w-[72vw] w-auto animate-pulse object-contain sm:h-8" />
+      <img src="/logo.png" alt="InspireTrade" draggable={false} className="h-6 max-w-[72vw] w-auto animate-pulse object-contain lg:h-16 lg:max-w-none" />
     </div>
   );
 }

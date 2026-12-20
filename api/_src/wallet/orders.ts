@@ -31,6 +31,7 @@ import {
   MIN_DEPOSIT_USD, MAX_DEPOSIT_USD,
 } from "../../../shared/wallet";
 import { createCheckout, pay402Configured, probeCardPartner, patchAcceptedRails, fetchAcceptedRails } from "./pay402";
+import { createDodoCheckoutSession, dodoConfigured } from "./dodo-core"; // P192 R12 — the Dodo "Card" rail
 import {
   makePaymentReference, feeArrangementProblem, CARD_PROBE_TTL_MS, nextRailsAction, railsGuardDecision,
   RAILS_CRYPTO_ONLY, RAILS_CRYPTO_CARD,
@@ -422,6 +423,117 @@ export async function createDepositCheckout(uid: string, body: any) {
   return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, cardRouteOk: cardRoute.cardRouteOk };
 }
 
+/**
+ * P192 R12 — DODO "Card" rail (mirrors the proven 402pay pattern exactly):
+ * a pending payment row + payRefs lookup + paymentIndex mirror, then a Dodo
+ * checkout session; the balance is credited ONLY by the verified webhook
+ * (settle402Event) — never by a client redirect.
+ */
+export async function createDodoDepositCheckout(uid: string, body: any) {
+  if (!dodoConfigured()) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet — use the manual request");
+  }
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT_USD}`);
+  }
+  if (amount > MAX_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT_USD.toLocaleString("en-US")}`);
+  }
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key as string;
+  const reference = makePaymentReference("DEP");
+  await paymentRef.set({
+    id: paymentId, uid, kind: "deposit", amountUsd: amount,
+    provider: "dodo", reference, status: "pending", createdAt: Date.now(),
+  });
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "deposit", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid, kind: "deposit", amountUsd: amount, status: "pending",
+    payWith: "card", reference, createdAt: Date.now(),
+  });
+  const session = await createDodoCheckoutSession({
+    amountUsd: amount,
+    metadata: { uid, paymentId, reference, kind: "deposit", purpose: "wallet_deposit" },
+    returnUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+  });
+  await paymentRef.child("checkoutUrl").set(session.checkoutUrl);
+  if (session.sessionId) await paymentRef.child("providerPaymentId").set(session.sessionId);
+  await supersedeOlderPending(uid, "deposit", paymentId);
+  return { ok: true, paymentId, checkoutUrl: session.checkoutUrl, reference };
+}
+
+/** P192 R12 — Dodo "Card" rail for a DIRECT prop-challenge purchase: the
+ * challenge, price and currency are validated server-side; fulfillment
+ * (createAccount) happens ONLY inside the verified webhook settlement. */
+export async function createDodoPropCheckout(uid: string, body: any) {
+  if (!dodoConfigured()) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet — use the wallet balance");
+  }
+  const orderKey = String(body.orderKey || "").slice(0, 64);
+  await orderKeyGuard(uid, orderKey);
+  const challenge = await resolveChallenge(body);
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet — choose another size or contact support");
+  }
+
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key as string;
+  const reference = makePaymentReference("PROP");
+  const payment = {
+    id: paymentId,
+    uid,
+    kind: "prop",
+    label: challenge.label,
+    size: challenge.size,
+    amountUsd: price.priceUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage, kind: challenge.priceSpec.kind, profitSplitPct: challenge.priceSpec.profitSplitPct ?? null },
+    provider: "dodo",
+    reference,
+    status: "pending",
+    createdAt: Date.now(),
+  };
+  await paymentRef.set(payment);
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "prop", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid, kind: "prop", label: payment.label, amountUsd: price.priceUsd,
+    status: "pending", payWith: "card", burnAfterPayout: payment.burnAfterPayout,
+    reference, createdAt: payment.createdAt,
+  });
+
+  const session = await createDodoCheckoutSession({
+    amountUsd: price.priceUsd,
+    metadata: { uid, paymentId, reference, kind: "prop", purpose: "challenge_purchase" },
+    returnUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
+  });
+  await paymentRef.child("checkoutUrl").set(session.checkoutUrl);
+  if (session.sessionId) await paymentRef.child("providerPaymentId").set(session.sessionId);
+  await supersedeOlderPending(uid, "prop", paymentId);
+
+  const orderRef = rtdb().ref(`orders/${uid}`).push();
+  const order = {
+    id: orderRef.key,
+    uid,
+    orderKey: orderKey || null,
+    kind: "prop",
+    label: challenge.label,
+    challengeTypeId: challenge.challengeTypeId,
+    size: challenge.size,
+    priceUsd: price.priceUsd,
+    burnSurchargeUsd: price.burnSurchargeUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    payWith: "card",
+    status: "pending",
+    paymentId,
+    reference,
+    createdAt: Date.now(),
+  };
+  await orderRef.set(order);
+  return { ok: true, order, checkoutUrl: session.checkoutUrl, reference };
+}
+
 /** P84 §5 — the user's payments (status view); pending rows carry the
  * checkout URL so the wallet page can offer "resume checkout" safely. The
  * URL is only exposed while the payment is still pending. */
@@ -498,6 +610,10 @@ async function recordFeeFacts(db: any, paymentId: string, payRef: { child: (k: s
 
 export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ ok: true; action: string }> {
   const db = rtdb();
+  // P192 R12 — the settlement engine is provider-agnostic: the ledger entry
+  // names whichever rail delivered the verified event (402pay keeps its
+  // exact strings unchanged).
+  const provider = (event as any).provider === "dodo" ? "dodo" : "402pay";
   if (!event.reference) return { ok: true, action: "ignored:no-reference" };
   const refRow = (await db.ref(`payRefs/${event.reference}`).get()).val() as any;
   if (!refRow?.uid || !refRow?.paymentId) return { ok: true, action: "ignored:unknown-reference" };
@@ -514,7 +630,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     await payRef.child("status").set("failed");
     await payRef.child("failedAt").set(Date.now());
     await setIndexStatus("failed");
-    await logLedger({ type: "payment_failed", uid: payment.uid, reference: event.reference, provider: "402pay", paymentId: event.paymentId });
+    await logLedger({ type: "payment_failed", uid: payment.uid, reference: event.reference, provider, paymentId: event.paymentId });
     return { ok: true, action: "marked-failed" };
   }
   if (event.status !== "paid") return { ok: true, action: "ignored:pending" };
@@ -526,7 +642,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     await payRef.child("webhookCurrency").set(event.currency);
     await payRef.child("webhookAt").set(Date.now());
     await setIndexStatus("mismatch", { webhookCurrency: event.currency });
-    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider: "402pay" });
+    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider });
     return { ok: true, action: "currency-mismatch-parked" };
   }
   if (event.amountUsd != null && !amountsMatchUsd(event.amountUsd, expected)) {
@@ -535,7 +651,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     await payRef.child("webhookAt").set(Date.now());
     if (event.overpaidUsd != null) await payRef.child("webhookOverpaidUsd").set(event.overpaidUsd);
     await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
-    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? undefined, provider: "402pay" });
+    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? undefined, provider });
     return { ok: true, action: "mismatch-parked" };
   }
 
@@ -561,7 +677,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
       type: feeProblem === "customer-fee-charged" ? "fee_customer_charged" : "fee_payer_echo",
       uid: payment.uid, reference: event.reference, paymentId: event.paymentId,
       customerFee: event.feeFacts.customerFee ?? undefined,
-      feePayerEcho: event.feeFacts.feePayer, provider: "402pay",
+      feePayerEcho: event.feeFacts.feePayer, provider,
     });
   }
 
@@ -572,7 +688,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
     await payRef.child("settledAt").set(Date.now());
     if (event.paymentId) await payRef.child("providerPaymentId").set(event.paymentId);
     await setIndexStatus("paid", { accountId: null, providerPaymentId: event.paymentId || null });
-    await logLedger({ type: "deposit_settled", uid: payment.uid, amountUsd: payment.amountUsd, reference: event.reference, provider: "402pay", providerPaymentId: event.paymentId });
+    await logLedger({ type: "deposit_settled", uid: payment.uid, amountUsd: payment.amountUsd, reference: event.reference, provider, providerPaymentId: event.paymentId });
     return { ok: true, action: "deposit-credited" };
   }
 
@@ -632,6 +748,6 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
 /** The provider rows `pay-status` reports to the client: which rails exist.
  *  Booleans only — no secrets. P134 — the Rampex rail is REMOVED; 402pay
  *  stays env-config fail-closed and unchanged. */
-export async function paymentProvidersInfo(): Promise<{ pay402: boolean }> {
-  return { pay402: pay402Configured() };
+export async function paymentProvidersInfo(): Promise<{ pay402: boolean; dodo: boolean }> {
+  return { pay402: pay402Configured(), dodo: dodoConfigured() };
 }

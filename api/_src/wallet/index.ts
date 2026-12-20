@@ -32,8 +32,8 @@
 import withdraw from "./withdraw";
 import deposit from "./deposit";
 import {
-  createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments,
-} from "./orders";
+  createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments, createDodoDepositCheckout, createDodoPropCheckout } from "./orders";
+import { readDodoConfig, normalizeDodoEvent, dodoConfigured } from "./dodo-core";
 import { p2pConfigAction, p2pUploadAction, p2pReceiptAction, p2pPropSubmitAction } from "./p2p";
 import { payoutStatsAction } from "./payout-stats";
 import { readPay402Config, verifyWebhookSignature, normalizeWebhookEvent, pickCheckoutSettings } from "./pay402-core";
@@ -99,6 +99,37 @@ async function handlePayWebhook(req: any, res: any) {
   // already idempotent by the payment status; this marker avoids rework.
   if (event.eventId) {
     const evRef = rtdb().ref(`payEvents/${event.eventId}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {});
+  }
+  const result = await settle402Event(event);
+  return res.status(200).json({ ok: true, action: result.action });
+}
+
+/**
+ * P192 R12 — verified Dodo Payments webhook delivery. Standard Webhooks
+ * signature (headers webhook-id/webhook-timestamp/webhook-signature against
+ * DODO_PAYMENTS_WEBHOOK_KEY, RAW body required); event-id dedupe marker; the
+ * settlement reuses settle402Event (reference lookup, USD + amount guards,
+ * exclusive claim, exactly-once credit / challenge fulfillment).
+ */
+async function handleDodoWebhook(req: any, res: any) {
+  const cfg = readDodoConfig();
+  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "Payment provider is not configured" });
+  const raw = await readRawBody(req);
+  const webhookId = String(req.headers?.["webhook-id"] || "");
+  const webhookTs = String(req.headers?.["webhook-timestamp"] || "");
+  const sigHeader = String(req.headers?.["webhook-signature"] || "");
+  const verified = verifyWebhookSignature(raw || "", sigHeader, cfg.webhookSecret, webhookId, webhookTs);
+  if (!verified) {
+    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
+  }
+  const event = normalizeDodoEvent(safeParse(raw || "{}"));
+  // event-id dedupe — same retry-window pattern as the 402pay deliveries;
+  // the provider prefix keeps the marker families separate
+  if (event.eventId) {
+    const evRef = rtdb().ref(`payEvents/dodo_${event.eventId}`);
     const seen = (await evRef.get()).val();
     if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
     await evRef.set({ at: Date.now() }).catch(() => {});
@@ -179,11 +210,23 @@ export default async function handler(req: any, res: any) {
       case "deposit":
         return await deposit(req, res);
       case "checkout":
-        return await guardUser(req, res, createDepositCheckout);
+        // P192 R12 — the CARD rail is Dodo Payments and is the DEFAULT; the
+        // 402pay rail stays fully functional behind the explicit payWith.
+        return await guardUser(req, res, (uid: string, body: any) =>
+          String(body?.payWith || "card") === "card"
+            ? createDodoDepositCheckout(uid, body)
+            : createDepositCheckout(uid, body));
       case "order-prop":
         return await guardUser(req, res, createPropOrderWallet);
       case "order-checkout":
-        return await guardUser(req, res, createPropCheckout);
+        return await guardUser(req, res, (uid: string, body: any) =>
+          String(body?.payWith || "card") === "card"
+            ? createDodoPropCheckout(uid, body)
+            : createPropCheckout(uid, body));
+      case "dodo-webhook":
+        // P192 R12 — Dodo Payments webhook (rewritten from
+        // /api/webhooks/dodo onto this function by vercel.json)
+        return await handleDodoWebhook(req, res);
       case "pay-status":
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":

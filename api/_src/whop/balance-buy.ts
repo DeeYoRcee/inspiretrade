@@ -48,7 +48,7 @@
 import { rtdb, logLedger } from "../lib/firebase.ts";
 import { PLAN_PRICES, TIER_USERNAME_CAP, TIER_INITIAL_XP, type VipTier, type BillingInterval } from "../../../shared/plan-benefits.ts";
 import { grantVipWelcomeBundle } from "./welcome.ts";
-import { grantXpOnce } from "../lib/xp-server.ts";
+import { grantVipFirstXpOnce } from "../lib/xp-server.ts";
 import { grantPremiumRecurringXp } from "./recurring.ts";
 
 const TIERS: VipTier[] = ["pro", "pro_plus", "premium"];
@@ -177,7 +177,7 @@ export default async function balanceSubscribe(req: any, res: any, user: { uid: 
     // and the vip_first marker is per-TIER (never re-granted); an UPGRADE
     // grants the new tier's bundle + initial XP exactly once.
     await grantVipWelcomeBundle(user.uid, membershipId, tier as VipTier).catch(() => { /* never break the grant */ });
-    await grantXpOnce(database, user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier as VipTier], now, (e: any) => logLedger(e as any)).catch(() => { /* never break the grant */ });
+    await grantVipFirstXpOnce(database, user.uid, tier as VipTier, now, (e: any) => logLedger(e as any)).catch(() => { /* never break the grant */ });
     await grantPremiumRecurringXp(user.uid, { membershipId, tier: tier as VipTier, valid: true, status: "active", canceledAt: null, subscribedAt: renewing ? (existingSubscribedAt ?? now) : now, renewalPeriodStart: String(now) }).catch(() => { /* never break the grant */ });
 
     const balanceAfter = round2(Number((await coinsRef.get()).val()) || 0);

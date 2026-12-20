@@ -53,7 +53,9 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   // Phase 78 — the choice is locked to what the buyer picked in Optional
   // Rules; the server independently re-prices the order either way.
   const burnAfterPayout = spec?.burnAfterPayout ?? true;
-  const [payWith, setPayWith] = useState<"wallet" | "card" | "p2p">("wallet");
+  // P192 R12 — Card (Dodo Payments) is the FIRST method and the DEFAULT
+  // (owner spec §1); wallet balance and P2P remain one tap away.
+  const [payWith, setPayWith] = useState<"wallet" | "card" | "p2p">("card");
   // P135 — the P2P Credit Card Transfer purchase dialog (receipt → owner
   // approval creates the account; nothing activates on submission)
   const [p2pOpen, setP2pOpen] = useState(false);
@@ -175,8 +177,8 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                   payWith === "card" ? "border-primary/60 bg-primary/10" : "border-border/60 bg-card/40 hover:border-primary/40",
                 )}
               >
-                <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-sky-400" />{t("payWithCard")}</span>
-                <span className="text-[11px] text-muted-foreground">402pay</span>
+                <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-sky-400" />{t("payWithCardLabel")}</span>
+                <span className="text-[11px] text-muted-foreground">Visa · Mastercard</span>
               </button>
               <button
                 onClick={() => setPayWith("p2p")}

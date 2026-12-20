@@ -3,6 +3,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/webhooks/dodo",
+      "destination": "/api/wallet?action=dodo-webhook"
+    },
+    {
       "source": "/api/push",
       "destination": "/api/alerts-cron"
     },

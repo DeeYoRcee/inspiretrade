@@ -4422,6 +4422,15 @@ var init_store = __esm({
 });
 
 // api/_src/lib/xp-server.ts
+async function grantVipFirstXpOnce(db2, uid, tier, now, log) {
+  try {
+    const fam = await db2.ref(`economy/${uid}/xpGrants/vip_first`).get();
+    const val = fam.val();
+    if (fam.exists() && val && typeof val === "object" && Object.keys(val).length) return;
+  } catch {
+  }
+  await grantXpOnce(db2, uid, "vip_first", "first:vip", TIER_INITIAL_XP[tier], now, log);
+}
 async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   let tier = null;
   let mult = 1;
@@ -4558,6 +4567,7 @@ var init_xp_server = __esm({
     init_level_rewards();
     init_firebase();
     init_vip();
+    init_plan_benefits();
     FREE_PROP_LEVEL = 30;
   }
 });
@@ -11602,7 +11612,7 @@ async function handler2(req, res) {
       });
       await grantVipWelcomeBundle(uid, best.id, meta.tier).catch(() => {
       });
-      await grantXpOnce(db2, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], nowMs, (e) => logLedger(e)).catch(() => {
+      await grantVipFirstXpOnce(db2, uid, meta.tier, nowMs, (e) => logLedger(e)).catch(() => {
       });
       await grantPremiumRecurringXp(uid, { membershipId: best.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: best.canceled_at ?? null, subscribedAt, renewalPeriodStart: best.renewal_period_start ?? null }).catch(() => {
       });
@@ -11816,7 +11826,7 @@ async function applyMembership(m, uid, lastEvent, whop) {
     await logLedger({ type: "whop_entitlement", action: "grant", uid, membershipId: m.id, status: decision.status, planKey: decision.planKey, tier: meta.tier, interval: meta.interval, event: lastEvent, at: Date.now() });
     await grantVipWelcomeBundle(uid, m.id, meta.tier).catch(() => {
     });
-    await grantXpOnce(db2, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], Date.now(), (e) => logLedger(e)).catch(() => {
+    await grantVipFirstXpOnce(db2, uid, meta.tier, Date.now(), (e) => logLedger(e)).catch(() => {
     });
     await grantPremiumRecurringXp(uid, { membershipId: m.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: m.canceled_at ?? null, subscribedAt, renewalPeriodStart: m.renewal_period_start ?? null }).catch(() => {
     });
@@ -12025,7 +12035,7 @@ async function balanceSubscribe(req, res, user, dbOverride) {
     });
     await grantVipWelcomeBundle(user.uid, membershipId, tier).catch(() => {
     });
-    await grantXpOnce(database, user.uid, "vip_first", `first:${tier}`, TIER_INITIAL_XP[tier], now, (e) => logLedger(e)).catch(() => {
+    await grantVipFirstXpOnce(database, user.uid, tier, now, (e) => logLedger(e)).catch(() => {
     });
     await grantPremiumRecurringXp(user.uid, { membershipId, tier, valid: true, status: "active", canceledAt: null, subscribedAt: renewing ? existingSubscribedAt ?? now : now, renewalPeriodStart: String(now) }).catch(() => {
     });

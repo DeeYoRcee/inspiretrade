@@ -3,7 +3,7 @@
  * "All settings" entry at the bottom, and LANGUAGE + THEME live inside it
  * (the panels were lifted from the retired /settings page sections).
  */
-import { Check, Globe2, Lock, Palette } from "lucide-react";
+import { Check, Globe2, Lock, Palette, Crown } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { useTheme, useThemeChipGuard, THEMES, THEME_LABELS, type Theme } from "@/lib/theme-context";
@@ -76,8 +76,17 @@ export function AllSettingsDialog({ open, onClose }: { open: boolean; onClose: (
                 >
                   <span className={cn("h-4 w-4 shrink-0 rounded-full border border-foreground/20", `theme-dot-${th}`)} />
                   <span className="truncate">{THEME_LABELS[th]}</span>
-                  <span className="ml-auto flex w-4 shrink-0 justify-center">
-                    {locked ? <Lock className="h-3.5 w-3.5" /> : theme === th && <Check className="h-4 w-4" />}
+                  {/* P192 R3 (owner) — lock + how-it-opens badge (crown = VIP,
+                      the level number = level reward) */}
+                  <span className="ml-auto flex shrink-0 items-center justify-center gap-0.5">
+                    {locked ? (
+                      <>
+                        {acc.status === "vip"
+                          ? <Crown className="h-3.5 w-3.5 text-amber-400" />
+                          : <span className="font-number text-[9px] font-bold text-muted-foreground">{acc.minLevel}</span>}
+                        <Lock className="h-3.5 w-3.5" />
+                      </>
+                    ) : theme === th && <Check className="h-4 w-4" />}
                   </span>
                 </button>
               );

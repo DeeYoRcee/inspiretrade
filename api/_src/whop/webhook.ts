@@ -19,7 +19,7 @@
  */
 import Whop from "@whop/sdk";
 import { rtdb, logLedger } from "../lib/firebase";
-import { grantXpOnce, } from "../lib/xp-server";
+import { grantVipFirstXpOnce, } from "../lib/xp-server";
 import { XP_RULES } from "../../../shared/xp";
 import { grantVipWelcomeBundle } from "./welcome";
 import { grantPremiumRecurringXp } from "./recurring";
@@ -201,7 +201,7 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     // Premium 2000. The idempotency key is per-tier (`first:{tier}`) so a
     // later upgrade credits its own initial reward exactly once; a re-purchase
     // of the same tier can never farm it (lifetime per-tier marker).
-    await grantXpOnce(db, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], Date.now(), (e) => logLedger(e as any)).catch(() => { /* XP must never break the entitlement write */ });
+    await grantVipFirstXpOnce(db, uid, meta.tier, Date.now(), (e) => logLedger(e as any)).catch(() => { /* XP must never break the entitlement write */ });
     // P183 (owner) — the Premium recurring 500 XP/month accrual (lazy, runs
     // on every verified touchpoint; idempotent per subscription+period)
     await grantPremiumRecurringXp(uid, { membershipId: m.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: m.canceled_at ?? null, subscribedAt, renewalPeriodStart: m.renewal_period_start ?? null }).catch(() => { /* recurring must never break the entitlement write */ });

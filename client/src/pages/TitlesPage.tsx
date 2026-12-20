@@ -100,7 +100,7 @@ export const TITLE_DEFS: TitleDef[] = [
     bg: "bg-gradient-to-br from-violet-500/25 via-violet-500/10 to-transparent",
     glow: "shadow-[0_0_22px_-4px_rgba(139,92,246,0.7)]",
     icon: Sparkles,
-    description: "Premium membership status.",
+    description: "VIP membership status.",
   },
   {
     id: "collector",
@@ -280,7 +280,6 @@ export default function TitlesPage() {
       <Card className="glass-panel border-amber-500/25">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-lg"><Crown className="h-5 w-5 text-amber-400" />Your titles</CardTitle>
-          <CardDescription className="pt-1 text-xs">Use the eye toggle to choose which earned titles show on your profile.</CardDescription>
         </CardHeader>
         <CardContent>
           {titles.length ? (
@@ -312,12 +311,14 @@ export default function TitlesPage() {
           {/* Phase 32b: the CEO title is personal — it is not listed here; Verified was removed */}
           {[...TITLE_DEFS.filter((tt) => tt.id !== "ceo"), ...LEVEL_TITLE_DEFS, ...AWARD_TITLE_DEFS].map((tt) => {
             // P99.6 — level titles unlock progressively; every PASSED milestone counts as owned
+            // P192 R5 (owner) — phones stack the row so the description is
+            // readable in FULL; sm+ keeps the compact single-line row
             const owned = tt.level != null ? unlockedLevelIds.has(tt.id) || ownedIds.has(tt.id) : ownedIds.has(tt.id);
             const isHidden = !!hidden[tt.id];
             const onStrip = ownedIds.has(tt.id); // the strip titlesForProfile currently returns
             return (
-            <div key={tt.id} className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/40 px-3.5 py-2.5">
-              <div className="flex items-center gap-3 min-w-0">
+            <div key={tt.id} className="flex flex-col items-start justify-between gap-2 rounded-xl border border-border/50 bg-card/40 px-3.5 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 sm:flex-nowrap sm:gap-3">
                 {/* P122 (owner) — shrink-0 + nowrap: "TRADER OF THE MONTH" used
                     to wrap into two lines when the row squeezed the chip; the
                     description truncates instead (min-w-0 container) */}
@@ -330,7 +331,7 @@ export default function TitlesPage() {
                 )}>
                   <tt.icon className="h-3 w-3" />{tt.label}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">{tt.description}</span>
+                <span className="break-words text-xs text-muted-foreground sm:min-w-0 sm:truncate">{tt.description}</span>
               </div>
               {owned ? (
                 <div className="flex shrink-0 items-center gap-2">

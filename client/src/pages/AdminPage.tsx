@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check, ImageUp, Headphones } from "lucide-react";
+  ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, CreditCard, Activity, Check, ImageUp, Headphones, Award } from "lucide-react";
+import { CertificateTemplate } from "@/components/certificate/CertificateTemplate"; // P192 R10 — payout certificate view
 import { PropFirmAdmin } from "@/components/admin/PropFirmAdmin";
 import { invalidateHistRangeCache } from "@/lib/market-data";
 import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
@@ -350,6 +351,8 @@ export default function AdminPage() {
   const [depFilter, setDepFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
   const [depQuery, setDepQuery] = useState("");
   const [depReceipt, setDepReceipt] = useState<{ dataUrl: string; id: string } | null>(null);
+  // P192 R10 (owner) — the payout certificate inspector
+  const [viewCert, setViewCert] = useState<any>(null);
   const [rejectRow, setRejectRow] = useState<{ uid: string; id: string; reference: string } | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   // P139 — withdrawal rejects state their reason too (same dialog as deposits)
@@ -1275,6 +1278,34 @@ export default function AdminPage() {
           </DialogContent>
         </Dialog>
 
+        {/* P192 R10 (owner) — the CEO inspects the payout certificate issued
+            at approval, right inside the payout queue */}
+        <Dialog open={!!viewCert} onOpenChange={(v) => { if (!v) setViewCert(null); }}>
+          <DialogContent className="max-w-3xl rounded-2xl border-border/60 bg-card/95">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base"><Award className="h-4 w-4 text-amber-400" />Payout certificate</DialogTitle>
+            </DialogHeader>
+            {viewCert && (
+              <div className="max-h-[70vh] overflow-y-auto">
+                <CertificateTemplate
+                  sheetId="admin-payout-cert"
+                  headerIdLabel="Payout ID"
+                  headerId={viewCert.pid}
+                  kicker=""
+                  title="Payout Certificate"
+                  subtitle=""
+                  presentedLabel={t("certificatePresentedTo")}
+                  name={viewCert.traderName || viewCert.trader?.name || "Trader"}
+                  statLabel="Payout Amount"
+                  statValue={`$${Number(viewCert.amountUsd).toFixed(2)}`}
+                  footerDateLabel="Paid"
+                  footerDate={viewCert.paidAt ? new Date(viewCert.paidAt).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" }) : ""}
+                />
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+
         {/* P134 — the submitted receipt inspector (admins only, private store) */}
         <Dialog open={!!depReceipt} onOpenChange={(v) => { if (!v) setDepReceipt(null); }}>
           <DialogContent className="max-w-xl rounded-2xl border-border/60 bg-card/95">
@@ -1324,6 +1355,16 @@ export default function AdminPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
+                    {d.certificate && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="rounded-full border-amber-500/40 bg-amber-500/10 px-3 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20"
+                        onClick={() => setViewCert(d)}
+                      >
+                        <Award className="mr-1 h-3.5 w-3.5" />Certificate
+                      </Button>
+                    )}
                     <Badge variant="outline" className={cn("rounded-full text-[10px] font-bold uppercase", STATUS_STYLES[d.status] || "")}>
                       {d.status}
                     </Badge>

@@ -198,7 +198,9 @@ export default function WalletPage() {
   // server probes it (cached 10 min) and the wallet shows an honest notice
   // instead of letting customers reach the broken page. Crypto stays usable.
   const [cardRouteOk, setCardRouteOk] = useState<CardRouteOk>(null);
-  const [payProvider, setPayProvider] = useState<"pay402" | "p2p">("pay402");
+  // P192 R12 — the Card rail is Dodo Payments and is the DEFAULT method;
+  // 402pay and P2P stay fully functional behind their own buttons.
+  const [payProvider, setPayProvider] = useState<"card" | "pay402" | "p2p">("card");
   // P134 — P2P Credit Card Transfer: choosing the rail opens the dedicated
   // deposit dialog (owner-configured Visa/Uzcard details, PRIVATE receipt
   // upload, submit-for-review). Submitting NEVER credits the balance.
@@ -232,7 +234,7 @@ export default function WalletPage() {
   // reference; settlement happens exclusively through the verified webhook).
   const checkoutMutation = useMutation({
     mutationFn: async () =>
-      authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount) }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
+      authedFetch("/api/wallet?action=checkout", { amount: Number(depAmount), payWith: payProvider === "p2p" ? "pay402" : payProvider }) as Promise<{ ok?: boolean; checkoutUrl?: string; reference?: string; cardRouteOk?: CardRouteOk }>,
     onSuccess: (data) => {
       setCardRouteOk(typeof data?.cardRouteOk === "boolean" ? data.cardRouteOk : null);
       if (data?.checkoutUrl) {
@@ -369,7 +371,23 @@ export default function WalletPage() {
                     cards: short names only (the long descriptors are gone),
                     an icon per rail and a visible selected state so the
                     choice reads at a glance */}
-                <div className="grid gap-2 grid-cols-2">
+                <div className="grid gap-2 grid-cols-3">
+                  {/* P192 R12 — Card (Dodo Payments) FIRST and selected by
+                      default; the customer-facing name is just "Card" */}
+                  <button
+                    type="button"
+                    onClick={() => setPayProvider("card")}
+                    className={cn(
+                      "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
+                      payProvider === "card"
+                        ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100 shadow-[0_0_18px_-6px] shadow-emerald-500/50"
+                        : "border-border/60 bg-card/50 text-muted-foreground hover:border-emerald-400/40",
+                    )}
+                  >
+                    <CreditCard className={cn("h-4 w-4 shrink-0", payProvider === "card" && "text-emerald-300")} />
+                    <span className="flex-1 text-xs font-bold">{t("payWithCardLabel")}</span>
+                    {payProvider === "card" && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPayProvider("pay402")}
@@ -380,8 +398,8 @@ export default function WalletPage() {
                         : "border-border/60 bg-card/50 text-muted-foreground hover:border-emerald-400/40",
                     )}
                   >
-                    <CreditCard className={cn("h-4 w-4 shrink-0", payProvider === "pay402" && "text-emerald-300")} />
-                    <span className="flex-1 text-xs font-bold">{t("payWithCard")}</span>
+                    <Wallet className={cn("h-4 w-4 shrink-0", payProvider === "pay402" && "text-emerald-300")} />
+                    <span className="flex-1 text-xs font-bold">{t("payWith402")}</span>
                     {payProvider === "pay402" && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />}
                   </button>
                   <button

@@ -3870,6 +3870,7 @@ var init_xp_server = __esm({
     init_level_rewards();
     init_firebase();
     init_vip();
+    init_plan_benefits();
     FREE_PROP_LEVEL = 30;
   }
 });
@@ -4765,16 +4766,17 @@ var payouts_default = handle(async (req, res) => {
     if (!fresh && payoutsCache && Date.now() - payoutsCache.at < PAYOUTS_TTL_MS) {
       return res.status(200).json(payoutsCache.payload);
     }
-    const [pend, appr] = await Promise.all([
+    const [pend, appr, paid] = await Promise.all([
       fdb.collectionGroup("payouts").where("status", "==", "pending").limit(100).get(),
-      fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get()
+      fdb.collectionGroup("payouts").where("status", "==", "approved").limit(100).get(),
+      fdb.collectionGroup("payouts").where("status", "==", "paid").limit(60).get()
     ]).catch((e) => {
       throw indexReadyError(e);
     });
     const rows = [];
     const seenUid = /* @__PURE__ */ new Set();
     const profiles = {};
-    for (const d of [...pend.docs, ...appr.docs]) {
+    for (const d of [...pend.docs, ...appr.docs, ...paid.docs]) {
       const v = d.data();
       const row = { payoutId: d.id, ...v };
       rows.push(row);
@@ -4788,8 +4790,16 @@ var payouts_default = handle(async (req, res) => {
         profiles[uid2] = { email: null, name: null };
       }
     }));
+    await Promise.all(rows.map(async (row) => {
+      if (row.status !== "paid" && row.status !== "approved") return;
+      try {
+        const cert = await fdb.collection("payoutCertificates").doc(row.uid).collection("certs").doc(row.payoutId).get();
+        if (cert.exists) row.certificate = cert.data();
+      } catch {
+      }
+    }));
     rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    const payload = { ok: true, asOf: Date.now(), payouts: rows.slice(0, 100).map((r) => ({ ...r, trader: profiles[r.uid] || null })) };
+    const payload = { ok: true, asOf: Date.now(), payouts: rows.slice(0, 160).map((r) => ({ ...r, trader: profiles[r.uid] || null })) };
     payoutsCache = { at: Date.now(), payload };
     return res.status(200).json(payload);
   }

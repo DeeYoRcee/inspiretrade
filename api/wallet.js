@@ -1872,6 +1872,7 @@ var init_xp_server = __esm({
     init_level_rewards();
     init_firebase();
     init_vip();
+    init_plan_benefits();
     FREE_PROP_LEVEL = 30;
   }
 });
@@ -4398,6 +4399,93 @@ async function fetchAcceptedRails() {
   }
 }
 
+// api/_src/wallet/dodo-core.ts
+function dodoConfigMissing() {
+  const missing = [];
+  if (!process.env.DODO_PAYMENTS_API_KEY) missing.push("DODO_PAYMENTS_API_KEY");
+  if (!process.env.DODO_PAYMENTS_WEBHOOK_KEY) missing.push("DODO_PAYMENTS_WEBHOOK_KEY");
+  if (!process.env.DODO_PRODUCT_ID) missing.push("DODO_PRODUCT_ID (a one-time product with Pay-What-You-Want enabled)");
+  return missing.length ? `Dodo Payments provider requires ${missing.join(", ")} on this deployment` : null;
+}
+function readDodoConfig() {
+  if (dodoConfigMissing()) return null;
+  const env = String(process.env.DODO_PAYMENTS_ENVIRONMENT || "live_mode").trim();
+  const base = env === "test_mode" ? "https://test.dodopayments.com" : "https://live.dodopayments.com";
+  return {
+    apiKey: String(process.env.DODO_PAYMENTS_API_KEY),
+    webhookSecret: String(process.env.DODO_PAYMENTS_WEBHOOK_KEY),
+    productId: String(process.env.DODO_PRODUCT_ID),
+    base,
+    env
+  };
+}
+function dodoConfigured() {
+  return readDodoConfig() != null;
+}
+async function createDodoCheckoutSession(args) {
+  const cfg = readDodoConfig();
+  const missing = dodoConfigMissing();
+  if (!cfg || missing) {
+    throw Object.assign(new Error(missing || "Dodo Payments is not configured"), { statusCode: 503, code: "PAYMENT_UNAVAILABLE" });
+  }
+  const amountCents = Math.round(Number(args.amountUsd) * 100);
+  if (!Number.isFinite(amountCents) || amountCents <= 0) {
+    throw Object.assign(new Error("Invalid checkout amount"), { statusCode: 400, code: "INVALID_AMOUNT" });
+  }
+  const res = await fetch(`${cfg.base}/checkouts`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      product_cart: [{ product_id: cfg.productId, quantity: 1, amount: amountCents }],
+      return_url: args.returnUrl,
+      metadata: args.metadata,
+      billing_currency: "USD"
+    })
+  });
+  if (!res.ok) {
+    throw Object.assign(new Error(`Dodo checkout failed (${res.status})`), { statusCode: 502, code: "CHECKOUT_FAILED" });
+  }
+  const json2 = await res.json().catch(() => null);
+  const checkoutUrl = typeof json2?.checkout_url === "string" ? json2.checkout_url : "";
+  const sessionId = typeof json2?.session_id === "string" ? json2.session_id : "";
+  if (!checkoutUrl) {
+    throw Object.assign(new Error("Dodo checkout response had no checkout_url"), { statusCode: 502, code: "CHECKOUT_FAILED" });
+  }
+  return { sessionId, checkoutUrl };
+}
+var DODO_PAID_TYPES = /* @__PURE__ */ new Set(["payment.succeeded"]);
+var DODO_FAILED_TYPES = /* @__PURE__ */ new Set(["payment.failed", "payment.cancelled", "payment.canceled", "payment.expired"]);
+function normalizeDodoEvent(body) {
+  const envelope = body && typeof body === "object" ? body : {};
+  const data = envelope.data && typeof envelope.data === "object" ? envelope.data : {};
+  const meta = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
+  const type = String(envelope.type || "").toLowerCase().trim();
+  let status = "pending";
+  if (DODO_PAID_TYPES.has(type)) status = "paid";
+  else if (DODO_FAILED_TYPES.has(type)) status = "failed";
+  const statusField = String(data.status || "").toLowerCase();
+  if (statusField === "succeeded" || statusField === "completed") status = "paid";
+  else if (["failed", "cancelled", "canceled", "expired"].includes(statusField)) status = "failed";
+  const totalCents = Number(data.total_amount);
+  return {
+    status,
+    // our internal reference travels in the checkout metadata
+    reference: String(meta.reference || ""),
+    paymentId: String(data.payment_id || data.id || ""),
+    amountUsd: Number.isFinite(totalCents) ? Math.round(totalCents) / 100 : null,
+    currency: String(data.currency || "").toUpperCase() || null,
+    // Dodo never reports the 402pay overpaid/fee reporting block
+    overpaidUsd: null,
+    feeFacts: { feePayer: null, providerFeeUsd: null, transactionFeeUsd: null, netSettlementUsd: null },
+    provider: "dodo",
+    eventId: String(envelope.id || data.payment_id || ""),
+    raw: envelope
+  };
+}
+
 // api/_src/wallet/orders.ts
 var APP_URL = process.env.APP_URL || "https://inspiretrade.vercel.app";
 async function resolveChallenge(body) {
@@ -4726,6 +4814,120 @@ async function createDepositCheckout(uid, body) {
   await supersedeOlderPending(uid, "deposit", paymentId);
   return { ok: true, paymentId, checkoutUrl: checkout.checkoutUrl, reference, cardRouteOk: cardRoute.cardRouteOk };
 }
+async function createDodoDepositCheckout(uid, body) {
+  if (!dodoConfigured()) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the manual request");
+  }
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount < MIN_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_SMALL", `Minimum deposit is $${MIN_DEPOSIT_USD}`);
+  }
+  if (amount > MAX_DEPOSIT_USD) {
+    throw new HttpError(400, "AMOUNT_TOO_LARGE", `Maximum deposit is $${MAX_DEPOSIT_USD.toLocaleString("en-US")}`);
+  }
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key;
+  const reference = makePaymentReference("DEP");
+  await paymentRef.set({
+    id: paymentId,
+    uid,
+    kind: "deposit",
+    amountUsd: amount,
+    provider: "dodo",
+    reference,
+    status: "pending",
+    createdAt: Date.now()
+  });
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "deposit", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid,
+    kind: "deposit",
+    amountUsd: amount,
+    status: "pending",
+    payWith: "card",
+    reference,
+    createdAt: Date.now()
+  });
+  const session = await createDodoCheckoutSession({
+    amountUsd: amount,
+    metadata: { uid, paymentId, reference, kind: "deposit", purpose: "wallet_deposit" },
+    returnUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`
+  });
+  await paymentRef.child("checkoutUrl").set(session.checkoutUrl);
+  if (session.sessionId) await paymentRef.child("providerPaymentId").set(session.sessionId);
+  await supersedeOlderPending(uid, "deposit", paymentId);
+  return { ok: true, paymentId, checkoutUrl: session.checkoutUrl, reference };
+}
+async function createDodoPropCheckout(uid, body) {
+  if (!dodoConfigured()) {
+    throw new HttpError(503, "PAYMENT_UNAVAILABLE", "Card payments are not configured yet \u2014 use the wallet balance");
+  }
+  const orderKey = String(body.orderKey || "").slice(0, 64);
+  await orderKeyGuard(uid, orderKey);
+  const challenge = await resolveChallenge(body);
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
+  const paymentRef = rtdb().ref(`payments/${uid}`).push();
+  const paymentId = paymentRef.key;
+  const reference = makePaymentReference("PROP");
+  const payment = {
+    id: paymentId,
+    uid,
+    kind: "prop",
+    label: challenge.label,
+    size: challenge.size,
+    amountUsd: price.priceUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage, kind: challenge.priceSpec.kind, profitSplitPct: challenge.priceSpec.profitSplitPct ?? null },
+    provider: "dodo",
+    reference,
+    status: "pending",
+    createdAt: Date.now()
+  };
+  await paymentRef.set(payment);
+  await rtdb().ref(`payRefs/${reference}`).set({ uid, paymentId, kind: "prop", at: Date.now() });
+  await rtdb().ref(`paymentIndex/${paymentId}`).set({
+    uid,
+    kind: "prop",
+    label: payment.label,
+    amountUsd: price.priceUsd,
+    status: "pending",
+    payWith: "card",
+    burnAfterPayout: payment.burnAfterPayout,
+    reference,
+    createdAt: payment.createdAt
+  });
+  const session = await createDodoCheckoutSession({
+    amountUsd: price.priceUsd,
+    metadata: { uid, paymentId, reference, kind: "prop", purpose: "challenge_purchase" },
+    returnUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`
+  });
+  await paymentRef.child("checkoutUrl").set(session.checkoutUrl);
+  if (session.sessionId) await paymentRef.child("providerPaymentId").set(session.sessionId);
+  await supersedeOlderPending(uid, "prop", paymentId);
+  const orderRef = rtdb().ref(`orders/${uid}`).push();
+  const order = {
+    id: orderRef.key,
+    uid,
+    orderKey: orderKey || null,
+    kind: "prop",
+    label: challenge.label,
+    challengeTypeId: challenge.challengeTypeId,
+    size: challenge.size,
+    priceUsd: price.priceUsd,
+    burnSurchargeUsd: price.burnSurchargeUsd,
+    burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    payWith: "card",
+    status: "pending",
+    paymentId,
+    reference,
+    createdAt: Date.now()
+  };
+  await orderRef.set(order);
+  return { ok: true, order, checkoutUrl: session.checkoutUrl, reference };
+}
 async function listUserPayments(uid) {
   const snap = await rtdb().ref(`payments/${uid}`).get();
   const val = snap.val() || {};
@@ -4775,6 +4977,7 @@ async function recordFeeFacts(db2, paymentId, payRef, f) {
 }
 async function settle402Event(event) {
   const db2 = rtdb();
+  const provider = event.provider === "dodo" ? "dodo" : "402pay";
   if (!event.reference) return { ok: true, action: "ignored:no-reference" };
   const refRow = (await db2.ref(`payRefs/${event.reference}`).get()).val();
   if (!refRow?.uid || !refRow?.paymentId) return { ok: true, action: "ignored:unknown-reference" };
@@ -4790,7 +4993,7 @@ async function settle402Event(event) {
     await payRef.child("status").set("failed");
     await payRef.child("failedAt").set(Date.now());
     await setIndexStatus("failed");
-    await logLedger({ type: "payment_failed", uid: payment.uid, reference: event.reference, provider: "402pay", paymentId: event.paymentId });
+    await logLedger({ type: "payment_failed", uid: payment.uid, reference: event.reference, provider, paymentId: event.paymentId });
     return { ok: true, action: "marked-failed" };
   }
   if (event.status !== "paid") return { ok: true, action: "ignored:pending" };
@@ -4800,7 +5003,7 @@ async function settle402Event(event) {
     await payRef.child("webhookCurrency").set(event.currency);
     await payRef.child("webhookAt").set(Date.now());
     await setIndexStatus("mismatch", { webhookCurrency: event.currency });
-    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider: "402pay" });
+    await logLedger({ type: "payment_currency_mismatch", uid: payment.uid, reference: event.reference, expected: "USD", received: event.currency, provider });
     return { ok: true, action: "currency-mismatch-parked" };
   }
   if (event.amountUsd != null && !amountsMatchUsd(event.amountUsd, expected)) {
@@ -4809,7 +5012,7 @@ async function settle402Event(event) {
     await payRef.child("webhookAt").set(Date.now());
     if (event.overpaidUsd != null) await payRef.child("webhookOverpaidUsd").set(event.overpaidUsd);
     await setIndexStatus("mismatch", { webhookAmountUsd: event.amountUsd });
-    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? void 0, provider: "402pay" });
+    await logLedger({ type: "payment_mismatch", uid: payment.uid, reference: event.reference, expected, received: event.amountUsd, overpaid: event.overpaidUsd ?? void 0, provider });
     return { ok: true, action: "mismatch-parked" };
   }
   const exclusive = await claimSettlement(payRef);
@@ -4829,7 +5032,7 @@ async function settle402Event(event) {
       paymentId: event.paymentId,
       customerFee: event.feeFacts.customerFee ?? void 0,
       feePayerEcho: event.feeFacts.feePayer,
-      provider: "402pay"
+      provider
     });
   }
   if (payment.kind === "deposit") {
@@ -4838,7 +5041,7 @@ async function settle402Event(event) {
     await payRef.child("settledAt").set(Date.now());
     if (event.paymentId) await payRef.child("providerPaymentId").set(event.paymentId);
     await setIndexStatus("paid", { accountId: null, providerPaymentId: event.paymentId || null });
-    await logLedger({ type: "deposit_settled", uid: payment.uid, amountUsd: payment.amountUsd, reference: event.reference, provider: "402pay", providerPaymentId: event.paymentId });
+    await logLedger({ type: "deposit_settled", uid: payment.uid, amountUsd: payment.amountUsd, reference: event.reference, provider, providerPaymentId: event.paymentId });
     return { ok: true, action: "deposit-credited" };
   }
   if (payment.kind === "prop") {
@@ -4891,7 +5094,7 @@ async function settle402Event(event) {
   return { ok: true, action: "ignored:unknown-kind" };
 }
 async function paymentProvidersInfo() {
-  return { pay402: pay402Configured() };
+  return { pay402: pay402Configured(), dodo: dodoConfigured() };
 }
 
 // api/_src/lib/fx.ts
@@ -5324,6 +5527,28 @@ async function handlePayWebhook(req, res) {
   const result = await settle402Event(event);
   return res.status(200).json({ ok: true, action: result.action });
 }
+async function handleDodoWebhook(req, res) {
+  const cfg = readDodoConfig();
+  if (!cfg) return res.status(503).json({ error: "PAYMENT_UNAVAILABLE", message: "Payment provider is not configured" });
+  const raw = await readRawBody(req);
+  const webhookId = String(req.headers?.["webhook-id"] || "");
+  const webhookTs = String(req.headers?.["webhook-timestamp"] || "");
+  const sigHeader = String(req.headers?.["webhook-signature"] || "");
+  const verified = verifyWebhookSignature(raw || "", sigHeader, cfg.webhookSecret, webhookId, webhookTs);
+  if (!verified) {
+    return res.status(401).json({ error: "BAD_SIGNATURE", message: "Webhook signature verification failed" });
+  }
+  const event = normalizeDodoEvent(safeParse3(raw || "{}"));
+  if (event.eventId) {
+    const evRef = rtdb().ref(`payEvents/dodo_${event.eventId}`);
+    const seen = (await evRef.get()).val();
+    if (seen) return res.status(200).json({ ok: true, action: "already-processed" });
+    await evRef.set({ at: Date.now() }).catch(() => {
+    });
+  }
+  const result = await settle402Event(event);
+  return res.status(200).json({ ok: true, action: result.action });
+}
 async function guardUser(req, res, run) {
   assertPost(req);
   const user = await requireUser(req);
@@ -5378,11 +5603,13 @@ async function handler(req, res) {
       case "deposit":
         return await deposit_default(req, res);
       case "checkout":
-        return await guardUser(req, res, createDepositCheckout);
+        return await guardUser(req, res, (uid, body) => String(body?.payWith || "card") === "card" ? createDodoDepositCheckout(uid, body) : createDepositCheckout(uid, body));
       case "order-prop":
         return await guardUser(req, res, createPropOrderWallet);
       case "order-checkout":
-        return await guardUser(req, res, createPropCheckout);
+        return await guardUser(req, res, (uid, body) => String(body?.payWith || "card") === "card" ? createDodoPropCheckout(uid, body) : createPropCheckout(uid, body));
+      case "dodo-webhook":
+        return await handleDodoWebhook(req, res);
       case "pay-status":
         return await guardUser(req, res, listUserPayments);
       case "pay-settings":

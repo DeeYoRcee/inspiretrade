@@ -17,7 +17,7 @@
  */
 import Whop from "@whop/sdk";
 import { requireUser, rtdb, logLedger, HttpError } from "../lib/firebase";
-import { grantXpOnce } from "../lib/xp-server";
+import { grantVipFirstXpOnce } from "../lib/xp-server";
 import { grantVipWelcomeBundle } from "./welcome";
 import { grantPremiumRecurringXp } from "./recurring";
 import { TIER_USERNAME_CAP, TIER_INITIAL_XP } from "../../../shared/plan-benefits";
@@ -154,7 +154,7 @@ export default async function handler(req: any, res: any) {
       });
       // P64R + P183 — tier-based welcome bundle + tier initial XP
       await grantVipWelcomeBundle(uid, best.id, meta.tier).catch(() => { /* non-fatal */ });
-      await grantXpOnce(db, uid, "vip_first", `first:${meta.tier}`, TIER_INITIAL_XP[meta.tier], nowMs, (e) => logLedger(e as any)).catch(() => { /* non-fatal */ });
+      await grantVipFirstXpOnce(db, uid, meta.tier, nowMs, (e) => logLedger(e as any)).catch(() => { /* non-fatal */ });
       // P183 — the Premium recurring 500 XP/month accrual (lazy, idempotent)
       await grantPremiumRecurringXp(uid, { membershipId: best.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: best.canceled_at ?? null, subscribedAt, renewalPeriodStart: best.renewal_period_start ?? null }).catch(() => { /* non-fatal */ });
       return res.status(200).json({
