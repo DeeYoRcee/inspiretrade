@@ -59,7 +59,8 @@ test("P199 §5 — ONE seamless hero: no per-half backgrounds/borders, full-page
   assert.ok(!page.includes("radial-gradient(700px 420px"), "auth panel private wash removed");
   assert.ok(!page.includes("border-l border-border/40") && !page.includes("border-r border-border/40"), "no column split borders");
   assert.ok(page.includes("<HeroCandleArt") && page.includes("<HeroMiniCandles"), "the candle animations stay untouched");
-  assert.ok(page.includes("top-[128px]"), "the art container starts below the strip");
+  // P200 — the strip is a 32px marquee now; the art container cleared it at 104px
+  assert.ok(page.includes("top-[104px]") && page.includes("h-8 sm:top-[72px]"), "the art container starts below the thin strip");
 });
 
 test("P199 §6 — the live price strip: real /api/quotes batch data, no fake prices", () => {
@@ -71,7 +72,10 @@ test("P199 §6 — the live price strip: real /api/quotes batch data, no fake pr
   assert.ok(strip.includes("#2fe0b0") && strip.includes("#ff6b6b"), "green/red change colors");
   assert.ok(strip.includes('"—"'), "unavailable → em dash, never a fake number");
   assert.ok(!strip.includes("Math.random"), "no synthetic prices");
-  assert.ok(strip.includes("overflow-x-auto") && strip.includes("[scrollbar-width:none]"), "mobile: internal scroll only");
+  // P200 — the strip is a seamless LTR marquee (two identical halves), 30s loop
+  assert.ok(strip.includes("strip-marquee-track"), "marquee track classes");
+  assert.ok(strip.includes("half(false)") && strip.includes("half(true)"), "two identical halves for the seamless loop");
+  assert.ok(strip.includes("overflow-hidden"), "overflow stays inside the strip");
   assert.ok(strip.includes("#111115") && strip.includes("#2a2a30"), "strip chrome per the brief");
   const page = read("../client/src/pages/AuthPage.tsx");
   assert.ok(page.includes("<HeroPriceStrip"), "the strip is mounted on the landing");

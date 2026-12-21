@@ -483,10 +483,10 @@ export default function AuthPage() {
       </header>
       {/* P199 (owner) — the live price strip sits directly under the header
           (absolute: the hero layout itself does not shift) */}
-      <HeroPriceStrip className="absolute inset-x-0 top-16 z-20 h-14 sm:top-[72px]" />
+      <HeroPriceStrip className="absolute inset-x-0 top-16 z-20 h-8 sm:top-[72px]" />
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh flex-col justify-center overflow-hidden px-10 py-16 pt-20 xl:px-16 lg:flex"
+        className="relative hidden min-h-dvh flex-col justify-center overflow-hidden px-10 py-16 pt-[104px] xl:px-16 lg:flex"
         onMouseMove={onHeroMove}
       >
         <Particles reduced={reduced} />
@@ -530,7 +530,7 @@ export default function AuthPage() {
         initial={{ opacity: 0, x: 44 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex scroll-mt-16 items-center justify-center p-4 pt-16 sm:p-8 sm:pt-16 min-h-dvh"
+        className="relative flex scroll-mt-16 items-center justify-center p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"
       >
         <Particles reduced={reduced} />
         {/* P184 R2 (owner) — close returns to the 3D playground */}
@@ -785,13 +785,13 @@ export default function AuthPage() {
            top-to-bottom instead of leaving awkward bands above and below. */
         /* P197 — no column border/wash: the page background flows
            continuously across BOTH hero columns */
-        <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-16 sm:p-8 sm:pt-20">
+        <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-24 sm:p-8 sm:pt-[104px]">
           {/* P197 (owner) — the right half is a DECORATIVE animated candlestick
               illustration, not a live chart: transparent SVG candles (hand-
               crafted series, CSS reveal/drift/glow + a one-shot trend-line
               draw) sitting directly on the page background. No panel, no
               grid, no axes, no labels — nothing else shares the column. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[128px] hidden lg:block" aria-hidden>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[104px] hidden lg:block" aria-hidden>
             <HeroCandleArt className="h-full w-full" />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →

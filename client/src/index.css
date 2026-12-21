@@ -1229,6 +1229,20 @@ html.it-app-shell .app-shell-main .min-h-screen {
 .theme-dot-sword-girl { background: linear-gradient(135deg, #050813 35%, #3b82f6 62%, #ec4899); }
 /* P199 (owner) — the P150+ video themes had NO dot colors (the chips on the
    dashboard rendered colorless). Each dot uses the theme's own tint ramp. */
+/* P200 (owner) — the landing price strip MARQUEE: the whole sequence
+   drifts continuously LEFT→RIGHT (translateX(-50%) → 0 over a duplicated
+   track — the two halves are identical, so the loop is seamless), pauses
+   while hovered and never runs for reduced-motion users. */
+@keyframes strip-marquee-ltr {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+.strip-marquee-track { animation: strip-marquee-ltr 30s linear infinite; }
+.strip-marquee:hover .strip-marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .strip-marquee-track { animation: none; }
+}
+
 .theme-dot-seamless { background: linear-gradient(135deg, #030c07 35%, #0f5132 65%, #1d8a55); }
 .theme-dot-lake { background: linear-gradient(135deg, #04070a 35%, #223041 65%, #46586e); }
 .theme-dot-queen { background: linear-gradient(135deg, #0d020a 35%, #86185f 65%, #e754a8); }

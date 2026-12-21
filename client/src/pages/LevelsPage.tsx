@@ -602,12 +602,8 @@ export default function LevelsPage() {
                     equipped ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300" : unlocked ? "border-sky-500/60 text-sky-300" : "border-border/60 text-muted-foreground")}>
                     {equipped ? t("titleEquipped") : unlocked ? t("titleUnlockable") : t("statusLocked")}
                   </Badge>
-                  {unlocked && !equipped && (
-                    <Button size="sm" variant="outline" className="h-6 rounded-md px-2 text-[10px]" disabled={equipMutation.isPending} onClick={() => equipMutation.mutate(title.id)}>
-                      {t("titleEquip")}
-                    </Button>
-                  )}
-                </div>
+                  {/* P200 (owner) — the inline Equip button is removed from
+                      the tiles; equipping stays in the level detail dialog */}                </div>
               );
             })}
           </CardContent>

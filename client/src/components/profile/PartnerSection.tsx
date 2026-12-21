@@ -958,29 +958,8 @@ export function PromoBannerCard({ data, onRefetch }: { data: PartnerInfo; onRefe
         )}
       </div>
 
-      {/* previously saved banners — persistence proof, tap to open */}
-      {savedBanners.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("bannerSavedList")}</p>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {savedBanners.map((b) => (
-              <a
-                key={b.hash}
-                href={b.url}
-                target="_blank"
-                rel="noreferrer"
-                title={`${b.template}${b.format ? ` · ${b.format}` : ""} · ${new Date(b.at).toLocaleString()}`}
-                className="group relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-black/40 transition-colors hover:border-primary/60"
-              >
-                <img src={b.url} alt={b.template} className="h-full w-full object-cover" loading="lazy" />
-                <span className="absolute bottom-0 inset-x-0 bg-black/60 px-1 py-0.5 text-center text-[8px] font-semibold uppercase tracking-wide text-white/75">
-                  {b.template}{b.format ? ` · ${b.format === "landscape" ? "16:9" : b.format === "square" ? "1:1" : "9:16"}` : ""}
-                </span>
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* P200 (owner) — the saved-banners rail is removed: generation,
+          download and share stay, the persistence thumbnails are gone */}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 // P99.4 — custom challenge names
 import { AccountRenameDialog } from "@/components/accounts/AccountRenameDialog";
 import { accountDisplayName } from "@shared/account-name";
-import { Pencil } from "lucide-react";
+import { Clock3, Pencil } from "lucide-react";
 import {
   ArrowLeft, ArrowRight, Award, BarChart3, ChevronDown, LockKeyhole, Wallet, RefreshCw,
   CircleCheck, CircleX, PauseCircle, Activity, Target, ShieldAlert, TrendingUp, Scale, Settings2, Trophy,
@@ -100,13 +100,16 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
 
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead>
               <tr className="text-[11px] uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-2 font-medium">#</th>
                 <th className="px-4 py-2 font-medium">{t("pfLeaderboardTrader")}</th>
                 <th className="px-4 py-2 font-medium">{t("pfLeaderboardProfit")}</th>
                 <th className="px-4 py-2 font-medium">{t("pfTotalTrades")}</th>
+                {/* P200 (owner) — the rewards column rides along from day one;
+                    payouts are wired later, so every row shows Incoming */}
+                <th className="px-4 py-2 font-medium">{t("pfLeaderboardRewards")}</th>
               </tr>
             </thead>
             <tbody>
@@ -121,6 +124,11 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
                     {r.profitUsd >= 0 ? "+" : "−"}{money2(Math.abs(r.profitUsd))}
                   </td>
                   <td className="px-4 py-2.5 font-number text-muted-foreground">{r.trades}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">
+                      <Clock3 className="h-3 w-3" />{t("pfRewardsIncoming")}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
