@@ -16,6 +16,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { HeroCandleArt, HeroMiniCandles } from "@/components/landing/HeroCandleArt";
+import { HeroPriceStrip } from "@/components/landing/HeroPriceStrip";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
 import { normalizePromoCode, validatePromoCode } from "@shared/partner-codes";
@@ -445,7 +446,18 @@ export default function AuthPage() {
     /* P186 R3 (owner) — balanced two-column hero: the LEFT column keeps the
        logo / headline / payout counter / feature navigation; the RIGHT
        column (~46% width) is the large 3D trading environment — never empty. */
-    <div className={`min-h-dvh w-full bg-background text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-[1.08fr_0.92fr]"}`}>
+    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-[1.08fr_0.92fr]"}`}>
+      {/* P199 (owner) — ONE soft glow layer across the FULL page, behind all
+          content: it replaces the per-half gradients that used to split the
+          hero into two visibly different background colors */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 60% 75% at 75% 80%, rgba(47,224,176,0.16), transparent), radial-gradient(ellipse 58% 70% at 45% 20%, rgba(77,141,255,0.14), transparent)",
+        }}
+      />
       {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
       <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-4 py-3 sm:px-8 sm:py-4">
         {/* P186 R1 fix — cap the wordmark: its intrinsic width (~212px at h-7)
@@ -469,14 +481,13 @@ export default function AuthPage() {
           </Button>
         </div>
       </header>
+      {/* P199 (owner) — the live price strip sits directly under the header
+          (absolute: the hero layout itself does not shift) */}
+      <HeroPriceStrip className="absolute inset-x-0 top-16 z-20 h-14 sm:top-[72px]" />
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className={`relative hidden min-h-dvh flex-col justify-center overflow-hidden px-10 py-16 pt-20 xl:px-16 ${authOpen ? "lg:flex border-r border-border/40" : "lg:flex"}`}
+        className="relative hidden min-h-dvh flex-col justify-center overflow-hidden px-10 py-16 pt-20 xl:px-16 lg:flex"
         onMouseMove={onHeroMove}
-        style={{
-          background:
-            "radial-gradient(1100px 500px at 20% 10%, hsl(210 40% 98% / 0.05), transparent 60%), radial-gradient(900px 600px at 85% 85%, hsl(142 71% 45% / 0.06), transparent 55%), linear-gradient(160deg, hsl(240 10% 5%) 0%, hsl(240 10% 3%) 100%)",
-        }}
       >
         <Particles reduced={reduced} />
         {/* P189 R8 (owner) — when Log In / Get Traded opens the panel, the
@@ -519,8 +530,7 @@ export default function AuthPage() {
         initial={{ opacity: 0, x: 44 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex scroll-mt-16 items-center justify-center p-4 pt-16 sm:p-8 sm:pt-16 min-h-dvh border-l border-border/40"
-        style={{ background: "radial-gradient(700px 420px at 50% 0%, hsl(210 40% 98% / 0.04), transparent 65%)" }}
+        className="relative flex scroll-mt-16 items-center justify-center p-4 pt-16 sm:p-8 sm:pt-16 min-h-dvh"
       >
         <Particles reduced={reduced} />
         {/* P184 R2 (owner) — close returns to the 3D playground */}
@@ -781,7 +791,7 @@ export default function AuthPage() {
               crafted series, CSS reveal/drift/glow + a one-shot trend-line
               draw) sitting directly on the page background. No panel, no
               grid, no axes, no labels — nothing else shares the column. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[52px] hidden lg:block" aria-hidden>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[128px] hidden lg:block" aria-hidden>
             <HeroCandleArt className="h-full w-full" />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →

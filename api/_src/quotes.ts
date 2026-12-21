@@ -476,11 +476,94 @@ const tdKey = async (): Promise<string> => {
 // in-process (identical caches, provider precedence and payloads) instead
 // of the client firing one Vercel invocation per instrument.
 const quotesHandler = async (req: any, res: any) => {
-  await requireUser(req);
-
   const url = new URL(req.url || "/", "http://localhost");
   const batch = (url.searchParams.get("symbols") || "").trim();
   let symbols = (url.searchParams.get("symbol") || "").trim();
+
+  // ---- Batch quote mode: GET /api/quotes?symbols=EURUSD=X,GC=F ----------
+  // Light last-price snapshot for the Market Watch panel.
+  // P199 — PUBLIC: the landing price strip renders logged-out and needs the
+  // same real data. It touches NO user state (TrueFX/Yahoo/stooq/gold-api
+  // only) and stays edge-cached; everything below still requires a session.
+  if (batch) {
+    const list = batch.split(",").map((s) => s.trim()).filter((s) => /^[A-Z0-9^.=\-]{1,20}$/i.test(s)).slice(0, 20);
+    if (!list.length) return res.status(200).json({ ok: true, quotes: [] });
+    const payload = await cachedPayload(batchCache, list.slice().sort().join(","), BATCH_FRESH_MS, BATCH_STALE_MS, async () => {
+      // TrueFX first: one anonymous request prices the 10 majors in real
+      // time — Yahoo only has to answer what TrueFX does not cover
+      const tfx = await truefxQuotes();
+      // Phase 20: every TrueFX fetch feeds the live-minute recorder — the
+      // Market Watch poll alone keeps today's real OHLC accumulating for
+      // every catalog major, even with no chart open
+      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || undefined);
+      const quotes = await Promise.all(
+      list.map(async (sym) => {
+        const t = tfx[sym.replace(/=X$/, "")];
+        if (t) return { symbol: sym, price: t.mid, previousClose: t.open, source: "truefx", live: true };
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 6000);
+          const yres = await fetch(
+            `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1d`,
+            { headers: { "User-Agent": UA, Accept: "application/json" }, signal: controller.signal },
+          );
+          clearTimeout(timer);
+          if (!yres.ok) throw new Error(String(yres.status));
+          const data: any = await yres.json();
+          const meta = data?.chart?.result?.[0]?.meta || {};
+          return { symbol: meta.symbol || sym, price: meta.regularMarketPrice ?? null, previousClose: meta.chartPreviousClose ?? null };
+        } catch {
+          return { symbol: sym, price: null, previousClose: null };
+        }
+      }),
+    );
+
+    // stooq fallback for the symbols Yahoo failed on (one CSV call for all).
+    const failed = quotes.filter((q) => q.price == null);
+    if (failed.length > 0) {
+      const stooqSyms = failed.map((q) => stooqOf(q.symbol)).filter(Boolean) as string[];
+      if (stooqSyms.length > 0) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 6000);
+          const sres = await fetch(`https://stooq.com/q/l/?s=${stooqSyms.join("+")}&f=sd2t2ohlcv&h&e=csv`, {
+            headers: { "User-Agent": UA }, signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (sres.ok) {
+            const bySym = csvToQuotes(await sres.text());
+            for (const q of failed) {
+              const sq = bySym[stooqOf(q.symbol)?.toLowerCase() || ""];
+              if (sq?.price != null) { q.price = sq.price; q.previousClose = sq.previousClose; }
+            }
+          }
+        } catch { /* keep nulls — client shows offline state */ }
+      }
+    }
+
+    // live spot overwrite for mapped metals — Yahoo's batch meta is delayed,
+    // the gold-api spot is fresh (Market Watch should move in real time too).
+    // Phase 18: the catalog symbols themselves (XAUUSD/XAGUSD) are accepted
+    // alongside the yahoo futures identifiers — the spot price is the same
+    // genuine source the chart and the execution engine use.
+    await Promise.all(list.map(async (sym, i) => {
+      const code = SPOT_API_MAP[sym] ?? (sym === "XAUUSD" ? "XAU" : sym === "XAGUSD" ? "XAG" : null);
+      if (!code) return;
+      const spot = await fetchSpot(code);
+      if (spot != null && quotes[i]) quotes[i].price = spot;
+    }));
+
+    // total upstream failure must not poison the cache — throw so the caller
+    // falls back to the last known payload or surfaces the offline state
+    if (quotes.every((q) => q.price == null)) throw new Error("ALL_SOURCES_FAILED");
+    return { ok: true, quotes };
+    });
+
+    res.setHeader("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
+    return res.status(200).json(payload);
+  }
+
+  await requireUser(req);
   // Phase 17: the catalog's yahoo identifiers carry an "=X" suffix for forex
   // (EURUSD=X) — the Dukascopy/TrueFX/TD integrations key on the bare code,
   // so normalize once at the front door. Yahoo itself accepts both spellings.
@@ -1564,85 +1647,6 @@ const quotesHandler = async (req: any, res: any) => {
     return res.json({ ok: true, code, written: entries.length, oldest, newest });
   }
 
-  // ---- Batch quote mode: GET /api/quotes?symbols=EURUSD=X,GC=F ----------
-  // Light last-price snapshot for the Market Watch panel.
-  if (batch) {
-    const list = batch.split(",").map((s) => s.trim()).filter((s) => /^[A-Z0-9^.=\-]{1,20}$/i.test(s)).slice(0, 20);
-    if (!list.length) return res.status(200).json({ ok: true, quotes: [] });
-    const payload = await cachedPayload(batchCache, list.slice().sort().join(","), BATCH_FRESH_MS, BATCH_STALE_MS, async () => {
-      // TrueFX first: one anonymous request prices the 10 majors in real
-      // time — Yahoo only has to answer what TrueFX does not cover
-      const tfx = await truefxQuotes();
-      // Phase 20: every TrueFX fetch feeds the live-minute recorder — the
-      // Market Watch poll alone keeps today's real OHLC accumulating for
-      // every catalog major, even with no chart open
-      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || undefined);
-      const quotes = await Promise.all(
-      list.map(async (sym) => {
-        const t = tfx[sym.replace(/=X$/, "")];
-        if (t) return { symbol: sym, price: t.mid, previousClose: t.open, source: "truefx", live: true };
-        try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 6000);
-          const yres = await fetch(
-            `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1d`,
-            { headers: { "User-Agent": UA, Accept: "application/json" }, signal: controller.signal },
-          );
-          clearTimeout(timer);
-          if (!yres.ok) throw new Error(String(yres.status));
-          const data: any = await yres.json();
-          const meta = data?.chart?.result?.[0]?.meta || {};
-          return { symbol: meta.symbol || sym, price: meta.regularMarketPrice ?? null, previousClose: meta.chartPreviousClose ?? null };
-        } catch {
-          return { symbol: sym, price: null, previousClose: null };
-        }
-      }),
-    );
-
-    // stooq fallback for the symbols Yahoo failed on (one CSV call for all).
-    const failed = quotes.filter((q) => q.price == null);
-    if (failed.length > 0) {
-      const stooqSyms = failed.map((q) => stooqOf(q.symbol)).filter(Boolean) as string[];
-      if (stooqSyms.length > 0) {
-        try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 6000);
-          const sres = await fetch(`https://stooq.com/q/l/?s=${stooqSyms.join("+")}&f=sd2t2ohlcv&h&e=csv`, {
-            headers: { "User-Agent": UA }, signal: controller.signal,
-          });
-          clearTimeout(timer);
-          if (sres.ok) {
-            const bySym = csvToQuotes(await sres.text());
-            for (const q of failed) {
-              const sq = bySym[stooqOf(q.symbol)?.toLowerCase() || ""];
-              if (sq?.price != null) { q.price = sq.price; q.previousClose = sq.previousClose; }
-            }
-          }
-        } catch { /* keep nulls — client shows offline state */ }
-      }
-    }
-
-    // live spot overwrite for mapped metals — Yahoo's batch meta is delayed,
-    // the gold-api spot is fresh (Market Watch should move in real time too).
-    // Phase 18: the catalog symbols themselves (XAUUSD/XAGUSD) are accepted
-    // alongside the yahoo futures identifiers — the spot price is the same
-    // genuine source the chart and the execution engine use.
-    await Promise.all(list.map(async (sym, i) => {
-      const code = SPOT_API_MAP[sym] ?? (sym === "XAUUSD" ? "XAU" : sym === "XAGUSD" ? "XAG" : null);
-      if (!code) return;
-      const spot = await fetchSpot(code);
-      if (spot != null && quotes[i]) quotes[i].price = spot;
-    }));
-
-    // total upstream failure must not poison the cache — throw so the caller
-    // falls back to the last known payload or surfaces the offline state
-    if (quotes.every((q) => q.price == null)) throw new Error("ALL_SOURCES_FAILED");
-    return { ok: true, quotes };
-    });
-
-    res.setHeader("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
-    return res.status(200).json(payload);
-  }
 
   if (!/^[A-Z0-9^.=\-]{1,20}$/i.test(symbols)) {
     return res.status(400).json({ ok: false, error: "BAD_SYMBOL" });

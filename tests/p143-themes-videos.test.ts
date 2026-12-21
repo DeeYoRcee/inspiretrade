@@ -96,7 +96,10 @@ test("P143 D — community-stats pills right of the title; header far side free"
 
 test("P143 E — P2P route explains P2P (all four locales)", () => {
   const w = read("client/src/pages/WalletPage.tsx");
-  assert.ok(w.includes('payProvider === "p2p" ? t("depositP2pNote") : t("depositCardFeeNote")'), "route-specific note");
+  // P199 (owner) — the note is route-specific across THREE rails now:
+  // card → the short card line, crypto (the 402pay rail) → the short
+  // crypto line, p2p → the P2P flow explanation
+  assert.ok(w.includes('payProvider === "card" ? t("depositCardFeeNote") : payProvider === "pay402" ? t("depositCryptoNote") : t("depositP2pNote")'), "route-specific note (card/crypto/p2p)");
   const l = read("client/src/lib/language-context.tsx");
   assert.equal((l.match(/depositP2pNote:/g) || []).length, 4, "depositP2pNote in all four locales");
   assert.ok(l.includes("send the amount to the merchant's card"), "EN text describes the P2P flow");

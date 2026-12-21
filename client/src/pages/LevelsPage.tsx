@@ -36,7 +36,6 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { useEconomy, useEconomyInvalidator } from "@/hooks/use-economy";
-import { ProfileFrame } from "@/components/profile/ProfileFrame"; // P192 R8 — mini frame previews
 import { authedFetch } from "@/lib/api";
 import {
   isRankMilestone, levelForXp, levelStyleFor,
@@ -595,15 +594,9 @@ export default function LevelsPage() {
                     <span className={cn("font-number rounded-md border border-border/50 bg-background/60 px-1.5 py-0.5 text-[11px] font-black leading-none", unlocked ? "text-primary" : "text-muted-foreground")}>{title.level}</span>
                     <span className="truncate text-xs font-bold leading-tight">{title.name}</span>
                   </span>
-                  {/* P192 R8 (owner) — under every milestone tile a TINY live
-                      preview: the real frame around an avatar placeholder and
-                      the equippable title chip */}
-                  <span className="flex w-full items-center justify-center gap-1.5">
-                    <ProfileFrame frame={title.frame} className="h-8 w-8 shrink-0">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-background/90 text-[9px] font-black uppercase text-muted-foreground">{title.name.slice(0, 1)}</span>
-                    </ProfileFrame>
-                    <span className="min-w-0 truncate rounded-full border border-border/50 bg-background/70 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-muted-foreground">{title.name}</span>
-                  </span>
+                  {/* P199 (owner) — the P192 R8 frame/title previews are
+                      removed: the tile reads level chip + name + frame name
+                      without the duplicated art */}
                   <span className="w-full truncate text-[9px] text-muted-foreground">{t("titleFrame")}: {title.frame}</span>
                   <Badge variant="outline" className={cn("rounded-full px-1.5 py-0 text-[8px] font-bold uppercase",
                     equipped ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-300" : unlocked ? "border-sky-500/60 text-sky-300" : "border-border/60 text-muted-foreground")}>

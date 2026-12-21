@@ -1227,6 +1227,16 @@ html.it-app-shell .app-shell-main .min-h-screen {
 .theme-dot-porsche { background: linear-gradient(135deg, #0a0a0c 35%, #d4d4d8 65%, #f4f4f5); }
 .theme-dot-vanquished-knight { background: linear-gradient(135deg, #100309 35%, #ec4899 70%, #f9a8d4); }
 .theme-dot-sword-girl { background: linear-gradient(135deg, #050813 35%, #3b82f6 62%, #ec4899); }
+/* P199 (owner) — the P150+ video themes had NO dot colors (the chips on the
+   dashboard rendered colorless). Each dot uses the theme's own tint ramp. */
+.theme-dot-seamless { background: linear-gradient(135deg, #030c07 35%, #0f5132 65%, #1d8a55); }
+.theme-dot-lake { background: linear-gradient(135deg, #04070a 35%, #223041 65%, #46586e); }
+.theme-dot-queen { background: linear-gradient(135deg, #0d020a 35%, #86185f 65%, #e754a8); }
+.theme-dot-moonlight { background: linear-gradient(135deg, #020a18 35%, #1d4ed8 65%, #60a5fa); }
+.theme-dot-campfire { background: linear-gradient(135deg, #160c05 35%, #7a4018 65%, #d97b2a); }
+.theme-dot-mountains { background: linear-gradient(135deg, #030c07 35%, #14503a 65%, #2f8a5f); }
+.theme-dot-rainy-city { background: linear-gradient(135deg, #0d0618 35%, #4c2a85 65%, #8b5cf6); }
+.theme-dot-fallen-knight-hd { background: linear-gradient(135deg, #120c0a 35%, #6e441a 65%, #c97a2e); }
 
 @media (prefers-reduced-motion: reduce) {  :root[data-theme="neon"] body::before,
   :root[data-theme="neon"] body::after,

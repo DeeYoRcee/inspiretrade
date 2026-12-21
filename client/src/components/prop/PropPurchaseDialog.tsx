@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SubmitStateIcon } from "@/components/ui/motion-primitives";
-import { Flame, CreditCard, Landmark, Wallet as WalletIcon, AlertTriangle } from "lucide-react";
+import { Flame, CreditCard, Landmark, Wallet as WalletIcon, AlertTriangle, Bitcoin } from "lucide-react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -55,7 +55,9 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   const burnAfterPayout = spec?.burnAfterPayout ?? true;
   // P192 R12 — Card (Dodo Payments) is the FIRST method and the DEFAULT
   // (owner spec §1); wallet balance and P2P remain one tap away.
-  const [payWith, setPayWith] = useState<"wallet" | "card" | "p2p">("card");
+  // P199 (owner) — "crypto" joins the methods: it rides the SAME 402pay
+  // hosted-checkout rail (payWith:"pay402" on the wire) but reads as Crypto
+  const [payWith, setPayWith] = useState<"wallet" | "card" | "crypto" | "p2p">("card");
   // P135 — the P2P Credit Card Transfer purchase dialog (receipt → owner
   // approval creates the account; nothing activates on submission)
   const [p2pOpen, setP2pOpen] = useState(false);
@@ -90,12 +92,13 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
       if (payWith === "wallet") {
         return authedFetch("/api/wallet?action=order-prop", body) as Promise<{ ok?: boolean; account?: { id: string } }>;
       }
-      return authedFetch("/api/wallet?action=order-checkout", body) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
+      // card → the Dodo card rail · crypto → the 402pay rail (P199)
+      return authedFetch("/api/wallet?action=order-checkout", { ...body, payWith: payWith === "crypto" ? "pay402" : "card" }) as Promise<{ ok?: boolean; checkoutUrl?: string }>;
     },
     onSuccess: async (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["pf-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["economy"] });
-      if (payWith === "card" && data?.checkoutUrl) {
+      if (payWith !== "wallet" && data?.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
@@ -159,7 +162,8 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
 
             {/* PART 6 — payment method (P135: wallet balance, the 402pay card
                 rail, or a manual P2P Credit Card Transfer with receipt) */}
-            <div className="grid gap-2 grid-cols-3">
+            {/* P199 (owner) — 4 methods now: Wallet · Card · Crypto (402pay rail) · P2P */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <button
                 onClick={() => setPayWith("wallet")}
                 className={cn(
@@ -179,6 +183,16 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               >
                 <span className="flex items-center gap-1.5 text-xs font-bold"><CreditCard className="h-4 w-4 text-sky-400" />{t("payWithCardLabel")}</span>
                 <span className="text-[11px] text-muted-foreground">Visa · Mastercard</span>
+              </button>
+              <button
+                onClick={() => setPayWith("crypto")}
+                className={cn(
+                  "flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-all",
+                  payWith === "crypto" ? "border-primary/60 bg-primary/10" : "border-border/60 bg-card/40 hover:border-primary/40",
+                )}
+              >
+                <span className="flex items-center gap-1.5 text-xs font-bold"><Bitcoin className="h-4 w-4 text-amber-400" />{t("payWithCryptoLabel")}</span>
+                <span className="text-[11px] text-muted-foreground">{t("payWith402")}</span>
               </button>
               <button
                 onClick={() => setPayWith("p2p")}
