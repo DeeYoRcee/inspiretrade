@@ -350,7 +350,9 @@ function LoadingScreen() {
   // the splash always covers the whole viewport from the exact center.
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center" style={{ background: "#09090c" }}>
-      <img src="/logo.png" alt="InspireTrade" draggable={false} className="h-6 max-w-[72vw] w-auto object-contain lg:h-16 lg:max-w-none" />
+      {/* P205 (owner) — the wordmark breathes while the app loads: a soft
+          fade on/off loop instead of a static image */}
+      <img src="/logo.png" alt="InspireTrade" draggable={false} className="splash-logo-fade h-6 max-w-[72vw] w-auto object-contain lg:h-16 lg:max-w-none" />
     </div>
   );
 }

@@ -800,6 +800,35 @@ export default function AuthPage() {
             {/* P203 (owner) — a New Year garland strung across the top of the
                 right-side candle art */}
             <NewYearGarland className="absolute inset-x-6 top-0" />
+            {/* P205 (owner) — a decorative chip row under the garland: live
+                pulse + instrument labels in the same glass recipe as the
+                top pill. Purely decorative — no fabricated prices. */}
+            <div className="absolute inset-x-6 top-7 flex flex-wrap items-center gap-2" aria-hidden>
+              <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                </span>
+                Live Market
+              </span>
+              <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                XAUUSD
+                <svg width="14" height="10" viewBox="0 0 14 10" fill="none" className="text-emerald-400/80">
+                  <line x1="7" y1="0" x2="7" y2="10" stroke="currentColor" strokeWidth="1" />
+                  <rect x="4.5" y="3" width="5" height="4.5" rx="0.5" fill="currentColor" />
+                </svg>
+              </span>
+              <span className="glass-panel inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                EURUSD
+                <svg width="14" height="10" viewBox="0 0 14 10" fill="none" className="text-sky-400/80">
+                  <line x1="7" y1="0" x2="7" y2="10" stroke="currentColor" strokeWidth="1" />
+                  <rect x="4.5" y="2.5" width="5" height="4.5" rx="0.5" fill="currentColor" />
+                </svg>
+              </span>
+              <span className="glass-panel inline-flex items-center rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                Spot Charts
+              </span>
+            </div>
             <HeroCandleArt className="h-full w-full" />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →

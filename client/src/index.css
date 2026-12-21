@@ -1238,6 +1238,17 @@ html.it-app-shell .app-shell-main .min-h-screen {
   to { transform: translateX(0); }
 }
 .strip-marquee-track { animation: strip-marquee-ltr 60s linear infinite; } /* P203 (owner) — halved speed */
+
+/* P205 (owner) — the splash wordmark fades on/off while the app loads;
+   static under prefers-reduced-motion */
+@keyframes splash-logo-fade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.22; }
+}
+.splash-logo-fade { animation: splash-logo-fade 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .splash-logo-fade { animation: none; }
+}
 .strip-marquee:hover .strip-marquee-track { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .strip-marquee-track { animation: none; }
