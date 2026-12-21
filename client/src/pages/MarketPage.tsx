@@ -8,6 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+/** P203 (owner) — the three BUILT-IN cases (Inspire / Gold / Trading) are no
+    longer tradeable on the marketplace: they can't be listed or bought. */
+const BUILTIN_CASE_IDS = new Set(["inspire", "gold", "trading"]);
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
@@ -207,12 +211,18 @@ export default function MarketPage() {
                           <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
                           <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                         </div>
-                        <ListingAction
-                          listing={listing}
-                          coins={coins}
-                          buyMutation={buyMutation}
-                          t={t}
-                        />
+                        {/* P203 (owner) — built-in case listings show an honest
+                            unavailable state instead of a buy button */}
+                        {listing.kind === "case" && BUILTIN_CASE_IDS.has(listing.caseId ?? "") ? (
+                          <div className="flex h-9 items-center justify-center rounded-xl border border-border/60 text-xs font-semibold text-muted-foreground">{t("caseNotTradeable")}</div>
+                        ) : (
+                          <ListingAction
+                            listing={listing}
+                            coins={coins}
+                            buyMutation={buyMutation}
+                            t={t}
+                          />
+                        )}
                       </div>
                     </CaseListCard>
                   ) : (
@@ -361,7 +371,7 @@ export default function MarketPage() {
                       <Select value={sellItem} onValueChange={setSellItem}>
                         <SelectTrigger className="w-full rounded-xl"><SelectValue placeholder={t("selectSellItem")} /></SelectTrigger>
                         <SelectContent className="glass-panel border-border/60">
-                          {ownedCases.map((c) => (
+                          {ownedCases.filter((c) => !BUILTIN_CASE_IDS.has(c.caseId)).map((c) => (
                             <SelectItem key={`c-${c.caseId}`} value={`c:${c.caseId}`}>
                               {c.name} ×{c.count}
                             </SelectItem>

@@ -447,7 +447,10 @@ export default function AuthPage() {
     /* P186 R3 (owner) — balanced two-column hero: the LEFT column keeps the
        logo / headline / payout counter / feature navigation; the RIGHT
        column (~46% width) is the large 3D trading environment — never empty. */
-    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "lg:grid-cols-[1.15fr_1fr]" : "lg:grid-cols-[1.08fr_0.92fr]"}`}>
+    // P203 (owner) — the two-column desktop hero now holds from md (768px)
+    // up: small laptops and tablets get the SAME full layout instead of
+    // everything collapsing into the stacked phone column.
+    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "md:grid-cols-[1.15fr_1fr]" : "md:grid-cols-[1.08fr_0.92fr]"}`}>
       {/* P199 (owner) — ONE soft glow layer across the FULL page, behind all
           content: it replaces the per-half gradients that used to split the
           hero into two visibly different background colors */}
@@ -487,7 +490,7 @@ export default function AuthPage() {
       <HeroPriceStrip className="absolute inset-x-0 top-16 z-20 h-8 sm:top-[72px]" />
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh flex-col justify-center overflow-hidden px-10 py-16 pt-[104px] xl:px-16 lg:flex"
+        className="relative hidden min-h-dvh flex-col justify-center overflow-hidden px-6 py-16 pt-[104px] md:flex lg:px-10 xl:px-16"
         onMouseMove={onHeroMove}
       >
         <Particles reduced={reduced} />
@@ -793,7 +796,10 @@ export default function AuthPage() {
               crafted series, CSS reveal/drift/glow + a one-shot trend-line
               draw) sitting directly on the page background. No panel, no
               grid, no axes, no labels — nothing else shares the column. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[104px] hidden lg:block" aria-hidden>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[104px] hidden md:block" aria-hidden>
+            {/* P203 (owner) — a New Year garland strung across the top of the
+                right-side candle art */}
+            <NewYearGarland className="absolute inset-x-6 top-0" />
             <HeroCandleArt className="h-full w-full" />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →
@@ -801,7 +807,7 @@ export default function AuthPage() {
               desktop left column → a small live XAUUSD preview. The auth form
               stays one tap away via the header's Log In / Get Traded buttons
               (P191 kept: once opened, the phone shows ONLY the form). */}
-          <div className="relative z-10 flex flex-col gap-5 lg:hidden">
+          <div className="relative z-10 flex flex-col gap-5 md:hidden">
             <div>
               <h2 className="font-display text-3xl font-semibold leading-[1.12] tracking-tight text-foreground">
                 Everything About Trading.

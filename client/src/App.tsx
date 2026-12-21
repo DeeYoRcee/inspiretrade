@@ -395,7 +395,14 @@ function AuthedShell() {
     });
     return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); };
   }, [user]);
-  if (loading) return <LoadingScreen />;
+  // P203 (owner) — the splash lingers a second longer: a 2s minimum hold so
+  // the centered wordmark is always SEEN on entry, never a flash.
+  const [splashHold, setSplashHold] = React.useState(true);
+  React.useEffect(() => {
+    const t = setTimeout(() => setSplashHold(false), 2000);
+    return () => clearTimeout(t);
+  }, []);
+  if (loading || splashHold) return <LoadingScreen />;
   if (!user) return <AuthPage />;
   return <AppLayout><AuthedPages /></AppLayout>;
 }
@@ -581,7 +588,14 @@ function PremiumRoute() {
     return () => root.classList.remove("it-app-shell");
   }, []);
   useShellChromeVar();
-  if (loading) return <LoadingScreen />;
+  // P203 (owner) — the splash lingers a second longer: a 2s minimum hold so
+  // the centered wordmark is always SEEN on entry, never a flash.
+  const [splashHold, setSplashHold] = React.useState(true);
+  React.useEffect(() => {
+    const t = setTimeout(() => setSplashHold(false), 2000);
+    return () => clearTimeout(t);
+  }, []);
+  if (loading || splashHold) return <LoadingScreen />;
   if (!user) return <AuthPage />;
   // P84 — the premium page rides the mobile app shell too: the P83 tab bar
   // vanished on this route (it only mounts inside AppLayout), which stranded
@@ -611,7 +625,14 @@ function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const username = params.handle.slice(1);
   // unified profile: signed-in visitors see it in the app chrome (same look
   // as the regular profile page); logged-out visitors keep the standalone page
-  if (loading) return <LoadingScreen />;
+  // P203 (owner) — the splash lingers a second longer: a 2s minimum hold so
+  // the centered wordmark is always SEEN on entry, never a flash.
+  const [splashHold, setSplashHold] = React.useState(true);
+  React.useEffect(() => {
+    const t = setTimeout(() => setSplashHold(false), 2000);
+    return () => clearTimeout(t);
+  }, []);
+  if (loading || splashHold) return <LoadingScreen />;
   return user
     ? <AppLayout><PublicProfilePage username={username} embedded /></AppLayout>
     : <PublicProfilePage username={username} />;

@@ -104,7 +104,10 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
             Total trades is gone; big profits fold to 20.5k-style compact
             money (full precision stays in the tooltip); the avatar keeps its
             size and the handle truncates instead of pushing the row wide. */}
-        <div className="px-3 pb-1 sm:px-4">
+        {/* P203 (owner) — the board no longer stretches across the whole
+            wide card (a huge void before Profit/Rewards): it sits centered
+            at a readable width on every screen */}
+        <div className="mx-auto w-full max-w-3xl px-3 pb-1 sm:px-4">
           <div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
             <span>#</span>
             <span>{t("pfLeaderboardTrader")}</span>
@@ -132,7 +135,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
             </div>
           ))}
         </div>
-        <p className="px-4 pb-3 pt-1 text-[10px] text-muted-foreground">{t("pfLeaderboardNote")}</p>
+        <p className="mx-auto w-full max-w-3xl px-4 pb-3 pt-1 text-[10px] text-muted-foreground">{t("pfLeaderboardNote")}</p>
       </CardContent>
     </Card>
   );

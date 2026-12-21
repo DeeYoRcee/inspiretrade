@@ -8729,6 +8729,14 @@ async function quotesForState(state, extra = []) {
   for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
   return { quotes, prices };
 }
+function requireQuoteForClose(quotes, symbol) {
+  const fresh = filterExecutableQuotes(quotes, Date.now())[symbol];
+  if (fresh) return fresh;
+  const last = quotes[symbol];
+  if (!last || !(last.mid > 0)) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
+  console.warn(`[exec] close on degraded quote: ${symbol} (age ${Date.now() - (last.time || 0)}ms, stale=${last.stale === true})`);
+  return { ...last, bid: last.bid > 0 ? last.bid : last.mid, ask: last.ask > 0 ? last.ask : last.mid };
+}
 function requireQuote(quotes, symbol) {
   const q = filterExecutableQuotes(quotes, Date.now())[symbol];
   if (!q) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now \u2014 try again`);
@@ -9866,7 +9874,7 @@ async function closePosition(uid, accountId, positionId, lots) {
     applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
     const pos = state.positions.find((p) => p.id === positionId);
     if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
-    const quote = requireQuote(quotes, pos.symbol);
+    const quote = requireQuoteForClose(quotes, pos.symbol);
     const exit = exitPriceFor(pos.side, quote);
     const closeLots = lots == null ? pos.lots : Math.round(Number(lots) * 100) / 100;
     if (!Number.isFinite(closeLots) || closeLots < MIN_LOTS) throw new HttpError(400, "BAD_LOTS", `Minimum close size ${MIN_LOTS}`);
@@ -9992,7 +10000,7 @@ async function closeAll(uid, accountId) {
     const now = Date.now();
     for (const pos of [...state.positions]) {
       const spec = getInstrument(pos.symbol);
-      const quote = requireQuote(quotes, pos.symbol);
+      const quote = requireQuoteForClose(quotes, pos.symbol);
       const exit = exitPriceFor(pos.side, quote);
       const swap = settleSwap(state, pos, now);
       const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
@@ -10251,13 +10259,13 @@ var init_spot_recorder = __esm({
 // node_modules/web-push/src/web-push-lib.js
 import https from "node:https";
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
 
-// node_modules/agent-base/dist/index.js
+// node_modules/web-push/node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
@@ -10374,10 +10382,10 @@ var Agent2 = class extends http.Agent {
   }
 };
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 import { URL as URL2 } from "url";
 
-// node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var import_debug = __toESM(require_src(), 1);
 var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
 function parseProxyResponse(socket) {
@@ -10492,7 +10500,7 @@ function createNegotiateAuth() {
   };
 }
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
   if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {

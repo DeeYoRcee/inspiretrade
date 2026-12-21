@@ -213,7 +213,6 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const status = sub.data?.status ?? null;
   const manageUrl = sub.data?.manageUrl ?? null;
   const periodEnd = sub.data?.currentPeriodEnd ?? null;
-  const premiumSince = sub.data?.premiumSince ?? null;
   // PHASE 103 — the exact VIP end time (admin grants carry premiumUntil;
   // Whop subscriptions show the renewal date instead)
   const premiumUntil = sub.data?.premiumUntil ?? null;
@@ -408,26 +407,15 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                   {t(statusKey as Parameters<typeof t>[0])}
                 </p>
               </div>
-              {/* P201 — every date row ALWAYS renders while premium: a
-                  missing backend value shows an honest unavailable state
-                  instead of silently hiding the section. Dates are never
-                  invented — the backend's nulls become "not available". */}
-              <div>
-                <p className="text-xs text-muted-foreground">{t("whopMemberSince")}</p>
-                <p className="text-sm font-semibold font-number">
-                  {premiumSince ? whopFormatDate(new Date(premiumSince).toISOString(), language) : <span className="text-muted-foreground">{t("whopDateUnavailable")}</span>}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{premiumUntil ? t("whopExpires") : t("whopRenews")}</p>
-                {premiumUntil || periodEnd ? (
-                  <p className={cn("text-sm font-semibold font-number", premiumUntil && "text-amber-400")}>
-                    {whopFormatExpiry(premiumUntil ?? periodEnd, language)}
-                  </p>
-                ) : (
-                  <p className="text-sm font-semibold text-muted-foreground">{t("whopDateUnavailable")}</p>
-                )}
-              </div>
+              {/* P203 (owner) — the Member-since row is GONE and the expiry
+                  row shows only a real VIP-end date (the "Renews" variant is
+                  removed): Purchased / VIP ends / Time remaining remain. */}
+              {premiumUntil && (
+                <div>
+                  <p className="text-xs text-muted-foreground">{t("whopExpires")}</p>
+                  <p className="text-sm font-semibold font-number text-amber-400">{whopFormatExpiry(premiumUntil, language)}</p>
+                </div>
+              )}
               <div>
                 <p className="text-xs text-muted-foreground">{t("whopPurchased")}</p>
                 <p className="text-sm font-semibold font-number">

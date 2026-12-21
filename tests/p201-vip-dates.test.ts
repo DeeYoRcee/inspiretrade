@@ -62,7 +62,9 @@ test("P201 §4 — PremiumPage: missing dates show an honest unavailable state i
   // each date row renders unconditionally (no {field && …} gating left)
   assert.ok(!page.includes("{premiumSince && ("), "member-since row is not hidden when the date is missing");
   assert.ok(!page.includes("{subscribedAt ? ("), "purchased row is not hidden when the date is missing");
-  assert.equal((page.match(/whopDateUnavailable/g) || []).length >= 3, true, "unavailable state used for member-since/expiry/purchased");
+  // P203 (owner) — the member-since row was REMOVED; the unavailable state
+  // now covers purchased + time-remaining only
+  assert.equal((page.match(/whopDateUnavailable/g) || []).length >= 2, true, "unavailable state used for purchased/remaining");
   assert.ok(page.includes("{msLeft != null ? ("), "countdown still live when a target exists");
   // parser contract unchanged: epoch-ms numbers AND ISO strings both normalize
   assert.ok(lib.includes('typeof d.currentPeriodEnd === "number" ? d.currentPeriodEnd'), "parser: ms numbers accepted");

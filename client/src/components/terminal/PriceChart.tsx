@@ -194,6 +194,14 @@ function safeColor(v: string | undefined | null, fallback: string): string {
   return fallback;
 }
 
+// P203 (owner) — the terminal's Vanquished Knight background must look
+// EXACTLY like the dashboard theme of the same name: same clip, same 0.88
+// brightness and the same pink/black readability veil ThemeBackdrop uses.
+const CHART_BG_VEIL: Record<string, string> = {
+  "video:knight": "linear-gradient(180deg, rgba(13,2,8,0.23), rgba(190,24,109,0.11) 45%, rgba(8,1,6,0.26))",
+  "video:vanquished-knight": "linear-gradient(180deg, rgba(13,2,8,0.23), rgba(190,24,109,0.11) 45%, rgba(8,1,6,0.26))",
+};
+
 // P84.1 — chart background picks: the P83 CSS-art sets are retired; the
 // picker now offers VIDEO loops + the VIP custom image.
 // P84.2 — owner trimmed the set to TWO seamless loops: Rain (slowed and
@@ -1133,6 +1141,16 @@ export function PriceChart({
     redrawRafRef.current = requestAnimationFrame(() => {
       redrawRafRef.current = 0;
       canvasRef.current?.redraw();
+    });
+  }, []);
+  // P203 — the legend update rides the same rAF pattern (one write per frame
+  // max, and updateLegend itself skips byte-identical writes)
+  const legendRafRef = useRef(0);
+  const scheduleLegend = useCallback(() => {
+    if (legendRafRef.current) return;
+    legendRafRef.current = requestAnimationFrame(() => {
+      legendRafRef.current = 0;
+      updateLegendRef.current(null);
     });
   }, []);
   const positionsRef = useRef(safePositions);
@@ -2198,9 +2216,13 @@ export function PriceChart({
             applyBarsToSeries("update");
           }
           markChartUpdate();
-          updateLegend(null);
+          // P203 — per-delivery DOM/canvas work is coalesced: the drawings
+          // canvas redraw scans the FULL bar array and the legend rebuilt its
+          // HTML on every tick (gold/FX M1 delivers 1 Hz, crypto several/s).
+          // Both go through rAF gates; the legend also skips identical writes.
+          scheduleCanvasRedraw();
           updateBidAsk(lastBar.close);
-          canvasRef.current?.redraw();
+          scheduleLegend();
           // P123 (owner) — publish LIVE prices only: in replay mode lastBar is
           // a HISTORICAL bar and pushing its close poisoned the shared price
           // bus, so the blotter/ticket computed the REAL positions' floating
@@ -3095,7 +3117,7 @@ export function PriceChart({
     const el = legendRef.current;
     if (!el) return;
     const data = barsRef.current;
-    if (!data.length) { el.innerHTML = ""; return; }
+    if (!data.length) { if (el.innerHTML !== "") el.innerHTML = ""; return; }
     // Phase 59: hover in a session gap shows the NEAREST bar (the old
     // `?? data.length - 1` presented the last candle's OHLC as if it were
     // under the crosshair)
@@ -3143,8 +3165,13 @@ export function PriceChart({
         html += ` <span style="color:${color}">${short} ${fmt(v)}</span>`;
       }
     }
-    el.innerHTML = html;
+    // P203 — skip identical writes: on a quiet second the OHLC/indicator
+    // legend is byte-identical; writing it anyway forces a style/layout pass
+    if (el.innerHTML !== html) el.innerHTML = html;
   }, []);
+
+const updateLegendRef = useRef<(hoverTime: number | null) => void>(() => {});
+updateLegendRef.current = updateLegend;
 
   const timeframeRef = useRef(timeframe);
   timeframeRef.current = timeframe;
@@ -3587,6 +3614,9 @@ export function PriceChart({
             );
           }
           if (videoSrc) {
+            // P203 — theme-matched entries carry the dashboard theme's veil
+            // and its 0.88 brightness for an identical look
+            const veil = CHART_BG_VEIL[bg];
             return (
               <>
               <video
@@ -3597,9 +3627,10 @@ export function PriceChart({
                 muted
                 playsInline
                 disablePictureInPicture
-                style={{ opacity }}
+                style={{ opacity: veil ? 0.88 : opacity }}
                 className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none object-cover"
               />
+              {veil ? <div aria-hidden className="pointer-events-none absolute inset-0 z-0" style={{ background: veil }} /> : null}
               {weather ? <WeatherOverlay kind={weather} /> : null}
               </>
             );

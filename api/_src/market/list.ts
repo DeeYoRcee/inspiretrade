@@ -41,6 +41,11 @@ export default handle(async (req, res) => {
 
   if (kind === "case") {
     const id = String(caseId || "");
+    // P203 (owner) — the built-in cases can no longer be LISTED (and buying
+    // them is refused in buy.ts): only custom cases stay tradeable
+    if (id === "inspire" || id === "gold" || id === "trading") {
+      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
+    }
     if (id === "inspire" || id === "gold" || id === "trading") {
       escrowRef = id === "gold"
         ? rtdb().ref(`economy/${user.uid}/goldCases`)

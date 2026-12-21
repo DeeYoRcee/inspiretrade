@@ -114,6 +114,11 @@ export default handle(async (req, res) => {
     // Case listing — deliver to the matching economy counter. A custom case
     // whose definition was deleted by the owner is undeliverable: revert.
     const caseId = String(listing.caseId || "");
+    // P203 (owner) — the three built-in cases (Inspire / Gold / Trading) are
+    // no longer tradeable: buying one is refused, coins untouched
+    if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
+      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
+    }
     let deliverRef: any;
     if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
       deliverRef = caseId === "gold"

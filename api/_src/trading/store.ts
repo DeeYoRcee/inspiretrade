@@ -140,6 +140,22 @@ async function quotesForState(state: { positions: { symbol: string }[]; orders: 
   return { quotes, prices };
 }
 
+/** P203 — a risk-REDUCING close must never be trapped by a stale quote:
+ *  the strict P179 gate made manual close / closeAll throw 503 NO_QUOTE for
+ *  the whole provider outage (FX TrueFX down → the stale flag → minutes of
+ *  unclosable positions — the owner's "orders can't be closed" report).
+ *  Closes now fall back to the LAST KNOWN mid (bid/ask derived from it when
+ *  the degraded feed omits them); order entry, modify and the automated
+ *  evaluator keep the strict gate. A full no-quote symbol still refuses. */
+function requireQuoteForClose(quotes: Record<string, Quote>, symbol: string): Quote {
+  const fresh = filterExecutableQuotes(quotes, Date.now())[symbol];
+  if (fresh) return fresh;
+  const last = quotes[symbol];
+  if (!last || !(last.mid > 0)) throw new HttpError(503, "NO_QUOTE", `No executable price for ${symbol} right now — try again`);
+  console.warn(`[exec] close on degraded quote: ${symbol} (age ${Date.now() - (last.time || 0)}ms, stale=${(last as { stale?: boolean }).stale === true})`);
+  return { ...last, bid: last.bid > 0 ? last.bid : last.mid, ask: last.ask > 0 ? last.ask : last.mid };
+}
+
 function requireQuote(quotes: Record<string, Quote>, symbol: string): Quote {
   // P179 (forensic audit P1) — the Phase-64 execution gate now covers EVERY
   // execution path, not only the automated evaluator: the order and manual
@@ -1573,7 +1589,8 @@ export async function closePosition(uid: string, accountId: string, positionId: 
     applyEvaluationTx(tx, uid, accountId, state, quotes, prices);
     const pos = state.positions.find((p) => p.id === positionId);
     if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
-    const quote = requireQuote(quotes, pos.symbol);
+    // P203 — manual close uses the soft gate (never trapped by a stale feed)
+    const quote = requireQuoteForClose(quotes, pos.symbol);
     const exit = exitPriceFor(pos.side, quote);
     const closeLots = lots == null ? pos.lots : Math.round(Number(lots) * 100) / 100;
     if (!Number.isFinite(closeLots) || closeLots < MIN_LOTS) throw new HttpError(400, "BAD_LOTS", `Minimum close size ${MIN_LOTS}`);
@@ -1721,7 +1738,8 @@ export async function closeAll(uid: string, accountId: string) {
     const now = Date.now();
     for (const pos of [...state.positions]) {
       const spec = getInstrument(pos.symbol)!;
-      const quote = requireQuote(quotes, pos.symbol);
+      // P203 — closeAll uses the soft gate (never trapped by a stale feed)
+      const quote = requireQuoteForClose(quotes, pos.symbol);
       const exit = exitPriceFor(pos.side, quote);
       const swap = settleSwap(state, pos, now);
       const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);

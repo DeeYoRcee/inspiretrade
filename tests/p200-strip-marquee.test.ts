@@ -13,7 +13,7 @@ test("P200 §1 — the price strip is a 32px seamless LTR marquee (30s, hover-pa
   assert.ok(!strip.includes("text-xs"), "no leftover 12px text");
   const css = read("../client/src/index.css");
   assert.ok(css.includes("@keyframes strip-marquee-ltr"), "LTR keyframes");
-  assert.ok(css.includes("animation: strip-marquee-ltr 30s linear infinite"), "30s per loop");
+  assert.ok(css.includes("animation: strip-marquee-ltr 60s linear infinite"), "60s per loop");
   assert.ok(css.includes(".strip-marquee:hover .strip-marquee-track { animation-play-state: paused; }"), "pause on hover");
   const rm = css.split("@media (prefers-reduced-motion: reduce)").find((b) => b.includes(".strip-marquee-track"));
   assert.ok(rm && rm.includes("animation: none"), "reduced-motion disables the marquee");

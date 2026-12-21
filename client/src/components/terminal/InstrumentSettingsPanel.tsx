@@ -354,7 +354,17 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                       )}
                     >
                       {o.video ? (
-                        <video src={o.video} aria-hidden autoPlay loop muted playsInline className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")} />
+                        // P203 — previews show their FIRST FRAME (metadata
+                        // preload); only the ACTIVE one plays, hover previews
+                        // the rest. The old autoplay mounted ~20 decoding
+                        // videos at once and froze the whole panel.
+                        <video
+                          src={o.video} aria-hidden muted playsInline loop preload="metadata"
+                          autoPlay={active}
+                          onPointerEnter={(e) => { void e.currentTarget.play().catch(() => { /* autoplay block */ }); }}
+                          onPointerLeave={(e) => { e.currentTarget.pause(); }}
+                          className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")}
+                        />
                       ) : o.img ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={o.img} aria-hidden className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")} />

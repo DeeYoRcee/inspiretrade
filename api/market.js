@@ -444,6 +444,9 @@ var list_default = handle(async (req, res) => {
   if (kind === "case") {
     const id = String(caseId || "");
     if (id === "inspire" || id === "gold" || id === "trading") {
+      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
+    }
+    if (id === "inspire" || id === "gold" || id === "trading") {
       escrowRef = id === "gold" ? rtdb().ref(`economy/${user.uid}/goldCases`) : id === "trading" ? rtdb().ref(`economy/${user.uid}/tradingCases`) : rtdb().ref(`economy/${user.uid}/cases`);
       itemName = CASES[id].name;
       insufficientError = new HttpError(400, "NO_CASES", "You don't own this case");
@@ -598,6 +601,9 @@ var buy_default = handle(async (req, res) => {
   }
   if (listing.kind === "case") {
     const caseId = String(listing.caseId || "");
+    if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
+      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
+    }
     let deliverRef;
     if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
       deliverRef = caseId === "gold" ? db.ref(`economy/${user.uid}/goldCases`) : caseId === "trading" ? db.ref(`economy/${user.uid}/tradingCases`) : db.ref(`economy/${user.uid}/cases`);

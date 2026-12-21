@@ -1237,7 +1237,7 @@ html.it-app-shell .app-shell-main .min-h-screen {
   from { transform: translateX(-50%); }
   to { transform: translateX(0); }
 }
-.strip-marquee-track { animation: strip-marquee-ltr 30s linear infinite; }
+.strip-marquee-track { animation: strip-marquee-ltr 60s linear infinite; } /* P203 (owner) — halved speed */
 .strip-marquee:hover .strip-marquee-track { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .strip-marquee-track { animation: none; }
