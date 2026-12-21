@@ -4785,9 +4785,17 @@ var payouts_default = handle(async (req, res) => {
     await Promise.all([...seenUid].map(async (uid2) => {
       try {
         const u = await fdb.collection("users").doc(uid2).get();
-        profiles[uid2] = { email: u.get("email") || null, name: u.get("displayName") || null };
+        profiles[uid2] = { email: u.get("email") || null, name: u.get("displayName") || null, nickname: null };
       } catch {
-        profiles[uid2] = { email: null, name: null };
+        profiles[uid2] = { email: null, name: null, nickname: null };
+      }
+    }));
+    await Promise.all([...seenUid].map(async (uid2) => {
+      try {
+        const p = await db3.ref(`users/${uid2}/profile/username`).get();
+        const nick = typeof p.val() === "string" ? p.val() : "";
+        if (nick) profiles[uid2].nickname = nick;
+      } catch {
       }
     }));
     await Promise.all(rows.map(async (row) => {
@@ -4874,7 +4882,13 @@ var payouts_default = handle(async (req, res) => {
   try {
     const u = await fdb.collection("users").doc(uid).get();
     const email = u.get("email") || null;
-    const name = u.get("displayName") || "Trader";
+    let name = u.get("displayName") || "Trader";
+    try {
+      const p = await db3.ref(`users/${uid}/profile/username`).get();
+      const nick = typeof p.val() === "string" ? p.val() : "";
+      if (nick) name = nick;
+    } catch {
+    }
     if (email) {
       await sendPayoutEmail(
         action === "approve" ? "payout_approved" : "payout_rejected",

@@ -2466,10 +2466,75 @@ var tdKey = async () => {
   return /^[a-f0-9]{32}$/i.test(stored) ? stored : "";
 };
 var quotesHandler = async (req, res) => {
-  await requireUser(req);
   const url = new URL(req.url || "/", "http://localhost");
   const batch = (url.searchParams.get("symbols") || "").trim();
   let symbols = (url.searchParams.get("symbol") || "").trim();
+  if (batch) {
+    const list = batch.split(",").map((s) => s.trim()).filter((s) => /^[A-Z0-9^.=\-]{1,20}$/i.test(s)).slice(0, 20);
+    if (!list.length) return res.status(200).json({ ok: true, quotes: [] });
+    const payload = await cachedPayload(batchCache, list.slice().sort().join(","), BATCH_FRESH_MS, BATCH_STALE_MS, async () => {
+      const tfx = await truefxQuotes();
+      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || void 0);
+      const quotes = await Promise.all(
+        list.map(async (sym) => {
+          const t = tfx[sym.replace(/=X$/, "")];
+          if (t) return { symbol: sym, price: t.mid, previousClose: t.open, source: "truefx", live: true };
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 6e3);
+            const yres = await fetch(
+              `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1d`,
+              { headers: { "User-Agent": UA3, Accept: "application/json" }, signal: controller.signal }
+            );
+            clearTimeout(timer);
+            if (!yres.ok) throw new Error(String(yres.status));
+            const data = await yres.json();
+            const meta = data?.chart?.result?.[0]?.meta || {};
+            return { symbol: meta.symbol || sym, price: meta.regularMarketPrice ?? null, previousClose: meta.chartPreviousClose ?? null };
+          } catch {
+            return { symbol: sym, price: null, previousClose: null };
+          }
+        })
+      );
+      const failed = quotes.filter((q) => q.price == null);
+      if (failed.length > 0) {
+        const stooqSyms = failed.map((q) => stooqOf(q.symbol)).filter(Boolean);
+        if (stooqSyms.length > 0) {
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 6e3);
+            const sres = await fetch(`https://stooq.com/q/l/?s=${stooqSyms.join("+")}&f=sd2t2ohlcv&h&e=csv`, {
+              headers: { "User-Agent": UA3 },
+              signal: controller.signal
+            });
+            clearTimeout(timer);
+            if (sres.ok) {
+              const bySym = csvToQuotes(await sres.text());
+              for (const q of failed) {
+                const sq = bySym[stooqOf(q.symbol)?.toLowerCase() || ""];
+                if (sq?.price != null) {
+                  q.price = sq.price;
+                  q.previousClose = sq.previousClose;
+                }
+              }
+            }
+          } catch {
+          }
+        }
+      }
+      await Promise.all(list.map(async (sym, i) => {
+        const code = SPOT_API_MAP[sym] ?? (sym === "XAUUSD" ? "XAU" : sym === "XAGUSD" ? "XAG" : null);
+        if (!code) return;
+        const spot = await fetchSpot(code);
+        if (spot != null && quotes[i]) quotes[i].price = spot;
+      }));
+      if (quotes.every((q) => q.price == null)) throw new Error("ALL_SOURCES_FAILED");
+      return { ok: true, quotes };
+    });
+    res.setHeader("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
+    return res.status(200).json(payload);
+  }
+  await requireUser(req);
   const bareCode = symbols.replace(/=X$/i, "");
   const range = (url.searchParams.get("range") || "5d").trim();
   const interval = (url.searchParams.get("interval") || "1m").trim();
@@ -3337,71 +3402,6 @@ var quotesHandler = async (req, res) => {
       updatedAt: Date.now()
     });
     return res.json({ ok: true, code, written: entries.length, oldest, newest });
-  }
-  if (batch) {
-    const list = batch.split(",").map((s) => s.trim()).filter((s) => /^[A-Z0-9^.=\-]{1,20}$/i.test(s)).slice(0, 20);
-    if (!list.length) return res.status(200).json({ ok: true, quotes: [] });
-    const payload = await cachedPayload(batchCache, list.slice().sort().join(","), BATCH_FRESH_MS, BATCH_STALE_MS, async () => {
-      const tfx = await truefxQuotes();
-      void recordFxLiveBids(Object.fromEntries(Object.entries(tfx).map(([c, q]) => [c, q.bid])), Math.max(...Object.values(tfx).map((q) => q.ts || 0)) || void 0);
-      const quotes = await Promise.all(
-        list.map(async (sym) => {
-          const t = tfx[sym.replace(/=X$/, "")];
-          if (t) return { symbol: sym, price: t.mid, previousClose: t.open, source: "truefx", live: true };
-          try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 6e3);
-            const yres = await fetch(
-              `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1d`,
-              { headers: { "User-Agent": UA3, Accept: "application/json" }, signal: controller.signal }
-            );
-            clearTimeout(timer);
-            if (!yres.ok) throw new Error(String(yres.status));
-            const data = await yres.json();
-            const meta = data?.chart?.result?.[0]?.meta || {};
-            return { symbol: meta.symbol || sym, price: meta.regularMarketPrice ?? null, previousClose: meta.chartPreviousClose ?? null };
-          } catch {
-            return { symbol: sym, price: null, previousClose: null };
-          }
-        })
-      );
-      const failed = quotes.filter((q) => q.price == null);
-      if (failed.length > 0) {
-        const stooqSyms = failed.map((q) => stooqOf(q.symbol)).filter(Boolean);
-        if (stooqSyms.length > 0) {
-          try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 6e3);
-            const sres = await fetch(`https://stooq.com/q/l/?s=${stooqSyms.join("+")}&f=sd2t2ohlcv&h&e=csv`, {
-              headers: { "User-Agent": UA3 },
-              signal: controller.signal
-            });
-            clearTimeout(timer);
-            if (sres.ok) {
-              const bySym = csvToQuotes(await sres.text());
-              for (const q of failed) {
-                const sq = bySym[stooqOf(q.symbol)?.toLowerCase() || ""];
-                if (sq?.price != null) {
-                  q.price = sq.price;
-                  q.previousClose = sq.previousClose;
-                }
-              }
-            }
-          } catch {
-          }
-        }
-      }
-      await Promise.all(list.map(async (sym, i) => {
-        const code = SPOT_API_MAP[sym] ?? (sym === "XAUUSD" ? "XAU" : sym === "XAGUSD" ? "XAG" : null);
-        if (!code) return;
-        const spot = await fetchSpot(code);
-        if (spot != null && quotes[i]) quotes[i].price = spot;
-      }));
-      if (quotes.every((q) => q.price == null)) throw new Error("ALL_SOURCES_FAILED");
-      return { ok: true, quotes };
-    });
-    res.setHeader("Cache-Control", "s-maxage=30, stale-while-revalidate=60");
-    return res.status(200).json(payload);
   }
   if (!/^[A-Z0-9^.=\-]{1,20}$/i.test(symbols)) {
     return res.status(400).json({ ok: false, error: "BAD_SYMBOL" });
