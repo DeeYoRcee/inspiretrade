@@ -90,3 +90,19 @@ test("recovery resets the circuit and the fail streak", async () => {
   await assert.rejects(() => svc.fetchMids(FUT, []));
   assert.equal(svc.circuitOpenUntil, t + 60_000);
 });
+
+test("P206 — fapi uses per-symbol LAST-price calls (weight 2), not the all-symbols batch", async () => {
+  const calls: string[] = [];
+  const svc = createCryptoPriceService(async (url: string) => {
+    calls.push(url);
+    if (url.includes("fapi.binance.com")) {
+      if (!url.includes("symbol=")) throw new Error("must request per-symbol (?symbol=…)");
+      return { symbol: "XAUUSDT", price: "3623.6" }; // per-symbol shape
+    }
+    return [];
+  });
+  const mids = await svc.fetchMids(["XAUUSDT"], []);
+  assert.equal(mids.XAUUSDT, 3623.6);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].endsWith("symbol=XAUUSDT"));
+});

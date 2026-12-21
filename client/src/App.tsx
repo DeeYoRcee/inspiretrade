@@ -357,6 +357,24 @@ function LoadingScreen() {
   );
 }
 
+// P206 (owner) — the ENTRY splash now lingers a second longer (3s) so the
+// wordmark is always SEEN on first arrival; shells that mount LATER inside
+// the same session (mobile shell, public-profile shell) keep the original
+// 2s hold — the extension is for site entry only.
+const ENTRY_SPLASH_MS = 3000;
+const SHELL_SPLASH_MS = 2000;
+let splashShellMountedOnce = false;
+function useSplashHold(): boolean {
+  const [splashHold, setSplashHold] = React.useState(true);
+  const ms = splashShellMountedOnce ? SHELL_SPLASH_MS : ENTRY_SPLASH_MS;
+  React.useEffect(() => {
+    splashShellMountedOnce = true;
+    const t = setTimeout(() => setSplashHold(false), ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return splashHold;
+}
+
 /**
  * PHASE 98.3 — PERSISTENT APP SHELL. Every authed route renders the SAME
  * AuthedShell component; wouter's Switch has no key on the matched element,
@@ -397,13 +415,8 @@ function AuthedShell() {
     });
     return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); };
   }, [user]);
-  // P203 (owner) — the splash lingers a second longer: a 2s minimum hold so
-  // the centered wordmark is always SEEN on entry, never a flash.
-  const [splashHold, setSplashHold] = React.useState(true);
-  React.useEffect(() => {
-    const t = setTimeout(() => setSplashHold(false), 2000);
-    return () => clearTimeout(t);
-  }, []);
+  // P206 (owner) — site ENTRY holds the wordmark 3s; later shell mounts keep 2s.
+  const splashHold = useSplashHold();
   if (loading || splashHold) return <LoadingScreen />;
   if (!user) return <AuthPage />;
   return <AppLayout><AuthedPages /></AppLayout>;
@@ -590,13 +603,8 @@ function PremiumRoute() {
     return () => root.classList.remove("it-app-shell");
   }, []);
   useShellChromeVar();
-  // P203 (owner) — the splash lingers a second longer: a 2s minimum hold so
-  // the centered wordmark is always SEEN on entry, never a flash.
-  const [splashHold, setSplashHold] = React.useState(true);
-  React.useEffect(() => {
-    const t = setTimeout(() => setSplashHold(false), 2000);
-    return () => clearTimeout(t);
-  }, []);
+  // P206 (owner) — site ENTRY holds the wordmark 3s; later shell mounts keep 2s.
+  const splashHold = useSplashHold();
   if (loading || splashHold) return <LoadingScreen />;
   if (!user) return <AuthPage />;
   // P84 — the premium page rides the mobile app shell too: the P83 tab bar
@@ -627,13 +635,8 @@ function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const username = params.handle.slice(1);
   // unified profile: signed-in visitors see it in the app chrome (same look
   // as the regular profile page); logged-out visitors keep the standalone page
-  // P203 (owner) — the splash lingers a second longer: a 2s minimum hold so
-  // the centered wordmark is always SEEN on entry, never a flash.
-  const [splashHold, setSplashHold] = React.useState(true);
-  React.useEffect(() => {
-    const t = setTimeout(() => setSplashHold(false), 2000);
-    return () => clearTimeout(t);
-  }, []);
+  // P206 (owner) — site ENTRY holds the wordmark 3s; later shell mounts keep 2s.
+  const splashHold = useSplashHold();
   if (loading || splashHold) return <LoadingScreen />;
   return user
     ? <AppLayout><PublicProfilePage username={username} embedded /></AppLayout>

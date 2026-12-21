@@ -40,16 +40,36 @@ export function createCryptoPriceService(
       if (now() < circuitOpenUntil) throw new Error("binance circuit-open");
       const out: Record<string, number> = {};
       let lastErr: unknown = null;
-      // futures perps (XAUUSDT): one weight-cheap call returns every symbol;
-      // its failure must never block the spot batch
+      // futures perps (XAUUSDT): P206 — request ONLY the needed symbols.
+      // The old ALL-SYMBOLS ticker call (weight 5, ~300 rows) tripped
+      // Binance's rate limiting far more often on shared datacenter egress
+      // IPs (measured: intermittent HTTP 418/429 bursts → circuit opens →
+      // SL/TP evaluation stalls on stale-flagged cache). A per-symbol call
+      // is weight 2 with a ~100-byte payload — same instrument, same LAST
+      // price, far smaller ban surface. A failure here must still never
+      // block the spot batch.
       if (futSyms.length) {
         try {
-          const arr: any[] = await fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price`);
-          for (const row of arr) {
-            if (futSyms.includes(row.symbol) && Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+          const settled = await Promise.allSettled(
+            futSyms.map((s) => fetchJson(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(s)}`)),
+          );
+          let fetched = 0;
+          for (let i = 0; i < futSyms.length; i++) {
+            const r = settled[i];
+            if (r.status !== "fulfilled") { lastErr = lastErr ?? r.reason; continue; }
+            const j = r.value;
+            // both response shapes: {symbol, price} (per-symbol) or an array
+            // of rows (the legacy all-symbols payload some hosts still return)
+            const rows: any[] = Array.isArray(j) ? j : [j];
+            for (const row of rows) {
+              const sym = String(row?.symbol || futSyms[i]);
+              const p = Number(row?.price);
+              if (futSyms.includes(sym) && Number.isFinite(p) && p > 0) { out[sym] = p; fetched++; }
+            }
           }
+          if (fetched < futSyms.length && !lastErr) lastErr = new Error("fapi partial batch");
         } catch (e) {
-          lastErr = e;
+          lastErr = lastErr ?? e;
         }
       }
       if (spotSyms.length) {

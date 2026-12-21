@@ -1,25 +1,18 @@
 /**
  * P206 (owner) — the landing hero's right-side decorative mock panels, built
- * from the owner's reference design: a section pill row, a QUICK STATS panel,
- * a RANKINGS panel and a trade-analytics sentiment gauge, floating over the
- * candle art. PURELY DECORATIVE (same spirit as the illustrated candle art):
- * pointer-events-none, aria-hidden, sample values, no live claims. Names use
- * OUR sections only (Terminal / Journal / Prop Firm / Eco Calendar /
- * Rankings).
+ * from the owner's reference design: a QUICK STATS panel, a RANKINGS panel
+ * and a trade-analytics sentiment gauge, floating over the candle art.
+ * PURELY DECORATIVE (same spirit as the illustrated candle art):
+ * pointer-events-none, aria-hidden, sample values, no live claims. The
+ * winners carry the owner-provided handles (DeeYoRcee / Ester / Romeo); the
+ * P206 pill row was removed on request.
  */
-import { TerminalSquare, BookOpenText, Briefcase, CalendarDays, Settings2 } from "lucide-react";
-
-const PILLS = [
-  { icon: TerminalSquare, label: "Terminal" },
-  { icon: BookOpenText, label: "Journal" },
-  { icon: Briefcase, label: "Prop Firm" },
-  { icon: CalendarDays, label: "Eco Calendar" },
-];
+import { Settings2 } from "lucide-react";
 
 const WINNERS = [
-  { name: "Svan", when: "2 years ago", amount: "$12,450.00" },
-  { name: "Barlane", when: "2 years ago", amount: "$8,320.50" },
-  { name: "Savo", when: "2 years ago", amount: "$6,100.00" },
+  { name: "DeeYoRcee", when: "2 years ago", amount: "$12,450.00" },
+  { name: "Ester", when: "2 years ago", amount: "$8,320.50" },
+  { name: "Romeo", when: "2 years ago", amount: "$6,100.00" },
 ];
 
 const GAINERS = [
@@ -88,19 +81,8 @@ const avatarTints = ["from-emerald-500/70 to-teal-500/70", "from-sky-500/70 to-i
 export function HeroMockPanels() {
   return (
     <div className="absolute inset-0 hidden lg:block" aria-hidden>
-      {/* OUR sections — the pill row under the garland (owner: names follow
-          our own sections only) */}
-      <div className="absolute left-4 top-7 flex flex-wrap items-center gap-2">
-        {PILLS.map(({ icon: Icon, label }) => (
-          <span key={label} className="glass-panel inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-muted-foreground">
-            <Icon className="h-3.5 w-3.5 text-emerald-300/90" />
-            {label}
-          </span>
-        ))}
-      </div>
-
       {/* QUICK STATS · MARKET SUMMARY */}
-      <div className="hero-panel-float glass-panel absolute left-4 top-16 w-[47%] max-w-[340px] rounded-2xl p-3" style={{ animationDelay: "0.6s" }}>
+      <div className="hero-panel-float glass-panel absolute left-4 top-8 w-[47%] max-w-[340px] rounded-2xl p-3" style={{ animationDelay: "0.6s" }}>
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[10px] font-bold uppercase tracking-widest text-foreground/80">Quick Stats <span className="text-muted-foreground/70">· Market Summary</span></p>
           <Settings2 className="h-3 w-3 text-muted-foreground/60" />
@@ -142,8 +124,9 @@ export function HeroMockPanels() {
         </div>
       </div>
 
-      {/* RANKINGS · RECENT WINNERS */}
-      <div className="hero-panel-float glass-panel absolute right-4 top-14 w-[36%] max-w-[250px] rounded-2xl p-3" style={{ animationDelay: "1.4s" }}>
+      {/* RANKINGS · RECENT WINNERS — vertically centered on the right side
+          (owner: "profit o'rtada bo'lsin") */}
+      <div className="hero-panel-float glass-panel absolute right-4 top-1/2 w-[36%] max-w-[250px] -translate-y-1/2 rounded-2xl p-3" style={{ animationDelay: "1.4s" }}>
         <div className="mb-2 flex items-center gap-1.5">
           <span className="relative flex h-1.5 w-1.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
@@ -180,11 +163,6 @@ export function HeroMockPanels() {
       <div className="absolute right-6 top-[64%] w-[26%] space-y-2.5">
         {[88, 64, 76].map((w, i) => (
           <div key={i} className="h-2 rounded-full bg-white/10" style={{ width: `${w}%` }} />
-        ))}
-      </div>
-      <div className="absolute right-[38%] top-[40%] flex flex-col gap-1.5">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="h-1 w-1 rounded-full bg-emerald-300/50" />
         ))}
       </div>
     </div>

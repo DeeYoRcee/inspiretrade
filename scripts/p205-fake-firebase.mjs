@@ -67,12 +67,37 @@ function collRef(p) {
     async add(data) { const d = docRef(p + "/" + Math.random().toString(36).slice(2, 12)); d.set(data); return d; },
   };
 }
-function makeTx() {
+// P206 — Firestore-faithful transaction: mutations buffer in an overlay and
+// only commit when the callback RESOLVES. A thrown error (e.g. the manual
+// close's 404 after an SL/TP exit) discards every write, exactly like the
+// real SDK — the pre-buffer mock wrongly persisted aborted transactions.
+function makeTx(overlay, oplog) {
+  const readDoc = (p) => (overlay.has(p) ? overlay.get(p) : docs.get(p));
   return {
-    async get(ref) { return ref.get(); },
-    set(ref, data, opts) { ref.set(data, opts); },
-    update(ref, data) { ref.update(data); },
-    delete(ref) { ref.delete(); },
+    async get(ref) {
+      if (ref.__kind === "doc") {
+        const data = readDoc(ref.path);
+        return { exists: data !== undefined && data !== null, data: () => (data === undefined || data === null ? undefined : { ...data }), id: ref.id };
+      }
+      const kids = childrenOf(ref.path);
+      const extra = [...overlay.entries()].filter(([p, v]) => v !== null && p.startsWith(ref.path + "/") && p.slice(ref.path.length + 1).split("/").length === 1);
+      const gone = new Set([...overlay.entries()].filter(([p, v]) => v === null && p.startsWith(ref.path + "/")).map(([p]) => p));
+      const merged = [...kids.filter((k) => !gone.has(k.id) && !overlay.has(`${ref.path}/${k.id}`)).map((k) => ({ id: k.id, data: () => ({ ...k.data }), exists: true })),
+        ...extra.map(([p, v]) => ({ id: p.slice(ref.path.length + 1), data: () => ({ ...v }), exists: true }))];
+      return { empty: merged.length === 0, size: merged.length, docs: merged };
+    },
+    set(ref, data, opts) {
+      const cur = readDoc(ref.path) || {};
+      oplog.push({ op: opts?.merge ? "set-merge" : "set", path: ref.path });
+      overlay.set(ref.path, opts?.merge ? { ...cur, ...applyS(data, cur) } : applyS(data, {}));
+    },
+    update(ref, data) {
+      const cur = readDoc(ref.path);
+      if (cur === undefined || cur === null) throw new Error("No document to update: " + ref.path);
+      oplog.push({ op: "update", path: ref.path });
+      overlay.set(ref.path, { ...cur, ...applyS(data, cur) });
+    },
+    delete(ref) { oplog.push({ op: "delete", path: ref.path }); overlay.set(ref.path, null); },
   };
 }
 
@@ -84,7 +109,16 @@ export function firestore() {
   return {
     collection: (p) => collRef(p),
     doc: (p) => docRef(p),
-    runTransaction: async (fn) => fn(makeTx()),
+    runTransaction: async (fn) => {
+      const overlay = new Map();
+      const oplog = [];
+      const result = await fn(makeTx(overlay, oplog));
+      for (const [p, v] of overlay) {
+        if (v === null) docs.delete(p); else docs.set(p, v);
+      }
+      log.push(...oplog); // audit log only reflects COMMITTED writes
+      return result;
+    },
     batch: () => ({ set() {}, update() {}, delete() {}, commit: async () => {} }),
   };
 }

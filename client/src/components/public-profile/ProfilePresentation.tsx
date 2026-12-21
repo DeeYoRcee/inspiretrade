@@ -224,6 +224,12 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
           </div>
         )}
         <p className="relative text-sm text-emerald-50/60">@{profile.username}</p>
+        {/* P206 (owner) — a public profile shows the PUBLISHED snapshot, not
+            live stats (privacy design). Label the exact publish moment so
+            visitors always know WHICH point in time the results are from. */}
+        <p className="relative mt-0.5 text-[11px] font-medium text-emerald-50/45">
+          Snapshot · {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(Number(profile.updatedAt) || Date.now()))}
+        </p>
         {/* P67 user request: earned titles (CEO / VIP / Collector) render on
             every public profile — computed from the published snapshot. */}
         <TitleStrip size="sm" titles={titlesForProfile({ ceo: profile.ceo, isPremium: profile.vip, usernames: profile.usernames, level: profile.traderLevel, titleHidden: profile.titleHidden })} />

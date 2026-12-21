@@ -31,7 +31,7 @@ import {
   MAX_LEVEL, RANK_MAJOR_MILESTONES, isRankMilestone, levelForXp, levelStyleFor,
   rewardsForLevel, unlockedTitleForLevel,
 } from "@shared/xp";
-import { cosmeticsForLevel } from "@shared/cosmetics";
+import { cosmeticsForLevel, type CosmeticGift } from "@shared/cosmetics";
 import { cn } from "@/lib/utils";
 
 const CONFETTI_COLORS = ["#fbbf24", "#f472b6", "#34d399", "#38bdf8", "#a78bfa", "#fb7185", "#f97316"];
@@ -51,6 +51,27 @@ function makeBursts(n: number): Burst[] {
     color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
     round: rnd() > 0.5,
   }));
+}
+
+/**
+ * P206 (owner) — a multi-level jump (e.g. 5 → 9 in one trade) credits EVERY
+ * crossed level's bundle server-side, but the toast/overlay only ever showed
+ * the FINAL level's rewards — the rest were silently invisible. Aggregate
+ * cases + cosmetic gifts across ALL crossed levels (dedupe by kind:label) so
+ * "hamma olgan rewardlari ko'rinsin".
+ */
+function aggregatedLevelRewards(from: number, to: number) {
+  let inspire = 0, gold = 0, trading = 0;
+  const giftMap = new Map<string, CosmeticGift>();
+  for (let L = from + 1; L <= to; L++) {
+    const r = rewardsForLevel(L);
+    if (r) { inspire += r.inspire; gold += r.gold; trading += r.trading; }
+    for (const g of cosmeticsForLevel(L)) {
+      giftMap.set(`${g.kind}:${g.label}`, g);
+    }
+  }
+  const rewards = inspire + gold + trading > 0 ? { inspire, gold, trading } : null;
+  return { rewards, gifts: [...giftMap.values()] };
 }
 
 /** short ascending chime — only when the user explicitly enabled sound */
@@ -158,8 +179,8 @@ export function LevelUpToast({ from, to, onClose, soundOn, onToggleSound, t }: {
 }) {
   const style = levelStyleFor(to);
   const prevStyle = levelStyleFor(from);
-  const rewards = rewardsForLevel(to);
-  const gifts = cosmeticsForLevel(to);
+  // P206 (owner) — EVERY crossed level's rewards, not just the final level's
+  const { rewards, gifts } = aggregatedLevelRewards(from, to);
   const title = unlockedTitleForLevel(to);
   const prevTitle = unlockedTitleForLevel(from);
   const newTitle = title && title.id !== prevTitle?.id ? title : null;
@@ -232,10 +253,8 @@ export function LevelUpOverlay({ from, to, onClose, soundOn, onToggleSound, redu
 }) {
   const style = levelStyleFor(to);
   const prevStyle = levelStyleFor(from);
-  const rewards = rewardsForLevel(to);
-  // P172 (owner) — the cosmetic gifts (themes / profile / terminal
-  // backgrounds) show on the popup too: "qanaqa reward olsa hammasi korinsin"
-  const gifts = cosmeticsForLevel(to);
+  // P206 (owner) — EVERY crossed level's rewards, not just the final level's
+  const { rewards, gifts } = aggregatedLevelRewards(from, to);
   const giftIcon = (kind: string) =>
     kind === "theme" ? <Palette className="h-3.5 w-3.5 shrink-0 text-violet-300" />
       : kind === "profile-bg" ? <ImageIcon className="h-3.5 w-3.5 shrink-0 text-violet-300" />

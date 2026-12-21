@@ -156,3 +156,54 @@ test("P205 §13 — FX instrument with conversion (EURUSD) end-to-end", async ()
   const res = await store.closePosition(UID, AID, "pos1");
   assert.ok(res.closed && Number.isFinite(res.closed.pnl), `fx close ok (${res?.closed?.pnl})`);
 });
+
+test("P206 §15 — BUY + TP: manual close 404s (duplicate guard), the engine exit settles EXACTLY ONCE on the next committed evaluation", async () => {
+  seed({ positions: [{ ...basePos(), tp: 60500 }] }); // bid 60999.5 >= tp → engine exit first
+  setQuotes({ BTCUSD: fresh("BTCUSD", 60999.5, 61000.5) });
+  // 1) the manual close arrives after the TP hit → clean 404, tx rolls back
+  await assert.rejects(() => store.closePosition(UID, AID, "pos1"), (e) => { assert.equal(e.status, 404); return true; });
+  const { docs } = globalThis.__p205StoreAPI;
+  // 2) the next committed evaluation (closeAll runs applyEvaluationTx) settles the TP exit
+  await store.closeAll(UID, AID);
+  assert.ok(!docs.has(`${PREFIX}/positions/pos1`), "position removed by the engine exit");
+  const trades = childrenOfDocs(`${PREFIX}/trades`);
+  assert.equal(trades.length, 1, "EXACTLY ONE trade doc");
+  const acc = docs.get(`${PREFIX}`);
+  assert.ok(acc.balance > 1000, `TP profit settled (${acc.balance})`);
+  // 3) a second evaluation round closes nothing new — exactly-once
+  await store.closeAll(UID, AID);
+  assert.equal(childrenOfDocs(`${PREFIX}/trades`).length, 1, "still one trade doc");
+});
+
+test("P206 §16 — SELL + SL: same path, loss settled exactly once", async () => {
+  seed({ positions: [{ ...basePos(), id: "s1", side: "sell", entry: 60000, sl: 60500 }] }); // ask 61000.5 >= sl → SL hit
+  setQuotes({ BTCUSD: fresh("BTCUSD", 60999.5, 61000.5) });
+  await assert.rejects(() => store.closePosition(UID, AID, "s1"), (e) => { assert.equal(e.status, 404); return true; });
+  const { docs } = globalThis.__p205StoreAPI;
+  await store.closeAll(UID, AID);
+  assert.ok(!docs.has(`${PREFIX}/positions/s1`), "position removed");
+  assert.equal(childrenOfDocs(`${PREFIX}/trades`).length, 1, "one trade doc");
+  const acc = docs.get(`${PREFIX}`);
+  assert.ok(acc.balance < 1000, `SL loss settled (${acc.balance})`);
+  await store.closeAll(UID, AID);
+  assert.equal(childrenOfDocs(`${PREFIX}/trades`).length, 1, "still one trade doc");
+});
+
+function childrenOfDocs(prefix: string): any[] {
+  const { docs } = globalThis.__p205StoreAPI;
+  const out: any[] = [];
+  for (const [p, d] of docs) {
+    if (p.startsWith(prefix + "/") && p.slice(prefix.length + 1).split("/").length === 1) out.push(d);
+  }
+  return out;
+}
+
+test("P206 §17 — the execution gate: stale/aged quotes are not executable", async () => {
+  const { filterExecutableQuotes, EXEC_STALE_MS } = store as any;
+  const live = fresh("BTCUSD", 100, 100.1);
+  const aged = { ...fresh("BTCUSD", 100, 100.1), time: Date.now() - EXEC_STALE_MS - 1000 };
+  const flagged = { ...fresh("BTCUSD", 100, 100.1), stale: true };
+  const out = filterExecutableQuotes({ LIVE: live, AGED: aged, FLAGGED: flagged }, Date.now());
+  assert.ok(out["LIVE"], "fresh executable");
+  assert.ok(!out["AGED"] && !out["FLAGGED"], "aged/stale not executable");
+});
