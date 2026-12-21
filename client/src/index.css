@@ -1249,6 +1249,17 @@ html.it-app-shell .app-shell-main .min-h-screen {
 @media (prefers-reduced-motion: reduce) {
   .splash-logo-fade { animation: none; }
 }
+
+/* P206 (owner) — the hero mock panels float gently over the candle art;
+   static under prefers-reduced-motion */
+@keyframes hero-panel-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+.hero-panel-float { animation: hero-panel-float 7s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-panel-float { animation: none; }
+}
 .strip-marquee:hover .strip-marquee-track { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .strip-marquee-track { animation: none; }

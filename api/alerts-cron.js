@@ -8792,7 +8792,12 @@ function recordClose(state, tx, uid, aid, o) {
   if (state.account.type === "CHALLENGE" && o.pnl > 0) {
     tx.set(
       firestore().collection("prestigeProfit").doc(uid),
-      { total: admin2().firestore.FieldValue.increment(o.pnl), updatedAt: o.closedAt },
+      // P205 — admin here is the firebase-admin NAMESPACE object (never
+      // callable): admin() threw "TypeError: admin is not a function" inside
+      // the close transaction, aborting EVERY profitable CHALLENGE close
+      // (balance settlement rolled back, position stayed open, the client
+      // saw the generic "Unexpected server error"). Plain property access.
+      { total: admin2.firestore.FieldValue.increment(o.pnl), updatedAt: o.closedAt },
       { merge: true }
     );
   }
