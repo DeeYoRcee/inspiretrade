@@ -287,8 +287,10 @@ export function HeroMiniCandles({ className }: { className?: string }) {
       <Defs idBase="hcM" />
       <ellipse cx="320" cy="66" rx="270" ry="52" fill="url(#hcM-pool)" />
       <CandleCluster candles={MINI} x0={MX0} step={MSTEP} bodyW={MW} yOf={MY} idBase="hcM" wickWidth={2} sheen />
-      <path d={d} fill="none" stroke="#2dd4bf" strokeWidth="8" strokeLinecap="round" opacity="0.12" filter="url(#hcM-soft)" pathLength={1} className="hc-line" style={{ "--ldel": "0.9s" } as React.CSSProperties} />
-      <path d={d} fill="none" stroke="url(#hcM-line)" strokeWidth="2.5" strokeLinecap="round" pathLength={1} className="hc-line" style={{ "--ldel": "0.9s" } as React.CSSProperties} />
+      {/* P202 (owner) — the glow pass is nearly 3× stronger and the main
+          line a step thicker so the mini chart reads on every phone */}
+      <path d={d} fill="none" stroke="#2dd4bf" strokeWidth="10" strokeLinecap="round" opacity="0.3" filter="url(#hcM-soft)" pathLength={1} className="hc-line" style={{ "--ldel": "0.9s" } as React.CSSProperties} />
+      <path d={d} fill="none" stroke="url(#hcM-line)" strokeWidth="3" strokeLinecap="round" pathLength={1} className="hc-line" style={{ "--ldel": "0.9s" } as React.CSSProperties} />
       <circle cx={tip[0]} cy={tip[1]} r="4" fill="#7dd3fc" className="hc-tip" style={{ "--ldel": "2.2s" } as React.CSSProperties} />
     </svg>
   );

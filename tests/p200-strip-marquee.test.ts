@@ -28,11 +28,15 @@ test("P200 §1 — the price strip is a 32px seamless LTR marquee (30s, hover-pa
   assert.ok(page.includes("top-[104px]"), "hero art moved up with the thinner strip");
 });
 
-test("P200 §2 — the Partner Banner Studio saved-banners rail is removed", () => {
+test("P200 §2 → P202 — the Partner Banner Studio is removed ENTIRELY (owner)", () => {
   const partner = read("../client/src/components/profile/PartnerSection.tsx");
   assert.ok(!partner.includes("bannerSavedList"), "the saved-banners list UI is gone");
-  assert.ok(partner.includes("savedBanners"), "the dedupe logic keeps reading the same data");
-  assert.ok(partner.includes("bannerRegenerate") || partner.includes("Regenerate"), "generate/download/share stay");
+  assert.ok(!partner.includes("PromoBannerCard") && !partner.includes("BANNER_TEMPLATES"), "the whole studio component is gone");
+  assert.ok(!partner.includes("renderPartnerBanner"), "no banner rendering calls remain");
+  let harnessGone = true;
+  try { read("../client/src/bannerharness.tsx"); harnessGone = false; } catch { harnessGone = true; }
+  assert.ok(harnessGone, "bannerharness deleted");
+  assert.ok(partner.includes("promoSectionTitle"), "the partner promo/referral surfaces stay");
 });
 
 test("P200 §3 — level tiles have no inline Equip button (equip lives in the detail dialog)", () => {
@@ -42,10 +46,16 @@ test("P200 §3 — level tiles have no inline Equip button (equip lives in the d
   assert.ok(page.includes('equipMutation.mutate(dTitle.id)'), "the detail dialog still equips");
 });
 
-test("P200 §5 — the Prop Firm Leaderboard carries a Rewards column showing Incoming", () => {
+test("P200 §5 → P202 — the leaderboard: Rewards column in a fixed one-row grid, no Total trades, compact money", () => {
   const page = read("../client/src/pages/PropFirmPage.tsx");
-  assert.ok(page.includes('{t("pfLeaderboardRewards")}</th>'), "Rewards header");
+  assert.ok(page.includes('{t("pfLeaderboardRewards")}</span>'), "Rewards header");
   assert.ok(page.includes('{t("pfRewardsIncoming")}'), "Incoming cell");
+  const board = page.split("Prop Firm Leaderboard")[1]?.split("pfLeaderboardNote")[0] || "";
+  assert.ok(!board.includes("pfTotalTrades"), "Total trades column removed from the board");
+  assert.ok(!page.includes("overflow-x-auto") || !page.split("Prop Firm Leaderboard")[1]?.split("pfLeaderboardNote")[0]?.includes("overflow-x-auto"), "the board never scrolls sideways");
+  assert.ok(page.includes("grid-cols-[1.75rem_minmax(0,1fr)_auto_auto]"), "fixed #/Trader/Profit/Rewards grid");
+  assert.ok(page.includes("compactMoney") && page.includes('a >= 10000'), "big profits fold to 20.5k");
+  assert.ok(page.includes("min-w-0"), "handles truncate, avatars keep their size");
   const lang = read("../client/src/lib/language-context.tsx");
   assert.equal((lang.match(/pfLeaderboardRewards:/g) || []).length, 4, "Rewards ×4 locales");
   assert.equal((lang.match(/pfRewardsIncoming:/g) || []).length, 4, "Incoming ×4 locales");

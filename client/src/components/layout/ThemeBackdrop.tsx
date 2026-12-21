@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { usePerfTier, SCENE_LIMITS } from "@/lib/use-perf-tier";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
+import { NewYearGarland } from "@/components/landing/NewYearGarland";
 
 /**
  * Steam-style animated theme backdrop. Two kinds of scene:
@@ -339,7 +340,14 @@ export function ThemeBackdrop() {
     return themeBackdrop ? <div key={theme} className="it-theme-fade fixed inset-0 z-[-2] pointer-events-none"><MoneyRainCanvas /></div> : null;
   }
   if (theme === "snow") {
-    return themeBackdrop ? <div key={theme} className="it-theme-fade fixed inset-0 z-[-2] pointer-events-none"><SnowCanvas /></div> : null;
+    return (
+      <>
+        {themeBackdrop ? <div key={theme} className="it-theme-fade fixed inset-0 z-[-2] pointer-events-none"><SnowCanvas /></div> : null}
+        {/* P202 (owner) — the Snow theme gets its New Year decorations: a
+            strand of twinkling garland lights across the top edge */}
+        <NewYearGarland className="fixed inset-x-0 top-0 z-40" />
+      </>
+    );
   }
   // P143 — the three static wallpaper themes RETIRED from the site-theme
   // set (owner request): the backdrop now plays video themes only, and the

@@ -1243,6 +1243,16 @@ html.it-app-shell .app-shell-main .min-h-screen {
   .strip-marquee-track { animation: none; }
 }
 
+/* P202 — New Year garland lights: a gentle twinkle, disabled for
+   reduced-motion users like every other decorative animation. */
+@keyframes ny-twinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ny-garland .ny-bulb { animation: none !important; opacity: 0.9 !important; }
+}
+
 .theme-dot-seamless { background: linear-gradient(135deg, #030c07 35%, #0f5132 65%, #1d8a55); }
 .theme-dot-lake { background: linear-gradient(135deg, #04070a 35%, #223041 65%, #46586e); }
 .theme-dot-queen { background: linear-gradient(135deg, #0d020a 35%, #86185f 65%, #e754a8); }

@@ -573,7 +573,9 @@ export default function Dashboard() {
                       <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
-                  <div className="grid grid-cols-6 gap-1">
+                  {/* P202 (owner) — 5 day-cells per row on the phone (was 6):
+                      wider cells, amounts like +670 no longer truncate */}
+                  <div className="grid grid-cols-5 gap-1">
                     {phoneMonthDays.map(date => {
                       const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
                       const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);

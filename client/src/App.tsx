@@ -343,11 +343,14 @@ function AppLayout({ children }: { children: ReactNode }) {
 
 function LoadingScreen() {
   // Phase 34d: the splash entry chime was removed per user request
+  // P202 (owner) — the logo enters in ONE place: a fixed full-viewport
+  // overlay, dead-center, no pulse. A mid-session Suspense fallback used to
+  // render in document flow (below the navbar), which read as the logo
+  // "dropping" slightly lower just before the app appeared — impossible now,
+  // the splash always covers the whole viewport from the exact center.
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      {/* P191 R10 (owner) — the splash wordmark was overflowing phones; it
-          is MUCH smaller now and never wider than the viewport */}
-      <img src="/logo.png" alt="InspireTrade" draggable={false} className="h-6 max-w-[72vw] w-auto animate-pulse object-contain lg:h-16 lg:max-w-none" />
+    <div className="fixed inset-0 z-[100] flex items-center justify-center" style={{ background: "#09090c" }}>
+      <img src="/logo.png" alt="InspireTrade" draggable={false} className="h-6 max-w-[72vw] w-auto object-contain lg:h-16 lg:max-w-none" />
     </div>
   );
 }

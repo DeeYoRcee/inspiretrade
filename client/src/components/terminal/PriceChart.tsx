@@ -209,6 +209,11 @@ const CHART_BG_VIDEO: Record<string, string> = {
   // storm clouds) is the Knight loop now; the sword slot keeps the
   // procedural crossed-swords loop as "Sword Girl"
   "video:knight": "/videos/knight.mp4",
+  // P202 — the VIP catalog SELLS the clip as id "video:vanquished-knight"
+  // (shared/cosmetics.ts), but this map only knew "video:knight" — the
+  // unknown id fell through to the legacy Rain remap and buyers saw rain
+  // instead of the knight. Both ids now serve the same loop.
+  "video:vanquished-knight": "/videos/knight.mp4",
   "video:sword": "/videos/sword.mp4",
   "video:rain-traffic": "/videos/rain-traffic.mp4",
   "video:silver-surfer": "/videos/silver-surfer.mp4",

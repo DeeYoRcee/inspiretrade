@@ -87,7 +87,7 @@ export function Navbar() {
             })}
           </nav>}
 
-          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/[0.10] bg-white/[0.06] px-1 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-14px_rgba(0,0,0,0.8)] backdrop-blur-[18px] backdrop-saturate-150 sm:gap-1 sm:p-1 lg:order-3")}>
+          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-[26px] border border-white/10 bg-black/40 px-1 py-0.5 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] sm:gap-1 sm:p-1 lg:order-3")}>
             {economy && (
               <>
                 {/* Phase 34b: compact capsule — the raw balance pushed the

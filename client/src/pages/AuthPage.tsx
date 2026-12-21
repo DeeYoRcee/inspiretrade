@@ -16,6 +16,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { HeroCandleArt, HeroMiniCandles } from "@/components/landing/HeroCandleArt";
+import { NewYearGarland } from "@/components/landing/NewYearGarland";
 import { HeroPriceStrip } from "@/components/landing/HeroPriceStrip";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
@@ -34,8 +35,8 @@ const ECOSYSTEM = [
   { icon: BookOpen, label: "Trade Journal" },
   { icon: Briefcase, label: "Prop Firm Tools" },
   { icon: Newspaper, label: "Market News" },
-  { icon: CalendarDays, label: "Economic Calendar" },
-  { icon: Gift, label: "Rewards & Marketplace" },
+  { icon: CalendarDays, label: "Eco Calendar" },
+  { icon: Gift, label: "Rewards" },
 ];
 
 /** P73 — landing FAQ. Visible copy AND the FAQPage JSON-LD both render from
@@ -425,7 +426,7 @@ export default function AuthPage() {
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60 group-hover:shadow-[0_0_20px_rgba(22,119,255,0.45)]">
             <Icon className="h-4 w-4" />
           </span>
-          <span className="text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground whitespace-nowrap">{label}</span>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">{label}</span>
         </motion.div>
       ))}
     </div>
@@ -508,6 +509,7 @@ export default function AuthPage() {
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
           </div>
+          <NewYearGarland className="-mx-10 mt-4 xl:-mx-16" />
           {/* P198 (owner) — the live XAUUSD preview is GONE from the landing
               hero: the slot under Total Payouts is now a compact decorative
               candle illustration (same height, transparent, no labels,
@@ -809,14 +811,19 @@ export default function AuthPage() {
                 Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
               </p>
             </div>
-            <div className="max-w-md">
+            {/* P202 (owner) — moved down a touch, and a New Year garland
+                strung edge-to-edge right under it (every viewport) */}
+            <div className="mt-4 max-w-md">
               <PayoutCounter variant="compact" />
             </div>
+            <NewYearGarland className="-mx-4 sm:-mx-8" />
             {ecosystemGrid}
             {/* P198 — the mobile preview slot: decorative mini candles
                 instead of the live XAUUSD chart (no labels, no live data) */}
             <div className="mt-4 max-w-md">
-              <HeroMiniCandles className="h-28 w-full sm:h-32" />
+              {/* P202 (owner) — taller and brighter: the mini chart was nearly
+                  invisible at h-28 with a 0.12 glow; it now reads clearly */}
+              <HeroMiniCandles className="h-44 w-full sm:h-56" />
             </div>
           </div>
         </div>
@@ -850,18 +857,20 @@ export default function AuthPage() {
             <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
               Free to start. Everything below ships with your account today.
             </p>
-            <div className="mt-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {FEATURES.map(({ id, icon: Icon, title, desc }) => (
+            {/* P202 (owner) — the phone grid is 3 rows: 3 cards, then 2
+                centered, then 3 (grid-cols-6 spans); sm+ keeps 3/4 columns */}
+            <div className="mt-8 grid grid-cols-6 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              {FEATURES.map(({ id, icon: Icon, title, desc }, i) => (
                 <button
                   key={title}
                   type="button"
                   onClick={() => setPreview(FEATURES.find((f) => f.id === id) || null)}
                   aria-haspopup="dialog"
-                  className="group cursor-pointer rounded-2xl border border-border/50 bg-card/40 p-4 text-left transition-colors hover:border-primary/40 hover:bg-card/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  className={`group cursor-pointer rounded-2xl border border-border/50 bg-card/40 p-3 text-left transition-colors hover:border-primary/40 hover:bg-card/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:p-4 ${(i < 3 || i >= 5) ? "col-span-2" : "col-span-3"} sm:col-span-1`}
                 >
-                  <Icon className="h-5 w-5 text-primary/80 transition-colors group-hover:text-primary" />
-                  <p className="mt-2.5 text-sm font-semibold leading-tight">{title}</p>
-                  <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{desc}</p>
+                  <Icon className="h-4 w-4 text-primary/80 transition-colors group-hover:text-primary sm:h-5 sm:w-5" />
+                  <p className="mt-2 text-xs font-semibold leading-tight sm:mt-2.5 sm:text-sm">{title}</p>
+                  <p className="mt-1 hidden text-[11px] leading-snug text-muted-foreground sm:block">{desc}</p>
                 </button>
               ))}
             </div>
