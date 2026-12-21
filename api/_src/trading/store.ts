@@ -1648,7 +1648,11 @@ export async function modifyPosition(uid: string, accountId: string, positionId:
     if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
     const spec = getInstrument(pos.symbol);
     if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${pos.symbol}`);
-    const quote = requireQuote(quotes, pos.symbol);
+    // P204 — a TP/SL edit persists a LEVEL; it executes nothing. The strict
+    // P179 gate here made every SL/TP set/change 503 for the whole provider
+    // outage ("cannot set or modify TP/SL"): the soft gate keeps the sanity
+    // validation against the last-known price while the edit always lands.
+    const quote = requireQuoteForClose(quotes, pos.symbol);
     const num = (x: unknown) => (x == null || x === "" ? null : Number(x));
     // undefined = leave the field unchanged; null = clear it;
     // P99.2 — a chart drag releases full floats: snap to the instrument's
@@ -1688,7 +1692,10 @@ export async function modifyOrder(
     if (state.account.rules && state.account.status === "failed") {
       throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", "Challenge failed — this account is read-only, order changes are disabled");
     }
-    const quote = requireQuote(quotes, order.symbol);
+    // P204 — same soft gate as modifyPosition: pending-order edits execute
+    // nothing, so a degraded feed must not block them (validation runs on the
+    // last-known quote; strict gating stays on order ENTRY).
+    const quote = requireQuoteForClose(quotes, order.symbol);
     const num = (x: unknown, fallback: number | null) => (x == null || x === "" ? fallback : Number(x));
     const newPrice = patch.price != null ? roundToTick(spec, Number(patch.price)) : order.price;
     const newLots = patch.lots != null ? Math.round(Number(patch.lots) * 100) / 100 : order.lots;

@@ -3635,7 +3635,7 @@ async function modifyPosition(uid, accountId, positionId, sl, tp, tsPct) {
     if (!pos) throw new HttpError(404, "NO_POSITION", "Position not found (maybe SL/TP already closed it)");
     const spec = getInstrument(pos.symbol);
     if (!spec) throw new HttpError(400, "BAD_SYMBOL", `Unknown instrument: ${pos.symbol}`);
-    const quote = requireQuote(quotes, pos.symbol);
+    const quote = requireQuoteForClose(quotes, pos.symbol);
     const num2 = (x) => x == null || x === "" ? null : Number(x);
     const rawSl = sl !== void 0 ? num2(sl) : null;
     const rawTp = tp !== void 0 ? num2(tp) : null;
@@ -3664,7 +3664,7 @@ async function modifyOrder(uid, accountId, orderId, patch) {
     if (state.account.rules && state.account.status === "failed") {
       throw new HttpError(403, "ACCOUNT_NOT_ACTIVE", "Challenge failed \u2014 this account is read-only, order changes are disabled");
     }
-    const quote = requireQuote(quotes, order.symbol);
+    const quote = requireQuoteForClose(quotes, order.symbol);
     const num2 = (x, fallback) => x == null || x === "" ? fallback : Number(x);
     const newPrice = patch.price != null ? roundToTick(spec, Number(patch.price)) : order.price;
     const newLots = patch.lots != null ? Math.round(Number(patch.lots) * 100) / 100 : order.lots;

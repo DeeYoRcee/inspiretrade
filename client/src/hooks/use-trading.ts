@@ -238,7 +238,9 @@ export const tradingActions = {
         return out;
       } catch (e: any) {
         patch({ error: String(e?.message || e) });
-        return null;
+        // P204 — rethrow: the ticket's catch toasts the real rejection
+        // (bad SL/TP side, NO_QUOTE, margin…) instead of silently returning null
+        throw e;
       } finally {
         patch({ busy: false });
       }
@@ -253,7 +255,9 @@ export const tradingActions = {
     // journal surfaces (AnalyticsWorkspace, dashboard, TradeTable) read the
     // one-shot ["trades"] cache, and the auto-sync's push() bypassed
     // react-query, so the row only appeared after a manual reload.
-    return run(() => tradingApi.closePosition(acc.id, positionId, lots)).then((out) => {
+    // P204 — runThrow: a rejected close must reach the blotter's catch
+    // (the old run() swallowed it into state and the UI stayed silent)
+    return runThrow(() => tradingApi.closePosition(acc.id, positionId, lots)).then((out) => {
       void queryClient.invalidateQueries({ queryKey: ["trades"] });
       // P183 (owner) — the bottom-screen "+N XP" toast for profitable Prop
       // closes. The server computes the amount (realized PnL × tier
@@ -268,7 +272,8 @@ export const tradingActions = {
   closeAll() {
     const acc = activeAccount();
     if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.closeAll(acc.id)).then((out) => {
+    // P204 — runThrow: see closePosition
+    return runThrow(() => tradingApi.closeAll(acc.id)).then((out) => {
       void queryClient.invalidateQueries({ queryKey: ["trades"] });
       const awarded = (out as { xpAwarded?: { gainedTotal?: number } | null } | null)?.xpAwarded?.gainedTotal ?? 0;
       if (awarded > 0) showXpToast(awarded);
@@ -301,7 +306,8 @@ export const tradingActions = {
   cancelOrder(orderId: string) {
     const acc = activeAccount();
     if (!acc) return Promise.resolve(null);
-    return run(() => tradingApi.cancelOrder(acc.id, orderId));
+    // P204 — runThrow: cancel failures must surface in the blotter
+    return runThrow(() => tradingApi.cancelOrder(acc.id, orderId));
   },
   createAccount(args: CreateAccountArgs = {}) {
     return run(async () => {

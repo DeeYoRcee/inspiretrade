@@ -73,10 +73,11 @@ test("P203 §7 — the tick path stops doing DOM/canvas work on every delivery",
 test("P203 §8 — closes never trap on a stale quote; strip slows; hero holds on md", () => {
   const store = read("../api/_src/trading/store.ts");
   assert.ok(store.includes("function requireQuoteForClose"), "the soft close gate exists");
-  assert.equal((store.match(/= requireQuoteForClose\(/g) || []).length, 2, "manual close + closeAll use it");
-  // order entry + order modify keep the STRICT gate
+  // P204 extended the soft gate to the TP/SL edits: close, closeAll,
+  // modifyPosition, modifyOrder — order ENTRY alone stays strict
+  assert.equal((store.match(/= requireQuoteForClose\(/g) || []).length, 4, "close, closeAll, modifyPosition, modifyOrder");
   const strict = (store.match(/requireQuote\(quotes/g) || []).length;
-  assert.equal(strict, 4, "definition + order entry, position modify, order modify stay strict");
+  assert.equal(strict, 2, "definition + order entry stay strict");
   assert.ok(store.includes("throw new HttpError(503, \"NO_QUOTE\""), "a full no-quote symbol still refuses");
   const css = read("../client/src/index.css");
   assert.ok(css.includes("strip-marquee-ltr 60s linear infinite"), "price strip at half speed");

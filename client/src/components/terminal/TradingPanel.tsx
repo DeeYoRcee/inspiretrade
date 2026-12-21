@@ -201,12 +201,20 @@ export function TradingPanel({
     const eff = sideOverride ?? sideRef.current;
     if (busy || locked || marketClosed) return;
     const kind: OrderKind = orderKind;
-    const res = await placeOrder({
-      symbol, side: eff, lots: lotsNum, kind,
-      price: orderKind !== "market" && limitPrice ? Number(limitPrice) : null,
-      expiryAt: orderKind !== "market" && expiry === "day" ? endOfUtcDay() : null,
-      sl: slPx, tp: tpPx,
-    });
+    // P204 — a rejected order toasts the server's real reason (NO_QUOTE,
+    // margin, bad SL/TP side…) instead of silently doing nothing
+    let res: Awaited<ReturnType<typeof placeOrder>>;
+    try {
+      res = await placeOrder({
+        symbol, side: eff, lots: lotsNum, kind,
+        price: orderKind !== "market" && limitPrice ? Number(limitPrice) : null,
+        expiryAt: orderKind !== "market" && expiry === "day" ? endOfUtcDay() : null,
+        sl: slPx, tp: tpPx,
+      });
+    } catch (err: any) {
+      toast({ title: "Order rejected", description: String(err?.message || err), variant: "destructive" });
+      return;
+    }
     if (res) {
       // P99.3 — the server's own stage timing is surfaced (totalMs = checks +
       // quotes + transaction) so execution speed is observable, not guessed

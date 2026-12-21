@@ -141,12 +141,26 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
   };
 
   const closeWithConfirm = async (p: ServerPosition) => {
-    const r = await closePosition(p.id);
+    // P204 — failures toast with the server's real reason (the old path
+    // silently returned null and the button did "nothing")
+    let r: Awaited<ReturnType<typeof closePosition>>;
+    try {
+      r = await closePosition(p.id);
+    } catch (err: any) {
+      toast({ title: `Close failed — ${displaySymbol(p.symbol)}`, description: String(err?.message || err), variant: "destructive" });
+      return;
+    }
     if (r) toast({ title: `Closed ${displaySymbol(p.symbol)}`, description: `${r.closed.pnl >= 0 ? "+" : ""}$${r.closed.pnl.toFixed(2)} @ ${r.closed.exit.toFixed(getInstrument(p.symbol)?.digits ?? 2)}` });
   };
 
   const closeHalf = async (p: ServerPosition) => {
-    const r = await closePosition(p.id, Math.max(0.01, Math.round((p.lots / 2) * 100) / 100));
+    let r: Awaited<ReturnType<typeof closePosition>>;
+    try {
+      r = await closePosition(p.id, Math.max(0.01, Math.round((p.lots / 2) * 100) / 100));
+    } catch (err: any) {
+      toast({ title: `Partial close failed — ${displaySymbol(p.symbol)}`, description: String(err?.message || err), variant: "destructive" });
+      return;
+    }
     if (r) toast({ title: `Closed 50% of ${displaySymbol(p.symbol)}`, description: `${r.closed.pnl >= 0 ? "+" : ""}$${r.closed.pnl.toFixed(2)}` });
   };
 
@@ -188,7 +202,7 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={() => { void closeAll(); }}>Close all</AlertDialogAction>
+                <AlertDialogAction onClick={() => { closeAll().catch((err: any) => toast({ title: "Close all failed", description: String(err?.message || err), variant: "destructive" })); }}>Close all</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
@@ -213,7 +227,13 @@ export function TradingBlotter({ symbol, className }: { symbol: string; classNam
         {tab === "orders" && (
           <OrdersTable
             orders={orders} busy={busy}
-            onCancel={async (o) => { if (await cancelOrder(o.id)) toast({ title: "Order cancelled" }); }}
+            onCancel={async (o) => {
+              try {
+                if (await cancelOrder(o.id)) toast({ title: "Order cancelled" });
+              } catch (err: any) {
+                toast({ title: "Cancel failed", description: String(err?.message || err), variant: "destructive" });
+              }
+            }}
             onEdit={(o) => setEditingOrder(o)}
           />
         )}
