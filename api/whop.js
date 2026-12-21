@@ -11524,6 +11524,17 @@ function matchesUser(m, uid, email) {
   const byEmail = !!email && !!extractEmail(m) && extractEmail(m) === String(email).trim().toLowerCase();
   return byMeta || byEmail;
 }
+function isoOrMsToMs(v) {
+  if (typeof v === "number" && Number.isFinite(v)) return v > 1e12 ? v : v * 1e3;
+  if (typeof v === "string" && v) {
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? null : t;
+  }
+  return null;
+}
+function resolveSubscribedAt(storedMs, whopSub, nowMs) {
+  return storedMs ?? isoOrMsToMs(whopSub) ?? nowMs;
+}
 async function handler2(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ isPremium: false, error: "Method not allowed" });
@@ -11584,7 +11595,8 @@ async function handler2(req, res) {
       const meta = await resolvePlanMeta(whop, best.plan?.id).catch(() => ({ tier: "pro", interval: null }));
       const nowMs = Date.now();
       const prevSubSnap = await db2.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
-      const subscribedAt = typeof prevSubSnap?.val?.() === "number" ? prevSubSnap.val() : nowMs;
+      const storedSub = typeof prevSubSnap?.val?.() === "number" ? prevSubSnap.val() : null;
+      const subscribedAt = resolveSubscribedAt(storedSub, best.subscribed_at, nowMs);
       const sinceSnap = await db2.ref(`users/${uid}/profile/premiumSince`).once("value");
       const since = typeof sinceSnap.val() === "number" ? sinceSnap.val() : Date.now();
       await db2.ref(`whopMemberships/${uid}`).update({
@@ -11626,7 +11638,9 @@ async function handler2(req, res) {
         interval: meta.interval,
         status: decision.status,
         premiumSince: since,
-        currentPeriodEnd: best.renewal_period_end ?? null,
+        // P201 — normalized to epoch ms here (Whop serves ISO 8601) so every
+        // branch returns the same unit; null stays null, never invented
+        currentPeriodEnd: isoOrMsToMs(best.renewal_period_end),
         premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
         subscribedAt,
         manageUrl: best.manage_url ?? null,
@@ -11651,18 +11665,22 @@ async function handler2(req, res) {
       }
       await logLedger({ type: "owner_grant_expired", uid, at: Date.now() });
     }
+    const nmSub = await db2.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
     return res.status(200).json({
       isPremium: profile.isPremium === true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null,
       currentPeriodEnd: null,
       premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
+      premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      subscribedAt: typeof nmSub?.val?.() === "number" ? nmSub.val() : null,
       manageUrl: null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true
     });
   } catch (error) {
     console.error("Whop membership verification failed:", error);
+    const dgSub = await db2.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
     return res.status(200).json({
       isPremium: profile.isPremium === true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
@@ -11670,6 +11688,8 @@ async function handler2(req, res) {
       currentPeriodEnd: null,
       manageUrl: null,
       premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
+      premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      subscribedAt: typeof dgSub?.val?.() === "number" ? dgSub.val() : null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true,
       degraded: true
@@ -11792,7 +11812,9 @@ async function applyMembership(m, uid, lastEvent, whop) {
     return;
   }
   const prevSnap = await db2.ref(`whopMemberships/${uid}/subscribedAt`).get().catch(() => null);
-  const subscribedAt = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : now;
+  const prevSub = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : null;
+  const whopSubMs = typeof m.subscribed_at === "string" && m.subscribed_at && !Number.isNaN(Date.parse(m.subscribed_at)) ? Date.parse(m.subscribed_at) : null;
+  const subscribedAt = prevSub ?? whopSubMs ?? now;
   const rec = {
     membershipId: m.id,
     planId: m.plan?.id ?? null,

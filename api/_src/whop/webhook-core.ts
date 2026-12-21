@@ -66,6 +66,7 @@ export interface MembershipLike {
   metadata?: Record<string, unknown> | null;
   renewal_period_start?: string | null;
   renewal_period_end?: string | null;
+  subscribed_at?: string | null;
   manage_url?: string | null;
 }
 

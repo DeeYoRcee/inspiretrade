@@ -408,37 +408,42 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                   {t(statusKey as Parameters<typeof t>[0])}
                 </p>
               </div>
-              {premiumSince && (
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("whopMemberSince")}</p>
-                  <p className="text-sm font-semibold font-number">{whopFormatDate(new Date(premiumSince).toISOString(), language)}</p>
-                </div>
-              )}
-              {premiumUntil ? (
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("whopExpires")}</p>
-                  <p className="text-sm font-semibold font-number text-amber-400">{whopFormatExpiry(premiumUntil, language)}</p>
-                </div>
-              ) : periodEnd ? (
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("whopRenews")}</p>
-                  <p className="text-sm font-semibold font-number">{whopFormatExpiry(periodEnd, language)}</p>
-                </div>
-              ) : null}
-              {subscribedAt ? (
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("whopPurchased")}</p>
-                  <p className="text-sm font-semibold font-number">{whopFormatDate(new Date(subscribedAt).toISOString(), language)}</p>
-                </div>
-              ) : null}
-              {msLeft != null && (
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("whopRemaining")}</p>
+              {/* P201 — every date row ALWAYS renders while premium: a
+                  missing backend value shows an honest unavailable state
+                  instead of silently hiding the section. Dates are never
+                  invented — the backend's nulls become "not available". */}
+              <div>
+                <p className="text-xs text-muted-foreground">{t("whopMemberSince")}</p>
+                <p className="text-sm font-semibold font-number">
+                  {premiumSince ? whopFormatDate(new Date(premiumSince).toISOString(), language) : <span className="text-muted-foreground">{t("whopDateUnavailable")}</span>}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">{premiumUntil ? t("whopExpires") : t("whopRenews")}</p>
+                {premiumUntil || periodEnd ? (
+                  <p className={cn("text-sm font-semibold font-number", premiumUntil && "text-amber-400")}>
+                    {whopFormatExpiry(premiumUntil ?? periodEnd, language)}
+                  </p>
+                ) : (
+                  <p className="text-sm font-semibold text-muted-foreground">{t("whopDateUnavailable")}</p>
+                )}
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">{t("whopPurchased")}</p>
+                <p className="text-sm font-semibold font-number">
+                  {subscribedAt ? whopFormatDate(new Date(subscribedAt).toISOString(), language) : <span className="text-muted-foreground">{t("whopDateUnavailable")}</span>}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">{t("whopRemaining")}</p>
+                {msLeft != null ? (
                   <p className={cn("text-sm font-semibold font-number", msLeft <= 0 ? "text-destructive" : "text-success")}>
                     {msLeft <= 0 ? t("whopExpired") : whopRemainingText(msLeft, language)}
                   </p>
-                </div>
-              )}
+                ) : (
+                  <p className="text-sm font-semibold text-muted-foreground">{t("whopDateUnavailable")}</p>
+                )}
+              </div>
               <div className="ms-auto flex items-center gap-2">
                 <Button size="sm" variant="ghost" onClick={reverify} disabled={sub.isFetching} className="gap-1.5">
                   {sub.isFetching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}

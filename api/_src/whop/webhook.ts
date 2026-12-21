@@ -156,7 +156,11 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     return;
   }
   const prevSnap = await db.ref(`whopMemberships/${uid}/subscribedAt`).get().catch(() => null);
-  const subscribedAt = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : now;
+  const prevSub = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : null;
+  // P201 — the historical purchase date is never overwritten by the event
+  // contact time; Whop's real subscribed_at (ISO 8601) seeds new records.
+  const whopSubMs = typeof m.subscribed_at === "string" && m.subscribed_at && !Number.isNaN(Date.parse(m.subscribed_at)) ? Date.parse(m.subscribed_at) : null;
+  const subscribedAt = prevSub ?? whopSubMs ?? now;
   const rec = {
     membershipId: m.id,
     planId: m.plan?.id ?? null,

@@ -48,6 +48,23 @@ function matchesUser(m: MembershipLike, uid: string, email: string | undefined):
   return byMeta || byEmail;
 }
 
+/** P201 — Whop serves timestamps as ISO 8601 strings (older payloads as epoch
+ *  seconds); the balance/admin path stores epoch ms. Normalize every inbound
+ *  timestamp to epoch ms; unparsable values stay null — never fabricated.
+ *  Numbers below 1e12 are epoch SECONDS (until year 33658) and get ×1000. */
+function isoOrMsToMs(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v > 1e12 ? v : v * 1000;
+  if (typeof v === "string" && v) { const t = Date.parse(v); return Number.isNaN(t) ? null : t; }
+  return null;
+}
+
+/** P201 — the historical purchase date wins: seed from Whop's real
+ *  subscribed_at only when nothing is stored yet; "now" is the last resort
+ *  for a genuinely new activation whose original date is unavailable. */
+function resolveSubscribedAt(storedMs: number | null, whopSub: unknown, nowMs: number): number | null {
+  return storedMs ?? isoOrMsToMs(whopSub) ?? nowMs;
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") {
     return res.status(405).json({ isPremium: false, error: "Method not allowed" });
@@ -128,7 +145,11 @@ export default async function handler(req: any, res: any) {
       const meta = await resolvePlanMeta(whop, best.plan?.id).catch(() => ({ tier: "pro" as const, interval: null }));
       const nowMs = Date.now();
       const prevSubSnap = await db.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
-      const subscribedAt = typeof prevSubSnap?.val?.() === "number" ? prevSubSnap.val() : nowMs;
+      const storedSub = typeof prevSubSnap?.val?.() === "number" ? prevSubSnap.val() : null;
+      // P201 — the REAL purchase timestamp (Whop subscribed_at, ISO 8601)
+      // seeds the record only when no historical value exists; an existing
+      // date is never overwritten by the verify/webhook contact time.
+      const subscribedAt = resolveSubscribedAt(storedSub, (best as any).subscribed_at, nowMs);
       const sinceSnap = await db.ref(`users/${uid}/profile/premiumSince`).once("value");
       const since = typeof sinceSnap.val() === "number" ? sinceSnap.val() : Date.now();
       await db.ref(`whopMemberships/${uid}`).update({
@@ -169,7 +190,9 @@ export default async function handler(req: any, res: any) {
         interval: meta.interval,
         status: decision.status,
         premiumSince: since,
-        currentPeriodEnd: best.renewal_period_end ?? null,
+        // P201 — normalized to epoch ms here (Whop serves ISO 8601) so every
+        // branch returns the same unit; null stays null, never invented
+        currentPeriodEnd: isoOrMsToMs(best.renewal_period_end),
         premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
         subscribedAt,
         manageUrl: best.manage_url ?? null,
@@ -207,12 +230,18 @@ export default async function handler(req: any, res: any) {
       await logLedger({ type: "owner_grant_expired", uid, at: Date.now() });
     }
 
+    // P201 — the persisted-profile fallback still returns the COMPLETE date
+    // payload (missing values as null, never omitted): the UI can always
+    // distinguish "no data collected" from a hidden field.
+    const nmSub = await db.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
     return res.status(200).json({
       isPremium: profile.isPremium === true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null,
       currentPeriodEnd: null,
       premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
+      premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      subscribedAt: typeof nmSub?.val?.() === "number" ? nmSub.val() : null,
       manageUrl: null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true,
@@ -220,11 +249,16 @@ export default async function handler(req: any, res: any) {
   } catch (error) {
     // Whop API failure — NEVER revoke on it; fall back to the persisted profile
     console.error("Whop membership verification failed:", error);
+    // P201 — degraded ≠ dateless: serve the stored dates (Whop API failures
+    // used to blank every date row in the UI). Missing values stay null.
+    const dgSub = await db.ref(`whopMemberships/${uid}/subscribedAt`).once("value").catch(() => null);
     return res.status(200).json({
       isPremium: profile.isPremium === true,
       plan: typeof profile.premiumPlan === "string" ? profile.premiumPlan : null,
       status: null, currentPeriodEnd: null, manageUrl: null,
       premiumUntil: typeof profile.premiumUntil === "number" ? profile.premiumUntil : null,
+      premiumSince: typeof profile.premiumSince === "number" ? profile.premiumSince : null,
+      subscribedAt: typeof dgSub?.val?.() === "number" ? dgSub.val() : null,
       source: profile.premiumSource === "whop" ? "whop" : profile.isPremium === true ? "admin" : null,
       configured: true, degraded: true,
     });
