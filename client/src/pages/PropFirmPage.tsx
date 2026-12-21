@@ -1125,7 +1125,12 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
             closed-challenge feed (leaderboardLog), never client-submitted.
             Sorted by USD profit ("eng ko'p foyda qilganlar"). */}
         {tab === "leaderboard" && (
-          <PropLeaderboard t={t} />
+          /* P207 (owner) — the Rankings board sits in the middle of the empty
+             space under the tabs, not hugging the title. Desktop viewports
+             center it vertically; short/mobile screens keep the natural flow. */
+          <div className="flex items-center lg:min-h-[calc(100vh-320px)]">
+            <PropLeaderboard t={t} />
+          </div>
         )}
 
         {tab === "accounts" && user && (
