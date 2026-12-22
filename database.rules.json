@@ -39,6 +39,21 @@
      },
      "whopMembershipId": {
       ".validate": "newData.val() === data.val() || !newData.exists()"
+     },
+     "premiumInterval": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "premiumUntil": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "usernameCap": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "vip": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "ceo": {
+      ".validate": "newData.val() === data.val()"
      }
     }
    }
