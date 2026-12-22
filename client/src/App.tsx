@@ -58,6 +58,8 @@ const CertificatePage = React.lazy(() => import("@/pages/CertificatePage"));
 const PayoutCertificatePage = React.lazy(() => import("@/pages/PayoutCertificatePage"));
 // P99.4 — payout-approved announcement modal
 const PayoutApprovedModal = React.lazy(() => import("@/components/wallet/PayoutApprovedModal").then((m) => ({ default: m.PayoutApprovedModal })));
+// P219 (owner) — prop trading profit XP celebration toast (gold, exactly-once)
+const ProfitXpToast = React.lazy(() => import("@/components/level/ProfitXpToast").then((m) => ({ default: m.ProfitXpToast })));
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { LegacyDomainBanner } from "@/components/LegacyDomainBanner";
 import { GlobalChat } from "@/components/chat/GlobalChat";
@@ -505,6 +507,9 @@ function AuthedPages() {
           level-up style announcement with PNG/PDF certificate download, on
           this visit or live while the site is open. */}
       <PayoutApprovedModal />
+      {/* P219 (owner) — the prop trading profit XP celebration: appears only
+          after the server actually credited the XP, exactly once per grant. */}
+      <ProfitXpToast />
       {/* P153 — keyed, wait-mode route transitions: the outgoing page
           completes its slide before the incoming page enters. The nested
           <WouterRouter> FREEZES each child's location snapshot: wouter's

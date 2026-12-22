@@ -157,12 +157,20 @@ export async function grantXpOnce(
   // XP EARNED: only for sources that have NO notification of their own
   // (referral / vip) so the bell never doubles an event. Task and case
   // grants notify through their own "task completed"/"case opened" records.
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+  // P219 (owner) — trade_profit (the prop trading profit XP) joins the
+  // notification here: the notification rides INSIDE the granted branch
+  // (it can only exist AFTER the XP was actually credited), carries the
+  // ACTUAL credited amount (boost included) and its id embeds the refKey
+  // (trade:{tradeId}) — exactly one notification per credited grant, and
+  // simultaneous awards land as separate ids so the queue never loses one.
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
     void db.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
       category: "rewards",
       priority: "normal",
       title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      body: source === "vip_first" ? "VIP activity credited to your level progress."
+        : source === "trade_profit" ? "You earned this XP from your prop trading profit."
+        : "Reward claim credited to your level progress.",
       url: "/profile",
       priorityFallback: undefined,
       at: now,

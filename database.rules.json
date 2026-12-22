@@ -23,7 +23,7 @@
   "users": {
    "$uid": {
     ".read": "auth !== null",
-    ".write": "$uid === auth.uid",
+    ".write": "auth !== null && auth.uid === $uid && newData.child('profile/ceo').val() === data.child('profile/ceo').val() && newData.child('profile/vip').val() === data.child('profile/vip').val() && newData.child('profile/premiumUntil').val() === data.child('profile/premiumUntil').val() && newData.child('profile/usernameCap').val() === data.child('profile/usernameCap').val() && newData.child('profile/premiumInterval').val() === data.child('profile/premiumInterval').val()",
     "profile": {
      "isPremium": {
       ".validate": "newData.isBoolean() && (newData.val() === false || newData.val() === data.val())"
