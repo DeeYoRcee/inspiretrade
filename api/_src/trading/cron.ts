@@ -20,7 +20,7 @@
  * shared transactional engine (store.evaluate → applyEvaluationTx) — the
  * chain is only the scheduler.
  */
-import { firestore, indexReadyError } from "../lib/firebase";
+import { firestore } from "../lib/firebase";
 import { writeAdminAlert } from "../lib/platform";
 import * as store from "./store";
 
@@ -91,29 +91,12 @@ interface MonDoc {
   lastOkRunAt?: number;
   lastError?: string | null;
   cursors?: { positions?: string | null; orders?: string | null; accounts?: string | null };
-  /** P141 — a pass that found NOTHING to do, or died on Firestore quota,
-   *  pushes the next hop out exponentially (60s → … → 10 min). The chain
-   *  used to hop at full speed forever, grinding the daily Firestore quota
-   *  (RESOURCE_EXHAUSTED) and starving every other Firestore consumer. */
-  nextHopAt?: number;
-  idleStreak?: number;
 }
 
 export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseUrl: string }): Promise<TradingCronResult> {
   const started = Date.now();
   const dbx = firestore();
   const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
-
-  // P141 — backoff gate: a backed-off hop costs ONE Firestore read instead
-  // of a full collection-group sweep (hundreds of reads). The daily floor
-  // and client kicks re-seed the chain, and this gate releases it the
-  // moment a pass was active again.
-  try {
-    const pre = (await monRef.get()).data() as MonDoc | undefined;
-    if (pre?.nextHopAt && pre.nextHopAt > Date.now()) {
-      return { ok: true, skipped: "idle-backoff", targets: 0, processed: 0, failed: 0, remaining: 0, runMs: Date.now() - started, errors: [] };
-    }
-  } catch { /* Firestore down — the lease path will surface it */ }
 
   // ---- §3 lease: exactly one evaluation pass platform-wide -----------------
   const leased = await dbx.runTransaction(async (tx: any) => {
@@ -130,8 +113,6 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
   let processed = 0;
   let failed = 0;
   const errors: string[] = [];
-  let quotaFatal = false;
-  let prev: MonDoc | undefined;
   let staleSkipped = 0;
   let delayedExec = 0;
   let fatal: string | null = null;
@@ -141,7 +122,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
   let nextCursors: NonNullable<MonDoc["cursors"]> = { ...startCursors };
 
   try {
-    prev = (await monRef.get()).data() as MonDoc | undefined;
+    const prev = (await monRef.get()).data() as MonDoc | undefined;
     startCursors = {
       positions: prev?.cursors?.positions ?? null,
       orders: prev?.cursors?.orders ?? null,
@@ -164,19 +145,13 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
     };
     // NOTE: a where("status","==",…) filter on a collectionGroup needs a
     // Firestore composite index the project does not have — plain enumeration
-    // + in-memory filtering keeps this filter-free.
-    // P98.6: orderBy(documentId()) on a collectionGroup does NOT use the
-    // automatic index — Firestore needs a manual __name__ COLLECTION_GROUP
-    // exemption per collection (positions/orders/accounts — now in
-    // firestore.indexes.json). Until it exists, the failure is a clean,
-    // actionable 503-style message, not a raw FAILED_PRECONDITION.
+    // (automatic index) + in-memory filtering keeps this index-free.
+    // orderBy(documentID) + startAfter gives stable pagination + resumability.
     const { FieldPath } = await import("firebase-admin/firestore");
     const page = async (col: "positions" | "orders" | "accounts", limit: number) => {
       let q: any = dbx.collectionGroup(col).orderBy(FieldPath.documentId()).limit(limit);
       if (startCursors[col]) q = q.startAfter(dbx.doc(startCursors[col]!));
-      const snap = await q.get().catch((e: any) => {
-        throw indexReadyError(e);
-      });
+      const snap = await q.get();
       if (snap.empty) { nextCursors[col] = null; return; }
       addTargets(snap, 0);
       // a full page means more documents may exist → continue there next pass
@@ -219,16 +194,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
         delayedExec += r?.diag?.delayed ?? 0;
       } catch (e) {
         failed++;
-        const msg = e instanceof Error ? e.message : String(e);
-        if (errors.length < 5) errors.push(`${t.aid}: ${msg}`);
-        // P111.2 — quota exhausted: every further read/write fails too. Abort
-        // the whole pass immediately instead of grinding the budget in a
-        // guaranteed-failing loop (the retry storm is what turned cron runs
-        // into 300s timeouts and consumed the daily free quota). The outer
-        // catch releases the lease and records the fatal.
-        if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
-          throw new Error(`firestore quota exhausted — trading sweep aborted (${t.aid})`);
-        }
+        if (errors.length < 5) errors.push(`${t.aid}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     // advance cursors ONLY when this pass fully consumed its target set —
@@ -236,12 +202,6 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
     // re-sweeps the same window (evaluate is idempotent; nothing is skipped)
     const complete = processed + failed >= ordered.length;
     const finalCursors = complete ? nextCursors : startCursors;
-    // P141 — pace the chain: an idle pass (nothing found) or any quota
-    // failure pushes the next hop out exponentially; real work resets it.
-    const idleStreak = quotaFatal || processed + failed === 0
-      ? Math.min((prev?.idleStreak || 0) + 1, 6)
-      : 0;
-    const nextHopAt = idleStreak > 0 ? Date.now() + Math.min(600_000, 60_000 * 2 ** idleStreak) : 0;
 
     // ---- §12 monitoring — full diagnostics, released lease ----------------
     const prevRun = prev?.lastRunAt || 0;
@@ -255,8 +215,6 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
       staleSkipped, delayedExec,
       cursors: finalCursors,
       runningUntil: 0, // lease released — the next hop may start immediately
-      idleStreak,
-      nextHopAt,
       updatedAt: started,
     }, { merge: true });
     if (prevRun && started - prevRun > 15 * 60_000) {
@@ -268,17 +226,11 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
     }
   } catch (e) {
     fatal = e instanceof Error ? e.message : String(e);
-    if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(fatal)) quotaFatal = true;
     // monitoring MUST reflect a failed cycle (§12) — release the lease too
     try {
-      // P141 — a quota fatal backs the chain off NOW instead of hopping
-      // into the same wall every ~60s; other errors keep normal pacing.
-      const idleStreak = quotaFatal ? Math.min((prev?.idleStreak || 0) + 1, 6) : (prev?.idleStreak || 0);
       await monRef.set({
         lastError: `fatal: ${fatal}`, lastRunAt: started,
         cursors: startCursors, runningUntil: 0, updatedAt: started,
-        idleStreak,
-        nextHopAt: quotaFatal ? Date.now() + Math.min(600_000, 120_000 * 2 ** idleStreak) : 0,
       }, { merge: true });
     } catch { /* Firestore itself unreachable — nothing more to do here */ }
   }

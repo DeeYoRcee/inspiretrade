@@ -35,8 +35,6 @@
 // CJS package into the bundled output.
 import * as webpush from "web-push";
 import { rtdb, handle, requireUser, assertPost, HttpError } from "./lib/firebase";
-import { runTradingCron } from "./trading/cron";
-import { rateLimit } from "./lib/rate-limit";
 import { INSTRUMENTS, getInstrument } from "../../shared/terminal";
 import { collectNewsCron } from "./news/index";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36";
@@ -80,27 +78,7 @@ function sanitizeSettings(s) {
         symbols: Array.isArray(s?.symbols) ? s.symbols.slice(0, 20).map(String) : [],
         calEnabled: !!s?.calEnabled,
         calCurrencies: Array.isArray(s?.calCurrencies) ? s.calCurrencies.slice(0, 12).map(String) : [],
-        // PHASE 47 — additive category flags (missing = previous behavior = on)
-        tradingAlerts: s?.tradingAlerts !== false,
-        systemNotifs: s?.systemNotifs !== false,
     };
-}
-/** PHASE 47 Part 2 — record every server-side delivery in the unified,
- *  synced notification store so the site shows what was pushed while closed.
- *  Idempotent: the id embeds the trigger identity (idempotentNotification). */
-async function recordNotification(uid, id, n) {
-    try {
-        await rtdb().ref(`notifications/${uid}/${id}`).update({
-            category: n.category,
-            title: String(n.title || "").slice(0, 200),
-            body: n.body ? String(n.body).slice(0, 400) : null,
-            url: n.url || null,
-            symbol: n.symbol || null,
-            at: Date.now(),
-            readAt: null,
-        });
-    }
-    catch { /* notification record is best-effort — the push already went out */ }
 }
 function safeParse(raw) {
     try {
@@ -121,50 +99,6 @@ async function pushRegistration(req, res) {
             action = String(new URL(req.url || "/", "http://localhost").searchParams.get("action") || "");
         }
         catch { /* fall through to BAD_ACTION */ }
-    }
-    // PHASE 62 §9 + support-chat fix — the support inbox relay. The deployed
-    // RTDB rules are older than the repo's database.rules.json (the admin must
-    // publish them), so direct client writes to supportInbox/{uid} fail with
-    // PERMISSION_DENIED; the server (admin SDK) is never denied. These actions
-    // make sending/reading support messages work regardless of the rules state.
-    if (action === "support-send") {
-        const text = String(body?.text || "").trim().slice(0, 300);
-        if (!text)
-            throw new HttpError(400, "EMPTY_MESSAGE", "Message text is required");
-        if (!rateLimit(`${user.uid}:support-send`, 5, 60000)) {
-            throw new HttpError(429, "RATE_LIMITED", "Too many messages — try again in a minute");
-        }
-        const msg = {
-            uid: user.uid,
-            name: String(body?.name || "User").slice(0, 60),
-            text,
-            from: "user",
-            at: Date.now(),
-        };
-        if (body?.username)
-            msg.username = String(body.username).slice(0, 20);
-        const ref = rtdb().ref(`supportInbox/${user.uid}`);
-        const pushed = await ref.push(msg);
-        // self-check (PHASE 62): read back the SAME key — proves the write is
-        // visible in the database this instance talks to (surfaces any env/URL
-        // mismatch immediately instead of a silent loss)
-        const back = await ref.child(String(pushed.key)).get();
-        res.status(200).json({ ok: true, key: pushed.key, verified: back.exists(), at: msg.at });
-        return;
-    }
-    if (action === "support-history") {
-        // PHASE 62: full snapshot + in-code tail (the limitToLast query variant
-        // returned an empty set even for verified writes — root cause never
-        // fully isolated; a plain get() is the reliable path and these mailboxes
-        // are small)
-        const snap = await rtdb().ref(`supportInbox/${user.uid}`).get();
-        const data = (snap.val() || {});
-        const keys = Object.keys(data).sort().slice(-100);
-        const messages = {};
-        for (const k of keys)
-            messages[k] = data[k];
-        res.status(200).json({ ok: true, messages, existed: snap.exists() });
-        return;
     }
     if (action === "subscribe") {
         const endpoint = String(body?.subscription?.endpoint || "");
@@ -195,69 +129,15 @@ async function pushRegistration(req, res) {
     throw new HttpError(400, "BAD_ACTION", "use ?action=subscribe|unsubscribe|sync-settings");
 }
 export default handle(async (req, res) => {
-    // PHASE 62 — support-history over GET (the rewrite /api/support → this
-    // function passes the query through; the client polls it with a Bearer
-    // token). Must be handled BEFORE the cron flow, which owns bare GETs.
-    try {
-        const url = new URL(req.url || "/", "http://localhost");
-        if ((req.method || "").toUpperCase() === "GET" && url.searchParams.get("action") === "support-history") {
-            const user = await requireUser(req);
-            const snap = await rtdb().ref(`supportInbox/${user.uid}`).get();
-            const data = (snap.val() || {});
-            const keys = Object.keys(data).sort().slice(-100);
-            const messages = {};
-            for (const k of keys)
-                messages[k] = data[k];
-            res.status(200).json({ ok: true, messages });
-            return;
-        }
-    }
-    catch (e) {
-        // rethrow HttpError shapes through handle (auth errors etc.)
-        if (e && typeof e.status === "number")
-            throw e;
-    }
     // the browser registers/updates its push subscription here (POST /api/push)
     if ((req.method || "").toUpperCase() === "POST")
         return pushRegistration(req, res);
     const secret = process.env.CRON_SECRET;
-    const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    const authed = !!secret && got === secret;
-    // P111.2 — the heavy daily floor (full trading sweep + alert evaluation)
-    // runs ONLY for the REAL scheduler (Vercel Cron marks scheduled invocations
-    // with the x-vercel-cron header) or an explicitly authed caller. An OPEN GET
-    // used to run the ENTIRE collectionGroup scan + per-account evaluate on
-    // every ping — an uptime monitor / stray bot invoked it ~77×/6h, each run
-    // burned minutes of reads until the 300s timeout, the Firestore free quota
-    // (8 RESOURCE_EXHAUSTED) went to zero, and every user read (accounts,
-    // challenges, evaluate, leaderboard) started failing. Everyone else gets a
-    // cheap no-op that touches NO database at all.
-    const isScheduler = req.headers["x-vercel-cron"] === "1";
-    if (!isScheduler && !authed)
-        return res.status(200).json({ ok: true, skipped: "cron-only" });
-    if (secret && !authed)
-        return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
-    // PHASE 62 §3 — the daily Vercel cron is the guaranteed catch-up floor:
-    // evaluate every account's SL/TP/pending/stop-out/swap/challenge rules
-    // server-side at least once a day, even with no external scheduler wired.
-    let tradingCron = null;
-    try {
-        tradingCron = await runTradingCron(60000); // this function has no user latency budget
+    if (secret) {
+        const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+        if (got !== secret)
+            return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
     }
-    catch (e) {
-        tradingCron = { ok: false, error: e instanceof Error ? e.message : String(e) };
-    }
-    // PHASE 67 — the spot recorder rides the same floor: one gold-api sample
-    // per code per day at minimum, so a fully idle deployment (no browser, no
-    // trading activity) still proves the recorder path and refreshes the
-    // diagnostics doc. The transaction claim makes this a no-op when the
-    // trading chain already sampled within the gap.
-    let recorder = null;
-    try {
-        const { recorderStep } = await import("./lib/spot-recorder");
-        recorder = await recorderStep();
-    }
-    catch { /* best-effort floor — diag carries the failure */ }
     const pushOn = pushConfigured();
     if (pushOn) {
         try {
@@ -265,29 +145,20 @@ export default handle(async (req, res) => {
         }
         catch { /* push disabled this run */ }
     }
-    const settingsCache = await rtdb().ref("pushSettings").once("value").then((snap) => (snap.val() || {})).catch(() => ({}));
     const snap = await rtdb().ref("terminalAlerts").once("value");
     const all = snap.val() || {}; // { uid: { alertId: alert } }
     const jobs = [];
     const cryptoNeeded = new Set();
     const yahooNeeded = new Set();
     const yahooDailyNeeded = new Set();
-    const spotNeeded = new Set();
     for (const [uid, alerts] of Object.entries(all)) {
-        const prefs = settingsCache[uid] || {};
         for (const [id, a] of Object.entries(alerts || {})) {
-            if (!a || a.paused || a.done)
+            if (!a || a.paused)
                 continue;
             const kind = a.kind ?? "price";
             if (kind !== "price" && kind !== "dailyHL")
                 continue;
             if (kind === "price" && a.price == null)
-                continue;
-            // PHASE 47 — expired alerts never fire again; the user can disable
-            // trading alerts per category without touching the records
-            if (a.expiresAt && Date.now() > a.expiresAt)
-                continue;
-            if (prefs.tradingAlerts === false)
                 continue;
             const last = a.lastTriggeredAt || a.triggeredAt || 0;
             if (Date.now() - last < (a.cooldownMin ?? 60) * 60000)
@@ -301,18 +172,6 @@ export default handle(async (req, res) => {
                 if (kind === "dailyHL")
                     cryptoNeeded.add(inst.binance); // 1d kline below
             }
-            else if (inst.spotCode) {
-                // Phase 18: metals alerts evaluate against the genuine gold-api SPOT
-                // price — the same source the chart and the execution engine use.
-                // GC=F (a COMEX futures contract with its own price/delay) must never
-                // decide a spot-metal alert.
-                spotNeeded.add(inst.spotCode);
-                if (kind === "dailyHL") {
-                    // previous-day range comes from the futures daily bar (gold-api has
-                    // no OHLC history) — a disclosed futures basis, never the spot price
-                    yahooNeeded.add(inst.yahoo);
-                }
-            }
             else if (inst.yahoo) {
                 yahooNeeded.add(inst.yahoo);
                 if (kind === "dailyHL")
@@ -322,21 +181,6 @@ export default handle(async (req, res) => {
     }
     const prices = new Map(); // by instrument symbol
     const prevDay = new Map();
-    // metals spot prices (gold-api — the chart/execution source)
-    if (spotNeeded.size) {
-        await Promise.allSettled([...spotNeeded].map(async (code) => {
-            const r = await fetch(`https://api.gold-api.com/price/${code}`);
-            if (!r.ok)
-                return;
-            const d = await r.json();
-            const p = Number(d?.price);
-            if (!Number.isFinite(p) || p <= 0)
-                return;
-            const inst = INSTRUMENTS.find((i) => i.spotCode === code);
-            if (inst)
-                prices.set(inst.symbol, p);
-        }));
-    }
     // crypto spot prices + previous day H/L (1d klines, real data)
     if (cryptoNeeded.size) {
         try {
@@ -372,10 +216,7 @@ export default handle(async (req, res) => {
             const result = data?.chart?.result?.[0];
             const meta = result?.meta || {};
             const inst = INSTRUMENTS.find((i) => i.yahoo === sym);
-            // Phase 18: spot metals keep their gold-api price — a futures meta price
-            // (GC=F/SI=F) must never overwrite it; the futures feed only contributes
-            // the previous-day range for dailyHL (a different instrument, disclosed)
-            if (inst && !inst.spotCode && meta.regularMarketPrice != null)
+            if (inst && meta.regularMarketPrice != null)
                 prices.set(inst.symbol, meta.regularMarketPrice);
             const ts = result?.timestamp || [];
             const q = result?.indicators?.quote?.[0] || {};
@@ -412,22 +253,13 @@ export default handle(async (req, res) => {
             continue;
         fired++;
         const history = [...(Array.isArray(job.a.history) ? job.a.history : []), { at: now, price }].slice(-20);
-        await rtdb().ref(`terminalAlerts/${job.uid}/${job.id}`).update({
-            lastTriggeredAt: now,
-            lastPrice: price,
-            history,
-            // PHASE 47 — "only once" alerts pause themselves after the first trigger
-            ...(job.a.frequency === "once" ? { paused: true, done: true } : {}),
-        });
-        const dir = job.a.direction === "above" ? "crossed above" : "dropped to";
-        const title = String(job.a.message || `${job.a.symbol} ${kind === "dailyHL" ? "daily level" : "alert"}`).slice(0, 120);
-        const body = `${job.a.symbol} ${dir} ${job.a.price} — now ${price}`;
-        await recordNotification(job.uid, `srv-${job.id}-${now}`, { category: "alert", title, body, url: `/terminal?symbol=${encodeURIComponent(job.a.symbol)}`, symbol: job.a.symbol });
+        await rtdb().ref(`terminalAlerts/${job.uid}/${job.id}`).update({ lastTriggeredAt: now, history });
         if (pushOn) {
+            const dir = job.a.direction === "above" ? "crossed above" : "dropped to";
             pushed += await sendPush(job.uid, {
-                title,
-                body,
-                url: `/terminal?symbol=${encodeURIComponent(job.a.symbol)}`,
+                title: `${job.a.symbol} ${kind === "dailyHL" ? "daily level" : "alert"}`,
+                body: `${job.a.symbol} ${dir} ${job.a.price} — now ${price}`,
+                url: "/terminal",
                 tag: `alert-${job.uid}-${job.id}`,
             });
         }
@@ -458,7 +290,6 @@ export default handle(async (req, res) => {
                 const fresh = items.filter((i) => !newsSeen.has(i.link) && now - i.publishedAt < 45 * 60 * 1000 && i.symbols.some((sym) => s.symbols.includes(sym))).slice(0, 3);
                 for (const item of fresh) {
                     const syms = item.symbols.filter((sym) => s.symbols.includes(sym)).join(" · ");
-                    await recordNotification(uid, `srv-news-${Buffer.from(item.link).toString("base64url").slice(0, 80)}`, { category: "news", title: String(item.title || "").slice(0, 180), url: "/news", symbol: item.symbols[0] });
                     newsPushed += await sendPush(uid, { title: syms || "News", body: String(item.title || "").slice(0, 180), url: "/news", tag: item.link });
                     updates[item.link] = now;
                 }
@@ -466,7 +297,6 @@ export default handle(async (req, res) => {
                     const soon = calendar.filter((e) => e.impact === "High" && s.calCurrencies.includes(e.currency) && !calSeen.has(e.id) && e.date > now && e.date - now <= 30 * 60 * 1000).slice(0, 2);
                     for (const ev of soon) {
                         const mins = Math.max(1, Math.round((ev.date - now) / 60000));
-                        await recordNotification(uid, `srv-cal-${ev.id}`, { category: "calendar", title: `${ev.currency} — ${mins} min`, body: String(ev.title || "").slice(0, 180), url: "/news", symbol: ev.currency });
                         calPushed += await sendPush(uid, { title: `${ev.currency} — ${mins} min`, body: String(ev.title || "").slice(0, 180), url: "/news", tag: ev.id });
                         updates[ev.id] = now;
                     }
@@ -486,5 +316,5 @@ export default handle(async (req, res) => {
         }
         catch { /* news push unavailable this run — price alerts already delivered */ }
     }
-    return res.status(200).json({ ok: true, evaluated: jobs.length, fired, pushed, newsPushed, calPushed, pushConfigured: pushOn, tradingCron, recorder });
+    return res.status(200).json({ ok: true, evaluated: jobs.length, fired, pushed, newsPushed, calPushed, pushConfigured: pushOn });
 });

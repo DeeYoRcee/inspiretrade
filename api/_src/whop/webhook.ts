@@ -19,12 +19,7 @@
  */
 import Whop from "@whop/sdk";
 import { rtdb, logLedger } from "../lib/firebase";
-import { grantVipFirstXpOnce, } from "../lib/xp-server";
-import { XP_RULES } from "../../../shared/xp";
 import { grantVipWelcomeBundle } from "./welcome";
-import { grantPremiumRecurringXp } from "./recurring";
-import { resolvePlanMeta } from "./webhook-core";
-import { TIER_INITIAL_XP, TIER_USERNAME_CAP } from "../../../shared/plan-benefits";
 import {
   PREMIUM_PRODUCT_ID, decideEntitlement, isPremiumMembership,
   extractUidCandidates, extractEmail, verifyWebhookSignature,
@@ -128,11 +123,9 @@ async function fetchMembership(whop: Whop, id: string): Promise<MembershipLike |
 }
 
 /** write the entitlement decision for one membership (idempotent by nature) */
-async function applyMembership(m: MembershipLike, uid: string | null, lastEvent: string, whop?: unknown): Promise<void> {
+async function applyMembership(m: MembershipLike, uid: string | null, lastEvent: string): Promise<void> {
   const db = rtdb();
   const decision = decideEntitlement(m);
-  // P183 (owner) — resolve the TIER (Pro / Pro+ / Premium) + billing interval
-  const meta = await resolvePlanMeta(whop, m.plan?.id).catch(() => ({ tier: "pro" as const, interval: null }));
   if (!uid) {
     // unmapped: park it so the owner can inspect/link later — never grant blindly
     if (decision.grant && isPremiumMembership(m)) {
@@ -143,32 +136,10 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     }
     return;
   }
-  const now = Date.now();
-  // P191 R4 — a LIVE balance-purchased entitlement outranks every whop-side
-  // event: while premiumSource === "balance" and premiumUntil is in the
-  // future, whop webhooks (for the OLD membership the user had before the
-  // balance purchase) must never overwrite or revoke the profile.
-  const profSnap = await db.ref(`users/${uid}/profile`).get().catch(() => null);
-  const prof = (profSnap?.val?.() || {}) as Record<string, any>;
-  if (prof.premiumSource === "balance" && prof.isPremium === true
-      && (!("premiumUntil" in prof) || (Number(prof.premiumUntil) || 0) > now)) {
-    await logLedger({ type: "whop_entitlement_deferred_to_balance", uid, membershipId: m.id, status: decision.status, event: lastEvent, at: now }).catch(() => {});
-    return;
-  }
-  const prevSnap = await db.ref(`whopMemberships/${uid}/subscribedAt`).get().catch(() => null);
-  const prevSub = typeof prevSnap?.val?.() === "number" ? prevSnap.val() : null;
-  // P201 — the historical purchase date is never overwritten by the event
-  // contact time; Whop's real subscribed_at (ISO 8601) seeds new records.
-  const whopSubMs = typeof m.subscribed_at === "string" && m.subscribed_at && !Number.isNaN(Date.parse(m.subscribed_at)) ? Date.parse(m.subscribed_at) : null;
-  const subscribedAt = prevSub ?? whopSubMs ?? now;
   const rec = {
     membershipId: m.id,
     planId: m.plan?.id ?? null,
     planKey: decision.planKey,
-    // P183 — the plan key keeps its legacy monthly/yearly/lifetime meaning in
-    // the membership record; the TIER lives on the profile (premiumPlan)
-    tier: meta.tier,
-    interval: meta.interval,
     status: decision.status,
     valid: decision.grant,
     cancelAtPeriodEnd: m.cancel_at_period_end === true,
@@ -178,8 +149,7 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     manageUrl: m.manage_url ?? null,
     email: extractEmail(m),
     lastEvent,
-    subscribedAt,
-    updatedAt: now,
+    updatedAt: Date.now(),
   };
   await db.ref(`whopMemberships/${uid}`).update(rec);
   // profile: premiumSince is preserved (first-grant date), never regressed
@@ -188,27 +158,14 @@ async function applyMembership(m: MembershipLike, uid: string | null, lastEvent:
     const since = typeof sinceSnap.val() === "number" ? sinceSnap.val() : Date.now();
     await db.ref(`users/${uid}/profile`).update({
       isPremium: true,
-      // P183 — premiumPlan now stores the TIER (pro | pro_plus | premium);
-      // legacy "monthly"/"yearly" values map to Pro everywhere (tierForPlanValue)
-      premiumPlan: meta.tier,
-      premiumInterval: meta.interval ?? null,
+      premiumPlan: decision.planKey ?? "monthly",
       premiumSince: since,
       premiumSource: "whop",
       whopMembershipId: m.id,
-      usernameCap: TIER_USERNAME_CAP[meta.tier],
     });
-    await logLedger({ type: "whop_entitlement", action: "grant", uid, membershipId: m.id, status: decision.status, planKey: decision.planKey, tier: meta.tier, interval: meta.interval, event: lastEvent, at: Date.now() });
-    // P64R + P183 — the welcome bundle is TIER-based: 3 case types × the
-    // tier's per-type count (Pro 1, Pro+ 3, Premium 5), granted once per tier
-    await grantVipWelcomeBundle(uid, m.id, meta.tier).catch(() => { /* bundle must never break the entitlement write */ });
-    // P76 + P183 — the initial purchase XP per tier: Pro 500 / Pro+ 1000 /
-    // Premium 2000. The idempotency key is per-tier (`first:{tier}`) so a
-    // later upgrade credits its own initial reward exactly once; a re-purchase
-    // of the same tier can never farm it (lifetime per-tier marker).
-    await grantVipFirstXpOnce(db, uid, meta.tier, Date.now(), (e) => logLedger(e as any)).catch(() => { /* XP must never break the entitlement write */ });
-    // P183 (owner) — the Premium recurring 500 XP/month accrual (lazy, runs
-    // on every verified touchpoint; idempotent per subscription+period)
-    await grantPremiumRecurringXp(uid, { membershipId: m.id, tier: meta.tier, valid: true, status: decision.status, canceledAt: m.canceled_at ?? null, subscribedAt, renewalPeriodStart: m.renewal_period_start ?? null }).catch(() => { /* recurring must never break the entitlement write */ });
+    await logLedger({ type: "whop_entitlement", action: "grant", uid, membershipId: m.id, status: decision.status, planKey: decision.planKey, event: lastEvent, at: Date.now() });
+    // P64R — one-time welcome bundle (Inspire + Gold + Trading case) on the first grant
+    await grantVipWelcomeBundle(uid, m.id).catch(() => { /* bundle must never break the entitlement write */ });
   } else {
     // revoke — journal/trades/personal data live on separate nodes and are
     // NOT touched; only the premium flags flip off
@@ -272,7 +229,7 @@ export default async function handler(req: any, res: any) {
         const m = await fetchMembership(whop, mid);
         if (m && isPremiumMembership(m)) {
           const uid = await resolveUid(whop, m);
-          await applyMembership(m, uid, type, whop);
+          await applyMembership(m, uid, type);
         }
       }
     } else if (type === "payment.succeeded" || type === "payment.failed" || type === "payment.pending" || type === "payment.canceled") {
@@ -282,7 +239,7 @@ export default async function handler(req: any, res: any) {
         const m = await fetchMembership(whop, mid);
         if (m && isPremiumMembership(m)) {
           const uid = await resolveUid(whop, m);
-          await applyMembership(m, uid, type, whop);
+          await applyMembership(m, uid, type);
           if (uid) {
             await db.ref(`whopMemberships/${uid}/lastPayment`).set({
               eventId: eventId, paymentType: type, amount: data.amount ?? null,
@@ -297,7 +254,7 @@ export default async function handler(req: any, res: any) {
         const m = await fetchMembership(whop, mid);
         if (m && isPremiumMembership(m)) {
           const uid = await resolveUid(whop, m);
-          await applyMembership(m, uid, type, whop);
+          await applyMembership(m, uid, type);
         }
       }
     }

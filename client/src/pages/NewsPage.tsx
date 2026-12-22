@@ -312,9 +312,7 @@ export default function NewsPage() {
       <div className="mb-4 rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-4 shadow-lg sm:mb-6 sm:p-6">
         <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-primary"><span className="h-2 w-2 animate-pulse rounded-full bg-success" />{t("macroPulseLive")}</div>
         <h1 className="flex items-center gap-2 text-2xl font-display font-bold text-gradient sm:gap-3 sm:text-3xl"><Newspaper className="h-7 w-7 shrink-0 text-primary sm:h-8 sm:w-8" />{t("news")}</h1>
-        {/* P185 R2 (owner) — one step smaller on phones so the long
-            instrument list never wraps into a 3rd line */}
-        <p className="mt-2 max-w-2xl text-xs text-muted-foreground sm:text-sm">{t("newsDescription")}</p>
+        <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t("newsDescription")}</p>
       </div>
 
       {/* Tabs — Market News | Economic Calendar. Both panels stay mounted so

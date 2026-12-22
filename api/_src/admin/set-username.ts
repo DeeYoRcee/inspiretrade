@@ -15,10 +15,7 @@
  *   users/{uid}/profile.username     → new primary handle
  *   users/{uid}/profile.usernames/   → { key: { username, at } } accumulation
  *   publicProfiles/{newKey}          ← snapshot copied, + ceo:true
- *   publicProfiles/{oldKey}          → UNCHANGED (P84: every held username
- *                                      keeps its OWN live profile page — no
- *                                      redirect stub, old URLs keep showing
- *                                      their own frozen snapshot)
+ *   publicProfiles/{oldKey}          → { redirect: newKey } (old URL follows)
  */
 import { handle, requireAdmin, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 
@@ -55,14 +52,13 @@ export default handle(async (req, res) => {
     usernames: { ...((p && p.usernames) || {}), [key]: { username, at: Date.now() } },
   }));
 
-  // P84 — publish the NEW handle immediately by COPYING the live snapshot
-  // there. The OLD key is intentionally left untouched: per the owner, every
-  // username a user has held keeps its own public profile (no redirect stub,
-  // no deletion — "5 usernames → 5 public profiles").
+  // move the public snapshot so the new URL works immediately; the old URL
+  // keeps resolving through a redirect record (public profile page follows it)
   if (changedKey && oldKey) {
     const oldSnap = await db.ref(`publicProfiles/${oldKey}`).once("value");
     if (oldSnap.exists()) {
       await db.ref(`publicProfiles/${key}`).set({ ...oldSnap.val(), username: key, usernameKey: key, ceo: true, updatedAt: Date.now() });
+      await db.ref(`publicProfiles/${oldKey}`).set({ redirect: key, updatedAt: Date.now() });
     }
   }
   // (re)stamp ceo on whatever snapshot is live under the new key — but NEVER

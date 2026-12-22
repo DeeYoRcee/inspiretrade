@@ -7,25 +7,7 @@
 // Use namespace import + default fallback for max compatibility across
 // Node ESM/CJS runtimes (Vercel runs Node 26 with strict ESM interop).
 import * as adminNamespace from "firebase-admin";
-import { timingSafeEqual } from "node:crypto";
-import { resolveRoleFrom, parseAdminEmails, type RoleInputs } from "../../../shared/owner.ts";
-import type { AdminRole } from "../../../shared/roles.ts";
 const admin: any = (adminNamespace as any).default ?? adminNamespace;
-
-/** P179 (audit P3) — constant-time Bearer-secret comparison for the CRON
- * guards. The payment webhooks already compare via timingSafeEqual; the cron
- * paths used the plain `!==`, letting an attacker time-probe CRON_SECRET.
- * Length-guarded so timingSafeEqual (which throws on length mismatch) stays
- * safe. */
-export function safeSecretCompare(got: string, secret: string): boolean {
-  try {
-    const a = Buffer.from(got);
-    const b = Buffer.from(secret);
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-}
 
 export class HttpError extends Error {
   status: number;
@@ -117,45 +99,22 @@ export async function requireUser(req: any): Promise<AuthedUser> {
 }
 
 /**
- * Owner / admin guard — PHASE 98.6 unified. Every admin surface resolves
- * through resolveAdminRole (ONE precedence chain: RTDB adminRoles → owner
- * bootstrap → legacy admins flag → ADMIN_EMAILS; see shared/owner.ts). A
- * caller is an admin when that chain yields ANY role.
+ * Owner / admin guard. A caller is an admin when their verified Firebase
+ * email is listed in the ADMIN_EMAILS env var (comma-separated) OR an
+ * `admins/{uid} === true` flag exists in the database.
  */
-export async function resolveAdminRole(user: AuthedUser): Promise<AdminRole | null> {
-  let rtdbRole: string | null = null;
-  let adminsFlag: boolean | null = null;
-  try {
-    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
-  } catch { /* fall through — RTDB hiccups never break the gate */ }
-  try {
-    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
-  } catch { /* fall through */ }
-  return resolveRoleFrom(user.uid, String(user.email || ""), {
-    rtdbRole,
-    adminsFlag,
-    adminEmails: process.env.ADMIN_EMAILS || "",
-  });
-}
-
 export async function requireAdmin(req: any): Promise<AuthedUser> {
   const user = await requireUser(req);
-  const role = await resolveAdminRole(user);
-  if (!role) {
-    // P98.2 — a 403 here is invisible to the operator (it is a clean JSON
-    // response, never an api_unexpected_error), yet it is exactly the
-    // "every owner-panel action shows Something went wrong" failure mode.
-    // Land it in the ledger so the Diag surface can show WHY the gate said
-    // no (env lost, admins flag absent…). Best-effort, never blocks.
-    try {
-      await logLedger({
-        type: "admin_forbidden",
-        target: user.uid,
-        email: String(user.email || "").slice(0, 120),
-        adminEmailsConfigured: parseAdminEmails(process.env.ADMIN_EMAILS).length > 0,
-        adminsFlag: false,
-      });
-    } catch {}
+  const emails = String(process.env.ADMIN_EMAILS || "")
+    .toLowerCase()
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let flagged = false;
+  try {
+    flagged = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
+  } catch {}
+  if (!emails.includes(String(user.email || "").toLowerCase()) && !flagged) {
     throw new HttpError(403, "FORBIDDEN", "Owner access required");
   }
   return user;
@@ -180,27 +139,7 @@ export function handle(fn: (req: any, res: any) => Promise<void>) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
-        // P141 — RESOURCE_EXHAUSTED is a DIFFERENT animal: the Firebase
-        // daily quota is gone, so the failure is systemic, not a bug. It
-        // gets its own clean 503 (the panel shows WHY) and its own ledger
-        // type — never hidden, never reported as success.
-        const msg = String(err?.message || err);
-        const quota = /RESOURCE_EXHAUSTED|Quota exceeded|resource-exhausted/i.test(msg) || err?.code === 8;
-        try {
-          await rtdb().ref("ledger").push({
-            type: quota ? "quota_blocked" : "api_unexpected_error",
-            path: String(req?.url || "").slice(0, 120),
-            message: msg.slice(0, 300),
-            stack: quota ? "" : String(err?.stack || "").slice(0, 600),
-            service: quota ? "firestore (gRPC code 8)" : null,
-            at: Date.now(),
-          });
-        } catch {}
-        if (quota) {
-          res.status(503).json({ error: "QUOTA_EXHAUSTED", message: "Firebase quota exceeded — operations will work again after the quota resets (or upgrade the Firebase plan)" });
-        } else {
-          res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
-        }
+        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
   };
@@ -208,26 +147,6 @@ export function handle(fn: (req: any, res: any) => Promise<void>) {
 
 export function assertPost(req: any) {
   if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "POST only");
-}
-
-/**
- * PHASE 98.6 — Firestore's missing collection-group index error (grpc 9,
- * FAILED_PRECONDITION) used to escape as an unhandled exception → the P82
- * wrapper ledgered it as api_unexpected_error and the panel showed a
- * meaningless 500. Convert it into a clean, honest 503 so the panel says
- * exactly what is wrong and the deploy of firestore.indexes.json fixes it.
- * Re-throws any other error unchanged.
- */
-export function indexReadyError(e: any): Error {
-  const msg = String(e?.message || e || "");
-  if (e?.code === 9 || /FAILED_PRECONDITION|requires (a|an) .*index/i.test(msg)) {
-    // the operator sees this text in the panel toast — it must carry the
-    // EXACT place to fix it (console Single-field exemptions) not just "no"
-    const pid = (adminNamespace.apps?.[0]?.options as any)?.projectId || "inspiretrade";
-    return new HttpError(503, "INDEX_BUILDING",
-      `Firestore single-field COLLECTION_GROUP index missing — create it: Firebase console → Firestore → Indexes → Single-field → Add exemption → https://console.firebase.google.com/project/${pid}/firestore/indexes (or deploy firestore.indexes.json). Retries are fine while it builds.`);
-  }
-  return e;
 }
 
 /**

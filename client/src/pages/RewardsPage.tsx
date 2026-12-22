@@ -2,11 +2,10 @@ import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Coins, Gift, PackageOpen, Gem, Layers, Crown, ChevronRight, BadgeCheck, Lock, Check, Briefcase, Zap,
+  Coins, Gift, PackageOpen, Gem, Layers, Crown, ChevronRight, BadgeCheck, Lock, Check, Briefcase,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SubmitStateIcon } from "@/components/ui/motion-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -21,25 +20,19 @@ import {
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
-import { TasksSection } from "@/components/rewards/TasksSection";
 import {
   FRAGMENTS, GOLD_FRAGMENTS, TRADING_FRAGMENTS, CASES, REWARD_CYCLE_DAYS, GOLD_CASE_DAY,
   cycleDayOf, caseTypeForCycleDay,
   type FragmentDef, type CaseType,
 } from "@shared/fragments";
-import {
-  levelForXp, levelStyleFor, totalXpForLevel, xpForNextLevel,
-  FREE_PROP_LEVEL, WEEKLY_PROP_LEVEL,
-} from "@shared/xp";
 import { cn } from "@/lib/utils";
 
 interface ClaimResponse {
   economy: { streak: number };
   reward: { cycleDay: number; caseType: CaseType; caseName: string };
   vipReward?: { cycleDay: number; caseType: string; caseName: string } | null;
-  xp?: { gained: number; xp: number; level: number; levelUp: boolean; style?: { id: string; name: string; color: string } };
 }
-import { formatUsdAmount } from "@shared/wallet";
+import { formatINSP } from "@/lib/number-format";
 
 export default function RewardsPage() {
   const { t } = useLanguage();
@@ -66,18 +59,6 @@ export default function RewardsPage() {
   const cases = economy?.cases ?? 0;
   const goldCases = economy?.goldCases ?? 0;
   const tradingCases = economy?.tradingCases ?? 0;
-
-  // P78 — Trader Level (server-authoritative: economy.xp/level are written
-  // ONLY by the rewards dispatcher; clients can never forge XP). The display
-  // derives everything from the shared progression math.
-  const xpTotal = Number((economy as any)?.xp) || 0;
-  const level = levelForXp(xpTotal);
-  const levelStyle = levelStyleFor(level);
-  const levelInto = Math.max(0, xpTotal - totalXpForLevel(level));
-  const levelNeed = xpForNextLevel(level);
-  const levelRemaining = Math.max(0, levelNeed - levelInto);
-  // P77 — the weekly consistency bonus (state, mutation and card) was
-  // removed together with the activity XP retirement
 
   // daily claim state — 7-day cycle (day 7 = Gold Case), no streak display
   // Number() guard — a streak stored as a string would break the cycle math
@@ -116,13 +97,6 @@ export default function RewardsPage() {
           ? t("claimSuccessCase").replace("{case}", `${data.reward.caseName} + ${data.vipReward.caseName} (VIP)`)
           : t("claimSuccessCase").replace("{case}", data.reward.caseName),
       });
-      // P78 — level-up feedback on top of the claim toast
-      if (data.xp?.levelUp) {
-        toast({
-          title: t("levelUpTitle"),
-          description: t("levelUpBody").replace("{n}", String(data.xp.level)).replace("{style}", data.xp.style?.name || ""),
-        });
-      }
     },
     onError: (error: any) => {
       if (error?.code === "ALREADY_CLAIMED_TODAY") {
@@ -181,57 +155,11 @@ export default function RewardsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
-            {/* P191 R7 (owner) — the legacy INSP coin glyph is gone from the
-                USD balance everywhere; the amount carries the $ sign itself */}
-            {formatUsdAmount(coins)}
+            <Coins className="h-4 w-4" /> {formatINSP(coins)} INSP
           </Badge>
-        {/* P77 — the balance badge shows USD (P76 currency switch); per-case counts live in the Cases card below */}
+          {/* Phase 33: only the INSP balance stays here — per-case counts live in the Cases card below */}
         </div>
       </div>
-
-      {/* P78 — Trader Level card: progress bar, remaining XP and the planned
-          reward unlocks (display-only — no automatic payouts) */}
-      <Card className="glass-panel border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center justify-between gap-2 text-lg">
-            {/* P191 R8 (owner) — on phones BOTH the title and the tier chip
-                hold a single line: smaller type + nowrap instead of wrapping
-                to two rows */}
-            <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-base sm:text-lg"><Zap className="h-5 w-5 shrink-0 text-primary" /><span className="truncate">{t("traderLevel")}</span></span>
-            {/* PHASE 104 — legend/ultimate tiers wear the iridescent badge */}
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:px-2.5 sm:py-1 sm:text-xs ${levelStyle.animated ? "it-rank-badge-shimmer" : ""}`}
-              style={levelStyle.gradient
-                ? { borderColor: `${levelStyle.color}66`, background: levelStyle.gradient, color: levelStyle.text }
-                : { borderColor: `${levelStyle.color}66`, color: levelStyle.color, background: `${levelStyle.color}14` }}
-            >
-              Lv. {level} · {levelStyle.name}
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Progress value={levelNeed > 0 ? (levelInto / levelNeed) * 100 : 100} className="h-2" />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="font-number font-semibold text-foreground">{xpTotal.toLocaleString()} XP</span>
-            <span>{t("xpToNext").replace("{n}", levelRemaining.toLocaleString()).replace("{m}", String(level + 1))}</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {/* P122 (owner) — the chip surfaces the $10,000 Level-30 reward
-                (the P102 truth), not the older $5,000@20 eligibility line */}
-            <Badge variant="outline" className={cn("rounded-full px-2.5 py-1", level >= FREE_PROP_LEVEL ? "border-amber-500/60 bg-amber-500/10 text-amber-300" : "border-border/60 text-muted-foreground")}>
-              {level >= FREE_PROP_LEVEL && <BadgeCheck className="mr-1 h-3 w-3" />}
-              {t("propUnlock30")}
-            </Badge>
-            <Badge variant="outline" className={cn("rounded-full px-2.5 py-1", level >= WEEKLY_PROP_LEVEL ? "border-cyan-500/60 bg-cyan-500/10 text-cyan-300" : "border-border/60 text-muted-foreground")}>
-              {level >= WEEKLY_PROP_LEVEL && <BadgeCheck className="mr-1 h-3 w-3" />}
-              {t("propUnlock100")}
-            </Badge>
-          </div>
-          {/* P77 — the weekly consistency bonus card was removed (activity XP
-              retired); the XP hint below stays as the earn guidance */}
-          <p className="text-[11px] text-muted-foreground">{t("xpSourceHint")}</p>
-        </CardContent>
-      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Daily claim — Phase 34d: back to its old compact form (natural
@@ -287,14 +215,12 @@ export default function RewardsPage() {
                   disabled={claimedToday || claimMutation.isPending}
                   onClick={() => claimMutation.mutate()}
                 >
-                  {/* P160 #8 — loading/success morph from REAL mutation state */}
                   {claimedToday ? (
                     <><BadgeCheck className="mr-2 h-5 w-5" />{t("claimedToday")}</>
+                  ) : claimMutation.isPending ? (
+                    t("claiming")
                   ) : (
-                    <>
-                      <SubmitStateIcon className="mr-2 h-5 w-5" state={claimMutation.isPending ? "loading" : "idle"} idleIcon={<Gift className="h-5 w-5" />} />
-                      {claimMutation.isPending ? t("claiming") : t("claimReward")}
-                    </>
+                    <><Gift className="mr-2 h-5 w-5" />{t("claimReward")}</>
                   )}
                 </Button>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">{t("dailyCycleNote")}</p>
@@ -480,14 +406,9 @@ export default function RewardsPage() {
         </motion.div>
       </div>
 
-      {/* P117 — REWARDS → TASKS: config-driven promo tasks (auto-claim XP) */}
-      <TasksSection />
-
       {/* Fragment collections — tabbed like the Inventory page (P40) */}
       <Tabs defaultValue="inspire" className="space-y-4">
-        {/* P184 R2 (owner) — glass pill, tighter width (was max-w-md and
-            stretched too long) */}
-        <TabsList className="grid w-full max-w-[17.5rem] grid-cols-3 rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.8)] backdrop-blur-[14px]">
+        <TabsList className="grid w-full max-w-md grid-cols-3 rounded-full">
           <TabsTrigger value="inspire" className="rounded-full">5k$</TabsTrigger>
           <TabsTrigger value="gold" className="rounded-full">10k$</TabsTrigger>
           <TabsTrigger value="trading" className="rounded-full">25k$</TabsTrigger>
@@ -504,7 +425,7 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
               return (
@@ -547,7 +468,7 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {GOLD_FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
               return (
@@ -590,7 +511,7 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {TRADING_FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
               return (

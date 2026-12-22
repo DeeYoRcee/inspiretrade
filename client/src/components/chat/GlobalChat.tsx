@@ -28,10 +28,6 @@ interface ChatMessage {
     replyTo?: { id: string; author: string; text: string };
     /** Phase 60: support-thread direction — "support" = a team reply */
     from?: "user" | "support";
-    /** P134 — a P2P deposit receipt attached to this support message */
-    receiptId?: string;
-    /** P134 — the deposit request this message refers to */
-    requestId?: string;
   }
 
 const MAX_LEN = 300;
@@ -147,35 +143,6 @@ function uidColor(uid: string): string {
  * bottom-right corner opens a realtime panel backed by RTDB `chat/global`.
  * Messages are written by clients (validated by rules); owners can delete.
  */
-/** P134 — a privately stored P2P deposit receipt, fetched through the authed
- *  p2p-receipt endpoint (owner-of-receipt only) and shown inside the support
- *  thread. Click opens the full-size image. A failed/forbidden fetch simply
- *  hides the attachment instead of erroring the chat. */
-function SupportReceiptThumb({ receiptId }: { receiptId: string }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [big, setBig] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    authedFetch<{ ok?: boolean; dataUrl?: string }>("/api/wallet?action=p2p-receipt", { id: receiptId })
-      .then((r) => { if (alive && r?.dataUrl) setSrc(r.dataUrl); })
-      .catch(() => { /* leave hidden */ });
-    return () => { alive = false; };
-  }, [receiptId]);
-  if (!src) return null;
-  return (
-    <>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="Payment receipt" onClick={() => setBig(true)} className="mt-1.5 block max-h-36 w-auto max-w-full cursor-zoom-in rounded-lg border border-black/10" />
-      {big && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-6" onClick={() => setBig(false)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={src} alt="Payment receipt" className="max-h-[88vh] max-w-full rounded-xl" />
-        </div>
-      )}
-    </>
-  );
-}
-
 export function GlobalChat() {
   const { user } = useAuth();
   const { t } = useLanguage();
@@ -204,16 +171,6 @@ export function GlobalChat() {
   const listRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [, navigate] = useLocation();
-
-  // P138 — app surfaces can summon the support tab programmatically (the P2P
-  // deposit dialog auto-opens the support thread right after a request is
-  // submitted): window.dispatchEvent(new CustomEvent("inspire:open-support"))
-  useEffect(() => {
-    const openSupport = () => { setOpen(true); setTab("support"); };
-    window.addEventListener("inspire:open-support", openSupport);
-
-return () => window.removeEventListener("inspire:open-support", openSupport);
-  }, []);
 
   // Realtime subscription
   useEffect(() => {
@@ -374,13 +331,10 @@ return () => window.removeEventListener("inspire:open-support", openSupport);
 
   // Phase 35 fix: CEO messages may lack a username — resolve the handle from
   // the author's profile doc when the payload doesn't carry one.
-  // P91 — the public-profile route is /@<handle>: encode the raw handle so a
-  // stored username with URL-meaningful characters can never build a broken
-  // navigation target.
   const openProfile = async (m: ChatMessage) => {
-    if (m.username) { navigate(`/@${encodeURIComponent(m.username.replace(/^@+/, ""))}`); return; }
+    if (m.username) { navigate(`/@${m.username}`); return; }
     const media = await fetchAuthor(m.uid);
-    if (media.username) navigate(`/@${encodeURIComponent(media.username.replace(/^@+/, ""))}`);
+    if (media.username) navigate(`/@${media.username}`);
   };
 
   const deleteMessage = async (messageId: string) => {
@@ -400,7 +354,7 @@ return () => window.removeEventListener("inspire:open-support", openSupport);
         whileHover={{ scale: 1.06 }}
         whileTap={{ scale: 0.94 }}
         aria-label={t("chat")}
-        className="chat-fab fixed bottom-[4.75rem] end-5 z-50 flex items-center justify-center rounded-full border border-primary/40 md:bottom-5 bg-primary p-3.5 text-primary-foreground shadow-[0_4px_24px_-4px_hsl(var(--primary)/0.7)]"
+        className="fixed bottom-[4.75rem] end-5 z-50 flex items-center justify-center rounded-full border border-primary/40 md:bottom-5 bg-primary p-3.5 text-primary-foreground shadow-[0_4px_24px_-4px_hsl(var(--primary)/0.7)]"
       >
         {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
         {!open && messages.length > 0 && (
@@ -416,7 +370,7 @@ return () => window.removeEventListener("inspire:open-support", openSupport);
           initial={{ opacity: 0, y: 16, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.18 }}
-          className="chat-panel fixed bottom-[9.25rem] end-5 z-50 flex h-[min(480px,calc(100dvh-11rem))] md:bottom-20 md:h-[min(480px,calc(100dvh-8rem))] w-[min(92vw,360px)] flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-2xl backdrop-blur-md"
+          className="fixed bottom-[9.25rem] end-5 z-50 flex h-[min(480px,calc(100dvh-11rem))] md:bottom-20 md:h-[min(480px,calc(100dvh-8rem))] w-[min(92vw,360px)] flex-col overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-2xl backdrop-blur-md"
         >
           <div className="flex items-center justify-between border-b border-border/50 bg-card/80 px-4 py-2.5">
             <div className="flex items-center gap-1">
@@ -478,7 +432,6 @@ return () => window.removeEventListener("inspire:open-support", openSupport);
                       )}
                     >
                       {m.text}
-                      {m.receiptId && <SupportReceiptThumb receiptId={m.receiptId} />}
                     </div>
                   </div>
                 </div>

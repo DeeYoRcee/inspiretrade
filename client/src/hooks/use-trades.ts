@@ -60,34 +60,6 @@ export type InsertTrade = Omit<Trade, "id" | "userId" | "instrumentSymbol" | "in
   instrumentName: string;
 };
 
-/**
- * P197 (owner) — normalize the numeric fields at the READ boundary. The
- * journal read path is raw (no zod), so any row whose profit/prices were
- * persisted as strings (a legacy writer, a copy-pasted import) poisoned the
- * dashboard arithmetic: `acc + trade.profit` silently CONCATENATED, the
- * "Total Net PnL" card stretched into an absurd digit string, and the win
- * rate drifted. Coercing here fixes every consumer at once.
- */
-function normalizeTradeRow(key: string, row: any): Trade {
-  const num = (v: any, fallback = 0): number => {
-    const n = typeof v === "string" ? parseFloat(v) : Number(v);
-    return Number.isFinite(n) ? n : fallback;
-  };
-  return {
-    ...row,
-    id: key,
-    profit: num(row?.profit),
-    entryPrice: num(row?.entryPrice),
-    exitPrice: num(row?.exitPrice, 0),
-    lotSize: num(row?.lotSize),
-    slPrice: row?.slPrice == null ? row?.slPrice : num(row.slPrice),
-    tpPrice: row?.tpPrice == null ? row?.tpPrice : num(row.tpPrice),
-    riskReward: row?.riskReward == null ? row?.riskReward : num(row.riskReward),
-    rating: row?.rating == null ? row?.rating : num(row.rating),
-    timestamp: num(row?.timestamp, Date.now()),
-  };
-}
-
 export function useTrades() {
   const { user } = useAuth();
 
@@ -100,7 +72,10 @@ export function useTrades() {
       if (!snapshot.exists()) return [];
 
       const data = snapshot.val();
-      const trades: Trade[] = Object.keys(data).map((key) => normalizeTradeRow(key, data[key]));
+      const trades: Trade[] = Object.keys(data).map((key) => ({
+        ...data[key],
+        id: key,
+      }));
 
       return trades.sort((a, b) => b.timestamp - a.timestamp);
     },
@@ -128,7 +103,10 @@ export function useTradesForProfile() {
       const snapshot = await get(tradesRef);
       if (!snapshot.exists()) return [];
       const data = snapshot.val();
-      const trades: Trade[] = Object.keys(data).map((key) => normalizeTradeRow(key, data[key]));
+      const trades: Trade[] = Object.keys(data).map((key) => ({
+        ...data[key],
+        id: key,
+      }));
       return trades.sort((a, b) => b.timestamp - a.timestamp);
     },
     enabled: !!user,

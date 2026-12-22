@@ -155,11 +155,8 @@ async function scStream(scNumericId) {
     const t = await jget(`https://api-v2.soundcloud.com/tracks/${scNumericId}?client_id=${id}`, 7000);
     const tr = (t?.media?.transcodings ?? []);
     const prog = tr.find((x) => x?.format?.protocol === "progressive" && x?.url)?.url ?? null;
-    // P127 §A6 — resolve progressive ONCE (the truthiness check used to call
-    // resolveScHint a second time: double round-trip + double audioOk)
-    const progUrl = prog ? await resolveScHint(String(prog)) : null;
-    if (progUrl)
-        return progUrl;
+    if (prog && (await resolveScHint(String(prog))))
+        return resolveScHint(String(prog));
     const hls = tr.find((x) => x?.format?.protocol === "hls" && x?.url)?.url ?? null;
     if (hls)
         return resolveScHint(String(hls));
@@ -229,13 +226,8 @@ async function audioOk(url) {
     };
     try {
         const c = new AbortController();
-        // P128 — 8s (was 5s since P127): the P123 audit documented SLOW
-        // googlevideo HEADs (its 3.5s tightening false-negatived healthy
-        // streams); 8s stays bounded yet never kills a slow-but-healthy HEAD
-        const t = setTimeout(() => c.abort(), 8000);
-        // P127 §A6 — the HEAD check was the ONLY unbounded fetch (the abort
-        // controller existed but its signal was never passed) — bound it
-        const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA }, signal: c.signal });
+        const t = setTimeout(() => c.abort(), 5000);
+        const r = await fetch(url, { method: "HEAD", redirect: "follow", headers: { "user-agent": UA } });
         clearTimeout(t);
         if (isAudio(r))
             return true;
@@ -263,41 +255,29 @@ export async function musicStream(id, hint) {
     // Piped/Invidious stream extraction is REMOVED here: verified dead from
     // Vercel egress (13+10 hosts), they only added 9s of latency before the
     // honest failure. ANDROID URLs are historically non-IP-locked.
-    // P127 §A6 — every POST is bounded: a hung request can no longer hold the
-    // function. P128 — 8s (was 5s): keeps the bound while leaving real
-    // headroom over the 1-2s responses measured in the P126 audit (raced, so
-    // wall-clock ≤ 8s, still inside the client's 10s per-attempt budget).
     const tube = ["ANDROID", "IOS", "TV"].map(async (clientName) => {
-        const c = new AbortController();
-        const timer = setTimeout(() => c.abort(), 8000);
-        try {
-            const r = await fetch("https://www.youtube.com/youtubei/v1/player", {
-                method: "POST",
-                signal: c.signal,
-                headers: { "content-type": "application/json", "user-agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip" },
-                body: JSON.stringify({
-                    videoId: id,
-                    contentCheckOk: true,
-                    racyCheckOk: true,
-                    context: { client: { clientName, clientVersion: "19.09.37", androidSdkVersion: 30, hl: "en", gl: "US" } },
-                }),
-            });
-            if (!r.ok)
-                throw new Error("player fail");
-            const j = await r.json();
-            const f = (j?.streamingData?.adaptiveFormats ?? []);
-            const aud = f.filter((x) => x?.url && String(x.mimeType ?? "").startsWith("audio/"));
-            aud.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
-            const url = aud[0]?.url ?? null;
-            if (!url)
-                throw new Error("no formats");
-            if (!(await audioOk(url)))
-                throw new Error("not audio");
-            return url;
-        }
-        finally {
-            clearTimeout(timer);
-        }
+        const r = await fetch("https://www.youtube.com/youtubei/v1/player", {
+            method: "POST",
+            headers: { "content-type": "application/json", "user-agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip" },
+            body: JSON.stringify({
+                videoId: id,
+                contentCheckOk: true,
+                racyCheckOk: true,
+                context: { client: { clientName, clientVersion: "19.09.37", androidSdkVersion: 30, hl: "en", gl: "US" } },
+            }),
+        });
+        if (!r.ok)
+            throw new Error("player fail");
+        const j = await r.json();
+        const f = (j?.streamingData?.adaptiveFormats ?? []);
+        const aud = f.filter((x) => x?.url && String(x.mimeType ?? "").startsWith("audio/"));
+        aud.sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+        const url = aud[0]?.url ?? null;
+        if (!url)
+            throw new Error("no formats");
+        if (!(await audioOk(url)))
+            throw new Error("not audio");
+        return url;
     });
     return firstOk(tube);
 }

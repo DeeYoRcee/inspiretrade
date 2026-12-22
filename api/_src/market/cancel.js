@@ -33,12 +33,12 @@ export default handle(async (req, res) => {
             : caseId === "inspire"
                 ? db.ref(`economy/${user.uid}/cases`)
                 : db.ref(`economy/${user.uid}/customCases/${caseId}`);
-        await refundRef.transaction((c) => (c || 0) + (listing.quantity || 1));
+        await refundRef.transaction((c) => (c || 0) + 1);
     }
     else {
         await db
             .ref(`inventory/${user.uid}/${listing.fragmentId}/count`)
-            .transaction((c) => (c || 0) + (listing.quantity || 1));
+            .transaction((c) => (c || 0) + 1);
         await db.ref(`inventory/${user.uid}/${listing.fragmentId}/updatedAt`).set(now);
     }
     await logLedger({ type: "market_cancel", uid: user.uid, listingId, kind: listing.kind || "fragment", caseId: listing.caseId, fragmentId: listing.fragmentId });

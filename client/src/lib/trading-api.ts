@@ -6,8 +6,6 @@
  */
 import { authedFetch } from "@/lib/api";
 import type { Quote, Side, OrderKind, PropRules, RuleEvaluation, AccountStatus } from "@shared/trading-engine";
-import type { TargetInfo } from "@shared/prop-target";
-import type { PayoutCertificate } from "@shared/prop-payout-core";
 
 export interface TradingMetrics {
   balance: number;
@@ -53,8 +51,6 @@ export interface ServerOrder {
 export interface ServerAccount {
   id: string;
   label: string;
-  /** P99.4 — custom display name (metadata only; `label` stays the fallback) */
-  customName?: string | null;
   type: "DEMO" | "CHALLENGE";
   /** challenge template this account was assigned from (admin-managed) */
   challengeTypeId: string | null;
@@ -82,44 +78,6 @@ export interface ServerAccount {
   orders: ServerOrder[];
   metrics: TradingMetrics;
   quotes: Record<string, Quote>;
-  /** P90.5 — payout flow (user request + admin settlement) */
-  payoutSettled?: boolean;
-  payoutRequest?: { at: number; balance: number; profit: number; status: string } | null;
-  /** PHASE 91 — persisted purchase facts the payout engine reads */
-  kind?: "1step" | "2step" | "instant" | null;
-  burnAfterPayout?: boolean;
-  payoutSplitPct?: number | null;
-  payoutReservation?: { pid: string; amountUsd: number; at: number } | null;
-  lastPayoutAt?: number | null;
-  paidTotal?: number | null;
-  /** P92 — 2-Step phase machine + server-authoritative target info */
-  phase?: "phase1" | "phase2" | null;
-  phaseStartBalance?: number | null;
-  targetInfo?: TargetInfo;
-}
-
-/** PHASE 91 — server-authoritative payout surface for one account */
-export interface PayoutSummaryPayload {
-  summary: {
-    kind: "1step" | "2step" | "instant" | null;
-    eligible: boolean;
-    reason: string | null;
-    realizedProfit: number;
-    splitPct: number;
-    traderShare: number;
-    firmShare: number;
-    paidTotal: number;
-    reservedUsd: number;
-    availableUsd: number;
-    minPayoutUsd: number;
-    nextEligibleAt: number | null;
-    burnAfterPayout: boolean;
-  };
-  certificates?: Record<string, PayoutCertificate>;
-  history: Array<{
-    id: string; status: string; amountUsd: number; createdAt: number; paidAt?: number | null;
-    reference?: string | null; note?: string | null; kind?: string | null;
-  }>;
 }
 
 export interface ServerTrade {
@@ -193,26 +151,6 @@ export const tradingApi = {
       "/api/trading?action=close-all", { accountId },
     ),
 
-  /** P81 §1 — post-purchase leverage edit (server re-validates the whitelist
-      and refuses when the account has open positions/orders). */
-  setLeverage: (accountId: string, leverage: number) =>
-    authedFetch<{ id: string; leverage: number }>(
-      "/api/trading?action=set-leverage", { accountId, leverage },
-    ),
-
-  /** P99.7 — make one of the user's HELD usernames the primary profile handle */
-  selectUsername: (key: string) =>
-    authedFetch<{ username: string; usernameKey: string }>(
-      "/api/trading?action=username-select", { key },
-    ),
-
-  /** P99.4 — custom account name (metadata only; server validates + writes one
-   *  field atomically). null = explicit reset (fall back to the original label). */
-  renameAccount: (accountId: string, name: string | null) =>
-    authedFetch<{ id: string; customName: string | null }>(
-      "/api/trading?action=rename-account", { accountId, name },
-    ),
-
   modifyPosition: (accountId: string, positionId: string, patch: { sl?: number | null; tp?: number | null; tsPct?: number }) =>
     authedFetch<{ ok: boolean }>("/api/trading?action=modify", { accountId, positionId, ...patch }),
 
@@ -222,12 +160,9 @@ export const tradingApi = {
   cancelOrder: (accountId: string, orderId: string) =>
     authedFetch<{ ok: boolean }>("/api/trading?action=cancel", { accountId, orderId }),
 
-  /** P115-CPU §2 — withAccounts:true piggybacks the full accounts payload
-   *  (same listAccounts() computation) onto the evaluate response, so the
-   *  heartbeat needs ONE round trip per 10s tick instead of two. */
-  evaluate: (accountId: string, withAccounts = false) =>
-    authedFetch<{ metrics: TradingMetrics; realized: number; closed: ServerTrade[]; accounts?: ServerAccount[] }>(
-      "/api/trading?action=evaluate", { accountId, ...(withAccounts ? { withAccounts: true } : {}) },
+  evaluate: (accountId: string) =>
+    authedFetch<{ metrics: TradingMetrics; realized: number; closed: ServerTrade[] }>(
+      "/api/trading?action=evaluate", { accountId },
     ),
 
   resetAccount: (accountId: string) =>
@@ -290,9 +225,6 @@ export interface AdminAccountRow {
   startedAt: number | null;
   createdAt: number;
   traderName: string;
-  /** P90.5 — payout flow surfaced in the admin table */
-  payoutSettled?: boolean;
-  payoutRequest?: { at: number; balance: number; profit: number; status: string } | null;
 }
 
 export interface AdminAuditEntry {
@@ -350,48 +282,6 @@ export const propApi = {
     if (filter.aid) q.set("aid", filter.aid);
     return authedFetch<{ entries: AdminAuditEntry[] }>(`/api/trading?action=admin-audit&${q.toString()}`).then((r) => r.entries);
   },
-
-  /** PHASE 91 — payout surface for one account (summary + history) */
-  payoutSummary: (accountId: string) =>
-    authedFetch<PayoutSummaryPayload>(`/api/trading?action=payout-summary&accountId=${encodeURIComponent(accountId)}`),
-
-  /** PHASE 91 — request a payout (amountUsd null = the full available amount) */
-  payoutRequest: (accountId: string, amountUsd: number | null, requestId: string) =>
-    authedFetch<{ ok: boolean; duplicate: boolean; payout: { id: string; amountUsd: number; status: string } }>("/api/trading?action=payout-request", { accountId, amountUsd, requestId }),
-
-  /** PHASE 91 — cancel own pending payout (releases the reserved amount) */
-  payoutCancel: (accountId: string, payoutId: string) =>
-    authedFetch<{ ok: boolean }>("/api/trading?action=payout-cancel", { accountId, payoutId }),
-
-  /** P112.4 — payout certificate HISTORY across all of the user's accounts */
-  payoutCertificates: () =>
-    authedFetch<{ certificates: Array<PayoutCertificate & { accountName: string }> }>("/api/trading?action=certificates"),
-
-  /** P116 (owner request) — GLOBAL payout history: every payout row (all
-   *  statuses) + certificates across ALL the user's accounts */
-  payoutHistory: () =>
-    authedFetch<{
-      ok: boolean;
-      rows: Array<{ id: string; aid: string; accountName: string; kindLabel: string; status: string; amountUsd: number; createdAt: number; paidAt: number | null }>;
-      certificates: Array<PayoutCertificate & { accountName: string }>;
-    }>("/api/trading?action=payout-history"),
-
-  /** P90.5 — the ADMIN settles (or the burn flag fires inside) */
-  adminPayoutSettled: (args: { uid: string; aid: string; note?: string }) =>
-    authedFetch<{ ok: boolean; burn: boolean; status: string }>("/api/trading?action=admin-payout-settled", args),
-
-  /** PHASE 91 — admin payout management */
-  adminListPayouts: (status = "all") =>
-    authedFetch<{ payouts: Array<{ id: string; uid: string; aid: string; status: string; amountUsd: number; kind: string | null; createdAt: number; updatedAt: number; paidAt: number | null; reference: string | null; note: string | null }> }>(`/api/trading?action=admin-payouts&status=${encodeURIComponent(status)}`).then((r) => r.payouts),
-
-  adminPayoutApprove: (args: { uid: string; aid: string; pid: string; note?: string }) =>
-    authedFetch<{ ok: boolean }>("/api/trading?action=admin-payout-approve", args),
-
-  adminPayoutReject: (args: { uid: string; aid: string; pid: string; note: string }) =>
-    authedFetch<{ ok: boolean }>("/api/trading?action=admin-payout-reject", args),
-
-  adminPayoutPaid: (args: { uid: string; aid: string; pid: string; reference: string; note?: string }) =>
-    authedFetch<{ ok: boolean }>("/api/trading?action=admin-payout-paid", args),
 
   adminTrades: (uid: string, aid: string, limit = 200) =>
     authedFetch<{ trades: ServerTrade[] }>(

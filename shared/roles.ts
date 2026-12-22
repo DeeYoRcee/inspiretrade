@@ -41,8 +41,6 @@ export const ACTION_MIN_RANK: Record<string, number> = {
   "challenge.write": 3,
   "leaderboard.toggle": 3,
   "settings.write": 3,
-  "tasks.read": 1,
-  "tasks.write": 3,
   // super-admin only — role management
   "roles.write": 4,
 };
@@ -92,30 +90,8 @@ export interface PlatformSettings {
   maxLotPerOrder: number | null;
   /** USD commission charged per closed lot (round turn) */
   commissionPerLotUsd: number;
-  /** PHASE 91 — prop payout policy (admin-configurable; safe defaults) */
-  propPayout: {
-    minPayoutUsd: number;
-    cooldownDays: number;
-    defaultProfitSplitPct: number;
-  };
   /** multiplies the base per-instrument spread (0.5–5) */
   spreadMultiplier: number;
-  /** P134 — owner-managed P2P card DISPLAY config (Visa / Uzcard). Stored
-   *  server-side only: Firestore platformSettings/global is denied to every
-   *  client by firestore.rules, and the deposit page receives the display
-   *  fields exclusively through the authed /api/wallet?action=p2p-config.
-   *  Card numbers are never hardcoded in source and never ship in the bundle.
-   *  The owner enters the real values in the Owner Panel after deployment. */
-  p2pDeposit: {
-    /** display card number for international customers (Visa) */
-    visaCard: string;
-    visaHolder: string;
-    /** display card number for Uzbekistan customers (Uzcard) */
-    uzcardCard: string;
-    uzcardHolder: string;
-    /** optional payment instructions shown on the deposit page */
-    instructions: string;
-  };
   updatedAt: number | null;
   updatedBy: string | null;
 }
@@ -134,28 +110,20 @@ export const PLATFORM_SETTINGS_DEFAULTS: PlatformSettings = {
     maxTradingDays: 30,
     maxOpenPositions: 10,
   },
-  propPayout: { minPayoutUsd: 50, cooldownDays: 14, defaultProfitSplitPct: 80 },
   allowedLeverages: [10, 20, 30, 50, 100, 200, 500],
   defaultLeverage: 100,
   maxLotPerOrder: null,
   commissionPerLotUsd: 0,
   spreadMultiplier: 1,
-  p2pDeposit: { visaCard: "", visaHolder: "", uzcardCard: "", uzcardHolder: "", instructions: "" },
   updatedAt: null,
   updatedBy: null,
 };
 
 /** P38 — kill-switch: challenge (prop account) purchases are OFF until launch.
  *  Admin-gifted challenge accounts bypass the public route and keep working.
- *  P75 — challenges are LIVE via the paid-order flow (/api/wallet?action=
- *  order-prop / order-checkout + webhook settlement). The free
- *  /api/trading?action=create CHALLENGE path stays blocked. */
-export const CHALLENGES_ENABLED = true;
+ *  Flip to true when challenges go live (redeploy). */
+export const CHALLENGES_ENABLED = false;
 
-/** string sanitizer for owner-entered display text (trim + hard length cap) */
-function str(v: unknown, max: number): string {
-  return String(typeof v === "string" ? v : "").trim().slice(0, max);
-}
 const num = (v: unknown, lo: number, hi: number, fallback: number): number => {
   const n = Number(v);
   if (v == null || v === "" || !Number.isFinite(n)) return fallback;
@@ -199,22 +167,8 @@ export function sanitizePlatformSettings(raw: any, current?: PlatformSettings): 
       ? Number(raw.defaultLeverage)
       : allowed.includes(base.defaultLeverage) ? base.defaultLeverage : base.defaultLeverage,
     maxLotPerOrder: raw?.maxLotPerOrder === undefined ? base.maxLotPerOrder : optNum(raw.maxLotPerOrder, 0.01, 100),
-    propPayout: {
-      minPayoutUsd: num(raw?.propPayout?.minPayoutUsd, 0, 10_000, base.propPayout.minPayoutUsd),
-      cooldownDays: num(raw?.propPayout?.cooldownDays, 0, 365, base.propPayout.cooldownDays),
-      defaultProfitSplitPct: num(raw?.propPayout?.defaultProfitSplitPct, 70, 95, base.propPayout.defaultProfitSplitPct),
-    },
     commissionPerLotUsd: num(raw?.commissionPerLotUsd, 0, 100, base.commissionPerLotUsd),
     spreadMultiplier: num(raw?.spreadMultiplier, 0.5, 5, base.spreadMultiplier),
-    // P134 — display strings only, trimmed + length-capped; a malformed
-    // patch can never inject markup beyond the cap or break the shape
-    p2pDeposit: {
-      visaCard: str(raw?.p2pDeposit?.visaCard, 34),
-      visaHolder: str(raw?.p2pDeposit?.visaHolder, 64),
-      uzcardCard: str(raw?.p2pDeposit?.uzcardCard, 34),
-      uzcardHolder: str(raw?.p2pDeposit?.uzcardHolder, 64),
-      instructions: str(raw?.p2pDeposit?.instructions, 500),
-    },
     updatedAt: Date.now(),
     updatedBy: null,
   };

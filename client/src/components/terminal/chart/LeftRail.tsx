@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Crosshair, Eraser, Eye, EyeOff, Layers, Lock, LockOpen, Magnet, PencilLine, Star, Trash2, X,
+  Crosshair, Eraser, Eye, EyeOff, Layers, Lock, LockOpen, Magnet, PencilLine, Star, Trash2,
 } from "lucide-react";
 import type { DrawingType } from "@/lib/drawings";
 import { MAX_FAVORITES } from "@/lib/drawing-favorites";
@@ -285,10 +285,6 @@ export function LeftRail({
   objectsOpen, onObjectsToggle,
   cursorMode, onCursorMode,
   favs: favsProp, onToggleFav,
-  /** PHASE 102 — phone floating mode: the rail renders FULL (no compact
-      strip) inside PriceChart's absolute overlay; picks close the overlay */
-  floatingMode = false,
-  onFloatingPick,
 }: {
   activeTool: DrawingType | "cursor";
   onToolSelect: (t: DrawingType | "cursor") => void;
@@ -315,9 +311,6 @@ export function LeftRail({
    *  the rail falls back to its own local pinned list (standalone usage) */
   favs?: string[];
   onToggleFav?: (id: string) => void;
-  /** PHASE 102 — phone floating overlay mode (see the destructure above) */
-  floatingMode?: boolean;
-  onFloatingPick?: () => void;
 }) {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   // P78 — measure the open flyout's room once per open: flip to the left edge
@@ -331,19 +324,6 @@ export function LeftRail({
   }, [openGroup]);
   const [lastTool, setLastTool] = useState<Partial<Record<string, DrawingType>>>(readLastTool);
   const [localFavs, setLocalFavs] = useState<string[]>(readFavs);
-  // P76 — mobile: on narrow screens the full rail covers too much of a phone
-  // chart. It collapses to a 3-button strip (pencil · magnet · delete); the
-  // pencil re-expands the complete tool rail in place. Desktop unchanged.
-  const [compact, setCompact] = useState(false);
-  const [railOpen, setRailOpen] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 640px)");
-    const sync = () => { setCompact(mq.matches); if (!mq.matches) setRailOpen(false); };
-    sync();
-    mq.addEventListener?.("change", sync);
-    return () => mq.removeEventListener?.("change", sync);
-  }, []);
-  const showAll = !compact || railOpen || floatingMode;
   // P41 — the shared per-user store wins when PriceChart provides it
   const favs = favsProp ?? localFavs;
   const toggleFav = useCallback((id: string) => {
@@ -379,14 +359,9 @@ export function LeftRail({
       setLastTool(next);
       try { localStorage.setItem(LAST_TOOL_KEY, JSON.stringify(next)); } catch { /* private mode */ }
     }
-    // P101.4 — on phones the expanded rail covered half the chart; picking a
-    // tool collapses it back to the 3-button compact strip immediately.
-    // PHASE 102 — in floating mode the pick closes PriceChart's overlay.
-    if (compact) setRailOpen(false);
-    if (floatingMode) onFloatingPick?.();
     onToolSelect(t);
     setOpenGroup(null);
-  }, [lastTool, onToolSelect, compact, floatingMode, onFloatingPick]);
+  }, [lastTool, onToolSelect]);
 
   const groupOf = (t: DrawingType) => GROUPS.find((grp) => grp.tools.some((x) => x.id === t));
 /** PHASE 62: labels carry " — usage" hints; the flyout rows show the clean
@@ -404,38 +379,7 @@ function cleanName(id: DrawingType): string {
   const activeGroup = activeTool !== "cursor" ? groupOf(activeTool)?.id ?? null : null;
 
   return (
-    <div ref={railRef} className="relative flex w-12 shrink-0 flex-col items-center gap-0.5 border-r border-slate-800 bg-[#0b1220] py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* P76 mobile compact strip: pencil · magnet · delete — tap the pencil
-          to expand the full tool rail (see the compact state above) */}
-      {compact && !showAll && (
-        <>
-          <RailButton title="Drawing tools — tap to expand" active={activeTool !== "cursor"} onClick={() => setRailOpen(true)}>
-            <PencilLine className="h-5 w-5" />
-          </RailButton>
-          <RailButton
-            title={magnetMode === 2 ? "Magnet STRONG — wide OHLC snap (click → normal)" : magnetMode === 1 ? "Magnet ON — cursor/anchors snap to OHLC (click → strong)" : "Magnet OFF (click → normal)"}
-            active={magnetMode > 0}
-            onClick={onMagnetCycle}
-          >
-            <Magnet className="h-5 w-5" />
-          </RailButton>
-          <RailButton
-            title={hasSelected ? "Delete selected drawing" : "Select a drawing, then tap to delete it"}
-            danger
-            disabled={!hasSelected || locked}
-            onClick={onDeleteSelected}
-          >
-            <Trash2 className="h-5 w-5" />
-          </RailButton>
-          <RailButton title={drawingsCount > 0 ? `Delete all drawings (${drawingsCount})` : "No drawings"} danger disabled={drawingsCount === 0 || locked} onClick={onDeleteAll}>
-            <Eraser className="h-5 w-5" />
-          </RailButton>
-          <RailButton title={objectsOpen ? "Close object tree" : "Object tree — drawings & indicators"} active={objectsOpen} onClick={onObjectsToggle}>
-            <Layers className="h-5 w-5" />
-          </RailButton>
-        </>
-      )}
-      {showAll && (<>
+    <div ref={railRef} className="relative flex w-12 shrink-0 flex-col items-center gap-0.5 border-r border-slate-800 bg-[#0b1220] py-1">
       {/* cursor group — cross / dot / arrow pointer modes */}
       <div className="relative">
         <button
@@ -586,7 +530,6 @@ function cleanName(id: DrawingType): string {
           </div>
         );
       })}
-      </>)}
       <div className="my-0.5 h-px w-6 bg-slate-800" />
       <RailButton
         title={stayDrawing ? "Stay in Drawing Mode ON — tool stays armed after each drawing (Shift also chains)" : "Stay in Drawing Mode OFF — back to Select after each drawing"}
@@ -595,14 +538,6 @@ function cleanName(id: DrawingType): string {
       >
         <PencilLine className="h-5 w-5" />
       </RailButton>
-      {compact && (
-        <>
-          <div className="my-0.5 h-px w-6 bg-slate-800" />
-          <RailButton title="Collapse the tool rail (mobile)" onClick={() => { setRailOpen(false); setOpenGroup(null); }}>
-            <X className="h-5 w-5" />
-          </RailButton>
-        </>
-      )}
       <RailButton
         title={magnetMode === 2 ? "Magnet STRONG — wide OHLC snap (click → normal)" : magnetMode === 1 ? "Magnet ON — cursor/anchors snap to OHLC (click → strong)" : "Magnet OFF (click → normal)"}
         active={magnetMode > 0}

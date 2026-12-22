@@ -49,8 +49,6 @@ export async function caseCounterRef(db, uid, caseId) {
         return { ref: db.ref(`economy/${uid}/cases`), name: CASES.inspire.name };
     if (caseId === "gold")
         return { ref: db.ref(`economy/${uid}/goldCases`), name: CASES.gold.name };
-    if (caseId === "trading")
-        return { ref: db.ref(`economy/${uid}/tradingCases`), name: CASES.trading.name };
     if (!CASE_ID_RE.test(caseId))
         throw new HttpError(400, "BAD_CASE", "Unknown case id");
     const def = (await db.ref(`economyConfig/cases/${caseId}`).get()).val();
@@ -90,16 +88,9 @@ export default handle(async (req, res) => {
             if (!Number.isFinite(weight) || weight <= 0 || weight > 1000) {
                 throw new HttpError(400, "BAD_WEIGHT", "Weights must be > 0 and <= 1000");
             }
-            // P75 — optional copy count: the owner can put the SAME fragment into
-            // the pool up to 100 times ("25k$ 9" ×9). The roll normalizes weights,
-            // so qty widens the exact share and keeps the definition explicit.
-            const qty = Math.floor(Number(row?.qty) || 1);
-            if (!Number.isFinite(qty) || qty < 1 || qty > 100) {
-                throw new HttpError(400, "BAD_QTY", "Copies must be between 1 and 100");
-            }
             seen.add(id);
-            fragments.push({ id, weight, qty });
-            total += weight * qty;
+            fragments.push({ id, weight });
+            total += weight;
         }
         if (fragments.length < 1 || total <= 0 || total > 1000) {
             throw new HttpError(400, "BAD_POOL", "The pool needs at least one fragment (total weight <= 1000)");

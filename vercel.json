@@ -3,16 +3,8 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/api/webhooks/dodo",
-      "destination": "/api/wallet?action=dodo-webhook"
-    },
-    {
       "source": "/api/push",
       "destination": "/api/alerts-cron"
-    },
-    {
-      "source": "/api/leaderboard",
-      "destination": "/api/trading?action=levels"
     },
     {
       "source": "/((?!api/).*)",
@@ -29,10 +21,6 @@
     {
       "source": "/api/cron-trading",
       "destination": "/api/trading?action=cron-evaluate"
-    },
-    {
-      "source": "/api/payout-stats",
-      "destination": "/api/wallet?action=payout-stats"
     }
   ],
   "crons": [
@@ -47,12 +35,6 @@
     },
     "api/trading.js": {
       "maxDuration": 60
-    },
-    "api/referral.js": {
-      "maxDuration": 60
     }
-  },
-  "regions": [
-    "fra1"
-  ]
+  }
 }

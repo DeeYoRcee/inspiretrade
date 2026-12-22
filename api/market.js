@@ -1,49 +1,17 @@
 import { createRequire as __cR } from 'module';
 const require = __cR(import.meta.url);
-var __getOwnPropNames = Object.getOwnPropertyNames;
-var __esm = (fn, res) => function __init() {
-  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
-};
-
-// shared/roles.ts
-var ADMIN_ROLES;
-var init_roles = __esm({
-  "shared/roles.ts"() {
-    "use strict";
-    ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
-  }
-});
-
-// shared/owner.ts
-function resolveRoleFrom(uid, email, inputs) {
-  const em = String(email || "").trim().toLowerCase();
-  if (typeof inputs.rtdbRole === "string" && ADMIN_ROLES.includes(inputs.rtdbRole)) {
-    return inputs.rtdbRole;
-  }
-  if (uid === OWNER_UID && (!em || em === OWNER_EMAIL)) return "super_admin";
-  if (inputs.adminsFlag === true) return "admin";
-  const listed = parseAdminEmails(inputs.adminEmails);
-  if (em) {
-    const at = listed.indexOf(em);
-    if (at >= 0) return at === 0 ? "super_admin" : "admin";
-  }
-  return null;
-}
-function parseAdminEmails(raw) {
-  return String(raw || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
-}
-var OWNER_UID, OWNER_EMAIL;
-var init_owner = __esm({
-  "shared/owner.ts"() {
-    "use strict";
-    init_roles();
-    OWNER_UID = "67oikpFvivNDrqNpXnekm26kEXL2";
-    OWNER_EMAIL = "inspireisback7@gmail.com";
-  }
-});
 
 // api/_src/lib/firebase.ts
 import * as adminNamespace from "firebase-admin";
+var admin = adminNamespace.default ?? adminNamespace;
+var HttpError = class extends Error {
+  constructor(status, code, message) {
+    super(message || code);
+    this.status = status;
+    this.code = code;
+  }
+};
+var app = null;
 function getServiceAccount() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
   if (raw) {
@@ -106,23 +74,6 @@ async function requireUser(req) {
   if (!decoded?.uid) throw new HttpError(401, "INVALID_TOKEN", "Invalid token payload");
   return { uid: decoded.uid, email: decoded.email, name: decoded.name };
 }
-async function resolveAdminRole(user) {
-  let rtdbRole = null;
-  let adminsFlag = null;
-  try {
-    rtdbRole = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val() ?? null;
-  } catch {
-  }
-  try {
-    adminsFlag = (await rtdb().ref(`admins/${user.uid}`).once("value")).val() === true;
-  } catch {
-  }
-  return resolveRoleFrom(user.uid, String(user.email || ""), {
-    rtdbRole,
-    adminsFlag,
-    adminEmails: process.env.ADMIN_EMAILS || ""
-  });
-}
 function rtdb() {
   ensureApp();
   return admin.database();
@@ -136,24 +87,7 @@ function handle(fn) {
         res.status(err.status).json({ error: err.code, message: err.message });
       } else {
         console.error("[api] unexpected error:", err);
-        const msg = String(err?.message || err);
-        const quota = /RESOURCE_EXHAUSTED|Quota exceeded|resource-exhausted/i.test(msg) || err?.code === 8;
-        try {
-          await rtdb().ref("ledger").push({
-            type: quota ? "quota_blocked" : "api_unexpected_error",
-            path: String(req?.url || "").slice(0, 120),
-            message: msg.slice(0, 300),
-            stack: quota ? "" : String(err?.stack || "").slice(0, 600),
-            service: quota ? "firestore (gRPC code 8)" : null,
-            at: Date.now()
-          });
-        } catch {
-        }
-        if (quota) {
-          res.status(503).json({ error: "QUOTA_EXHAUSTED", message: "Firebase quota exceeded \u2014 operations will work again after the quota resets (or upgrade the Firebase plan)" });
-        } else {
-          res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
-        }
+        res.status(500).json({ error: "INTERNAL", message: "Unexpected server error" });
       }
     }
   };
@@ -181,46 +115,6 @@ async function logLedger(entry) {
     console.error("[api] ledger write failed", e);
   }
 }
-var admin, HttpError, app;
-var init_firebase = __esm({
-  "api/_src/lib/firebase.ts"() {
-    "use strict";
-    init_owner();
-    admin = adminNamespace.default ?? adminNamespace;
-    HttpError = class extends Error {
-      constructor(status, code, message) {
-        super(message || code);
-        this.status = status;
-        this.code = code;
-      }
-    };
-    app = null;
-  }
-});
-
-// shared/plan-benefits.ts
-function tierForPlanValue(plan) {
-  if (plan === "pro_plus") return "pro_plus";
-  if (plan === "premium") return "premium";
-  return "pro";
-}
-function usernameCapFor(plan, isVip) {
-  return isVip ? TIER_USERNAME_CAP[tierForPlanValue(plan)] : 1;
-}
-var TIER_USERNAME_CAP;
-var init_plan_benefits = __esm({
-  "shared/plan-benefits.ts"() {
-    "use strict";
-    TIER_USERNAME_CAP = {
-      pro: 2,
-      pro_plus: 3,
-      premium: 5
-    };
-  }
-});
-
-// api/_src/market/list.ts
-init_firebase();
 
 // shared/fragments.ts
 var FRAGMENTS = [
@@ -293,145 +187,27 @@ function getFragment(id) {
   return ALL_FRAGMENTS.find((f) => f.id === id);
 }
 
+// shared/roles.ts
+var ADMIN_ROLES = ["analyst", "moderator", "admin", "super_admin"];
+
 // api/_src/lib/platform.ts
-init_firebase();
-init_roles();
 async function getAdminRole(user) {
-  return resolveAdminRole(user);
+  try {
+    const role = (await rtdb().ref(`adminRoles/${user.uid}`).once("value")).val();
+    if (typeof role === "string" && ADMIN_ROLES.includes(role)) return role;
+  } catch {
+  }
+  const email = String(user.email || "").toLowerCase();
+  const emails = String(process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  if (emails.includes(email)) return emails.indexOf(email) === 0 ? "super_admin" : "admin";
+  return null;
 }
-
-// shared/xp.ts
-init_plan_benefits();
-var MAX_LEVEL = 1e3;
-var STEP_CAP = 5e4;
-var ANCHOR_CUM = {
-  1: 100,
-  2: 220,
-  3: 360,
-  9: 1620,
-  26: 13280,
-  29: 17420
-};
-function buildCumTable() {
-  const cum = new Array(MAX_LEVEL + 1).fill(0);
-  for (let L = 1; L <= 9; L++) cum[L] = 10 * L * (L + 9);
-  cum[9] = ANCHOR_CUM[9];
-  const aA = (ANCHOR_CUM[26] - ANCHOR_CUM[9] - 280 * 17) / (17 * 17);
-  for (let L = 10; L <= 26; L++) {
-    const d = L - 9;
-    cum[L] = Math.round(ANCHOR_CUM[9] + 280 * d + aA * d * d);
-  }
-  cum[26] = ANCHOR_CUM[26];
-  const s26 = ANCHOR_CUM[26] - cum[25];
-  const aB = (ANCHOR_CUM[29] - ANCHOR_CUM[26] - 3 * s26) / (1 + 2 + 3);
-  for (let L = 27; L <= 29; L++) {
-    const d = L - 26;
-    cum[L] = Math.round(ANCHOR_CUM[26] + s26 * d + aB * d * d);
-  }
-  cum[29] = ANCHOR_CUM[29];
-  let s = cum[29] - cum[28];
-  for (let L = 30; L <= MAX_LEVEL; L++) {
-    s = Math.min(STEP_CAP, s + 2 * aB);
-    cum[L] = cum[L - 1] + Math.max(1, Math.round(s));
-  }
-  return cum;
-}
-var CUM_TABLE = buildCumTable();
-function levelForXp(xp) {
-  const x = Math.max(0, Math.floor(xp));
-  let lo = 0;
-  let hi = MAX_LEVEL;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi + 1) / 2);
-    if (CUM_TABLE[mid] <= x) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-var FOUNDATION = [
-  // [id, name, color, minLevel, dark-text override for light fills]
-  // P188 (owner) — the 0-9 tier is just "Rookie" now
-  ["rookie", "Rookie", "#f8fafc", 0, "#0f172a"],
-  ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
-  ["elite", "Elite Trader", "#3b82f6", 20, void 0],
-  ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
-  ["expert", "Expert Trader", "#a855f7", 40, void 0],
-  ["master", "Master Trader", "#ea580c", 50, void 0],
-  ["senior", "Senior Trader", "#16a34a", 60, void 0],
-  ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],
-  ["legendary", "Legendary Trader", "#ec4899", 80, void 0],
-  ["eliteGrandmaster", "Elite Grandmaster", "#cbd5e1", 90, "#0f172a"]
-];
-var PRESTIGE = [
-  ["eliteLegend", "Elite Legend", "#dc2626", 101, void 0],
-  ["mythic", "Mythic Trader", "#8b5cf6", 200, void 0],
-  ["immortal", "Immortal Trader", "#2e90fa", 300, void 0],
-  ["supreme", "Supreme Trader", "#059669", 400, void 0],
-  ["titan", "Titan Trader", "#fbbf24", 500, "#451a03"],
-  ["ascendant", "Ascendant Trader", "#22d3ee", 600, "#083344"],
-  ["celestial", "Celestial Trader", "#cbd5e1", 700, "#0f172a"],
-  ["eternal", "Eternal Trader", "#d946ef", 800, void 0],
-  // Godlike — diamond/iridescent: gradient fill, dark text keeps the label legible
-  ["godlike", "Godlike Trader", "#c084fc", 900, "#1e1b4b"]
-];
-function buildTiers() {
-  const tiers = [];
-  for (const [id, name, color, min, text] of FOUNDATION) {
-    tiers.push({ id, name, color, minLevel: min, maxLevel: min + 9, text, kind: "foundation" });
-  }
-  tiers.push({
-    id: "tradingLegend",
-    name: "Trading Legend",
-    color: "#fbbf24",
-    minLevel: 100,
-    maxLevel: 100,
-    text: "#451a03",
-    gradient: "linear-gradient(135deg,#fde68a,#fbbf24 45%,#f59e0b)",
-    animated: true,
-    kind: "milestone"
-  });
-  for (const [id, name, color, min, text] of PRESTIGE) {
-    tiers.push({ id, name, color, minLevel: min, maxLevel: min === 101 ? min + 98 : min + 99, text, kind: "prestige" });
-  }
-  tiers.push({
-    id: "infiniteLegend",
-    name: "Infinite Legend",
-    color: "#fbbf24",
-    minLevel: 1e3,
-    maxLevel: MAX_LEVEL,
-    text: "#451a03",
-    gradient: "linear-gradient(135deg,#ffd700,#fbbf24 25%,#f0abfc 50%,#7dd3fc 75%,#ffd700)",
-    animated: true,
-    kind: "ultimate"
-  });
-  return tiers;
-}
-var LEVEL_STYLES = buildTiers();
-var LEVEL_TITLES = [
-  { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
-  { id: "contender", level: 20, name: "Contender", frame: "contender" },
-  { id: "apex", level: 30, name: "Apex", frame: "apex" },
-  { id: "expert", level: 40, name: "Expert", frame: "expert" },
-  { id: "pro", level: 50, name: "Pro", frame: "pro" }
-];
-var COSMETIC_MILESTONES = LEVEL_TITLES.map((t) => t.level);
-
-// shared/market-gate.ts
-var SELL_UNLOCK_LEVEL = 5;
 
 // api/_src/market/list.ts
 var CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 var list_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);
-  const admin2 = await getAdminRole(user).catch(() => null);
-  if (!admin2) {
-    const xp = Number((await rtdb().ref(`economy/${user.uid}/xp`).get()).val()) || 0;
-    const level = levelForXp(xp);
-    if (level < SELL_UNLOCK_LEVEL) {
-      throw new HttpError(403, "SELL_LOCKED", `Selling unlocks at Level ${SELL_UNLOCK_LEVEL} \u2014 you are Level ${level}. Earn XP by trading to unlock the seller tools.`);
-    }
-  }
   const { fragmentId, caseId, price } = req.body || {};
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const kind = body.kind === "case" ? "case" : "fragment";
@@ -443,9 +219,6 @@ var list_default = handle(async (req, res) => {
   let listingItem;
   if (kind === "case") {
     const id = String(caseId || "");
-    if (id === "inspire" || id === "gold" || id === "trading") {
-      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
-    }
     if (id === "inspire" || id === "gold" || id === "trading") {
       escrowRef = id === "gold" ? rtdb().ref(`economy/${user.uid}/goldCases`) : id === "trading" ? rtdb().ref(`economy/${user.uid}/tradingCases`) : rtdb().ref(`economy/${user.uid}/cases`);
       itemName = CASES[id].name;
@@ -472,7 +245,7 @@ var list_default = handle(async (req, res) => {
   const priceCents = Math.round(rawPrice * 100);
   const normalizedPrice = priceCents / 100;
   if (!Number.isFinite(rawPrice) || Math.abs(rawPrice - normalizedPrice) > 1e-9 || normalizedPrice < MIN_LISTING_PRICE || normalizedPrice > MAX_LISTING_PRICE) {
-    throw new HttpError(400, "BAD_PRICE", `Price must be between $${MIN_LISTING_PRICE} and $${MAX_LISTING_PRICE} (USD, up to 2 decimals)`);
+    throw new HttpError(400, "BAD_PRICE", `Price must be between ${MIN_LISTING_PRICE} and ${MAX_LISTING_PRICE} INSP (up to 2 decimals)`);
   }
   const db = rtdb();
   const now = Date.now();
@@ -509,9 +282,6 @@ var list_default = handle(async (req, res) => {
   res.status(200).json({ ok: true, listing });
 });
 
-// api/_src/market/buy.ts
-init_firebase();
-
 // api/_src/lib/vip.ts
 function isVipActive(p) {
   if (!p) return false;
@@ -522,7 +292,6 @@ function isVipActive(p) {
 }
 
 // api/_src/market/buy.ts
-init_plan_benefits();
 var CASE_ID_RE2 = /^[a-z0-9][a-z0-9-]{2,23}$/;
 var buy_default = handle(async (req, res) => {
   assertPost(req);
@@ -587,7 +356,7 @@ var buy_default = handle(async (req, res) => {
   const coinsAfter = payTx?.snapshot?.val?.() ?? 0;
   if (!payTx?.committed || coinsAfter >= before) {
     await revertListing();
-    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough USD on the balance");
+    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough INSP coins");
   }
   const priceCents = Math.round(totalDue * 100);
   const feeCents = Math.round(priceCents * MARKET_FEE_PERCENT / 100);
@@ -601,9 +370,6 @@ var buy_default = handle(async (req, res) => {
   }
   if (listing.kind === "case") {
     const caseId = String(listing.caseId || "");
-    if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
-      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
-    }
     let deliverRef;
     if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
       deliverRef = caseId === "gold" ? db.ref(`economy/${user.uid}/goldCases`) : caseId === "trading" ? db.ref(`economy/${user.uid}/tradingCases`) : db.ref(`economy/${user.uid}/cases`);
@@ -657,7 +423,7 @@ async function deliverUsername(db, buyerUid, listing, revertListing, sellerRecei
   ]);
   const buyerProfile = buyerProfileSnap.val() || {};
   const buyerVip = isVipActive(buyerProfile) || buyerAdminSnap.val() === true;
-  const USERNAME_CAP = usernameCapFor(buyerProfile.premiumPlan, buyerVip);
+  const USERNAME_CAP = buyerVip ? 5 : 1;
   const heldBefore = { ...buyerProfile.usernames || {} };
   const primaryBefore = typeof buyerProfile.username === "string" ? buyerProfile.username.toLowerCase() : "";
   const willHold = new Set([...Object.keys(heldBefore), primaryBefore, key].filter(Boolean));
@@ -666,7 +432,7 @@ async function deliverUsername(db, buyerUid, listing, revertListing, sellerRecei
     throw new HttpError(
       409,
       "USERNAME_CAP_REACHED",
-      buyerVip ? `Your ${tierForPlanValue(buyerProfile.premiumPlan) === "pro" ? "Pro" : tierForPlanValue(buyerProfile.premiumPlan) === "pro_plus" ? "Pro+" : "Premium"} plan holds at most ${USERNAME_CAP} usernames` : `Standard accounts hold at most ${USERNAME_CAP} username (a Membership raises the cap)`
+      buyerVip ? `VIP accounts can hold at most ${USERNAME_CAP} usernames` : `Standard accounts hold at most ${USERNAME_CAP} username (Premium raises the cap to 5)`
     );
   }
   const mapTx = await db.ref(`usernames/${key}`).transaction((current) => {
@@ -734,7 +500,6 @@ function buildUsernamesList(held, extra) {
 }
 
 // api/_src/market/cancel.ts
-init_firebase();
 var cancel_default = handle(async (req, res) => {
   assertPost(req);
   const user = await requireUser(req);

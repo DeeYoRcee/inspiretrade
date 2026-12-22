@@ -12,10 +12,10 @@
  *
  * NOTE: values must stay in sync with client/index.html (the static defaults).
  */
-const SITE = "https://inspiretrade.app";
+const SITE = "https://inspiretrade.site";
 
 export const SEO_DEFAULTS = {
-  title: "InspireTrade - Everything about trading all in one place",
+  title: "InspireTrade — Trading Terminal, Trade Journal & Prop Firm Tools",
   description:
     "Professional trading terminal, free trade journal, prop firm tools, market news and an economic calendar for forex & crypto traders — free to start.",
   image: `${SITE}/logo.png`,

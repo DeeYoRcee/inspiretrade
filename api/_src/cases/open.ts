@@ -8,8 +8,6 @@
  */
 import crypto from "crypto";
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger, decrementCounter } from "../lib/firebase";
-import { pushNotif } from "../lib/notify";
-import { grantXpOnce, caseXpForType } from "../lib/xp-server";
 import { CASES, TOTAL_DROP_WEIGHT, TOTAL_DROP_WEIGHT_GOLD, BLACK_DROP_PERCENT, expandCasePool, type FragmentDef } from "../lib/fragments";
 
 export function rollFragment(list: FragmentDef[], totalWeight: number) {
@@ -38,17 +36,6 @@ export default handle(async (req, res) => {
   const body = (req.body && typeof req.body === "object") ? req.body : {};
   const caseType = String(body.type || "inspire");
 
-  // P75 — client-generated idempotency key: authedFetch may retry this
-  // NON-idempotent endpoint after a lost response. Without a key the retry
-  // finds the counter already consumed and surfaces a spurious error toast
-  // AFTER the case actually opened (the reported "something wrong dfeb" flow).
-  // A repeat with the same key replays the stored outcome verbatim.
-  const idemKey = typeof body.key === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(body.key) ? body.key : null;
-  if (idemKey) {
-    const prior = (await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).get()).val() as any;
-    if (prior && prior?.ok) return res.status(200).json(prior);
-  }
-
   // Case definition: built-in (Inspire / Gold) or a custom one from economyConfig.
   let fragments: FragmentDef[];
   let counterRef: any;
@@ -68,9 +55,7 @@ export default handle(async (req, res) => {
     noCasesError = new HttpError(
       400,
       caseType === "gold" ? "NO_GOLD_CASES" : caseType === "trading" ? "NO_TRADING_CASES" : "NO_CASES",
-      caseType === "gold" ? "No Gold Cases left to open (already opened or not owned yet)"
-        : caseType === "trading" ? "No Trading Cases left to open (already opened or not owned yet)"
-        : "No cases left to open (already opened or not owned yet)",
+      caseType === "gold" ? "You have no Gold Cases to open" : caseType === "trading" ? "You have no Trading Cases to open" : "You have no cases to open",
     );
   } else {
     // custom case — validate the id shape and that the definition still exists
@@ -90,12 +75,12 @@ export default handle(async (req, res) => {
     }
     caseName = String(def.name || caseType);
     counterRef = db.ref(`economy/${user.uid}/customCases/${caseType}`);
-    noCasesError = new HttpError(400, "NO_CASES", "No cases of this type left to open");
+    noCasesError = new HttpError(400, "NO_CASES", "You have no cases of this type to open");
   }
 
   // Atomically consume one case of the requested type (see decrementCounter
   // for why the transaction update fn must never return undefined).
-  const after = await decrementCounter(counterRef, noCasesError);
+  await decrementCounter(counterRef, noCasesError);
 
   // P77 — the BLACK special drop: 0.00000001% odds on every built-in case.
   // A hit never touches the fragment pool: the case is consumed and a
@@ -119,21 +104,7 @@ export default handle(async (req, res) => {
     };
     await claimRef.set(claim);
     await logLedger({ type: "case_open_black", uid: user.uid, caseType, caseName, claimId: claimRef.key, accountSize: blackDef.accountSize });
-    // P76 — a black drop is a successful opening: it grants the case XP too
-    // (idempotent via the same key as the open itself)
-    await grantXpOnce(db, user.uid, "case", `open:${idemKey || `blk${claimRef.key}`}`, caseXpForType(caseType), now, (e) => logLedger(e as any));
-    // P155 — a black drop is a big deal: important priority
-    void pushNotif(db, user.uid, `case_${idemKey || claimRef.key}`, {
-      category: "rewards",
-      priority: "important",
-      title: `Black drop — ${blackDef.label} ($${blackDef.accountSize.toLocaleString("en-US")})`,
-      body: `The ${caseName} case awarded a funded-account claim. Activate it from your inventory.`,
-      url: "/inventory",
-      at: now,
-    });
-    const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
-    if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
-    return res.status(200).json(blackPayload);
+    return res.status(200).json({ ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference } });
   }
 
   const totalWeight = fragments.reduce((s, f) => s + f.dropPercent, 0);
@@ -146,27 +117,5 @@ export default handle(async (req, res) => {
 
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
 
-  // P76 — successful opening grants XP (+15 Inspire / +25 Gold / +40 Trading);
-  // the grant rides the SAME idempotency key as the open (replays never award
-  // twice; a failed/consumed open never awards anything).
-  const xpGrant = await grantXpOnce(
-    db, user.uid, "case",
-    `open:${idemKey || `${caseType}:${now}:${crypto.randomBytes(4).toString("hex")}`}`,
-    caseXpForType(caseType), now, (e) => logLedger(e as any),
-  );
-
-  // P75 — `remaining` lets the client keep its counter exact without a
-  // refetch; the whole payload is replayed verbatim on an idempotent retry.
-  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant.gained, level: xpGrant.level, levelUp: xpGrant.levelUp } };
-  // P155 — case opened (normal priority, idempotent by the open key)
-  void pushNotif(db, user.uid, `case_${idemKey || `${caseType}:${now}`}`, {
-    category: "rewards",
-    priority: "normal",
-    title: `Case opened — ${fragment.name}`,
-    body: `${caseName} dropped a ${fragment.rarity} fragment (+${xpGrant.gained || 0} XP).`,
-    url: "/inventory",
-    at: now,
-  });
-  if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
-  res.status(200).json(payload);
+  res.status(200).json({ ok: true, caseType, caseName, fragment });
 });

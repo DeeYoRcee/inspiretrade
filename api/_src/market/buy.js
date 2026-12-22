@@ -9,7 +9,6 @@
  */
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { MARKET_FEE_PERCENT } from "../lib/fragments";
-import { isVipActive } from "../lib/vip";
 const CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 export default handle(async (req, res) => {
     assertPost(req);
@@ -25,54 +24,25 @@ export default handle(async (req, res) => {
     // the current listing unchanged, and success is detected from the
     // post-transaction snapshot. See decrementCounter in lib/firebase.ts.)
     const listingRef = db.ref(`market/${listingId}`);
-    // P40 — optional partial purchase: quantity (1..remaining). Taking fewer
-    // than all units keeps the listing ACTIVE with the remaining count; the
-    // bought units are held by pendingUid/pendingQty until payment settles.
-    const wantQty = Math.max(1, Math.min(Math.floor(Number(req.body?.quantity) || 1), 99));
-    let taken = 1;
     const tx = await listingRef.transaction((current) => {
-        if (!current || current.status !== "active" || current.sellerUid === user.uid) {
-            return current; // no-op: missing / sold / own listing
+        if (current && current.status === "active" && current.sellerUid !== user.uid) {
+            return { ...current, status: "sold", buyerUid: user.uid, soldAt: now };
         }
-        const avail = Math.max(1, Math.floor(Number(current.quantity) || 1));
-        taken = Math.min(wantQty, avail);
-        const remaining = avail - taken;
-        if (remaining <= 0) {
-            return { ...current, status: "sold", quantity: 0, buyerUid: user.uid, soldAt: now };
-        }
-        return { ...current, quantity: remaining, pendingUid: user.uid, pendingQty: taken };
+        return current; // no-op: missing / sold / own listing
     });
     const reserved = tx.snapshot.val();
-    if (!tx.committed || !reserved || reserved.sellerUid === user.uid) {
+    if (!tx.committed || !reserved || reserved.status !== "sold" || reserved.buyerUid !== user.uid) {
         if (reserved && reserved.sellerUid === user.uid) {
             throw new HttpError(400, "OWN_LISTING", "You can't buy your own listing");
         }
         throw new HttpError(400, "NOT_AVAILABLE", "Listing is no longer available");
     }
-    const justSold = reserved.status === "sold" && reserved.buyerUid === user.uid;
-    const pending = reserved.status === "active" && reserved.pendingUid === user.uid;
-    if (!justSold && !pending) {
-        throw new HttpError(400, "NOT_AVAILABLE", "Listing is no longer available");
-    }
     const listing = reserved;
-    const qty = taken;
     // revert the reservation (payment failure / undeliverable item)
     const revertListing = async () => {
         await db.ref(`market/${listingId}`).transaction((current) => {
-            if (!current)
-                return current;
-            // a full purchase was reserved — restore it with its units
-            if (current.status === "sold" && current.buyerUid === user.uid) {
-                return { ...current, status: "active", buyerUid: null, soldAt: null, quantity: Math.max(1, Math.floor(Number(current.quantity) || 0) + qty) };
-            }
-            // a partial hold was reserved — give the units back to the pool
-            if (current.pendingUid === user.uid) {
-                return {
-                    ...current,
-                    quantity: Math.max(1, Math.floor(Number(current.quantity) || 0) + (current.pendingQty || qty)),
-                    pendingUid: null,
-                    pendingQty: null,
-                };
+            if (current && current.status === "sold" && current.buyerUid === user.uid) {
+                return { ...current, status: "active", buyerUid: null, soldAt: null };
             }
             return current; // someone else changed it, leave as-is
         });
@@ -80,19 +50,18 @@ export default handle(async (req, res) => {
     // 2) Deduct buyer coins (no-op + refund if insufficient).
     const coinsRef = db.ref(`economy/${user.uid}/coins`);
     const before = (await coinsRef.get()).val() || 0;
-    const totalDue = Math.round(listing.price * qty * 100) / 100;
     const payTx = await coinsRef.transaction((c) => {
         const v = c || 0;
-        return v >= totalDue ? v - totalDue : v; // never undefined
+        return v >= listing.price ? v - listing.price : v; // never undefined
     });
     const coinsAfter = payTx?.snapshot?.val?.() ?? 0;
     if (!payTx?.committed || coinsAfter >= before) {
         // Could not pay — revert the listing reservation.
         await revertListing();
-        throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough USD on the balance");
+        throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough INSP coins");
     }
     // 3) Credit seller and deliver the item (cent-accurate fee, 2-decimal prices).
-    const priceCents = Math.round(totalDue * 100);
+    const priceCents = Math.round(listing.price * 100);
     const feeCents = Math.round((priceCents * MARKET_FEE_PERCENT) / 100);
     const sellerReceives = (priceCents - feeCents) / 100;
     const fee = feeCents / 100;
@@ -107,12 +76,10 @@ export default handle(async (req, res) => {
         // whose definition was deleted by the owner is undeliverable: revert.
         const caseId = String(listing.caseId || "");
         let deliverRef;
-        if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
+        if (caseId === "inspire" || caseId === "gold") {
             deliverRef = caseId === "gold"
                 ? db.ref(`economy/${user.uid}/goldCases`)
-                : caseId === "trading"
-                    ? db.ref(`economy/${user.uid}/tradingCases`)
-                    : db.ref(`economy/${user.uid}/cases`);
+                : db.ref(`economy/${user.uid}/cases`);
         }
         else if (CASE_ID_RE.test(caseId) && (await db.ref(`economyConfig/cases/${caseId}`).get()).exists()) {
             deliverRef = db.ref(`economy/${user.uid}/customCases/${caseId}`);
@@ -120,25 +87,16 @@ export default handle(async (req, res) => {
         else {
             await revertListing();
             // refund the buyer's coins (the deduction above is already committed)
-            await db.ref(`economy/${user.uid}/coins`).transaction((c) => (c || 0) + totalDue);
+            await db.ref(`economy/${user.uid}/coins`).transaction((c) => (c || 0) + listing.price);
             throw new HttpError(409, "CASE_UNAVAILABLE", "This case was removed by the owner — your coins are refunded");
         }
-        await deliverRef.transaction((c) => (c || 0) + qty);
+        await deliverRef.transaction((c) => (c || 0) + 1);
     }
     else {
         await db
             .ref(`inventory/${user.uid}/${listing.fragmentId}/count`)
-            .transaction((c) => (c || 0) + qty);
+            .transaction((c) => (c || 0) + 1);
         await db.ref(`inventory/${user.uid}/${listing.fragmentId}/updatedAt`).set(now);
-    }
-    // P40 — release the partial-purchase hold on the remaining units
-    if (pending) {
-        await db.ref(`market/${listingId}`).transaction((current) => {
-            if (current && current.pendingUid === user.uid) {
-                return { ...current, pendingUid: null, pendingQty: null };
-            }
-            return current;
-        });
     }
     await logLedger({
         type: "market_buy",
@@ -148,15 +106,13 @@ export default handle(async (req, res) => {
         kind: listing.kind || "fragment",
         caseId: listing.caseId,
         fragmentId: listing.fragmentId,
-        price: totalDue,
-        quantity: qty,
+        price: listing.price,
         fee,
         sellerReceives,
     });
     res.status(200).json({
         ok: true,
         listing: reserved,
-        quantityBought: qty,
         coinsLeft: coinsAfter,
     });
 });
@@ -173,29 +129,6 @@ async function deliverUsername(db, buyerUid, listing, revertListing, sellerRecei
     const key = String(listing.usernameKey || "");
     const username = String(listing.username || "");
     const sellerUid = String(listing.sellerUid || "");
-    // Phase 32 — collectible handle CAP: the buyer may hold at most
-    // VIP 5 / regular 1 username (the primary + purchased collectibles,
-    // Telegram-style). VIP = premium profile flag, a premium plan, the CEO
-    // profile or the owner node in admins/{uid}. Checked BEFORE the handle
-    // moves so a rejected buy never leaves a half-delivered state.
-    const [buyerProfileSnap, buyerAdminSnap] = await Promise.all([
-        db.ref(`users/${buyerUid}/profile`).once("value"),
-        db.ref(`admins/${buyerUid}`).once("value"),
-    ]);
-    const buyerProfile = buyerProfileSnap.val() || {};
-    // P64R4 — expiry-aware VIP check
-    const buyerVip = isVipActive(buyerProfile) || buyerAdminSnap.val() === true;
-    // P64R user request: standard accounts hold 1 username, Premium/VIP 5.
-    const USERNAME_CAP = buyerVip ? 5 : 1;
-    const heldBefore = { ...(buyerProfile.usernames || {}) };
-    const primaryBefore = typeof buyerProfile.username === "string" ? buyerProfile.username.toLowerCase() : "";
-    const willHold = new Set([...Object.keys(heldBefore), primaryBefore, key].filter(Boolean));
-    if (willHold.size > USERNAME_CAP) {
-        await revertListing();
-        throw new HttpError(409, "USERNAME_CAP_REACHED", buyerVip
-            ? `VIP accounts can hold at most ${USERNAME_CAP} usernames`
-            : `Standard accounts hold at most ${USERNAME_CAP} username (Premium raises the cap to 5)`);
-    }
     // 1) transfer the handle mapping atomically (free OR held by the seller)
     const mapTx = await db.ref(`usernames/${key}`).transaction((current) => {
         if (current === null || current === sellerUid)

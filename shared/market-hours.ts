@@ -37,31 +37,6 @@ export interface MarketHours {
  *  Keys: instrument symbol → array of ISO dates ("YYYY-MM-DD") fully closed. */
 const HOLIDAYS: Record<string, string[]> = {};
 
-/** §7b — VERIFIED early closes (CME/COMEX Globex holiday advisory, NY wall
- *  clock). Thanksgiving week 2026: metals trade HALF DAYS on Thu Nov 26 and
- *  Fri Nov 27 (early close 13:30 NY) — the generic model kept the session
- *  open until the regular 18:00 NY close, so both recorders folded gold-api
- *  spot (publishes 24/7) into ~4.5h of FALSE evening candles. That false
- *  Friday-evening tail is exactly the artifact users saw spanning into
- *  Sat Nov 28 / the Nov 28–Dec 1 window: flat fabricated candles, a bogus
- *  "Friday" range, and a confusing Monday open gap. With the table wired
- *  into fxWindow + closedIntervals, the session gate stops new candles AND
- *  the purge-weekend engine (which deletes exactly closed-session rows)
- *  removes the already-stored ones. Spot FX majors keep the regular Friday
- *  17:00 close — no verified early close, nothing invented for them.
- *  Keys: symbol → ISO date → minutes-from-midnight NY of the early close. */
-const EARLY_CLOSES: Record<string, Record<string, number>> = {
-  XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
-  XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
-};
-
-function earlyCloseMin(symbol: string, w: { y: number; mo: number; d: number }): number | null {
-  const days = EARLY_CLOSES[symbol];
-  if (!days) return null;
-  const iso = `${String(w.y).padStart(4, "0")}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
-  return days[iso] ?? null;
-}
-
 const NY = "America/New_York";
 /** FX opens Sun 17:00 NY · closes Fri 17:00 NY. */
 const FX_OPEN_DOW = 0; // Sunday
@@ -92,7 +67,7 @@ function isHoliday(symbol: string, at: number): boolean {
 /** Pure session window for FX/metals in the NY wall clock (DST-safe).
  *  No next-open computation inside — that lives in nextOpen() to keep
  *  marketHours ↔ nextOpen free of mutual recursion. */
-function fxWindow(symbol: string, inst: { assetClass: string }, at: number): { open: boolean; reason: MarketClosedReason } {
+function fxWindow(inst: { assetClass: string }, at: number): { open: boolean; reason: MarketClosedReason } {
   const w = tzWallClock(NY, at);
   const mins = w.h * 60 + w.mi;
   const metal = inst.assetClass === "metal";
@@ -100,13 +75,6 @@ function fxWindow(symbol: string, inst: { assetClass: string }, at: number): { o
   if (w.weekday === FX_CLOSE_DOW && mins >= FX_CLOSE_MIN) return { open: false, reason: "weekend" };
   if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
     return { open: false, reason: "weekend" };
-  }
-  // §7b — verified early closes (e.g. Thanksgiving week half days): after the
-  // advisory's early close the market is CLOSED — reason "holiday" so the UI
-  // copy and the recorders treat it like the real closure it is.
-  if (metal) {
-    const ec = earlyCloseMin(symbol, w);
-    if (ec != null && mins >= ec) return { open: false, reason: "holiday" };
   }
   // metals-only daily maintenance pause 17:00–18:00 NY (Mon–Thu; Friday ≥17:00
   // is already the weekend close above)
@@ -117,12 +85,8 @@ function fxWindow(symbol: string, inst: { assetClass: string }, at: number): { o
 }
 
 /** Instrument class → session-window check WITHOUT next-open resolution. */
-function windowAt(symbol: string, inst: { assetClass: string; session?: string } | undefined, at: number): { open: boolean; reason: MarketClosedReason } {
+function windowAt(symbol: string, inst: { assetClass: string } | undefined, at: number): { open: boolean; reason: MarketClosedReason } {
   if (!inst) return { open: false, reason: "unknown" }; // unknown symbol: closed (phase 21 contract — a watchlist dot must never fake green)
-  // P99 — instruments whose spec declares a 24/7 session (crypto feeds, the
-  // Binance XAUUSDT Perpetual) never close: weekends and daily breaks are
-  // CME/FX conventions, not properties of their venues.
-  if (inst.session === "24/7") return { open: true, reason: "open" };
   if (inst.assetClass === "crypto") return { open: true, reason: "open" };
   if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
   if (inst.assetClass === "index") {
@@ -133,7 +97,7 @@ function windowAt(symbol: string, inst: { assetClass: string; session?: string }
     const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
     return { open, reason: open ? "open" : "weekend" };
   }
-  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(symbol, inst, at);
+  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(inst, at);
   // unknown asset class: never block trading on an invented schedule
   return { open: true, reason: "open" };
 }
@@ -186,8 +150,6 @@ export function closedIntervals(symbol: string, fromSec: number, toSec: number):
   const inst = getInstrument(symbol);
   if (!inst) return [];
   const cls = inst.assetClass;
-  // P99 — a declared 24/7 session has no closed intervals (see windowAt)
-  if ((inst as { session?: string }).session === "24/7") return [];
   if (cls === "crypto" || (cls !== "forex" && cls !== "metal" && cls !== "index")) return [];
   const out: ClosedInterval[] = [];
   const fromDay = Math.floor(fromSec / 86400);
@@ -212,11 +174,6 @@ export function closedIntervals(symbol: string, fromSec: number, toSec: number):
     if (w.weekday === 6) { out.push({ from: dayStart, to: dayEnd }); continue; } // Saturday
     if (w.weekday === 0) out.push({ from: dayStart, to: wallInstantSec(dayStart, openMin, NY) });
     if (w.weekday === 5) out.push({ from: wallInstantSec(dayStart, FX_CLOSE_MIN, NY), to: dayEnd });
-    // §7b — verified early closes purge with the same engine: the false
-    // half-day-evening candles (Thanksgiving week 2026) delete exactly like
-    // the weekend rows they resemble
-    const ec = metal ? earlyCloseMin(symbol, w) : null;
-    if (ec != null) out.push({ from: wallInstantSec(dayStart, ec, NY), to: dayEnd });
     if (metal && w.weekday >= 1 && w.weekday <= 4) {
       out.push({ from: wallInstantSec(dayStart, METAL_BREAK_FROM, NY), to: wallInstantSec(dayStart, METAL_BREAK_TO, NY) });
     }

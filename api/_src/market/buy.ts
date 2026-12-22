@@ -10,7 +10,6 @@
 import { handle, requireUser, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { MARKET_FEE_PERCENT } from "../lib/fragments";
 import { isVipActive } from "../lib/vip";
-import { tierForPlanValue, usernameCapFor } from "../../../shared/plan-benefits";
 
 const CASE_ID_RE = /^[a-z0-9][a-z0-9-]{2,23}$/;
 
@@ -94,7 +93,7 @@ export default handle(async (req, res) => {
   if (!payTx?.committed || coinsAfter >= before) {
     // Could not pay — revert the listing reservation.
     await revertListing();
-    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough USD on the balance");
+    throw new HttpError(400, "INSUFFICIENT_COINS", "Not enough INSP coins");
   }
 
   // 3) Credit seller and deliver the item (cent-accurate fee, 2-decimal prices).
@@ -114,11 +113,6 @@ export default handle(async (req, res) => {
     // Case listing — deliver to the matching economy counter. A custom case
     // whose definition was deleted by the owner is undeliverable: revert.
     const caseId = String(listing.caseId || "");
-    // P203 (owner) — the three built-in cases (Inspire / Gold / Trading) are
-    // no longer tradeable: buying one is refused, coins untouched
-    if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
-      throw new HttpError(403, "CASE_NOT_TRADEABLE", "Built-in cases are no longer sold on the marketplace");
-    }
     let deliverRef: any;
     if (caseId === "inspire" || caseId === "gold" || caseId === "trading") {
       deliverRef = caseId === "gold"
@@ -200,10 +194,8 @@ async function deliverUsername(db: any, buyerUid: string, listing: any, revertLi
   const buyerProfile = buyerProfileSnap.val() || {};
   // P64R4 — expiry-aware VIP check
   const buyerVip = isVipActive(buyerProfile) || buyerAdminSnap.val() === true;
-  // P64R user request: standard accounts hold 1 username.
-  // P183 (owner) — the cap is now TIER-based: Pro 2, Pro+ 3, Premium 5
-  // (legacy "monthly"/"yearly" plans map to Pro). Shared single source.
-  const USERNAME_CAP = usernameCapFor(buyerProfile.premiumPlan, buyerVip);
+  // P64R user request: standard accounts hold 1 username, Premium/VIP 5.
+  const USERNAME_CAP = buyerVip ? 5 : 1;
   const heldBefore: Record<string, unknown> = { ...((buyerProfile.usernames as Record<string, unknown>) || {}) };
   const primaryBefore = typeof buyerProfile.username === "string" ? buyerProfile.username.toLowerCase() : "";
   const willHold = new Set([...Object.keys(heldBefore), primaryBefore, key].filter(Boolean));
@@ -213,8 +205,8 @@ async function deliverUsername(db: any, buyerUid: string, listing: any, revertLi
       409,
       "USERNAME_CAP_REACHED",
       buyerVip
-        ? `Your ${tierForPlanValue(buyerProfile.premiumPlan) === "pro" ? "Pro" : tierForPlanValue(buyerProfile.premiumPlan) === "pro_plus" ? "Pro+" : "Premium"} plan holds at most ${USERNAME_CAP} usernames`
-        : `Standard accounts hold at most ${USERNAME_CAP} username (a Membership raises the cap)`,
+        ? `VIP accounts can hold at most ${USERNAME_CAP} usernames`
+        : `Standard accounts hold at most ${USERNAME_CAP} username (Premium raises the cap to 5)`,
     );
   }
 
