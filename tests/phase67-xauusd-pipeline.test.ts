@@ -71,11 +71,18 @@ test("recorder fold: concurrent writers merge idempotently (transaction replay s
 
 test("provider bucket: sane stamp decides the bucket (clock-skewed user ignored)", () => {
   const NOW = 1795540800; // minute-aligned
-  // provider stamp 100s behind the local clock (within the 120s skew guard):
-  // the stamp's own minute wins — 1795540700 falls into the minute that
-  // started 120s before NOW
-  const b = providerMinuteBucket(null, NOW, NOW - 100);
-  assert.equal(b, NOW - 120);
+  // provider stamp 50s behind the local clock (within the 120s skew guard):
+  // the stamp's own minute wins — 1795540750 falls into the PREVIOUS minute
+  // (the one just closed), which is inside the P88 one-minute retro window
+  const b = providerMinuteBucket(null, NOW, NOW - 50);
+  assert.equal(b, NOW - 60);
+});
+
+test("P88 · provider stamp older than ONE closed minute is rejected (closed-candle immutability)", () => {
+  const NOW = 1795540800;
+  // a stamp 100s behind resolves to NOW-120 — two closed minutes back:
+  // a finished candle must never be rewritten by a stale print → null
+  assert.equal(providerMinuteBucket(null, NOW, NOW - 100), null);
 });
 
 test("provider bucket: stamp beyond MAX_STAMP_SKEW falls back to the local clock", () => {

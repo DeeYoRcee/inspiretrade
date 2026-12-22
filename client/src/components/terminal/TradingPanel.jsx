@@ -1,0 +1,366 @@
+/**
+ * TradingPanel — the order ticket (right side of the terminal).
+ *
+ * Market / limit / stop orders with SL/TP and risk-based sizing, executed
+ * SERVER-side via /api/trading: fills happen at server-computed bid/ask,
+ * balances live in Firestore and clients cannot write them. Positions,
+ * pending orders, history and statistics live in the TradingBlotter below
+ * the chart.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useToast } from "@/hooks/use-toast";
+import { chartOrderLines, ORDER_LINE_LABELS } from "@/lib/chart-order-lines";
+import { marketHoursInfo } from "@/lib/market-status";
+import { useLanguage } from "@/lib/language-context";
+import { displaySymbol, getInstrument } from "@shared/terminal";
+import { SPREAD_PIPS } from "@shared/trading-engine";
+import { Minus, Plus } from "lucide-react";
+import { useTrading } from "@/hooks/use-trading";
+import { usePrice } from "@/lib/price-store";
+import { useServerQuote } from "@/hooks/use-server-quote";
+import { useTerminalSettings } from "@/lib/terminal-settings";
+import { useInstrumentSettings } from "@/lib/instrument-settings";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, } from "@/components/ui/alert-dialog";
+import { cn } from "@/lib/utils";
+import { parsePriceDraft } from "@/lib/price-input";
+/** end of the current UTC day in ms — the "Day" expiry boundary */
+function endOfUtcDay() {
+    const d = new Date();
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - 1;
+}
+export function TradingPanel({ symbol, className, eventGuard, mobile = false, }) {
+    const { t } = useLanguage();
+    const { toast } = useToast();
+    const { account, metrics, busy, placeOrder, error, clearError, } = useTrading();
+    const price = usePrice(symbol);
+    const inst = getInstrument(symbol);
+    // Phase 19 §1: the displayed bid/ask comes from the ENGINE's quote endpoint
+    // (same price service that fills the order — genuine TrueFX spreads for
+    // majors, SPREAD_PIPS around the gold-api spot mid for metals, × the
+    // platform multiplier). The price-bus estimate below is only the offline
+    // fallback; the fill itself was ALWAYS server-side.
+    const serverQuote = useServerQuote(symbol);
+    const spread = ((SPREAD_PIPS[symbol] ?? 2) * (inst?.pipSize ?? 0.01));
+    const fbBid = price != null ? price - spread / 2 : null;
+    const fbAsk = price != null ? price + spread / 2 : null;
+    const bid = serverQuote?.bid ?? fbBid;
+    const ask = serverQuote?.ask ?? fbAsk;
+    const [side, setSide] = useState("buy");
+    // Phase 21 — trading defaults come from Terminal Settings; the instrument's
+    // own overrides (Terminal Settings → Instrument) win when present. Field
+    // init + symbol switches both re-apply them.
+    const ts = useTerminalSettings();
+    const per = useInstrumentSettings(symbol);
+    const confirmOrders = ts.trading.oneClick ? false : ts.trading.confirmOrders;
+    const [orderKind, setOrderKind] = useState(ts.trading.defaultOrderType === "limit" ? "limit" : "market");
+    const [lots, setLots] = useState(() => per.defaultLot ?? ts.trading.defaultLot);
+    const [limitPrice, setLimitPrice] = useState("");
+    // P54 §2 — pending-order expiry: GTC (default) or end of the current UTC day
+    const [expiry, setExpiry] = useState("gtc");
+    const [slPrice, setSlPrice] = useState("");
+    const [tpPrice, setTpPrice] = useState("");
+    const [riskPct, setRiskPct] = useState(() => per.defaultRisk ?? ts.trading.defaultRisk);
+    useEffect(() => {
+        if (!error)
+            return;
+        toast({ title: "Order failed", description: error, variant: "destructive" });
+        clearError();
+    }, [error, clearError, toast]);
+    const d = inst?.digits ?? 2;
+    const contract = inst?.contractSize ?? 1;
+    const balance = account?.balance ?? 0;
+    const locked = !!account?.rules && account.status !== "active";
+    // instrument switch → fresh ticket with that instrument's defaults
+    useEffect(() => {
+        setLots(per.defaultLot ?? ts.trading.defaultLot);
+        setRiskPct(per.defaultRisk ?? ts.trading.defaultRisk);
+        setSlPrice("");
+        setTpPrice("");
+        setLimitPrice("");
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [symbol]);
+    // display entry: buy fills at ask / sell fills at bid — same model as the engine
+    const displayEntry = orderKind === "market"
+        ? (side === "buy" ? ask : bid)
+        : (limitPrice ? Number(limitPrice) : null);
+    // P99.2 — comma decimals parse ("4180,5"); a malformed SL/TP never reaches
+    // the server as NaN-in-JSON (which silently became null = no SL/TP)
+    // P112 — MT5-style chart lines: the "SL line"/"TP line" buttons put a
+    // draggable line on the chart; the dropped price mirrors into this ticket.
+    const [lineState, setLineState] = useState(() => chartOrderLines.get());
+    useEffect(() => chartOrderLines.subscribe(() => setLineState(chartOrderLines.get())), []);
+    const lineActive = (f) => lineState?.scope === "ticket" && lineState.symbol === symbol && lineState.lines.some((l) => l.field === f);
+    useEffect(() => {
+        if (lineState?.scope !== "ticket" || lineState.symbol !== symbol)
+            return;
+        for (const l of lineState.lines) {
+            if (l.price == null)
+                continue;
+            if (l.field === "sl")
+                setSlPrice(String(l.price));
+            else if (l.field === "tp")
+                setTpPrice(String(l.price));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lineState, symbol]);
+    const slParsed = parsePriceDraft(slPrice);
+    const slPx = slParsed.kind === "ok" ? slParsed.value : null;
+    const tpParsed = parsePriceDraft(tpPrice);
+    const tpPx = tpParsed.kind === "ok" ? tpParsed.value : null;
+    const lotsNum = Math.max(0.01, Number(lots) || 0.01);
+    // position size from risk %: lots = risk$ / (SL distance × contract size)
+    const riskDerived = useMemo(() => {
+        if (!displayEntry || !slPx || !balance)
+            return null;
+        const dist = Math.abs(displayEntry - slPx);
+        if (!dist)
+            return null;
+        const riskUsd = (balance * Number(riskPct || 0)) / 100;
+        return Math.max(0.01, Math.round((riskUsd / (dist * contract)) * 100) / 100);
+    }, [displayEntry, slPx, balance, riskPct, contract]);
+    const estRisk = displayEntry && slPx ? Math.abs(displayEntry - slPx) * lotsNum * contract : null;
+    const estReward = displayEntry && tpPx != null ? Math.abs(tpPx - displayEntry) * lotsNum * contract : null;
+    const rr = estRisk && estReward ? estReward / estRisk : null;
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    // the side chosen at submit time (a shortcut may override the UI side)
+    const confirmSideRef = useRef("buy");
+    // SL/TP prefill from the instrument's pip-based defaults — once per symbol,
+    // the first time a live entry price exists (buy = SL below / TP above)
+    const slTlPrefilledRef = useRef(false);
+    useEffect(() => { slTlPrefilledRef.current = false; }, [symbol]);
+    const pipSize = inst?.pipSize ?? 0.01;
+    useEffect(() => {
+        if (slTlPrefilledRef.current || displayEntry == null)
+            return;
+        slTlPrefilledRef.current = true;
+        if (per.slPips != null) {
+            setSlPrice((side === "buy" ? displayEntry - Number(per.slPips) * pipSize : displayEntry + Number(per.slPips) * pipSize).toFixed(d));
+        }
+        if (per.tpPips != null) {
+            setTpPrice((side === "buy" ? displayEntry + Number(per.tpPips) * pipSize : displayEntry - Number(per.tpPips) * pipSize).toFixed(d));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [displayEntry, symbol]);
+    // Phase 27 §3: market-session awareness — a 1s tick re-evaluates the
+    // shared authoritative hours; when closed, BUY/SELL/pending creation is
+    // disabled with a banner (reason + next opening in the user's local time
+    // + countdown). Reopening re-enables automatically; the backend guard
+    // stays the authoritative block regardless of what this UI shows.
+    const [mhTick, setMhTick] = useState(0);
+    useEffect(() => {
+        const id = setInterval(() => setMhTick((t) => t + 1), 1000);
+        return () => clearInterval(id);
+    }, []);
+    const mh = useMemo(() => marketHoursInfo(symbol), [symbol, mhTick]);
+    const marketClosed = !mh.open;
+    const countdown = mh.nextOpenMs != null
+        ? (() => {
+            const left = Math.max(0, mh.nextOpenMs - Date.now());
+            const hh = Math.floor(left / 3600000), mm = Math.floor((left % 3600000) / 60000), ss = Math.floor((left % 60000) / 1000);
+            return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+        })()
+        : null;
+    // P55 §11 — keyboard shortcuts set the side explicitly; every submit path
+    // flows through here with the effective side (confirm dialog included)
+    const sideRef = useRef(side);
+    sideRef.current = side;
+    const doSubmit = async (sideOverride) => {
+        const eff = sideOverride ?? sideRef.current;
+        if (busy || locked || marketClosed)
+            return;
+        const kind = orderKind;
+        const res = await placeOrder({
+            symbol, side: eff, lots: lotsNum, kind,
+            price: orderKind !== "market" && limitPrice ? Number(limitPrice) : null,
+            expiryAt: orderKind !== "market" && expiry === "day" ? endOfUtcDay() : null,
+            sl: slPx, tp: tpPx,
+        });
+        if (res) {
+            // P99.3 — the server's own stage timing is surfaced (totalMs = checks +
+            // quotes + transaction) so execution speed is observable, not guessed
+            const t = res?.timing?.totalMs;
+            if (res.position)
+                toast({ title: `${side === "buy" ? "BUY" : "SELL"} ${displaySymbol(symbol)} — filled`, description: `${lotsNum} lots @ ${res.position.entry.toFixed(d)} (server ${res.quote?.source ?? ""}${t != null ? ` · ${t}ms` : ""})` });
+            else if (res.order)
+                toast({ title: `${side === "buy" ? "Buy" : "Sell"} ${orderKind} placed`, description: `${displaySymbol(symbol)} trigger ${res.order.price}${t != null ? ` · server ${t}ms` : ""}` });
+        }
+    };
+    // MARKET orders confirm explicitly unless one-click trading or a disabled
+    // confirmation is set in Terminal Settings; pending orders fire directly;
+    // the opt-in event guard ALWAYS confirms (safety beats speed near releases)
+    const [confirmMode, setConfirmMode] = useState("market");
+    const submit = async (sideOverride) => {
+        if (sideOverride)
+            confirmSideRef.current = sideOverride;
+        if (sideOverride && sideOverride !== sideRef.current)
+            setSide(sideOverride);
+        if (eventGuard) {
+            setConfirmMode("event");
+            setConfirmOpen(true);
+            return;
+        }
+        if (orderKind === "market" && confirmOrders) {
+            setConfirmMode("market");
+            setConfirmOpen(true);
+            return;
+        }
+        await doSubmit(sideOverride);
+    };
+    // P55 §11 — global shortcut events (dispatched by the TerminalPage handler)
+    // Phase 59 P1 SAFETY FIX: the []-deps listener captured the FIRST render's
+    // `submit`, which closed over the first render's lots/kind/SL/TP —
+    // Shift+B submitted a market order with the ORIGINAL field values, not what
+    // the ticket showed. Route through a ref that always points at the latest
+    // submit closure.
+    const submitRef = useRef(submit);
+    submitRef.current = submit;
+    useEffect(() => {
+        const h = (e) => {
+            const action = e.detail?.action;
+            if (action === "buy")
+                void submitRef.current("buy");
+            else if (action === "sell")
+                void submitRef.current("sell");
+        };
+        window.addEventListener("it-shortcut", h);
+        return () => window.removeEventListener("it-shortcut", h);
+    }, []);
+    const marginRequired = displayEntry != null && inst
+        ? (lotsNum * inst.contractSize * displayEntry) / (account?.leverage || 100)
+        : null;
+    return (<div className={cn("flex h-full min-h-0 flex-col", className)}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-2.5 text-xs">
+        <div className="space-y-2.5">
+          {locked ? (<div className={cn("rounded-lg border px-2 py-1.5 text-[11px] font-semibold", account?.status === "failed"
+                ? "border-red-500/40 bg-red-500/10 text-red-300"
+                : "border-sky-500/40 bg-sky-500/10 text-sky-300")}>
+              {account?.status === "failed"
+                ? `Challenge FAILED — trading disabled. ${account.failedReason ?? ""}`
+                : "Challenge PASSED — target reached. Create a new challenge to keep trading."}
+            </div>) : (<div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300">
+              ⚠ SIMULATED — server-side virtual execution, no broker, no real money
+            </div>)}
+          {marketClosed && (<div className="rounded-lg border border-slate-500/40 bg-slate-800/60 px-2 py-1.5">
+              <p className="text-[11px] font-bold tracking-wide text-slate-200">MARKET CLOSED</p>
+              <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                {mh.reason === "weekend"
+                ? "The market is closed for the weekend."
+                : mh.reason === "daily-break"
+                    ? "Daily maintenance break (17:00–18:00 New York)."
+                    : mh.reason === "holiday"
+                        ? "Market holiday — today differs from the regular schedule."
+                        : "Trading is unavailable for this instrument at the moment."}
+                {mh.nextOpenMs != null && (<span className="block font-number text-slate-300">
+                    Reopens {new Date(mh.nextOpenMs).toLocaleTimeString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })} · in {countdown}
+                  </span>)}
+              </p>
+            </div>)}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button onClick={() => setSide("buy")} disabled={locked || marketClosed} className={cn("rounded-lg font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-1.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-400")}>
+              <span className="block text-[11px] leading-tight">BUY</span>
+              <span className="block font-number text-[10px] leading-tight opacity-80">{ask != null ? ask.toFixed(d) : "—"}</span>
+            </button>
+            <button onClick={() => setSide("sell")} disabled={locked || marketClosed} className={cn("rounded-lg font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-1.5", side === "sell" ? "bg-red-500 text-black" : "bg-red-500/10 text-red-400")}>
+              <span className="block text-[11px] leading-tight">SELL</span>
+              <span className="block font-number text-[10px] leading-tight opacity-80">{bid != null ? bid.toFixed(d) : "—"}</span>
+            </button>
+          </div>
+          <p className="text-center font-number text-[10px] text-slate-500">
+            spread {(serverQuote ? Math.abs(serverQuote.ask - serverQuote.bid) : spread).toFixed(d > 4 ? 5 : d)}
+            {serverQuote ? ` · ${serverQuote.source}${serverQuote.live ? "" : " (delayed)"}` : " · estimating…"}
+          </p>
+          <div className="flex gap-1.5">
+            {["market", "limit", "stop"].map((k) => (<button key={k} onClick={() => setOrderKind(k)} disabled={locked || marketClosed} className={cn("flex-1 rounded-lg border px-2 font-semibold capitalize disabled:opacity-40", mobile ? "py-2.5 text-xs" : "py-1 text-[11px]", orderKind === k ? "border-emerald-500/50 text-emerald-400" : "border-border/60 text-muted-foreground")}>{k}</button>))}
+          </div>
+          {orderKind !== "market" && (<>
+            <Field label={`${orderKind === "limit" ? "Limit" : "Stop"} trigger price`}>
+              {/* inputMode="decimal" — IME hint only (decimal keypad on phones), zero visual change */}
+              <input type="number" inputMode="decimal" step="any" value={limitPrice} onChange={(e) => setLimitPrice(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} placeholder={price?.toFixed(d)}/>
+            </Field>
+            <Field label="Expiry">
+              <select value={expiry} onChange={(e) => setExpiry(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")}>
+                <option value="gtc">Good till cancelled</option>
+                <option value="day">End of day</option>
+              </select>
+            </Field>
+          </>)}
+          <div className="grid grid-cols-2 gap-1.5">
+            <Field label="Lots">
+              <div className="flex items-stretch gap-1">
+                <button type="button" onClick={() => setLots(String(Math.max(0.01, Math.round((lotsNum - 0.01) * 100) / 100)))} className={cn("rounded border border-border/60 text-slate-400 hover:text-foreground", mobile ? "h-11 w-11" : "w-6")} title="− 0.01"><Minus className="h-3 w-3"/></button>
+                <input type="number" inputMode="decimal" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} className={cn("num-input", mobile && "min-w-0 flex-1 min-h-11 text-base")}/>
+                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className={cn("rounded border border-border/60 text-slate-400 hover:text-foreground", mobile ? "h-11 w-11" : "w-6")} title="+ 0.01"><Plus className="h-3 w-3"/></button>
+              </div>
+            </Field>
+            <Field label="Risk %">
+              <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")}/>
+            </Field>
+            <Field label="Stop Loss">
+              <div className="flex items-center gap-1">
+                <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—"/>
+                <button type="button" onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx)} className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-border/60 text-red-400/80 hover:border-red-400/60")} title="SL line on the chart — drag it to set the level (MT5-style)">{ORDER_LINE_LABELS.sl}</button>
+              </div>
+            </Field>
+            <Field label="Take Profit">
+              <div className="flex items-center gap-1">
+                <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—"/>
+                <button type="button" onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx)} className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-border/60 text-emerald-400/80 hover:border-emerald-400/60")} title="TP line on the chart — drag it to set the level (MT5-style)">{ORDER_LINE_LABELS.tp}</button>
+              </div>
+            </Field>
+          </div>
+          {riskDerived && !locked && (<button onClick={() => setLots(String(riskDerived))} className={cn("w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-semibold text-emerald-400", mobile ? "py-3" : "py-1.5")}>
+              {t("sizeByRisk")}: {riskDerived} lots
+            </button>)}
+          <div className="space-y-1 rounded-lg bg-card/50 p-2 text-[11px] text-muted-foreground">
+            <div className="flex justify-between"><span>Entry ({side})</span><b className="text-foreground">{displayEntry != null ? displayEntry.toFixed(d) : "—"}</b></div>
+            <div className="flex justify-between"><span>Est. risk</span><b className="text-red-400">{estRisk != null ? `$${estRisk.toFixed(2)}` : "—"}</b></div>
+            <div className="flex justify-between"><span>Est. profit</span><b className="text-emerald-400">{estReward != null ? `$${estReward.toFixed(2)}` : "—"}</b></div>
+            <div className="flex justify-between"><span>R:R</span><b className="text-foreground">{rr ? `1 : ${rr.toFixed(2)}` : "—"}</b></div>
+            <div className="flex justify-between"><span>Margin required (1:{account?.leverage ?? 100})</span><b className="font-number text-foreground">{marginRequired != null ? `$${marginRequired.toFixed(2)}` : "—"}</b></div>
+            {metrics && <div className="flex justify-between"><span>Free margin</span><b className="font-number text-foreground">${metrics.freeMargin.toFixed(2)}</b></div>}
+          </div>
+          <button onClick={() => void submit()} disabled={busy || price == null || locked || (mobile && marketClosed)} className={cn("w-full rounded-lg font-bold transition-opacity disabled:opacity-40", mobile ? "min-h-[52px] py-3 text-sm" : "py-2.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-black")}>
+            {busy ? "Sending…" : marketClosed && mobile ? "MARKET CLOSED" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${displaySymbol(symbol)}`}
+          </button>
+        </div>
+      </div>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent className="border-slate-700 bg-slate-900 text-slate-100">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmMode === "event"
+            ? "Major event imminent — place this order?"
+            : `Confirm ${side.toUpperCase()} ${displaySymbol(symbol)} — ${orderKind} order`}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-left">
+                {confirmMode === "event" && (<p>
+                    {eventGuard?.currency} "{eventGuard?.eventName}" starts in about {eventGuard?.minutesUntil} min.
+                    Spreads can widen and prices can gap around the release. Confirm to send the order anyway.
+                  </p>)}
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border border-slate-700/70 p-2 text-[11px] text-slate-300">
+                  <dt className="text-slate-500">Side</dt><dd className={side === "buy" ? "font-bold text-emerald-400" : "font-bold text-red-400"}>{side.toUpperCase()} {lotsNum} lots</dd>
+                  <dt className="text-slate-500">Est. entry</dt><dd className="font-number">{displayEntry != null ? displayEntry.toFixed(d) : "—"}</dd>
+                  {slPx != null && (<><dt className="text-slate-500">Stop loss</dt><dd className="font-number">{slPx.toFixed(d)}</dd></>)}
+                  {tpPx != null && (<><dt className="text-slate-500">Take profit</dt><dd className="font-number">{tpPx.toFixed(d)}</dd></>)}
+                  <dt className="text-slate-500">Est. risk</dt><dd className="font-number text-red-400">{estRisk != null ? `$${estRisk.toFixed(2)}` : "—"}</dd>
+                  <dt className="text-slate-500">Margin required</dt><dd className="font-number">{marginRequired != null ? `$${marginRequired.toFixed(2)}` : "—"}</dd>
+                  <dt className="text-slate-500">Free margin after</dt><dd className="font-number">{metrics && marginRequired != null ? `$${(metrics.freeMargin - marginRequired).toFixed(2)}` : "—"}</dd>
+                </dl>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmOpen(false); void doSubmit(confirmSideRef.current); }}>Place order</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>);
+}
+function Field({ label, children }) {
+    return (<label className="block">
+      <span className="mb-0.5 block text-[10px] font-medium text-muted-foreground">{label}</span>
+      {children}
+    </label>);
+}

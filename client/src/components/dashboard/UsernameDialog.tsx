@@ -6,10 +6,12 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { checkUsernameAvailable, saveUserProfile } from "@/hooks/use-premium";
-import { get, ref, remove, set, runTransaction } from "firebase/database";
+import { authedFetch } from "@/lib/api";
+import { get, ref, set, runTransaction } from "firebase/database";
 import { db } from "@/lib/firebase";
 import { Loader2, AtSign, CheckCircle2, XCircle } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
+import { createPublicProfileSnapshot, createDefaultPublicProfileSettings } from "@/lib/public-profile";
 
 interface UsernameDialogProps {
   open: boolean;
@@ -70,24 +72,78 @@ export function UsernameDialog({ open, currentUsername, isPremium, onClose }: Us
         return;
       }
       claimedNewUsername = usernameKey !== currentUsernameKey;
-      await saveUserProfile(user.uid, { username: value });
+      // P84 — accumulate the held-usernames map (Telegram-collectible style):
+      // every handle the account has owned stays listed, so each one can keep
+      // its own public profile (the P82 fallback and the profile page render
+      // this map).
+      const profileSnap = await get(ref(db, `users/${user.uid}/profile`));
+      const profile = (profileSnap.val() || {}) as Record<string, any>;
+      const heldUsernames = {
+        ...(profile.usernames && typeof profile.usernames === "object" ? profile.usernames : {}),
+        [usernameKey]: { username: value, at: Date.now() },
+      };
+      await saveUserProfile(user.uid, { username: value, usernames: heldUsernames });
 
-      // Revoke a previously shared public URL after a username change.
-      if (currentUsernameKey && currentUsernameKey !== usernameKey) {
+      // P84 — AUTO-PUBLISH: a username change must never silently un-publish
+      // the account (the owner's exact complaint). The new handle gets a live
+      // snapshot immediately: an existing own snapshot is COPIED to the new
+      // key (media/social/etc. ride along), a first username publishes a
+      // minimal snapshot that the profile page enriches on the next save. An
+      // explicit opt-out (privatePublicProfileSettings.enabled === false) is
+      // always respected. Old handles are NOT touched — every held username
+      // keeps its own public profile.
+      const settingsSnap = await get(ref(db, `privatePublicProfileSettings/${user.uid}`));
+      const optedOut = settingsSnap.exists() && settingsSnap.val()?.enabled === false;
+      if (!optedOut) {
         try {
-          const oldPublicProfileRef = ref(db, `publicProfiles/${currentUsernameKey}`);
-          const oldPublicProfile = await get(oldPublicProfileRef);
-          if (oldPublicProfile.exists() && oldPublicProfile.val()?.uid === user.uid) {
-            await remove(oldPublicProfileRef);
+          let snapshot: any = null;
+          if (currentUsernameKey && currentUsernameKey !== usernameKey) {
+            const oldVal = (await get(ref(db, `publicProfiles/${currentUsernameKey}`))).val();
+            if (oldVal && oldVal?.uid === user.uid) {
+              snapshot = { ...oldVal, username: value, usernameKey, updatedAt: Date.now() };
+            }
           }
-        } catch (cleanupError) {
-          // Username changes must continue to work if public-profile rules are not live yet.
-          console.warn("Could not revoke the previous public profile URL.", cleanupError);
+          if (!snapshot) {
+            snapshot = createPublicProfileSnapshot({
+              uid: user.uid,
+              username: value,
+              displayName: user.displayName || value,
+              trades: [],
+              settings: { ...createDefaultPublicProfileSettings(), enabled: true },
+              avatar: user.photoURL || null,
+              memberSince: Number(profile.createdAt) || null,
+              profile: {
+                ceo: profile.ceo === true ? true : undefined,
+                vip: profile.isPremium === true || (typeof profile.premiumPlan === "string" && profile.premiumPlan) ? true : undefined,
+                usernames: heldUsernames,
+                social: profile.social,
+                profileVideo: typeof profile.profileVideo === "string" ? profile.profileVideo : undefined,
+                avatarVideo: typeof profile.avatarVideo === "string" ? profile.avatarVideo : undefined,
+                media: profile.media,
+                frame: typeof profile.frame === "string" ? profile.frame : undefined,
+              } as any,
+            });
+          }
+          await set(ref(db, `publicProfiles/${usernameKey}`), snapshot);
+        } catch (publishError) {
+          // rules may reject ceo/vip payloads — the publish-profile endpoint
+          // (server-side ownership check) is the fallback
+          try {
+            await authedFetch("/api/admin?action=publish-profile", {
+              key: usernameKey,
+              snapshot: { uid: user.uid, enabled: true },
+              settings: { enabled: true },
+            });
+          } catch {
+            console.warn("Auto-publish fell back silently.", publishError);
+          }
         }
       }
 
-      // Release the previous username only after the new one is saved.
-      if (currentUsernameKey && currentUsernameKey !== usernameKey) {
+      // Multi-handle accounts (Premium, up to 5) KEEP the previous username
+      // and its public profile — Telegram-collectible style. Single-handle
+      // accounts release the old handle so the market pool stays healthy.
+      if (!isPremium && currentUsernameKey && currentUsernameKey !== usernameKey) {
         await set(ref(db, `usernames/${currentUsernameKey}`), null);
       }
 

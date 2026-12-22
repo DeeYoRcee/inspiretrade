@@ -53,8 +53,15 @@ test("no tokenized-gold or Tether substitutions anywhere in the catalog", () => 
 test("provider symbols match the asset class exactly", () => {
   for (const inst of INSTRUMENTS) {
     if (inst.feed === "binance") {
-      // crypto only — Binance quotes USDT pairs, disclosed in feedLabel
-      assert.equal(inst.assetClass, "crypto", `${inst.symbol}: binance feed is crypto-only`);
+      // P99 — crypto majors + the XAUUSDT Perpetual exception (a METAL underlier
+      // on Binance futures, deliberately distinct from XAUUSD spot)
+      if (inst.underlier === "futures") {
+        assert.equal(inst.symbol, "XAUUSDT", `${inst.symbol}: the only futures perp is XAUUSDT`);
+        assert.equal(inst.assetClass, "metal", `${inst.symbol}: gold keeps its metal class for grouping`);
+        assert.ok(String(inst.name).includes("Perpetual"), `${inst.symbol}: clearly labelled as a perpetual`);
+      } else {
+        assert.equal(inst.assetClass, "crypto", `${inst.symbol}: binance spot feed is crypto-only`);
+      }
       assert.ok(inst.binance?.endsWith("USDT"), `${inst.symbol}: binance symbol`);
       assert.ok(inst.feedLabel?.includes("USDT"), `${inst.symbol}: USDT basis disclosed`);
     } else if (inst.feed === "quotes") {

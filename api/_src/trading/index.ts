@@ -31,7 +31,8 @@
  *                                          reactivate/reset, audit log, leaderboard switch
  *   (no action)                           → health probe
  */
-import { handle, requireUser, json, assertPost, type AuthedUser } from "../lib/firebase";
+import { handle, requireUser, json, assertPost, type AuthedUser, rtdb, safeSecretCompare } from "../lib/firebase";
+import { levelForXp } from "../../../shared/xp";
 import { getAdminRole, getPlatformSettings } from "../lib/platform";
 import { CHALLENGES_ENABLED } from "../../../shared/roles";
 import { HttpError } from "../lib/firebase";
@@ -43,6 +44,11 @@ import { runTradingCron, kickCronChainIfStale } from "./cron";
 import { getQuotes } from "./prices";
 import * as propAdmin from "./admin";
 import * as leaderboard from "./leaderboard";
+
+// P115-CPU §5 — levels display cache (see the levels route below). Module-
+// level so every invocation on a warm instance shares one computation.
+const LEVELS_TTL_MS = 45_000;
+const levelsCache = new Map<string, { at: number; rows: Array<{ name: string | null; level: number; xp: number }> }>();
 
 function safeParse(raw: string): any {
   try { return JSON.parse(raw); } catch { return {}; }
@@ -67,6 +73,9 @@ function requireAccountId(body: any): string {
   if (!id) throw Object.assign(new Error("accountId is required"), { status: 400 });
   return id;
 }
+
+// P99.1 — per-IP window for the public binance egress probe (bounded)
+const binProbeHits = new Map<string, number[]>();
 
 async function health(res: any) {
   json(res, 200, { status: "ok", version: "trading-1", functions: 12, time: new Date().toISOString() });
@@ -120,12 +129,14 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
   },
   async create(_req, res, user, body) {
     rlGuard(user, "create");
-    // P38 — challenge purchases are temporarily switched off (pre-launch).
-    // Only CHALLENGE creation is blocked: DEMO onboarding (rules === null)
-    // keeps working, and admin-gifted challenges call store.createAccount
-    // directly (propAdmin) so they are unaffected.
-    if (!CHALLENGES_ENABLED && body.rules != null) {
-      throw new HttpError(503, "CHALLENGES_DISABLED", "Challenge purchases are temporarily unavailable — they will open at launch.");
+    // P75 — challenge purchases run through the PAID-ORDER flow
+    // (/api/wallet?action=order-prop with wallet balance, or order-checkout +
+    // webhook settlement). The free creation path is closed for CHALLENGE
+    // accounts: DEMO onboarding (rules === null) keeps working, and
+    // admin-gifted challenges + order settlement call store.createAccount
+    // directly so they are unaffected.
+    if (body.rules != null) {
+      throw new HttpError(403, "CHALLENGE_ORDER_REQUIRED", "Challenges are purchased — open the Prop Firm page or Wallet to buy one.");
     }
     json(res, 200, { account: await store.createAccount(user.uid, body.label, body.startingBalance, {
       leverage: body.leverage != null ? Number(body.leverage) : null,
@@ -150,10 +161,68 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
     );
     json(res, 200, result);
   },
+  async "payout-request"(_req, res, user, body) {
+    // PHASE 91 — prop profit payout request (amount = trader USD; null = max).
+    // Ownership re-checked inside the transaction; all numbers re-derived
+    // server-side from the Firestore account doc — client values never win.
+    rlGuard(user, "create");
+    const aid = requireAccountId(body);
+    await requireAccountAccess(user, user.uid, aid);
+    const amountUsd = body.amountUsd == null ? null : Number(body.amountUsd);
+    const requestId = body.requestId ? String(body.requestId).slice(0, 64) : null;
+    json(res, 200, await store.payoutRequest(user.uid, aid, amountUsd, requestId));
+  },
+  async "payout-summary"(req, res, user) {
+    // PHASE 91 — GET ?action=payout-summary&accountId=… (read-only surface)
+    const url = new URL(req.url || "/", "http://localhost");
+    const aid = String(url.searchParams.get("accountId") || "");
+    if (!aid) throw Object.assign(new Error("accountId is required"), { status: 400 });
+    await requireAccountAccess(user, user.uid, aid);
+    json(res, 200, await store.payoutSummaryRead(user.uid, aid));
+  },
+  async certificates(req, res, user) {
+    // P112.4 — GET ?action=certificates — the user's payout certificate
+    // history across ALL their accounts (read-only, own-subtree only)
+    json(res, 200, await store.payoutCertificatesRead(user.uid));
+  },
+  async "payout-history"(req, res, user) {
+    // P116 (owner request) — GET ?action=payout-history — EVERY payout row
+    // (all statuses) + certificates across ALL the user's accounts
+    json(res, 200, await store.payoutHistoryRead(user.uid));
+  },
+  async "payout-cancel"(_req, res, user, body) {
+    // PHASE 91 — the user cancels their own pending payout (releases the hold)
+    rlGuard(user, "create");
+    const aid = requireAccountId(body);
+    await requireAccountAccess(user, user.uid, aid);
+    if (!body.payoutId) throw Object.assign(new Error("payoutId is required"), { status: 400 });
+    json(res, 200, await store.payoutCancel(user.uid, aid, String(body.payoutId)));
+  },
   async "close-all"(req, res, user, body) {
     rlGuard(user, "closeAll");
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     json(res, 200, await store.closeAll(user.uid, String(body.accountId)));
+  },
+  async "set-leverage"(_req, res, user, body) {
+    // P81 §1 — post-purchase leverage edit (ownership re-checked inside)
+    rlGuard(user, "modify");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await store.setLeverage(user.uid, String(body.accountId), Number(body.leverage)));
+  },
+  async "username-select"(_req, res, user, body) {
+    // P99.7 — switch the PRIMARY profile handle among the user's OWN held
+    // usernames (registry + collection verified server-side, atomic flip)
+    rlGuard(user, "modify");
+    json(res, 200, await store.selectUsername(user.uid, String(body?.key || "")));
+  },
+  async "rename-account"(_req, res, user, body) {
+    // P99.4 — custom account name: METADATA ONLY. Ownership is enforced here
+    // (requireAccountAccess) and the store transaction reads the EXACT account
+    // doc before writing exactly one field — a user can never rename another
+    // user's account, and no balance/rules/status field is ever touched.
+    rlGuard(user, "modify");
+    await requireAccountAccess(user, user.uid, requireAccountId(body));
+    json(res, 200, await store.renameAccount(user.uid, String(body.accountId), body.name));
   },
   async modify(_req, res, user, body) {
     rlGuard(user, "modify");
@@ -183,7 +252,19 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
   },
   async evaluate(req, res, user, body) {
     await requireAccountAccess(user, user.uid, requireAccountId(body));
-    json(res, 200, await store.evaluate(user.uid, String(body.accountId)));
+    const out: any = await store.evaluate(user.uid, String(body.accountId));
+    // P115-CPU §2 — the client heartbeat used to follow every evaluate with
+    // a separate GET accounts (2 invocations per 10s tick). With
+    // withAccounts:true the SAME response also carries the full accounts
+    // payload computed by the UNCHANGED listAccounts() code, so the client
+    // makes one request per tick. Additive field only — every other consumer
+    // of evaluate is unaffected; the risk-evaluation cadence is untouched.
+    if (body?.withAccounts === true || body?.withAccounts === 1) {
+      try {
+        out.accounts = await store.listAccounts(user.uid);
+      } catch { /* the merged payload is best-effort — evaluate itself already succeeded */ }
+    }
+    json(res, 200, out);
     // PHASE 64 §3 — the browser is a SEED, never the authority: when the
     // 24/7 monitoring chain has gone quiet (no successful pass for 90s), an
     // online user's evaluate request re-seeds it. Financial execution is
@@ -217,13 +298,18 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
 };
 
 // ---- admin routes (role-resolved; POST unless listed in ADMIN_GET_ACTIONS) ---
-const ADMIN_GET_ACTIONS = new Set(["admin-challenge-types", "admin-accounts", "admin-account-detail", "admin-audit", "admin-trades"]);
+const ADMIN_GET_ACTIONS = new Set(["admin-challenge-types", "admin-accounts", "admin-account-detail", "admin-audit", "admin-trades", "admin-payouts"]);
 
 /** Minimum-role action per admin route (shared/roles.ts matrix, server-enforced). */
 const ADMIN_MIN_ACTION: Record<string, string> = {
   "admin-challenge-types": "settings.read",
   "admin-challenge-type-save": "challenge.write",
   "admin-challenge-type-delete": "challenge.write",
+  "admin-payout-settled": "challenge.write",
+  "admin-payouts": "challenge.read",
+  "admin-payout-approve": "challenge.write",
+  "admin-payout-reject": "challenge.write",
+  "admin-payout-paid": "challenge.write",
   "admin-accounts": "analytics.read",
   "admin-account-detail": "users.read",
   "admin-assign": "account.assign",
@@ -256,6 +342,23 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
   async "admin-assign"(_req, res, admin, body) {
     json(res, 200, await propAdmin.assignChallengeAccount(admin, body));
   },
+  async "admin-payout-settled"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutSettle(admin, body));
+  },
+  async "admin-payouts"(req, res) {
+    // PHASE 91 — the payout mirror list (RTDB propPayoutIndex), filterable
+    const url = new URL(req.url || "/", "http://localhost");
+    json(res, 200, { payouts: await propAdmin.listPayouts(url.searchParams.get("status") || "all") });
+  },
+  async "admin-payout-approve"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutApprove(admin, body));
+  },
+  async "admin-payout-reject"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutReject(admin, body));
+  },
+  async "admin-payout-paid"(_req, res, admin, body) {
+    json(res, 200, await propAdmin.payoutMarkPaid(admin, body));
+  },
   async "admin-account-action"(_req, res, admin, body) {
     json(res, 200, await propAdmin.setAccountState(admin, body));
   },
@@ -283,9 +386,48 @@ const adminRoutes: Record<string, (req: any, res: any, admin: AuthedUser, body: 
   },
 };
 
+/** P95 — read-only actions routable via GET. Exported for the dispatch
+ *  contract test (a missing entry here silently 405s the client query). */
+export const TRADING_GET_ACTIONS = new Set([
+  "history", "challenge-types", "leaderboard", "accounts", "quote", "payout-summary",
+  "certificates", // P112.4 — user's payout-certificate history (read-only)
+  "payout-history", // P116 — all-account payout rows + certificates (read-only)
+]);
+
 export default handle(async (req, res) => {
   const action = getAction(req);
   if (!action) return health(res);
+
+  // P99.1 — Binance egress diagnostic (public, per-IP rate-limited, returns
+  // ONLY upstream status codes + latency — no market data, no secrets). This
+  // settles "can the Vercel runtime reach fapi.binance.com" from production:
+  // the gold-perp proxy + execution quotes both depend on it.
+  if (action === "bin-probe") {
+    const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "direct";
+    const now = Date.now();
+    const hits = (binProbeHits.get(ip) || []).filter((t) => now - t < 60_000);
+    if (hits.length >= 5) return json(res, 429, { ok: false, error: "probe rate limit (5/min/IP)" });
+    hits.push(now);
+    binProbeHits.set(ip, hits);
+    const probe = async (url: string) => {
+      const t0 = Date.now();
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        try {
+          const r = await fetch(url, { signal: ctrl.signal });
+          return { status: r.status, ms: Date.now() - t0 };
+        } finally { clearTimeout(timer); }
+      } catch (e: any) {
+        return { status: 0, ms: Date.now() - t0, error: String(e?.message || e).slice(0, 80) };
+      }
+    };
+    const [fapi, spot] = await Promise.all([
+      probe("https://fapi.binance.com/fapi/v1/ticker/price?symbol=XAUUSDT"),
+      probe("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT"),
+    ]);
+    return json(res, 200, { ok: true, at: now, egress: { fapi, spot } });
+  }
 
   // public platform-status probe (no auth) — maintenance/registration flags
   if (action === "platform-status") {
@@ -307,6 +449,50 @@ export default handle(async (req, res) => {
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });
   }
 
+  // P83 §5 — public level leaderboard: traders ranked by economy.xp/level
+  // (the dashboard card moved from win-rate ranking to levels per the owner).
+  // No new Vercel function — rides the trading dispatcher (Hobby 12/12 limit).
+  if (action === "levels") {
+    // P115-CPU §5 — bounded display cache (45s): the handler reads the FULL
+    // economy + usernames RTDB nodes and sorts in memory on every request,
+    // and the client polls it every 60s (multiple tabs/users multiply the
+    // whole-node reads). The board is display-only data; the cached rows are
+    // the exact result of the same computation, so ordering, tie-breaking
+    // and privacy are unchanged — only the refresh cadence is bounded.
+    const cachedLevels = levelsCache.get("rows");
+    if (cachedLevels && Date.now() - cachedLevels.at < LEVELS_TTL_MS) {
+      res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+      return json(res, 200, { rows: cachedLevels.rows });
+    }
+    const db = rtdb();
+    // Whole-node read + in-memory sort: orderByChild("xp") requires a
+    // ".indexOn": "xp" rule deployed in the DB — the 83R hotfix can't reach
+    // the rules console, so the economy node is fetched once and sorted here
+    // (same whole-node pattern the client leaderboard used on siteStats).
+    const snap = await db.ref("economy").get();
+    const val = (snap.val() || {}) as Record<string, any>;
+    const rows: Array<{ uid: string; name: string | null; level: number; xp: number }> = [];
+    for (const [uid, eco] of Object.entries(val)) {
+      if (!eco || typeof eco !== "object") continue;
+      const xp = Math.floor(Number(eco.xp) || 0);
+      const level = Math.min(Math.floor(Number(eco.level) || levelForXp(xp)) || 0, 100);
+      if (level < 1 || xp <= 0) continue;
+      rows.push({ uid, name: null, level, xp });
+    }
+    rows.sort((a, b) => b.xp - a.xp || b.level - a.level);
+    const top = rows.slice(0, 50);
+    try {
+      const namesSnap = await db.ref("usernames").once("value");
+      const map = (namesSnap.val() || {}) as Record<string, string>;
+      const byUid: Record<string, string> = {};
+      for (const [name, uid] of Object.entries(map)) if (typeof uid === "string") byUid[uid] = name;
+      for (const r of top) r.name = byUid[r.uid] || null;
+    } catch { /* anonymous rows */ }
+    levelsCache.set("rows", { at: Date.now(), rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
+    res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+    return json(res, 200, { rows: top.map(({ uid: _uid, name, level, xp }) => ({ name, level, xp })) });
+  }
+
   // PHASE 62 §3 — server-authoritative trade-lifecycle evaluation entry
   // point. Runs WITHOUT a user token: guarded by the same CRON_SECRET
   // Bearer pattern as alerts-cron (Vercel Cron sends it natively). An
@@ -323,7 +509,7 @@ export default handle(async (req, res) => {
     }
     if (secret) {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (got !== secret) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+      if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
       const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
@@ -349,7 +535,7 @@ export default handle(async (req, res) => {
     }
     if (secret) {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      if (got !== secret) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
+      if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
       const { recorderStep } = await import("../lib/spot-recorder");
@@ -381,7 +567,10 @@ export default handle(async (req, res) => {
     return json(res, 400, { error: "BAD_ACTION", message: "Unknown trading action" });
   }
   // read-only actions accept GET — everything else is POST-only (state changes)
-  const GET_ACTIONS = new Set(["history", "challenge-types", "leaderboard", "accounts", "quote"]);
+    // P95: payout-summary added — its absence made the GET query 405 and the
+  // payout panel render the generic "Something went wrong" for every account
+  // type (Instant included). Set hoisted to module scope + exported below.
+  const GET_ACTIONS = TRADING_GET_ACTIONS;
   if (GET_ACTIONS.has(action)) {
     // GET with bearer token (read-only)
     const user = await requireUser(req);

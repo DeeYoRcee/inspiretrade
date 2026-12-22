@@ -4,8 +4,11 @@ import { clearChartLocalCache } from "@/lib/chart-persistence";
 import { auth } from "@/lib/firebase";
 
 // the splash logo is the site's entrance animation — hold it on screen for at
-// least this long, even when Firebase resolves the session in milliseconds
-const MIN_SPLASH_MS = 2100;
+// least this long, even when Firebase resolves the session in milliseconds.
+// P113 (owner): 2100ms was a FIXED 2.1s tax on every hard load of /terminal
+// (and every authed route) — the #1 measured "terminal opens slowly" cause.
+// 400ms keeps the entrance beat without blocking the app.
+const MIN_SPLASH_MS = 400;
 
 interface AuthContextType {
   user: User | null;

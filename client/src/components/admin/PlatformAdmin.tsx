@@ -8,7 +8,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, Activity, BellRing, Settings2, Search, RefreshCw, Loader2,
-  CirclePause, CirclePlay, ShieldBan, ShieldCheck, NotebookPen, Trophy,
+  CirclePause, CirclePlay, ShieldBan, ShieldCheck, NotebookPen, Trophy, CalendarCheck,
 } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +23,7 @@ import {
   platformApi, type AdminUserDetail, type AdminAnalytics, type MonitorData, type PlatformSettingsShape,
 } from "@/lib/platform-api";
 import { cn } from "@/lib/utils";
+import { TasksAdminSection } from "@/components/admin/TasksAdmin";
 
 const money = (v: number) => `$${Math.round(v).toLocaleString("en-US")}`;
 const date = (t: number | null | undefined) => (t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "—");
@@ -65,10 +66,18 @@ function MiniChart({ data, color, title }: { data: { day: string; count: number 
 
 function OverviewSection() {
   const { t } = useLanguage();
-  const q = useQuery({ queryKey: ["admin-analytics"], queryFn: platformApi.analytics, refetchInterval: 60_000 });
+  // P159C — analytics is a heavy aggregation (whole nodes + Auth listUsers):
+  // 60s polling → 3 minutes; a manual refresh button sits in the header.
+  const q = useQuery({ queryKey: ["admin-analytics"], queryFn: platformApi.analytics, refetchInterval: 180_000 });
   const a: AdminAnalytics | undefined = q.data;
   return (
     <div className="space-y-4">
+      {/* P159C — manual refresh pairs with the slower cadence */}
+      <div className="flex justify-end">
+        <Button variant="outline" className="h-9 rounded-xl" disabled={q.isFetching} onClick={() => q.refetch()}>
+          <RefreshCw className={q.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+        </Button>
+      </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard label={t("adminTotalUsers")} value={a ? String(a.users.total) : "…"} sub={a ? `${a.users.suspended} suspended` : undefined} />
         <StatCard label={t("adminActiveUsers")} value={a ? String(a.users.active30d) : "…"} tone="up" />
@@ -249,7 +258,9 @@ function MonitorSection() {
   const { t } = useLanguage();
   const [userFilter, setUserFilter] = useState("");
   const [symbolFilter, setSymbolFilter] = useState("");
-  const q = useQuery({ queryKey: ["admin-monitor"], queryFn: platformApi.liveMonitor, refetchInterval: 20_000 });
+  // P159C — Live Monitor sweeps three collectionGroups per call: 20s → 45s
+  // (manual refresh stays). react-query already pauses polls while hidden.
+  const q = useQuery({ queryKey: ["admin-monitor"], queryFn: platformApi.liveMonitor, refetchInterval: 45_000 });
   const d: MonitorData | undefined = q.data;
   const flagLabel = (f: string) =>
     f === "risk" ? t("adminFlagRisk") : f === "heavy_book" ? t("adminFlagHeavy") : f === "high_exposure" ? t("adminFlagExposure")
@@ -328,7 +339,7 @@ function MonitorSection() {
 function AlertsSection() {
   const { t } = useLanguage();
   const queryClient = useQueryClient();
-  const q = useQuery({ queryKey: ["admin-alerts"], queryFn: platformApi.alerts, refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ["admin-alerts"], queryFn: platformApi.alerts, refetchInterval: 60_000 }); // P159C — 30s → 60s
   const markAll = useMutation({
     mutationFn: () => platformApi.markAlertsRead(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin-alerts"] }),
@@ -429,6 +440,45 @@ function PlatformSection() {
                   {t("adminRegistrationOpen")}
                 </label>
               </div>
+              {/* P134 — owner-managed P2P card details (Visa / Uzcard). Saved
+                  with the platform settings into the SERVER-ONLY Firestore
+                  doc; the deposit page reads the display fields through the
+                  authed p2p-config endpoint only. Nothing here ships in the
+                  public bundle, and clients can never read the doc. */}
+              <div className="space-y-2.5 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-sky-300">P2P Credit Card Transfer — customer card details</p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Visa card number (International customers)</label>
+                    <Input value={s.p2pDeposit?.visaCard ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, visaCard: e.target.value } })} placeholder="8600 1234 5678 9012" className="h-9 rounded-lg" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Visa cardholder name</label>
+                    <Input value={s.p2pDeposit?.visaHolder ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, visaHolder: e.target.value } })} placeholder="JOHN DOE" className="h-9 rounded-lg" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Uzcard card number (Uzbekistan customers)</label>
+                    <Input value={s.p2pDeposit?.uzcardCard ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, uzcardCard: e.target.value } })} placeholder="8600 9876 5432 1098" className="h-9 rounded-lg" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Uzcard cardholder name</label>
+                    <Input value={s.p2pDeposit?.uzcardHolder ?? ""} onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, uzcardHolder: e.target.value } })} placeholder="JOHN DOE" className="h-9 rounded-lg" />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Payment instructions (optional)</label>
+                  <textarea
+                    value={s.p2pDeposit?.instructions ?? ""}
+                    onChange={(e) => setForm({ ...s, p2pDeposit: { ...s.p2pDeposit, instructions: e.target.value } })}
+                    rows={2}
+                    placeholder="Transfer to the card above in the cardholder's name, then upload the receipt screenshot here."
+                    className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm"
+                  />
+                </div>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  Saved with the platform settings (server-side only). The P2P deposit page receives these display fields through the authed p2p-config endpoint — card details are never hardcoded or bundled.
+                </p>
+              </div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-muted-foreground">{t("adminSymbolsMode")}</label>
@@ -501,12 +551,14 @@ export function PlatformAdmin() {
         <TabsTrigger value="users" className="gap-1.5 rounded-full"><Users className="h-4 w-4" />{t("adminUsersTab")}</TabsTrigger>
         <TabsTrigger value="monitor" className="gap-1.5 rounded-full"><Activity className="h-4 w-4" />{t("adminMonitorTab")}</TabsTrigger>
         <TabsTrigger value="alerts" className="gap-1.5 rounded-full"><BellRing className="h-4 w-4" />{t("adminAlertsTab")}</TabsTrigger>
+        <TabsTrigger value="tasks" className="gap-1.5 rounded-full"><CalendarCheck className="h-4 w-4" />{t("adminTasksTab")}</TabsTrigger>
         <TabsTrigger value="settings" className="gap-1.5 rounded-full"><Settings2 className="h-4 w-4" />{t("adminPlatformTab")}</TabsTrigger>
       </TabsList>
       <TabsContent value="overview"><OverviewSection /></TabsContent>
       <TabsContent value="users"><UsersSection /></TabsContent>
       <TabsContent value="monitor"><MonitorSection /></TabsContent>
       <TabsContent value="alerts"><AlertsSection /></TabsContent>
+      <TabsContent value="tasks"><TasksAdminSection /></TabsContent>
       <TabsContent value="settings"><PlatformSection /></TabsContent>
     </Tabs>
   );

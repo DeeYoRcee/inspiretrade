@@ -23,7 +23,7 @@ import { useLanguage } from "@/lib/language-context";
  */
 
 const LEGACY_HOSTS = new Set(["inspiretrade.vercel.app", "freetradejournal.gt.tc"]);
-const NEW_ORIGIN = "https://inspiretrade.site";
+const NEW_ORIGIN = "https://inspiretrade.app";
 const DISMISS_KEY = "legacy-domain-banner-dismissed";
 
 export function LegacyDomainBanner() {

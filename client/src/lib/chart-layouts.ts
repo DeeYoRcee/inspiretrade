@@ -45,6 +45,38 @@ export const LAYOUTS: Record<LayoutId, LayoutDef> = {
 
 export const LAYOUT_ORDER: LayoutId[] = ["1", "2h", "2v", "3", "4", "6"];
 
+/* ── P186 R2 — VIP multi-chart access ─────────────────────────────────────
+ * The layout ENGINE is untouched (pure grid math stays as-is); this is the
+ * ACCESS layer: free users keep the classic single/two-chart layouts, VIP
+ * tiers unlock the bigger grids (Pro = 3 charts, Pro+ = 2×2, Premium = 2×3).
+ * The tier comes from the backend-verified Whop status (useWhopSubscription
+ * → POST /api/whop?action=verify), never from a frontend-only guess. */
+export type LayoutTier = "pro" | "pro_plus" | "premium" | null;
+
+export const MC_LAYOUT_MIN_TIER: Record<LayoutId, "pro" | "pro_plus" | "premium" | null> = {
+  "1": null,
+  "2h": null,
+  "2v": null,
+  "3": "pro",
+  "4": "pro_plus",
+  "6": "premium",
+};
+
+const TIER_RANK: Record<"pro" | "pro_plus" | "premium", number> = { pro: 0, pro_plus: 1, premium: 2 };
+
+export function layoutAllowedForTier(tier: LayoutTier, id: LayoutId): boolean {
+  const need = MC_LAYOUT_MIN_TIER[id];
+  if (!need) return true;
+  if (!tier) return false;
+  return TIER_RANK[tier] >= TIER_RANK[need];
+}
+
+/** the layout the user may actually keep (used for restore/persist clamping) */
+export function clampLayoutForTier(tier: LayoutTier, id: LayoutId | null | undefined): LayoutId {
+  if (id && LAYOUT_ORDER.includes(id) && layoutAllowedForTier(tier, id)) return id;
+  return "1";
+}
+
 export interface GridStyle {
   gridTemplateColumns: string;
   gridTemplateRows: string;

@@ -1,0 +1,176 @@
+/**
+ * PHASE 76 — server-authoritative XP grant engine (shared by every source:
+ * daily claim, case openings, first VIP purchase, referrals, prop purchases,
+ * fragment assembly). Clients can never write XP (`economy` is server-only
+ * in database.rules.json).
+ *
+ * Idempotency: every grant carries a source + a reference key; the marker is
+ * stored in `economy/{uid}/xpGrants/{source}/{refKey}` and checked inside the
+ * SAME atomic transaction, so a replayed request can never grant twice.
+ *
+ * Level rewards: when a grant crosses one or more levels, each newly reached
+ * level 1..REWARD_SCHEDULE_MAX_LEVEL credits its case bundle ONCE (marker
+ * `xpGrants/levelRewards/{level}`) per shared/xp.ts rewardsForLevel().
+ * Request-based rewards (prop eligibility) are NOT touched here — they follow
+ * the owner-review flow.
+ */
+import { levelForXp, XP_RULES, propXpForSize } from "../../../shared/xp.ts";
+import { applyLevelBundles } from "../../../shared/level-rewards.ts";
+import { logLedger } from "./firebase.ts";
+/** XP for a successful case opening (P76 table; unknown type → 0, audited). */
+export function caseXpForType(caseType) {
+    const table = XP_RULES.caseOpen;
+    const xp = table[caseType];
+    return Number.isFinite(xp) ? xp : 0;
+}
+/**
+ * Idempotent XP grant. `refKey` must uniquely identify the real-world action
+ * (order id, claim id, referred uid, day id, payment reference...).
+ */
+export async function grantXpOnce(db, uid, source, refKey, xp, now, log) {
+    const gained = Math.max(0, Math.round(Number(xp) || 0));
+    const ref = db.ref(`economy/${uid}`);
+    const result = await ref.transaction((eco) => {
+        const e = eco || {};
+        const grants = e.xpGrants || {};
+        if (gained > 0 && grants[source]?.[refKey])
+            return e; // authoritative re-check — never twice
+        const prevLevel = levelForXp(Number(e.xp) || 0);
+        const newXp = (Number(e.xp) || 0) + gained;
+        const newLevel = levelForXp(newXp);
+        // credit case bundles for every newly reached level + the PHASE 102
+        // backfill for users already past level 30 (shared pure engine — the
+        // marker logic is the single idempotency guard, see shared/level-rewards)
+        let cases = Number(e.cases) || 0;
+        let goldCases = Number(e.goldCases) || 0;
+        let tradingCases = Number(e.tradingCases) || 0;
+        const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+        cases = bundles.cases;
+        goldCases = bundles.goldCases;
+        tradingCases = bundles.tradingCases;
+        const levelRewardMarkers = bundles.markers;
+        const levelRewards = bundles.levelRewards;
+        const nextGrants = { ...grants };
+        if (gained > 0)
+            nextGrants[source] = { ...(nextGrants[source] || {}), [refKey]: { xp: gained, at: now } };
+        if (levelRewards.length)
+            nextGrants.levelRewards = levelRewardMarkers;
+        return {
+            ...e,
+            coins: e.coins || 0,
+            cases,
+            goldCases,
+            tradingCases,
+            xp: newXp,
+            level: newLevel,
+            xpGrants: nextGrants,
+            updatedAt: now,
+            __xpGained: gained,
+            __levelUp: newLevel > prevLevel,
+        };
+    });
+    if (!result?.committed) {
+        return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
+    }
+    const raw = result.snapshot.val() || {};
+    const gainedActual = Number(raw.__xpGained) || 0;
+    const out = {
+        granted: gainedActual > 0,
+        gained: gainedActual,
+        xp: Number(raw.xp) || 0,
+        level: levelForXp(Number(raw.xp) || 0),
+        levelUp: raw.__levelUp === true,
+        levelRewards: [],
+        reason: gainedActual === 0 ? "already_granted" : undefined,
+    };
+    // audit trail — the ledger entry lists crossed levels implicitly via level
+    if (out.granted && log) {
+        await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => { });
+    }
+    // P155 — LEVEL UP: one idempotent notification per level (important);
+    // XP EARNED: only for sources that have NO notification of their own
+    // (referral / vip) so the bell never doubles an event. Task and case
+    // grants notify through their own "task completed"/"case opened" records.
+    if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+        void db.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
+            category: "rewards",
+            priority: "normal",
+            title: `+${out.gained} XP earned`,
+            body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+            url: "/profile",
+            priorityFallback: undefined,
+            at: now,
+            readAt: null,
+        }).catch(() => { });
+    }
+    if (out.levelUp) {
+        void db.ref(`notifications/${uid}/levelup_${out.level}`).update({
+            category: "rewards",
+            priority: "important",
+            title: `Level up — you reached Level ${out.level}`,
+            body: "New level rewards have been added to your account. Check the Rewards page.",
+            url: "/rewards",
+            at: now,
+            readAt: null,
+        }).catch(() => { });
+    }
+    // P81 §8 — reaching Level 30 grants ONE free $5,000 2-Step challenge
+    // (standard ruleset, burn after payout). Idempotent: the xpGrants marker
+    // is written before anything else so a crash can never double-grant.
+    if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
+        await grantFreePropLevel(db, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
+    }
+    return out;
+}
+/**
+ * PHASE 102 — the Level-30 reward: ONE free $10,000 2-Step challenge in the
+ * OFFICIAL configuration — phase-1 target 10% (phase 2 = ×0.5 = 5% via the
+ * existing PHASE2_FACTOR machine), 3% max daily loss, 6% max drawdown, 80/20
+ * profit split, Burn-after-payout ON, no charge. Granted through the SAME
+ * createAccount path every purchased challenge uses.
+ *
+ * Idempotency: the xpGrants/freeProp30 marker is written BEFORE the account
+ * is created, so a concurrent/crashed/replayed grant can never create two
+ * accounts; if the creation itself fails the marker is released so the next
+ * level-up or claim retries instead of silently eating the reward. Users who
+ * already received the earlier $5,000 level-30 account keep it (their marker
+ * exists) — no retroactive re-grant, no duplicates.
+ */
+const FREE_PROP_LEVEL = 30;
+async function grantFreePropLevel(db, uid, now) {
+    const markerRef = db.ref(`economy/${uid}/xpGrants/freeProp30`);
+    const existing = await markerRef.get();
+    if (existing.exists())
+        return;
+    await markerRef.set({ at: now, pending: true });
+    try {
+        const { createAccount } = await import("../trading/store");
+        const account = await createAccount(uid, "Level 30 Reward", 10000, {
+            rules: {
+                profitTargetPct: 10,
+                maxDrawdownPct: 6,
+                dailyLossLimitPct: 3,
+                minTradingDays: null,
+                maxLotsTotal: null,
+                maxLotsPerOrder: null,
+                maxOpenPositions: null,
+                maxTradingDays: null,
+            },
+            challengeName: "Level 30 reward — free 2-Step $10K",
+            burnAfterPayout: true,
+            kind: "2step",
+            profitSplitPct: 80,
+        });
+        await markerRef.set({ at: now, accountId: account.id });
+        await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 10000 }).catch(() => { });
+    }
+    catch (e) {
+        await markerRef.set(null).catch(() => { });
+        throw e;
+    }
+}
+/** Prop-purchase XP: standard sizes grant per the P76 table, unlisted sizes 0. */
+export function propPurchaseXp(size) {
+    const xp = propXpForSize(size);
+    return { xp, listed: xp > 0 };
+}

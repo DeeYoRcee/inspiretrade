@@ -32,8 +32,12 @@ const LS_KEY = (uid: string, kind: string, symbol: string) => `it_chart_${kind}_
 
 function localGet<T>(uid: string, kind: string, symbol: string): T | null {
   try {
-    const raw = localStorage.getItem(LS_KEY(uid, kind, symbol));
-    return raw ? (JSON.parse(raw) as T) : null;
+    // P184 R2 — corrupt LS entries must never nuke the terminal (the owner
+    // hit a persistent "reload app" wall); a bad read just misses the cache
+    try {
+      const raw = localStorage.getItem(LS_KEY(uid, kind, symbol));
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch { return null; }
   } catch { return null; }
 }
 
@@ -188,8 +192,11 @@ export interface DrawingTemplate { name: string; drawings: Drawing[]; savedAt: n
 export function saveDrawingTemplate(uid: string, name: string, drawings: Drawing[]): void {
   const tpl: DrawingTemplate = { name, drawings, savedAt: Date.now() };
   try {
-    const raw = localStorage.getItem(`it_chart_templates_${uid}`);
-    const map = raw ? (JSON.parse(raw) as Record<string, DrawingTemplate>) : {};
+    let map: Record<string, DrawingTemplate> = {};
+    try {
+      const raw = localStorage.getItem(`it_chart_templates_${uid}`);
+      map = raw ? (JSON.parse(raw) as Record<string, DrawingTemplate>) : {};
+    } catch { map = {}; }
     map[name] = tpl;
     localStorage.setItem(`it_chart_templates_${uid}`, JSON.stringify(map));
   } catch { /* quota — RTDB still gets it */ }
@@ -253,28 +260,56 @@ export function clearDrawings(uid: string, symbol: string): void {
 // logout/login lost the user's candle colors even though drawings survived.
 // ---------------------------------------------------------------------------
 
-const pendingChartSettingsWrites = new Map<string, ReturnType<typeof setTimeout>>();
+/**
+ * P77 — pending cloud writes keep their payload so a quick exit can FLUSH
+ * them: a theme pick followed by closing the tab within the 500 ms debounce
+ * used to lose the cloud write, and the SettingsSync loader then resurrected
+ * the previous theme from the stale cloud copy on the next visit (the
+ * "theme not saved" report).
+ */
+const pendingChartSettingsWrites = new Map<string, { timer: ReturnType<typeof setTimeout>; uid: string; cfg: Record<string, unknown> }>();
 
-/** P64R4 — persist a GLOBAL chart-settings change in ONE call: LS mirror +
- * broadcast + debounced cloud save. The old preset/panel writers skipped the
- * cloud, so the SettingsSync loader resurrected the previous theme on the
- * next terminal visit (the "theme not saved" report). */
+function flushPendingChartSettings(): void {
+  for (const [, entry] of pendingChartSettingsWrites) {
+    clearTimeout(entry.timer);
+    void set(rtdb(`users/${entry.uid}/chartSettings`), entry.cfg)
+      .catch((err) => console.warn("[chart] settings save failed:", err));
+  }
+  pendingChartSettingsWrites.clear();
+}
+
+if (typeof window !== "undefined") {
+  const onHide = () => { if (pendingChartSettingsWrites.size) flushPendingChartSettings(); };
+  window.addEventListener("pagehide", onHide);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") onHide(); });
+}
+
+/** P64R4/P77 — persist a GLOBAL chart-settings change in ONE call: LS mirror +
+ * broadcast + debounced cloud save. EVERY local write is stamped with
+ * `savedAt`; the SettingsSync loader compares stamps and lets the NEWER blob
+ * win, so a stale cloud copy can no longer resurrect an older theme. */
 export function applyChartSettings(uid: string | undefined | null, next: ChartSettings): void {
-  try { localStorage.setItem("it_chart_settings", JSON.stringify(next)); } catch { /* private mode */ }
-  window.dispatchEvent(new CustomEvent("it_chart_settings_changed", { detail: next }));
-  saveChartSettingsCloud(uid ?? "", next as unknown as Record<string, unknown>);
+  const stamped = { ...(next as unknown as Record<string, unknown>), savedAt: Date.now() };
+  try { localStorage.setItem("it_chart_settings", JSON.stringify(stamped)); } catch { /* private mode */ }
+  window.dispatchEvent(new CustomEvent("it_chart_settings_changed", { detail: stamped }));
+  saveChartSettingsCloud(uid ?? "", stamped);
 }
 
 export function saveChartSettingsCloud(uid: string, cfg: Record<string, unknown>): void {
   if (!uid) return;
   const key = `chartSettings|${uid}`;
   const prev = pendingChartSettingsWrites.get(key);
-  if (prev) clearTimeout(prev);
-  pendingChartSettingsWrites.set(key, setTimeout(() => {
-    pendingChartSettingsWrites.delete(key);
-    void set(rtdb(`users/${uid}/chartSettings`), { ...cfg, savedAt: Date.now() })
-      .catch((err) => console.warn("[chart] settings save failed:", err));
-  }, 500));
+  if (prev) clearTimeout(prev.timer);
+  const entry = {
+    uid,
+    cfg,
+    timer: setTimeout(() => {
+      pendingChartSettingsWrites.delete(key);
+      void set(rtdb(`users/${uid}/chartSettings`), cfg)
+        .catch((err) => console.warn("[chart] settings save failed:", err));
+    }, 500),
+  };
+  pendingChartSettingsWrites.set(key, entry);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,10 +383,17 @@ export function subscribeFavorites(uid: string, cb: (list: string[]) => void): (
   return onValue(
     dbRef(db, `chart/${uid}/favorites`),
     (snap) => {
+      // P82 fix — an EMPTY server node must NOT wipe the local mirror: the
+      // reported bug was favorites disappearing after revisiting the site,
+      // because the first onValue fires with null (node not written yet or
+      // an earlier write raced the subscribe) and the handler then erased
+      // the localStorage mirror the favorites were actually living in.
+      if (!snap.exists()) return;
       const val = snap.val();
       const list = Array.isArray(val)
         ? [...new Set(val.filter((x): x is string => typeof x === "string" && x.length > 0))].slice(0, MAX_FAVORITES)
         : [];
+      if (!list.length && cached.length) return; // server holds garbage/non-array — trust the mirror
       cb(list);
       writeFavoritesLocal(uid, list);
     },

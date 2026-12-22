@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Eye, EyeOff, X } from "lucide-react";
-import { INSTRUMENTS } from "@shared/terminal";
+import { VISIBLE_INSTRUMENTS as INSTRUMENTS } from "@shared/terminal";
 import {
   INDICATOR_CATALOG, INDICATOR_CATEGORY_LABELS, INDICATOR_CATEGORY_ORDER, indicatorLabel,
   sanitizeParams, sanitizeStyle, type IndicatorCategory, type IndicatorConfig, type IndicatorStyle, type IndicatorType,
@@ -13,6 +13,7 @@ import type { Drawing } from "@/lib/drawings";
 import type { LayoutSnapshot } from "@/lib/chart-persistence";
 import { loadLayouts, deleteLayout } from "@/lib/chart-persistence";
 import { cn } from "@/lib/utils";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { ColorPicker } from "./ColorPicker";
 import { TEXT_LIKE,  magnetModeOf } from "@/lib/drawings";
 export { magnetModeOf };
@@ -75,14 +76,18 @@ export interface ChartSettings {
 export const DEFAULT_SETTINGS: ChartSettings = {
   // the chart grid ships OFF for everyone — the background lines stay quiet
   // unless a user turns "Show grid" on in the settings.
-  // PHASE 65 (user request) — TradingView-style FIRST-VISIT defaults: clean
-  // white chart, classic green/red candles. Users who already saved settings
-  // (localStorage it_chart_settings) keep their own values.
+  // PHASE 65 set the FIRST-VISIT chart to clean white ("TradingView-style").
+  // PHASE 102 (owner report) — on the dark app that white canvas read as a
+  // broken render ("large white chart area" screenshot). ROOT CAUSE was this
+  // default, not a canvas failure: candles/data always rendered. The
+  // first-visit default now MATCHES THE APP THEME (#0b1220 family, the
+  // pre-P65 look); users who saved settings keep theirs, and the explicit
+  // white/ICT presets remain available in Terminal Settings → Appearance.
   // P64R4 user request — the magnet must NEVER turn itself on: ships OFF now,
   // user toggles it on (rail/settings) and it then stays until they turn it off.
   grid: false, countdown: true, legend: true, magnet: false, magnetMode: 0, bidAsk: true,
   upColor: "#22c55e", downColor: "#ef4444",
-  bgColor: "#ffffff", gridColor: "#e5e7eb", crosshairColor: "rgba(120,123,134,0.5)",
+  bgColor: "#0b1220", gridColor: "#16213a", crosshairColor: "rgba(120,123,134,0.5)",
   drawColor: "#2962ff", drawWidth: 2, drawDash: "solid", drawFontSize: 12,
   bgImage: "",
   bgOpacity: 0.45,
@@ -103,6 +108,36 @@ export function applyGridDefaultOff(s: ChartSettings): ChartSettings {
   return { ...s, grid: false };
 }
 
+// P187 R3 (owner) — ONE shared preview for chart themes: the real MINI CHART
+// (theme background + grid + candles + trend line) previously rendered only
+// in the settings Appearance section; the chart-toolbar palette popover now
+// uses the exact same swatch ("preview logolari" — the owner's request).
+export function ChartThemeSwatch({ s, className = "h-6 w-11" }: { s: Partial<ChartSettings>; className?: string }) {
+  return (
+    <svg viewBox="0 0 44 24" className={`${className} shrink-0 overflow-hidden rounded-md border border-slate-700/70`} aria-hidden>
+      <rect width="44" height="24" fill={s.bgColor} />
+      <g stroke={s.gridColor} strokeWidth="0.7">
+        <line x1="0" y1="8" x2="44" y2="8" />
+        <line x1="0" y1="16" x2="44" y2="16" />
+        <line x1="11" y1="0" x2="11" y2="24" />
+        <line x1="22" y1="0" x2="22" y2="24" />
+        <line x1="33" y1="0" x2="33" y2="24" />
+      </g>
+      <line x1="6" y1="7" x2="6" y2="17" stroke={s.wickUpColor || s.upColor} strokeWidth="1" />
+      <rect x="4" y="9" width="4" height="6" fill={s.upColor} />
+      <line x1="14" y1="6" x2="14" y2="18" stroke={s.wickDownColor || s.downColor} strokeWidth="1" />
+      <rect x="12" y="8" width="4" height="7" fill={s.downColor} />
+      <line x1="22" y1="5" x2="22" y2="15" stroke={s.wickUpColor || s.upColor} strokeWidth="1" />
+      <rect x="20" y="7" width="4" height="6" fill={s.upColor} />
+      <line x1="30" y1="8" x2="30" y2="19" stroke={s.wickDownColor || s.downColor} strokeWidth="1" />
+      <rect x="28" y="10" width="4" height="7" fill={s.downColor} />
+      <line x1="38" y1="4" x2="38" y2="13" stroke={s.wickUpColor || s.upColor} strokeWidth="1" />
+      <rect x="36" y="6" width="4" height="5" fill={s.upColor} />
+      <path d="M3,15 L11,12 L19,13 L27,9 L35,10 L42,6" fill="none" stroke={s.upColor} strokeWidth="1" opacity="0.75" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** P64R2 user request — the chart theme list was reset to SIX presets
  *  (the old 12 are gone). Per-side border/wick colors ride along; undefined
  *  fields inherit the body color exactly like before.
@@ -110,8 +145,9 @@ export function applyGridDefaultOff(s: ChartSettings): ChartSettings {
  *  one and the black-border candles read best on light. */
 export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSettings> }[] = [
   {
+    // PHASE 102 — "Default" resets to the app-matching dark theme (was white)
     id: "default", label: "Default",
-    s: { bgColor: "#ffffff", gridColor: "#e5e7eb", crosshairColor: "rgba(120,123,134,0.5)", upColor: "#22c55e", downColor: "#ef4444", borderUpColor: undefined, borderDownColor: undefined, wickUpColor: undefined, wickDownColor: undefined, borderColor: undefined, wickColor: undefined, bgImage: "" },
+    s: { bgColor: "#0b1220", gridColor: "#16213a", crosshairColor: "rgba(120,123,134,0.5)", upColor: "#22c55e", downColor: "#ef4444", borderUpColor: undefined, borderDownColor: undefined, wickUpColor: undefined, wickDownColor: undefined, borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
   {
     id: "inspire", label: "Inspire",
@@ -128,6 +164,17 @@ export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSe
   {
     id: "gold", label: "Gold",
     s: { bgColor: "#0c0c0c", gridColor: "#181818", crosshairColor: "rgba(156,156,156,0.45)", upColor: "#ffd63d", downColor: "#9c9c9c", borderUpColor: "#9c9c9c", wickUpColor: "#9c9c9c", borderDownColor: "#9c9c9c", wickDownColor: "#9c9c9c", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
+    // P96 (owner) — Eclipse: deep slate, periwinkle bulls, violet bears
+    id: "eclipse", label: "Eclipse",
+    s: { bgColor: "#11131a", gridColor: "#1c1f2a", crosshairColor: "rgba(98,105,151,0.55)", upColor: "#7379a4", downColor: "#5900ff", borderUpColor: "#626997", wickUpColor: "#626997", borderDownColor: "#626997", wickDownColor: "#626997", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
+    // P96 (owner) — Nero: light steel bulls, electric-blue bears (borders
+    // follow each candle's own color — none was specified)
+    id: "nero", label: "Nero",
+    s: { bgColor: "#11131a", gridColor: "#1a1d28", crosshairColor: "rgba(199,204,225,0.5)", upColor: "#c7cce1", downColor: "#0040f0", borderUpColor: "#c7cce1", wickUpColor: "#c7cce1", borderDownColor: "#0040f0", wickDownColor: "#0040f0", borderColor: undefined, wickColor: undefined, bgImage: "" },
   },
   {
     id: "brown", label: "Brown",
@@ -704,10 +751,19 @@ export function ChartContextMenu({
 // ---------------------------------------------------------------------------
 
 function ChartDialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  // PHASE 94 — touch: chart dialogs dock to the BOTTOM (bottom-sheet feel,
+  // reachable thumb-zone, safe-area aware) with max-height + internal scroll
+  // so none of them can overflow a 360px / short viewport. Desktop stays
+  // exactly as before: centered, and the max-h guard only kicks in on short
+  // windows where the panel previously spilled off-screen.
+  const coarse = useCoarsePointer();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onPointerDown={onClose}>
+    <div
+      className={cn("fixed inset-0 z-50 flex bg-black/50", coarse ? "items-end justify-center pb-[max(env(safe-area-inset-bottom),1rem)]" : "items-center justify-center")}
+      onPointerDown={onClose}
+    >
       <div
-        className="w-[360px] max-w-[92vw] rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
+        className="max-h-[85dvh] w-[360px] max-w-[92vw] overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between">

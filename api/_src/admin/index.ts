@@ -9,6 +9,12 @@
  *   ?action=deposits        GET  — list deposit requests (newest first)
  *                           POST { uid, id, action: "approve"|"reject" }
  *                           approve credits the coins atomically.
+ *   ?action=payouts         GET/POST — PHASE 96 owner payout queue (see ./payouts.ts)
+ *   ?action=diag            GET  — PHASE 98.2 SELF-DIAGNOSIS (any authenticated
+ *                           user, deliberately NOT requireAdmin-gated): reports
+ *                           the CALLER'S admin-gate state (role, admins flag,
+ *                           ADMIN_EMAILS configured?, listed?, first?) plus the
+ *                           newest P82 unexpected errors. Read-only, no secrets.
  *   ?action=chat-delete     POST { messageId }
  *   ?action=chat-send       POST { text } — posts AS the CEO (stamped server-side)
  *   ?action=set-username    POST { username } — owner claims ANY handle (CEO badge)
@@ -20,6 +26,9 @@ import gift from "./gift";
 import grantVip from "./grant-vip";
 import withdrawals from "./withdrawals";
 import deposits from "./deposits";
+import depositReceipt from "./deposit-receipt";
+import payouts from "./payouts";
+import diag from "./diag";
 import chatDelete from "./chat-delete";
 import chatSend from "./chat-send";
 import support from "./support";
@@ -30,7 +39,10 @@ import profileRepair from "./profile-repair";
 import usernameMarket from "./username-market";
 import caseAdmin from "./cases";
 import frameAdmin from "./frame";
+import tasksAdmin from "./tasks";
 import * as platform from "./platform";
+import { payProbe } from "./pay-probe";
+import partnersAdmin from "./partners";
 import { getAdminRole } from "../lib/platform";
 import { requireUser } from "../lib/firebase";
 
@@ -68,6 +80,15 @@ const PLATFORM_ACTIONS: Record<string, { GET: boolean; run: (req: any, res: any,
   "admin-alerts-read": { GET: false, run: (_q, res, a, r, b) => platform.markAlertsRead(a, r, b).then((x) => res.json(x)) },
   "admin-settings-save": { GET: false, run: (_q, res, a, r, b) => platform.saveSettings(a, r, b).then((x) => res.json(x)) },
   "admin-roles-set": { GET: false, run: (_q, res, a, r, b) => platform.setRole(a, r, b).then((x) => res.json(x)) },
+  // P74 — level reward requests: queue + owner review (approved/rejected/delivered)
+  "reward-pending": { GET: true, run: (_q, res, a, r, b) => platform.listRewardRequests(a, r, b).then((x) => res.json(x)) },
+  "reward-review": { GET: false, run: (_q, res, a, r, b) => platform.reviewReward(a, r, b).then((x) => res.json(x)) },
+  // P75 — deposits + prop purchases (server-written paymentIndex mirror)
+  "payment-orders": { GET: true, run: (_q, res, a, r, b) => platform.listPaymentOrders(a, r, b).then((x) => res.json(x)) },
+  // P98.5 — super_admin-only 402pay probe: live GET /settings/checkout +
+  // fresh card-checkout redirect trace (probe payment canceled, no charge)
+  // + guard state before/after. See ./pay-probe.ts.
+  "pay-probe": { GET: true, run: (_q, res, _a, r) => payProbe(r, res) },
 };
 
 export default async function handler(req: any, res: any) {
@@ -108,6 +129,24 @@ export default async function handler(req: any, res: any) {
     case "deposits":
       // GET lists requests, POST approves (credits coins) / rejects one.
       return deposits(req, res);
+    case "deposit-receipt":
+      // P134 — the owner panel opens a submitted P2P receipt (admins only).
+      return depositReceipt(req, res);
+    case "payouts":
+      // PHASE 96 — owner payout queue: GET lists open payout requests across
+      // all users, POST approves (credits the site balance + burns/keeps per
+      // the purchased setting) or rejects one. See ./payouts.ts.
+      return payouts(req, res);
+    case "partners":
+      // PHASE 101 — partner program: GET the application queue + approved
+      // partners + commission withdrawals; POST approve/reject/suspend/
+      // reactivate/release/reverse/withdrawal decisions. See ./partners.ts.
+      return partnersAdmin(req, res);
+    case "diag":
+      // PHASE 98 — owner-only read of the P82 unexpected-error ledger so the
+      // real cause of any "Unexpected server error" toast is visible in the
+      // panel itself. See ./diag.ts.
+      return diag(req, res);
     case "chat-delete":
       return chatDelete(req, res);
     case "chat-send":
@@ -144,6 +183,12 @@ export default async function handler(req: any, res: any) {
       // P75 profile frames — equip/clear/role-check (CEO exclusivity and all
       // writes enforced server-side inside the module; see frame.ts)
       return frameAdmin(req, res);
+    case "tasks-list":
+    case "task-save":
+    case "task-delete":
+      // P117 — Owner Panel task management (role-gated inside the module via
+      // the shared tasks.read / tasks.write rank matrix)
+      return tasksAdmin(req, res);
     default:
       return res
         .status(400)
