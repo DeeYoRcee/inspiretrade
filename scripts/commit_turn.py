@@ -52,6 +52,12 @@ for root, dirs, files in os.walk(REPO):
         count += 1
 print("staged files:", count)
 
+# P220/P221 lesson: the sandbox disk can transiently re-sync stale files —
+# force-remove any '-'-prefixed musts BEFORE building the tree
+for m in musts:
+    if m.startswith("-"):
+        sh(["git", "update-index", "--force-remove", m[1:]], env)
+
 tree = sh(["git", "write-tree"], env).stdout.strip()
 print("tree files:", len(sh(["git", "ls-tree", "-r", tree, "--name-only"]).stdout.splitlines()))
 for m in musts:

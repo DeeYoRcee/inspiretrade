@@ -17,7 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck, Check, Copy, Download, Handshake, ImageIcon, Loader2, Minus, Plus,
   RefreshCw, Share2, ShieldAlert, Sparkles, Users, MousePointerClick,
-  ShoppingCart, Wallet, X, Ticket, Pencil, Timer,
+  ShoppingCart, Wallet, X, Ticket, TicketPercent, Pencil, Timer,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -482,6 +482,8 @@ function PartnerDashboard({ data, onRefetch }: { data: PartnerInfo; onRefetch: (
         {/* promo stats — registrations via the code + the shared totals */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <StatCard icon={Ticket} label={t("promoStatRegs")} value={String(data.stats?.promoRegistrations ?? 0)} />
+          {/* P221 (owner) — prop purchases that used this partner's promo code */}
+          <StatCard icon={TicketPercent} label={t("promoStatPurchases")} value={String(data.stats?.promoPurchases ?? 0)} />
           <StatCard icon={Users} label={t("promoStatQualified")} value={String(data.stats?.registered ?? 0)} />
           <StatCard icon={ShoppingCart} label={t("partnerStatPurchases")} value={String(data.stats?.purchases ?? 0)} />
           <StatCard icon={Wallet} label={t("promoStatEarned")} value={`$${money(data.balances?.total ?? 0)}`} tone="emerald" />

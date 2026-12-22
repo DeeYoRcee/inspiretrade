@@ -1820,12 +1820,12 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
     });
   }
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
     void db2.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
       category: "rewards",
       priority: "normal",
       title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : "Reward claim credited to your level progress.",
       url: "/profile",
       priorityFallback: void 0,
       at: now,
@@ -3984,6 +3984,119 @@ async function creditPartnerCommission(args, dbOverride) {
   return { created: true };
 }
 
+// shared/partner-codes.ts
+var PROMO_CODE_RE = /^[A-Z0-9]{4,10}$/;
+var RESERVED_EXACT = /* @__PURE__ */ new Set([
+  "ADMIN",
+  "ADMINISTRATOR",
+  "ADMINPANEL",
+  "INSPIRETRADE",
+  "INSPIRETRADE1",
+  "SUPPORT",
+  "HELPDESK",
+  "OFFICIAL",
+  "STAFF",
+  "OWNER",
+  "SYSTEM",
+  "API",
+  "ROOT",
+  "MODERATOR",
+  "MODERATORS",
+  "TEAM",
+  "SECURITY",
+  "HELP",
+  "MOD",
+  "WALLET",
+  "DEPOSIT",
+  "WITHDRAW",
+  "PREMIUM",
+  "LOGIN",
+  "SIGNIN",
+  "SIGNUP",
+  "REGISTER",
+  "REGISTRATION",
+  "ACCOUNT",
+  "TERMINAL",
+  "DASHBOARD",
+  "PARTNERS",
+  "PARTNERPROGRAM",
+  "REWARDS",
+  "MARKET",
+  "NEWS",
+  "REFERRAL"
+]);
+var RESERVED_SUBSTRING = ["INSPIRETRADE", "ADMIN", "ADMINISTRAT", "MODERATOR", "OFFICIAL"];
+var OFFENSIVE_SUBSTRING = [
+  "FUCK",
+  "SHIT",
+  "CUNT",
+  "NIGGER",
+  "NIGGA",
+  "ASSHOLE",
+  "BITCH",
+  "DICK",
+  "PUSSY",
+  "PORN",
+  "NAZI",
+  "RAPE",
+  "WHORE",
+  "SLUT"
+];
+function normalizePromoCode(v) {
+  return String(v ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function validatePromoCode(raw) {
+  const code = normalizePromoCode(raw);
+  if (!PROMO_CODE_RE.test(code)) return { ok: false, error: "BAD_FORMAT" };
+  if (RESERVED_EXACT.has(code)) return { ok: false, error: "RESERVED" };
+  if (RESERVED_SUBSTRING.some((w) => code.includes(w))) return { ok: false, error: "RESERVED" };
+  if (OFFENSIVE_SUBSTRING.some((w) => code.includes(w))) return { ok: false, error: "OFFENSIVE" };
+  return { ok: true, code };
+}
+
+// api/_src/lib/partner-promo.ts
+var PROMO_DISCOUNT_PCT = 5;
+function roundMoney2(x) {
+  return Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+}
+function applyPromoDiscount(priceUsd, pct = PROMO_DISCOUNT_PCT) {
+  const originalUsd = roundMoney2(Number(priceUsd) || 0);
+  const discountUsd = originalUsd > 0 ? roundMoney2(originalUsd * pct / 100) : 0;
+  const finalUsd = roundMoney2(originalUsd - discountUsd);
+  return { originalUsd, discountUsd, finalUsd };
+}
+async function resolvePromoDiscount(db2, rawCode) {
+  const check = validatePromoCode(String(rawCode || ""));
+  if (!check.ok) return { ok: false, error: check.error };
+  const code = check.code;
+  const owner = (await db2.ref(`refCodes/${code}`).get()).val();
+  if (!owner || typeof owner !== "string") return { ok: false, error: "NOT_FOUND" };
+  const partner = (await db2.ref(`partners/${owner}`).get()).val();
+  if (!partner || partner.status !== "approved" || String(partner?.promoCode?.code || "") !== code) {
+    return { ok: false, error: "NOT_PARTNER_PROMO" };
+  }
+  return { ok: true, code, partnerUid: owner, partnerName: String(partner?.name || "").slice(0, 60) || null };
+}
+async function resolveOrderPromo(db2, rawCode, priceUsd) {
+  const code = String(rawCode || "").trim();
+  if (!code) return null;
+  const res = await resolvePromoDiscount(db2, code);
+  if (!res.ok) return null;
+  const { originalUsd, discountUsd, finalUsd } = applyPromoDiscount(priceUsd);
+  return { code: res.code, partnerUid: res.partnerUid, partnerName: res.partnerName, originalUsd, discountUsd, finalUsd };
+}
+async function countPromoUse(db2, source, artifactId, partnerUid, paidUsd) {
+  const key = `${source}:${artifactId}`;
+  const markerRef = db2.ref(`partnerPromoUses/${key}`);
+  const claim = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { partnerUid, paidUsd: roundMoney2(Number(paidUsd) || 0), at: Date.now() };
+  });
+  if (!claim.committed) return;
+  await db2.ref(`partners/${partnerUid}/counters/promoPurchases`).transaction((c) => (Number(c) || 0) + 1);
+  await db2.ref(`partners/${partnerUid}/counters/promoVolumeUsd`).transaction((c) => roundMoney2((Number(c) || 0) + (Number(paidUsd) || 0)));
+}
+
 // shared/wallet.ts
 var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5];
 var PROP_PRICE_TABLES = {
@@ -4559,10 +4672,12 @@ async function createPropOrderWallet(uid, body) {
   if (!(price.priceUsd > 0)) {
     throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
   }
+  const promo = await resolveOrderPromo(rtdb(), body?.promoCode, price.priceUsd);
+  const chargeUsd = promo ? promo.finalUsd : price.priceUsd;
   await decrementAmount(
     rtdb().ref(`economy/${uid}/coins`),
-    price.priceUsd,
-    new HttpError(400, "INSUFFICIENT_BALANCE", `Not enough funds \u2014 this challenge costs $${price.priceUsd.toFixed(2)}`)
+    chargeUsd,
+    new HttpError(400, "INSUFFICIENT_BALANCE", `Not enough funds \u2014 this challenge costs $${chargeUsd.toFixed(2)}`)
   );
   const opts = {
     leverage: challenge.leverage,
@@ -4594,6 +4709,9 @@ async function createPropOrderWallet(uid, body) {
     priceUsd: price.priceUsd,
     burnSurchargeUsd: price.burnSurchargeUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    // P221 — the promo audit fields (absent when no code was applied)
+    finalUsd: chargeUsd,
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {},
     payWith: "wallet",
     status: "paid",
     accountId: account.id,
@@ -4606,10 +4724,11 @@ async function createPropOrderWallet(uid, body) {
     uid,
     kind: "prop",
     label: challenge.label,
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     status: "paid",
     payWith: "wallet",
     burnAfterPayout: order.burnAfterPayout,
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, discountUsd: promo.discountUsd } : {},
     accountId: account.id,
     reference: order.reference,
     createdAt: order.createdAt
@@ -4623,11 +4742,13 @@ async function createPropOrderWallet(uid, body) {
     size: challenge.size,
     burnAfterPayout: order.burnAfterPayout
   });
+  if (promo) await countPromoUse(rtdb(), "wallet", String(order.id), promo.partnerUid, chargeUsd).catch(() => {
+  });
   await creditPartnerCommission({
     source: "wallet",
     artifactId: String(order.id),
     customerUid: uid,
-    priceUsd: price.priceUsd,
+    priceUsd: chargeUsd,
     kind: challenge.priceSpec.kind ?? null,
     paymentId: null,
     reference: order.reference,
@@ -4722,6 +4843,8 @@ async function createPropCheckout(uid, body) {
   if (!(price.priceUsd > 0)) {
     throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
   }
+  const promo = await resolveOrderPromo(rtdb(), body?.promoCode, price.priceUsd);
+  const chargeUsd = promo ? promo.finalUsd : price.priceUsd;
   const paymentRef = rtdb().ref(`payments/${uid}`).push();
   const paymentId = paymentRef.key;
   const reference = makePaymentReference("PROP");
@@ -4731,9 +4854,10 @@ async function createPropCheckout(uid, body) {
     kind: "prop",
     label: challenge.label,
     size: challenge.size,
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
     challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage, kind: challenge.priceSpec.kind, profitSplitPct: challenge.priceSpec.profitSplitPct ?? null },
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {},
     provider: "402pay",
     reference,
     status: "pending",
@@ -4745,16 +4869,17 @@ async function createPropCheckout(uid, body) {
     uid,
     kind: "prop",
     label: payment.label,
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     status: "pending",
     payWith: "402pay",
     burnAfterPayout: payment.burnAfterPayout,
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, discountUsd: promo.discountUsd } : {},
     reference,
     createdAt: payment.createdAt
   });
   const cardRoute = await cardHealthAndRails();
   const checkout = await createCheckout({
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     reference,
     description: `InspireTrade ${challenge.label} challenge`,
     successUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`,
@@ -4902,6 +5027,8 @@ async function createDodoPropCheckout(uid, body) {
   if (!(price.priceUsd > 0)) {
     throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
   }
+  const promo = await resolveOrderPromo(rtdb(), body?.promoCode, price.priceUsd);
+  const chargeUsd = promo ? promo.finalUsd : price.priceUsd;
   const paymentRef = rtdb().ref(`payments/${uid}`).push();
   const paymentId = paymentRef.key;
   const reference = makePaymentReference("PROP");
@@ -4911,9 +5038,10 @@ async function createDodoPropCheckout(uid, body) {
     kind: "prop",
     label: challenge.label,
     size: challenge.size,
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
     challenge: { typeId: challenge.challengeTypeId, name: challenge.challengeName, rules: challenge.rules, leverage: challenge.leverage, kind: challenge.priceSpec.kind, profitSplitPct: challenge.priceSpec.profitSplitPct ?? null },
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {},
     provider: "dodo",
     reference,
     status: "pending",
@@ -4925,15 +5053,16 @@ async function createDodoPropCheckout(uid, body) {
     uid,
     kind: "prop",
     label: payment.label,
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     status: "pending",
     payWith: "card",
     burnAfterPayout: payment.burnAfterPayout,
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, discountUsd: promo.discountUsd } : {},
     reference,
     createdAt: payment.createdAt
   });
   const session = await createDodoCheckoutSession({
-    amountUsd: price.priceUsd,
+    amountUsd: chargeUsd,
     metadata: { uid, paymentId, reference, kind: "prop", purpose: "challenge_purchase" },
     returnUrl: `${APP_URL}/wallet?payment=success&ref=${encodeURIComponent(reference)}`
   });
@@ -4952,6 +5081,7 @@ async function createDodoPropCheckout(uid, body) {
     priceUsd: price.priceUsd,
     burnSurchargeUsd: price.burnSurchargeUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    ...promo ? { finalUsd: chargeUsd, promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {},
     payWith: "card",
     status: "pending",
     paymentId,
@@ -4960,6 +5090,30 @@ async function createDodoPropCheckout(uid, body) {
   };
   await orderRef.set(order);
   return { ok: true, order, checkoutUrl: session.checkoutUrl, reference };
+}
+async function propPromoPrice(uid, body) {
+  void uid;
+  const challenge = await resolveChallenge(body);
+  const price = computePropPriceUsd(challenge.priceSpec);
+  if (!(price.priceUsd > 0)) {
+    throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
+  }
+  const code = String(body?.promoCode || "").trim();
+  if (!code) return { valid: false, error: "EMPTY" };
+  const res = await resolvePromoDiscount(rtdb(), code);
+  if (!res.ok) return { valid: false, error: res.error };
+  const { originalUsd, discountUsd, finalUsd } = applyPromoDiscount(price.priceUsd);
+  return {
+    valid: true,
+    code: res.code,
+    partnerName: res.partnerName,
+    kind: challenge.priceSpec.kind ?? null,
+    label: challenge.label,
+    size: challenge.size,
+    originalUsd,
+    discountUsd,
+    finalUsd
+  };
 }
 async function listUserPayments(uid) {
   const snap = await rtdb().ref(`payments/${uid}`).get();
@@ -5122,6 +5276,10 @@ async function settle402Event(event) {
     }).catch((e) => {
       void logLedger({ type: "partner_commission_error", source: "402pay", paymentId: refRow.paymentId, detail: String(e?.message || e).slice(0, 200) });
     });
+    if (payment.promoPartnerUid) {
+      await countPromoUse(db2, "402pay", refRow.paymentId, String(payment.promoPartnerUid), Number(payment.amountUsd)).catch(() => {
+      });
+    }
     return { ok: true, action: "prop-created" };
   }
   return { ok: true, action: "ignored:unknown-kind" };
@@ -5279,6 +5437,8 @@ async function p2pPropSubmitAction(uid, body) {
   if (!(price.priceUsd > 0)) {
     throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet \u2014 choose another size or contact support");
   }
+  const promo = await resolveOrderPromo(rtdb(), body?.promoCode, price.priceUsd);
+  const chargeUsd = promo ? promo.finalUsd : price.priceUsd;
   const prof = (await rtdb().ref(`users/${uid}/profile`).get()).val();
   const username = String(prof?.username || prof?.usernameKey || prof?.displayName || "").slice(0, 60);
   const requestRef = rtdb().ref(`depositRequests/${uid}`).push();
@@ -5292,7 +5452,8 @@ async function p2pPropSubmitAction(uid, body) {
     uid,
     username,
     kind: "prop",
-    amount: price.priceUsd,
+    amount: chargeUsd,
+    ...promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {},
     method: "p2p",
     methodLabel: P2P_METHOD_LABEL,
     details: challenge.label,
@@ -5328,6 +5489,7 @@ async function p2pPropSubmitAction(uid, body) {
     priceUsd: price.priceUsd,
     burnSurchargeUsd: price.burnSurchargeUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    ...promo ? { finalUsd: chargeUsd, promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {},
     payWith: "p2p",
     status: "pending",
     requestId: id,
@@ -5639,6 +5801,9 @@ async function handler(req, res) {
         return await guardUser(req, res, (uid, body) => String(body?.payWith || "card") === "card" ? createDodoDepositCheckout(uid, body) : createDepositCheckout(uid, body));
       case "order-prop":
         return await guardUser(req, res, createPropOrderWallet);
+      // P221 — partner promo preview for the prop purchase dialog
+      case "promo-price":
+        return await guardUser(req, res, propPromoPrice);
       case "order-checkout":
         return await guardUser(req, res, (uid, body) => String(body?.payWith || "card") === "card" ? createDodoPropCheckout(uid, body) : createPropCheckout(uid, body));
       case "dodo-webhook":

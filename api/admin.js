@@ -3831,12 +3831,12 @@ async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
     });
   }
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
     void db3.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
       category: "rewards",
       priority: "normal",
       title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : "Reward claim credited to your level progress.",
       url: "/profile",
       priorityFallback: void 0,
       at: now,
@@ -4467,6 +4467,22 @@ async function releasePartnerCommission(rowId) {
   return { ok: true };
 }
 
+// api/_src/lib/partner-promo.ts
+function roundMoney2(x) {
+  return Math.round((Number(x) + Number.EPSILON) * 100) / 100;
+}
+async function countPromoUse(db3, source, artifactId, partnerUid, paidUsd) {
+  const key = `${source}:${artifactId}`;
+  const markerRef = db3.ref(`partnerPromoUses/${key}`);
+  const claim = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { partnerUid, paidUsd: roundMoney2(Number(paidUsd) || 0), at: Date.now() };
+  });
+  if (!claim.committed) return;
+  await db3.ref(`partners/${partnerUid}/counters/promoPurchases`).transaction((c) => (Number(c) || 0) + 1);
+  await db3.ref(`partners/${partnerUid}/counters/promoVolumeUsd`).transaction((c) => roundMoney2((Number(c) || 0) + (Number(paidUsd) || 0)));
+}
+
 // api/_src/admin/deposit-state.ts
 function interpretClaim({ committed, hadError, row, action }) {
   if (committed) return { kind: "proceed" };
@@ -4644,6 +4660,10 @@ var deposits_default = handle(async (req, res) => {
     }).catch((e) => {
       void logLedger({ type: "partner_commission_error", source: "p2p", paymentId: id, detail: String(e?.message || e).slice(0, 200) });
     });
+    if (current.promoPartnerUid) {
+      await countPromoUse(db3, "p2p", id, String(current.promoPartnerUid), Number(current.amount)).catch(() => {
+      });
+    }
     await db3.ref(`notifications/${targetUid}/deposit_${id}`).set({
       category: "wallet",
       priority: "important",

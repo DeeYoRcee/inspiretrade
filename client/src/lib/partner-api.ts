@@ -65,7 +65,7 @@ export interface PartnerInfo {
   /** P175 — the partner's CUSTOM promo code (null until they create one). */
   promoCode: string | null;
   commissionPct: number;
-  stats: { clicks: number; registered: number; purchases: number; promoRegistrations: number } | null;
+  stats: { clicks: number; registered: number; purchases: number; promoRegistrations: number; promoPurchases: number; promoVolumeUsd: number } | null;
   balances: { pending: number; available: number; paid: number; reversed: number; total: number } | null;
   minWithdrawUsd: number;
   commissions: PartnerCommissionRow[];

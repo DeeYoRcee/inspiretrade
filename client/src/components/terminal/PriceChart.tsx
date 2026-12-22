@@ -27,7 +27,7 @@ import { spotActiveSource, spotSanityRejects,
   type FeedStatus,
 } from "@/lib/market-data";
 import { displaySymbol, getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
-import { findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
+import { fractionalLogicalToX, findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { loadChartType, saveChartType, type ChartType } from "@/lib/chart-types";
 import { useInstrumentSettings, getInstrumentSettings } from "@/lib/instrument-settings";
@@ -1736,7 +1736,10 @@ export function PriceChart({
         // (the stretched-trendline bug; see chart-coords.anchorLogical)
         const logical = anchorLogical(barsRef.current, tfSecRef.current, time);
         if (logical == null) return null;
-        return ts.logicalToCoordinate(logical as any);
+        // P220 — LC rejects FRACTIONAL logicals (indexToCoordinate returns
+        // null for non-integers): cross-timeframe anchors sit between bars
+        // and were silently dropped. Interpolate between integer indexes.
+        return fractionalLogicalToX(logical, (i) => ts.logicalToCoordinate(i as any), Math.max(0, barsRef.current.length - 1));
       },
       y(price: number): number | null {
         // PHASE 62 fix #1: read the LIVE candle series — the chartType/replay

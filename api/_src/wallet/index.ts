@@ -32,7 +32,7 @@
 import withdraw from "./withdraw";
 import deposit from "./deposit";
 import {
-  createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments, createDodoDepositCheckout, createDodoPropCheckout } from "./orders";
+  createDepositCheckout, createPropCheckout, createPropOrderWallet, settle402Event, listUserPayments, createDodoDepositCheckout, createDodoPropCheckout, propPromoPrice } from "./orders";
 import { readDodoConfig, normalizeDodoEvent, dodoConfigured } from "./dodo-core";
 import { p2pConfigAction, p2pUploadAction, p2pReceiptAction, p2pPropSubmitAction } from "./p2p";
 import { payoutStatsAction } from "./payout-stats";
@@ -218,6 +218,9 @@ export default async function handler(req: any, res: any) {
             : createDepositCheckout(uid, body));
       case "order-prop":
         return await guardUser(req, res, createPropOrderWallet);
+      // P221 — partner promo preview for the prop purchase dialog
+      case "promo-price":
+        return await guardUser(req, res, propPromoPrice);
       case "order-checkout":
         return await guardUser(req, res, (uid: string, body: any) =>
           String(body?.payWith || "card") === "card"

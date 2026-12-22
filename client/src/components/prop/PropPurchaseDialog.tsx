@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { SubmitStateIcon } from "@/components/ui/motion-primitives";
-import { Flame, CreditCard, Landmark, Wallet as WalletIcon, AlertTriangle, Bitcoin } from "lucide-react";
+import { Flame, CreditCard, Landmark, Wallet as WalletIcon, AlertTriangle, Bitcoin, Check, TicketPercent } from "lucide-react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -63,6 +63,32 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
   const [p2pOpen, setP2pOpen] = useState(false);
   const [p2pSpec, setP2pSpec] = useState<Record<string, unknown> | null>(null);
 
+  // P221 (owner) — partner promo code: 5% off, validated + priced SERVER-side
+  // (the dialog only PREVIEWS; the order paths re-validate and re-price, so a
+  // stale preview can never buy a discount that no longer applies)
+  const [promoInput, setPromoInput] = useState("");
+  const [promo, setPromo] = useState<{ valid: boolean; code?: string; partnerName?: string | null; originalUsd?: number; discountUsd?: number; finalUsd?: number } | null>(null);
+  const [promoChecking, setPromoChecking] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  // a different challenge/burn choice invalidates the applied preview
+  useEffect(() => { setPromo(null); setPromoInput(""); setPromoError(null); }, [spec?.label, spec?.size, spec?.kind, burnAfterPayout]);
+
+  const applyPromo = async () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code || promoChecking) return;
+    setPromoChecking(true);
+    setPromoError(null);
+    try {
+      const res = await authedFetch("/api/wallet?action=promo-price", { promoCode: code, ...spec, burnAfterPayout }) as any;
+      if (res?.valid) setPromo(res);
+      else setPromoError(res?.error === "EMPTY" ? "Enter a promo code first." : "This promo code is not valid.");
+    } catch {
+      setPromoError("Could not check this promo code — try again.");
+    } finally {
+      setPromoChecking(false);
+    }
+  };
+
   // same math the server runs — the client price is DISPLAY ONLY
   // P79 — custom rules ride the spec and move the price (see shared/wallet)
   const price = useMemo(() => spec
@@ -77,7 +103,11 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
       })
     : null, [spec, burnAfterPayout]);
   const priceUsd = price?.priceUsd ?? 0;
-  const insufficient = payWith === "wallet" && balance < priceUsd;
+  // P221 — the effective charge: the SERVER-applied promo preview, else the base
+  const promoApplied = !!promo?.valid;
+  const finalUsd = promoApplied ? Number(promo!.finalUsd) : priceUsd;
+  const discountUsd = promoApplied ? Number(promo!.discountUsd) : 0;
+  const insufficient = payWith === "wallet" && balance < finalUsd;
   const open = !!spec;
 
   const orderMutation = useMutation({
@@ -85,6 +115,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
       const body = {
         ...spec,
         burnAfterPayout,
+        ...(promoApplied ? { promoCode: promo!.code } : {}),
         orderKey: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `k${Date.now()}${Math.random().toString(36).slice(2, 12)}`,
@@ -132,7 +163,14 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 <p className="truncate text-sm font-bold">{spec.label}</p>
                 <p className="text-[11px] text-muted-foreground">${Number(spec.size).toLocaleString("en-US")} account</p>
               </div>
-              <p className="font-number shrink-0 text-xl font-black text-amber-400">{formatUsdAmount(priceUsd)}</p>
+              {promoApplied ? (
+                <p className="font-number shrink-0 text-xl font-black text-amber-400">
+                  {formatUsdAmount(finalUsd)}
+                  <span className="ml-1.5 text-[11px] font-medium text-muted-foreground line-through">{formatUsdAmount(priceUsd)}</span>
+                </p>
+              ) : (
+                <p className="font-number shrink-0 text-xl font-black text-amber-400">{formatUsdAmount(priceUsd)}</p>
+              )}
             </div>
             {/* P79 — the rule pricing breakdown: why the price is what it is */}
             {price.modifiers.length > 0 && (
@@ -142,6 +180,50 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 ))}
               </div>
             )}
+
+            {/* P221 (owner) — "Have a promo code?" — partner 5% discount */}
+            <div className="rounded-xl border border-border/50 bg-card/50 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide"><TicketPercent className="h-3.5 w-3.5 text-sky-400" />Have a promo code?</p>
+              {!promoApplied ? (
+                <div className="mt-2 flex gap-2">
+                  <Input
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase().slice(0, 10))}
+                    placeholder="Enter promo code"
+                    className="h-9 flex-1 font-semibold uppercase tracking-wide"
+                    maxLength={10}
+                    onKeyDown={(e) => { if (e.key === "Enter") void applyPromo(); }}
+                  />
+                  <Button size="sm" className="h-9 shrink-0 px-3" disabled={!promoInput.trim() || promoChecking} onClick={() => void applyPromo()}>
+                    {promoChecking ? "…" : "Apply"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-2 space-y-1">
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    Promo code applied — 5% OFF!
+                    {promo!.partnerName ? <span className="truncate font-medium text-muted-foreground">· {promo!.partnerName}</span> : null}
+                  </p>
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Original price</span>
+                    <span className="line-through">{formatUsdAmount(Number(promo!.originalUsd))}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-medium text-emerald-400">
+                    <span>Partner discount (5%)</span>
+                    <span>-{formatUsdAmount(Number(promo!.discountUsd))}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm font-bold">
+                    <span>Final price</span>
+                    <span className="font-number text-amber-400">{formatUsdAmount(Number(promo!.finalUsd))}</span>
+                  </div>
+                  <button onClick={() => { setPromo(null); setPromoInput(""); setPromoError(null); }} className="pt-0.5 text-left text-[10px] text-muted-foreground underline hover:text-foreground">
+                    Remove promo code
+                  </button>
+                </div>
+              )}
+              {promoError && <p className="mt-1.5 text-[11px] font-medium text-red-400">{promoError}</p>}
+            </div>
 
             {/* PART 7 — burn after payout (Phase 78: read-only summary of the
                 choice made in the builder's Optional Rules) */}
@@ -208,7 +290,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
             {insufficient && (
               <p className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-300">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {t("insufficientBalanceDeposit").replace("{left}", formatUsdAmount(priceUsd - balance))}
+                {t("insufficientBalanceDeposit").replace("{left}", formatUsdAmount(finalUsd - balance))}
               </p>
             )}
 
@@ -218,7 +300,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
               disabled={orderMutation.isPending || (payWith === "wallet" && insufficient)}
               onClick={() => {
                 if (payWith === "p2p") {
-                  setP2pSpec({ ...spec, burnAfterPayout, orderKey: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2, 12)}` });
+                  setP2pSpec({ ...spec, burnAfterPayout, ...(promoApplied ? { promoCode: promo!.code } : {}), orderKey: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2, 12)}` });
                   setP2pOpen(true);
                   return;
                 }
@@ -232,7 +314,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
                 state={orderMutation.isPending ? "loading" : orderMutation.isSuccess ? "success" : orderMutation.isError ? "error" : "idle"}
                 idleIcon={null}
               />
-              {orderMutation.isPending ? t("processing") : payWith === "p2p" ? t("payWithP2pBtn") : `${t("payNow")} · ${formatUsdAmount(priceUsd)}`}
+              {orderMutation.isPending ? t("processing") : payWith === "p2p" ? t("payWithP2pBtn") : `${t("payNow")} · ${formatUsdAmount(finalUsd)}`}
             </Button>
             <p className="text-center text-[10px] leading-4 text-muted-foreground">{t("purchaseTermsNote")}</p>
           </div>
@@ -246,7 +328,7 @@ export function PropPurchaseDialog({ spec, onClose }: { spec: PropPurchaseSpec |
         open={p2pOpen}
         onOpenChange={setP2pOpen}
         propSpec={p2pSpec}
-        propPriceUsd={priceUsd}
+        propPriceUsd={finalUsd}
         propLabel={spec?.label}
       />
     </Dialog>

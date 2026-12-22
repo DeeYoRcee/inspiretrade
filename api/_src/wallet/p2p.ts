@@ -21,6 +21,7 @@ import { requireUser, rtdb, HttpError } from "../lib/firebase";
 import { getPlatformSettings } from "../lib/platform";
 import { resolveChallenge, orderKeyGuard } from "./orders";
 import { computePropPriceUsd } from "../../../shared/wallet";
+import { resolveOrderPromo } from "../lib/partner-promo";
 import { getUsdUzsRate } from "../lib/fx";
 
 export const P2P_METHOD_LABEL = "P2P Credit Card Transfer";
@@ -119,6 +120,10 @@ export async function p2pPropSubmitAction(uid: string, body: any) {
   if (!(price.priceUsd > 0)) {
     throw new HttpError(400, "PRICE_UNSET", "This account size has no agreed price yet — choose another size or contact support");
   }
+  // P221 — optional partner promo (same server validation as every rail);
+  // the requested amount is the DISCOUNTED price — the owner approves against it
+  const promo = await resolveOrderPromo(rtdb(), body?.promoCode, price.priceUsd);
+  const chargeUsd = promo ? promo.finalUsd : price.priceUsd;
 
   const prof = (await rtdb().ref(`users/${uid}/profile`).get()).val() as any;
   const username = String(prof?.username || prof?.usernameKey || prof?.displayName || "").slice(0, 60);
@@ -135,7 +140,8 @@ export async function p2pPropSubmitAction(uid: string, body: any) {
     uid,
     username,
     kind: "prop",
-    amount: price.priceUsd,
+    amount: chargeUsd,
+    ...(promo ? { promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {}),
     method: "p2p",
     methodLabel: P2P_METHOD_LABEL,
     details: challenge.label,
@@ -168,6 +174,7 @@ export async function p2pPropSubmitAction(uid: string, body: any) {
     label: challenge.label, size: challenge.size,
     priceUsd: price.priceUsd, burnSurchargeUsd: price.burnSurchargeUsd,
     burnAfterPayout: challenge.priceSpec.burnAfterPayout,
+    ...(promo ? { finalUsd: chargeUsd, promoCode: promo.code, promoPartnerUid: promo.partnerUid, originalUsd: promo.originalUsd, discountUsd: promo.discountUsd } : {}),
     payWith: "p2p", status: "pending", requestId: id, reference,
     createdAt: Date.now(),
   });

@@ -3723,12 +3723,12 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
     });
   }
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
     void db2.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
       category: "rewards",
       priority: "normal",
       title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : "Reward claim credited to your level progress.",
       url: "/profile",
       priorityFallback: void 0,
       at: now,

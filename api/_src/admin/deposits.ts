@@ -39,6 +39,7 @@ import { createAccount } from "../trading/store";
 import { grantXpOnce } from "../lib/xp-server";
 import { propXpForPurchase } from "../../../shared/xp";
 import { creditPartnerCommission } from "../lib/partner-ledger";
+import { countPromoUse } from "../lib/partner-promo";
 import { interpretClaim, creditStampKey } from "./deposit-state";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -260,6 +261,10 @@ export default handle(async (req, res) => {
     }).catch((e) => {
       void logLedger({ type: "partner_commission_error", source: "p2p", paymentId: id, detail: String(e?.message || e).slice(0, 200) });
     });
+    // P221 — the promo partner's usage stats ride the owner-verified approval
+    if (current.promoPartnerUid) {
+      await countPromoUse(db, "p2p", id, String(current.promoPartnerUid), Number(current.amount)).catch(() => {});
+    }
     await db.ref(`notifications/${targetUid}/deposit_${id}`).set({
       category: "wallet", priority: "important", title: "Purchase approved",
       body: `Your ${ch.label || "challenge"} account is ready — it is now visible in your dashboard.`,

@@ -3718,12 +3718,12 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
     });
   }
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly")) {
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
     void db2.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
       category: "rewards",
       priority: "normal",
       title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : "Reward claim credited to your level progress.",
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : "Reward claim credited to your level progress.",
       url: "/profile",
       priorityFallback: void 0,
       at: now,
@@ -4225,7 +4225,11 @@ async function partnerInfo(_req, res, user) {
       purchases: Number(fresh.counters?.purchases) || 0,
       // P175 — registrations that came in through the CUSTOM promo code
       // specifically (the generic "registered" counter includes link + promo)
-      promoRegistrations: Number(fresh.counters?.promoRegistrations) || 0
+      promoRegistrations: Number(fresh.counters?.promoRegistrations) || 0,
+      // P221 — prop purchases that used THIS partner's promo code (5% off)
+      promoPurchases: Number(fresh.counters?.promoPurchases) || 0,
+      // P221 — the actually-paid volume behind those purchases
+      promoVolumeUsd: Math.round((Number(fresh.counters?.promoVolumeUsd) || 0) * 100) / 100
     } : null,
     balances: approved ? {
       pending: Number(fresh.balances?.pending) || 0,

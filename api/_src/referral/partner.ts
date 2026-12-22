@@ -151,6 +151,10 @@ export async function partnerInfo(_req: any, res: any, user: User) {
       // P175 — registrations that came in through the CUSTOM promo code
       // specifically (the generic "registered" counter includes link + promo)
       promoRegistrations: Number(fresh.counters?.promoRegistrations) || 0,
+      // P221 — prop purchases that used THIS partner's promo code (5% off)
+      promoPurchases: Number(fresh.counters?.promoPurchases) || 0,
+      // P221 — the actually-paid volume behind those purchases
+      promoVolumeUsd: Math.round((Number(fresh.counters?.promoVolumeUsd) || 0) * 100) / 100,
     } : null,
     balances: approved ? {
       pending: Number(fresh.balances?.pending) || 0,

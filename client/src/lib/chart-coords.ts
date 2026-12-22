@@ -118,3 +118,35 @@ export function logicalToTime(data: Bar[], tfSec: number, logical: number): numb
   const span = data[i + 1].time - data[i].time;
   return data[i].time + (logical - i) * span;
 }
+
+/** P220 (owner) — fractional-safe logical→pixel for lightweight-charts.
+ *
+ * ROOT CAUSE of the cross-timeframe drawing breakage: LC's
+ * TimeScale.logicalToCoordinate → _internal_indexToCoordinate REJECTS
+ * non-integer indexes (returns null). An anchor stored in market time
+ * (P90.5 model) almost never lands ON the current timeframe's bar grid —
+ * a 15m anchor at 00:45 sits 0.75 bars past 00:00 on the 1h grid — so
+ * timeToCoordinate (exact-match) returns null and the fallback logical
+ * is FRACTIONAL → logicalToCoordinate(null) → the anchor was silently
+ * dropped in the renderer (`if (x == null) continue`) and the drawing
+ * vanished / broke on every timeframe switch.
+ *
+ * FIX: LC's index→pixel mapping is LINEAR in the index, so a fractional
+ * logical converts exactly by interpolating between two INTEGER reference
+ * indexes (both valid for LC). Out-of-range logicals extrapolate along the
+ * same edge segment — round-trips with timeToLogical stay exact, and the
+ * single-bar edge case degrades to the one bar's coordinate. */
+export function fractionalLogicalToX(
+  logical: number,
+  indexToX: (i: number) => number | null,
+  lastIndex: number,
+): number | null {
+  if (!Number.isFinite(logical) || lastIndex < 0) return null;
+  const i0 = Math.min(Math.max(Math.floor(logical), 0), Math.max(0, lastIndex - 1));
+  const i1 = i0 + 1 <= lastIndex ? i0 + 1 : lastIndex;
+  const x0 = indexToX(i0);
+  const x1 = indexToX(i1);
+  if (x0 == null || x1 == null) return null;
+  if (i1 === i0) return x0;
+  return x0 + (x1 - x0) * (logical - i0);
+}

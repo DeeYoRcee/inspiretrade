@@ -44,7 +44,11 @@ function ChartHarness() {
   const [tf, setTf] = useState<Timeframe>(tf0);
   const [log, setLog] = useState<string[]>(["boot"]);
   const push = (m: string) => setLog((p) => [...p.slice(-6), m]);
-  const mockBars = useMemo(() => (mock0 ? makeMockBars(320, 60) : null), []);
+  // P220 — mock bars follow the ACTIVE timeframe's grid (like real per-TF
+  // feeds): switching tf re-spaces the candles 15m→1h→… so drawing-anchor
+  // invariance can be verified in a real browser (dev-only file).
+  const mockTfSec = ({ "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 } as Record<string, number>)[tf] ?? 60;
+  const mockBars = useMemo(() => (mock0 ? makeMockBars(320, mockTfSec) : null), [mock0, mockTfSec]);
   const mockCursor = mockBars ? mockBars.length - 1 : null;
 
   return (
