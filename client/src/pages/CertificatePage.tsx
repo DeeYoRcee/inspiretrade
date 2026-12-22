@@ -161,12 +161,12 @@ function CalendarFace({ variant, certId, calMonth, calYear, calendarCells, trade
                         the cursive text rendering */}
                     <img
                       src="/signature.png"
-                      alt="DeeYoRcee signature"
+                      alt="CEO & Founder signature"
                       className="mx-auto h-11 w-auto max-w-[180px] object-contain"
                       style={{ filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
                     />
                     <div className="mx-auto h-px w-40" style={{ background: "linear-gradient(90deg, transparent, #d4af37, transparent)" }} />
-                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder - DeeYoRcee_Inspire</p>
+                    <p className="mt-1 text-[9px] uppercase tracking-[0.25em] text-white/50">CEO &amp; Founder</p>
                   </div>
                 </div>
               </div>

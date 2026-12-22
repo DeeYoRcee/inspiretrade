@@ -71,12 +71,14 @@ export interface CertificateExportProps {
   footerDateLabel: string;
   footerDate: string;
   footnote?: string;
+  /** P216 (owner) — optional label/value rows (Prop account, Account size) */
+  metaRows?: Array<[string, ReactNode]>;
 }
 
 /** The achievement/payout sheet at a FIXED desktop layout (inline styles only). */
 export function CertificateExportSheet({
   id, headerIdLabel, headerId, kicker, title, subtitle,
-  presentedLabel, name, statLabel, statValue, footerDateLabel, footerDate, footnote,
+  presentedLabel, name, statLabel, statValue, footerDateLabel, footerDate, footnote, metaRows,
 }: CertificateExportProps) {
   return (
     <div id={id} style={{ width: EXPORT_W, height: EXPORT_H, background: DARK, padding: 10, boxSizing: "border-box" }}>
@@ -131,6 +133,16 @@ export function CertificateExportSheet({
           >
             <p style={{ margin: 0, fontFamily: SANS, fontSize: 13, textTransform: "uppercase", letterSpacing: "0.3em", color: "rgba(255,255,255,0.5)" }}>{statLabel}</p>
             <p style={{ margin: "8px 0 0", fontFamily: MONO, fontSize: 56, fontWeight: 700, lineHeight: 1, ...goldText }}>{statValue}</p>
+            {metaRows && metaRows.length ? (
+              <div style={{ margin: "14px auto 0", maxWidth: 420 }}>
+                {metaRows.map(([label, value]) => (
+                  <div key={label} style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "3px 0" }}>
+                    <span style={{ fontFamily: SANS, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.22em", color: "rgba(255,255,255,0.5)" }}>{label}</span>
+                    <span style={{ fontFamily: MONO, fontSize: 15, fontWeight: 600, color: "#ffffff" }}>{value}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div style={{ ...hairline(280), marginTop: 14 }} />
             {footnote ? (
               <p style={{ margin: "10px auto 0", maxWidth: 560, fontFamily: SANS, fontStyle: "italic", fontSize: 13, lineHeight: 1.4, color: "rgba(255,255,255,0.45)" }}>{footnote}</p>
@@ -145,11 +157,11 @@ export function CertificateExportSheet({
             </div>
             <div style={{ textAlign: "center" }}>
               <img
-                src="/signature.png" alt="DeeYoRcee signature"
+                src="/signature.png" alt="CEO & Founder signature"
                 style={{ height: 46, width: "auto", maxWidth: 190, objectFit: "contain", margin: "0 auto", filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
               />
               <div style={{ ...hairline(200), marginTop: 6 }} />
-              <p style={{ margin: "6px 0 0", fontFamily: SANS, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.25em", color: "rgba(255,255,255,0.5)" }}>CEO &amp; Founder - DeeYoRcee_Inspire</p>
+              <p style={{ margin: "6px 0 0", fontFamily: SANS, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.25em", color: "rgba(255,255,255,0.5)" }}>CEO &amp; Founder</p>
             </div>
           </div>
         </div>
@@ -259,11 +271,11 @@ export function CalendarExportSheet({
             </div>
             <div style={{ textAlign: "center" }}>
               <img
-                src="/signature.png" alt="DeeYoRcee signature"
+                src="/signature.png" alt="CEO & Founder signature"
                 style={{ height: 46, width: "auto", maxWidth: 190, objectFit: "contain", margin: "0 auto", filter: "invert(0.94) brightness(1.05) drop-shadow(0 0 6px rgba(245,224,138,0.35))" }}
               />
               <div style={{ ...hairline(200), marginTop: 6 }} />
-              <p style={{ margin: "6px 0 0", fontFamily: SANS, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.25em", color: "rgba(255,255,255,0.5)" }}>CEO &amp; Founder - DeeYoRcee_Inspire</p>
+              <p style={{ margin: "6px 0 0", fontFamily: SANS, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.25em", color: "rgba(255,255,255,0.5)" }}>CEO &amp; Founder</p>
             </div>
           </div>
         </div>

@@ -77,12 +77,8 @@ export const LEVEL_PROFILE_BG_MIN: Readonly<Record<string, number>> = {
   campfire: 20,
   lake: 30,
   mountains: 40,
-  // P217 (owner) — the 40-50 band gets its own dedicated backgrounds: the
-  // three owner car wallpapers join the profile catalog at 41/42/43 and the
-  // terminal video band covers 44-49 (see LEVEL_TERMINAL_BGS). 50 = Blindfold.
-  lamborghini: 41,
-  mercedes: 42,
-  bmw: 43,
+  // P217 (owner revert) — the 41-43 car wallpapers are REMOVED from the
+  // level rewards (owner: "manabularni rewardslar orasidan olib tashla").
   blindfold: 50,
 };
 
@@ -113,14 +109,8 @@ export const LEVEL_TERMINAL_BGS: readonly (TerminalBgDef & { level: number })[] 
   { id: "video:campfire", level: 20, label: "Campfire ✦", video: "/videos/campfire.mp4" },
   { id: "video:lake", level: 30, label: "Lake ✦", video: "/videos/lake.mp4" },
   { id: "video:mountains", level: 40, label: "Mountains ✦", video: "/videos/mountains.mp4" },
-  // P217 (owner) — dedicated 44-49 terminal band (unused owner video assets):
-  // Gold, Aurora, Nebula, Obsidian, Frost, Quantum — one per level to 50.
-  { id: "video:gold", level: 44, label: "Gold ✦", video: "/videos/gold.mp4" },
-  { id: "video:aurora", level: 45, label: "Aurora ✦", video: "/videos/aurora.mp4" },
-  { id: "video:nebula", level: 46, label: "Nebula ✦", video: "/videos/nebula.mp4" },
-  { id: "video:obsidian", level: 47, label: "Obsidian ✦", video: "/videos/obsidian.mp4" },
-  { id: "video:frost", level: 48, label: "Frost ✦", video: "/videos/frost.mp4" },
-  { id: "video:quantum", level: 49, label: "Quantum ✦", video: "/videos/quantum.mp4" },
+  // P217 (owner revert) — the 44-49 terminal video band (Gold/Aurora/Nebula/
+  // Obsidian/Frost/Quantum) is REMOVED from the level rewards (owner request).
   { id: "video:blindfold", level: 50, label: "Blindfold ✦", video: "/videos/blindfold.mp4" },
 ];
 
@@ -234,19 +224,8 @@ export const COSMETIC_GIFTS_BY_LEVEL: Readonly<Record<number, readonly CosmeticG
     { kind: "profile-bg", id: "mountains", label: "Mountains profile background" },
     { kind: "terminal-bg", id: "video:mountains", label: "Mountains terminal background" },
   ],
-  // P217 (owner) — every level 41-49 carries its own dedicated background:
-  // 41-43 = the owner car wallpapers (profile), 44-49 = the owner video
-  // assets (terminal). Gating tables live above (LEVEL_PROFILE_BG_MIN /
-  // LEVEL_TERMINAL_BGS).
-  41: [{ kind: "profile-bg", id: "lamborghini", label: "Lamborghini profile background" }],
-  42: [{ kind: "profile-bg", id: "mercedes", label: "Mercedes profile background" }],
-  43: [{ kind: "profile-bg", id: "bmw", label: "BMW profile background" }],
-  44: [{ kind: "terminal-bg", id: "video:gold", label: "Gold terminal background" }],
-  45: [{ kind: "terminal-bg", id: "video:aurora", label: "Aurora terminal background" }],
-  46: [{ kind: "terminal-bg", id: "video:nebula", label: "Nebula terminal background" }],
-  47: [{ kind: "terminal-bg", id: "video:obsidian", label: "Obsidian terminal background" }],
-  48: [{ kind: "terminal-bg", id: "video:frost", label: "Frost terminal background" }],
-  49: [{ kind: "terminal-bg", id: "video:quantum", label: "Quantum terminal background" }],
+  // P217 (owner revert) — the 41-49 per-level background gift rows are
+  // REMOVED (owner request); 41-49 keep their case bundles only.
   50: [
     { kind: "theme", id: "blindfold", label: "Blindfold theme" },
     { kind: "profile-bg", id: "blindfold", label: "Blindfold profile background" },

@@ -117,7 +117,6 @@ export default function PayoutCertificatePage() {
       </div>
     );
   }
-  const when = new Date(cert.createdAt);
   const paid = cert.status === "Paid";
 
   return (
@@ -150,8 +149,9 @@ export default function PayoutCertificatePage() {
         sheetId="payout-cert-sheet"
         headerIdLabel="Payout ID"
         headerId={cert.pid}
-        // P112 (owner) — kicker and subtitle removed from the payout sheet
-        kicker=""
+        // P216 (owner) — the certificate reads "INSPIRETRADE PAYOUT CERTIFICATE":
+        // the INSPIRETRADE kicker returns above the big title.
+        kicker="InspireTrade"
         title="Payout Certificate"
         subtitle=""
         presentedLabel={t("certificatePresentedTo")}
@@ -163,15 +163,17 @@ export default function PayoutCertificatePage() {
             <span className="ml-1 align-middle font-serif text-sm tracking-widest sm:text-lg">USD</span>
           </>
         }
-        footerDateLabel={t("certificateIssued")}
-        footerDate={when.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
-        // P113 (owner) — the Prop account / Account size / Status / Reference
-        // rows are removed from the payout sheet (they carried internal ledger
-        // details like the site-balance reference); the info box now shows only
-        // the presented name, the payout amount and the footnote.
-        metaRows={[]}
+        footerDateLabel="Payout approved"
+        footerDate={new Date(cert.paidAt || cert.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
+        // P113 (owner) — internal ledger rows stay off the sheet; P216 (owner)
+        // restores the two CONTEXT rows the certificate must carry: the prop
+        // account type and the account size.
+        metaRows={[
+          ["Prop account", cert.kindLabel || "Custom"],
+          ["Account size", `$${Number(cert.accountSizeUsd || 0).toLocaleString("en-US")} USD`],
+        ]}
         footnote={paid
-          ? "This payout has been approved and credited to the trader's InspireTrade balance."
+          ? "Verified payout — approved and credited to the trader's InspireTrade balance."
           : "The payout has been approved — the credit is being processed."}
       />
 
@@ -181,7 +183,7 @@ export default function PayoutCertificatePage() {
           id="cert-export-node"
           headerIdLabel="Payout ID"
           headerId={cert.pid}
-          kicker=""
+          kicker="InspireTrade"
           title="Payout Certificate"
           subtitle=""
           presentedLabel={t("certificatePresentedTo")}
@@ -191,10 +193,14 @@ export default function PayoutCertificatePage() {
             ${Number(cert.amountUsd).toFixed(2)}
             <span style={{ fontSize: 20, letterSpacing: "0.12em" }}> USD</span>
           </>}
-          footerDateLabel={t("certificateIssued")}
-          footerDate={when.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
+          footerDateLabel="Payout approved"
+          footerDate={new Date(cert.paidAt || cert.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" })}
+          metaRows={[
+            ["Prop account", cert.kindLabel || "Custom"],
+            ["Account size", `$${Number(cert.accountSizeUsd || 0).toLocaleString("en-US")} USD`],
+          ]}
           footnote={paid
-            ? "This payout has been approved and credited to the trader's InspireTrade balance."
+            ? "Verified payout — approved and credited to the trader's InspireTrade balance."
             : "The payout has been approved — the credit is being processed."}
         />
       </ExportStage>
