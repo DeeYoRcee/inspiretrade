@@ -240,8 +240,8 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
               className="absolute left-1/2 top-1/2 h-[62%] w-9 rounded-b-md rounded-t-sm border border-black/60"
               style={{ background: steel(true), boxShadow: "0 2px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.14)", transformOrigin: "top center" }}
               initial={false}
-              animate={popped ? { rotateX: -122, x: "-50%", y: "-64%" } : { rotateX: 0, x: "-50%", y: "-50%" }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
+              animate={popped ? { rotateX: -80, x: "-50%", y: "-50%", opacity: 0 } : { rotateX: 0, x: "-50%", y: "-50%", opacity: 1 }}
+              transition={{ duration: 0.28, ease: "easeOut" }}
             >
               <span className="absolute left-1/2 top-[58%] h-2 w-2 -translate-x-1/2 rounded-full border border-black/70 bg-[#0c0f15]" />
               <Rivet className="left-0.5 top-0.5" />
@@ -251,17 +251,6 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
             <Rivet className="left-1.5 bottom-1" />
             <Rivet className="right-1.5 bottom-1" />
           </div>
-          {/* P208 — rear hinge knuckles: the lid visibly rotates on hardware */}
-          {[-0.2, 0.2].map((f) => (
-            <span
-              key={f}
-              className="absolute h-3.5 w-5 rounded-b-sm border border-black/60"
-              style={{ left: `calc(${50 + f * 100}% - 10px)`, bottom: -8, background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)" }}
-            >
-              <Rivet className="left-1 top-0.5" />
-              <Rivet className="right-1 top-0.5" />
-            </span>
-          ))}
           {/* lid front edge (depth) */}
           <div className="absolute left-0 right-0 top-full origin-top"
             style={{ height: d * 0.42, transform: "rotateX(-88deg)", transformOrigin: "top center", background: steel(true), boxShadow: `inset 0 -2px 0 ${accent}44` }} />
@@ -293,6 +282,18 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
             <Rivet className="bottom-2 left-2" />
             <Rivet className="bottom-2 right-2" />
           </div>
+          {/* P210 (owner) — hinge knuckles live on the BODY top edge (the real
+              hinge line): they no longer fly away with the opening lid */}
+          {[-0.24, 0.24].map((f) => (
+            <span
+              key={f}
+              className="absolute h-3 w-5 rounded-b-sm border border-black/60"
+              style={{ left: `calc(${50 + f * 100}% - 10px)`, top: -6, background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)" }}
+            >
+              <Rivet className="left-1 top-0.5" />
+              <Rivet className="right-1 top-0.5" />
+            </span>
+          ))}
           {/* latch plates, left + right */}
           <div className="absolute -left-0.5 top-3 h-6 w-3.5 rounded-l border border-black/60" style={{ background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12)" }}>
             <Rivet className="left-0.5 top-1" />
@@ -308,12 +309,14 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
           </span>
         </div>
 
-        {/* BODY — right side face */}
+        {/* BODY — right side face: a true cuboid wall, hinged on the front
+            face's right edge and swung 90° into depth (P210 (owner) — the old
+            rotateY(64°)/right:0 hack rendered as slabs floating away) */}
         <div
           className="absolute rounded-r-md border border-black/60"
           style={{
-            width: d, height: h, top: lidH, right: 0,
-            transform: `rotateY(64deg) translateZ(${w - d * 0.06}px)`,
+            width: d, height: h, top: lidH, left: d / 2 + w - d,
+            transform: `translateZ(${d / 2}px) rotateY(-90deg)`,
             transformOrigin: "right center",
             zIndex: 10,
             background: steel(true),
@@ -331,8 +334,8 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
         <div
           className="absolute rounded-l-md border border-black/60"
           style={{
-            width: d * 0.9, height: h, top: lidH, left: 0,
-            transform: `rotateY(-64deg) translateZ(${w - d * 0.06}px)`,
+            width: d * 0.9, height: h, top: lidH, left: d / 2,
+            transform: `translateZ(${d / 2}px) rotateY(90deg)`,
             transformOrigin: "left center",
             zIndex: 5,
             background: steel(true),
