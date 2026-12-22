@@ -259,6 +259,31 @@ export default function TitlesPage() {
     try {
       await update(ref(db, `users/${user.uid}/profile/titleHidden`), show ? { [id]: null } : { [id]: true });
       queryClient.invalidateQueries({ queryKey: ["userProfile", user.uid] });
+      // P212 (owner) — a published public profile keeps its OWN copy of
+      // titleHidden inside publicProfiles/{handle}; a live-profile-only write
+      // left that copy stale forever (hide looked permanent, un-hide never
+      // reached the public page). Patch the published snapshot's titleHidden
+      // field surgically — same write permission the full republish uses.
+      try {
+        const { get } = await import("firebase/database");
+        const st = (await get(ref(db, `privatePublicProfileSettings/${user.uid}`))).val() as { enabled?: boolean; publishedUsername?: string | null } | null;
+        if (st?.enabled && st.publishedUsername) {
+          let key = String(st.publishedUsername).toLowerCase();
+          for (let hops = 0; hops < 3; hops++) {
+            const snap = (await get(ref(db, `publicProfiles/${key}`))).val() as { uid?: string; redirect?: string } | null;
+            if (snap && snap.uid === user.uid) break;
+            if (snap && typeof snap.redirect === "string") { key = snap.redirect.toLowerCase(); continue; }
+            key = ""; // no own snapshot — nothing to sync
+            break;
+          }
+          if (key) {
+            const nextHidden = { ...(profile?.titleHidden || {}) } as Record<string, true>;
+            if (show) delete nextHidden[id];
+            else nextHidden[id] = true;
+            await update(ref(db, `publicProfiles/${key}`), { titleHidden: nextHidden });
+          }
+        }
+      } catch { /* public-profile sync is best effort — the live profile is already correct */ }
       toast({ title: show ? "Title will show on your profile" : "Title hidden from your profile" });
       setTitleBusy(null);
     } catch (e: any) {
