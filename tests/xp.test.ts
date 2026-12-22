@@ -108,7 +108,7 @@ test("PHASE 76 XP rules: exact amounts for every listed activity", () => {
   assert.equal((XP_RULES as Record<string, unknown>).weeklyBonus, undefined);
 });
 
-test("PHASE 76 reward schedule is correct at EVERY level 1–29 and TBA beyond", () => {
+test("PHASE 76 reward schedule is correct at EVERY level 1–50 and TBA beyond", () => {
   const expect: Record<number, [number, number, number]> = {
     1: [1, 0, 0], 2: [1, 0, 0], 3: [1, 0, 0], 4: [1, 0, 0],
     5: [1, 1, 0], 6: [1, 1, 0], 7: [1, 1, 0], 8: [1, 1, 0], 9: [1, 1, 0],
@@ -123,13 +123,20 @@ test("PHASE 76 reward schedule is correct at EVERY level 1–29 and TBA beyond",
     if (expect[L]) {
       const [i, g, t] = expect[L];
       assert.deepEqual(b, { inspire: i, gold: g, trading: t }, `level ${L} bundle`);
+    } else if (L >= 40 && L <= 49) {
+      // P217 (owner) — levels 40-49: 3 of EACH case type
+      assert.deepEqual(b, { inspire: 3, gold: 3, trading: 3 }, `level ${L} bundle`);
+    } else if (L === 50) {
+      // P217 (owner) — level 50: 4 of EACH case type
+      assert.deepEqual(b, { inspire: 4, gold: 4, trading: 4 }, `level ${L} bundle`);
     } else {
       // PHASE 102 — levels 30-39: 3 Inspire + 3 Gold (the owner's spec)
       assert.deepEqual(b, { inspire: 3, gold: 3, trading: 0 }, `level ${L} bundle`);
     }
   }
-  // future levels: defined but TBA — never invented (40+ stays null)
-  assert.equal(rewardsForLevel(40), null);
+  // P217 (owner) — level 50 grants 4 of each; 51+ stays TBA (never invented)
+  assert.deepEqual(rewardsForLevel(50), { inspire: 4, gold: 4, trading: 4 });
+  assert.equal(rewardsForLevel(51), null);
   assert.equal(rewardsForLevel(100), null);
 });
 

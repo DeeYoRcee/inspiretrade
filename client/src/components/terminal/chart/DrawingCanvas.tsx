@@ -202,6 +202,19 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   magnetModeRef.current = (magnetMode ?? (magnet ? 1 : 0)) as 0 | 1 | 2;
   /** P46 §2.5 — last snap location for the visual feedback ring (post-clip) */
   const snapFlashRef = useRef<XY | null>(null);
+  // P216 (owner) — the snap flash used to linger FOREVER (nothing nulled it
+  // on a timer; the ~1s quote redraws kept repainting a stale ring that looked
+  // like a mysterious dot appearing "by itself" mid-chart). Blink it briefly.
+  const snapFlashTimerRef = useRef<number | null>(null);
+  const flashSnap = (x: number, y: number) => {
+    snapFlashRef.current = { x, y };
+    if (snapFlashTimerRef.current != null) window.clearTimeout(snapFlashTimerRef.current);
+    snapFlashTimerRef.current = window.setTimeout(() => {
+      snapFlashTimerRef.current = null;
+      snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
+      redraw();
+    }, 260);
+  };
   /** P66 §10 — THIS chart's clickable trade-line chips (per-instance) */
   const chipRectsRef = useRef<TradeChipRect[]>([]);
   const getBarsRef = useRef(getBars);
@@ -303,7 +316,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     if ((snapped.price !== price || snapped.time !== time)) {
       const sx = converterRef.current?.x(snapped.time) ?? null;
       const sy = converterRef.current?.y(snapped.price) ?? null;
-      if (sx != null && sy != null) snapFlashRef.current = { x: sx, y: sy };
+      if (sx != null && sy != null) flashSnap(sx, sy);
     }
     return snapped;
   };
@@ -794,7 +807,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
           d2.points = createPositionFromGesture(tool as "long-position" | "short-position", d2.points[0], snapped, tick);
           cbRef.current.onChange([...drawingsRef.current, d2]);
           dragRef.current = null;
-          snapFlashRef.current = null;
+          snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
           cbRef.current.onToolCommitted();
           cbRef.current.onSelect(d2.id);
           redraw();
@@ -848,7 +861,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
         }
         cbRef.current.onChange([...drawingsRef.current, drawing]);
         dragRef.current = null;
-        snapFlashRef.current = null;
+        snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
         cbRef.current.onToolCommitted();
         cbRef.current.onSelect(drawing.id);
       } else {
@@ -1027,7 +1040,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       /** P46 §2.5 — flash ring at the snapped location (post-clip overlay) */
       const flashAt = (t2: number, pr2: number) => {
         const sx = conv.x(t2), sy = conv.y(pr2);
-        if (sx != null && sy != null) snapFlashRef.current = { x: sx, y: sy };
+        if (sx != null && sy != null) flashSnap(sx, sy);
       };
       // P46 §2.4/§2.6 — magnet applies ONLY to the anchor being dragged
       // (never to panning, the crosshair path, or the other anchors);
@@ -1107,7 +1120,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   const finishDrag = (endY?: number) => {
     const drag = dragRef.current;
     const conv = converterRef.current;
-    snapFlashRef.current = null;
+    snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
     if (!drag || !conv) return;
     if (endY != null) drag.endY = endY;
     if (drag.mode === "draw") return; // multi-point tool in progress — the NEXT click commits it
@@ -1162,7 +1175,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       e.stopPropagation();
       const d = drag.drawing;
       dragRef.current = null;
-      snapFlashRef.current = null;
+      snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
       if (d.points.length >= 2) {
         cbRef.current.onChange([...drawingsRef.current, d]);
         cbRef.current.onSelect(d.id);
@@ -1200,7 +1213,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
               d.points = createPositionFromGesture(tool as "long-position" | "short-position", d.points[0], s2, renderEnvRef.current?.tickSize);
               e.stopPropagation();
               dragRef.current = null;
-              snapFlashRef.current = null;
+              snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
               cbRef.current.onChange([...drawingsRef.current, d]);
               cbRef.current.onToolCommitted();
               cbRef.current.onSelect(d.id);
@@ -1255,7 +1268,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   const onPointerCancelCapture = (e: PointerEvent) => {
     releaseTouch(e);
     const drag = dragRef.current;
-    snapFlashRef.current = null;
+    snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
     if (!drag) return;
     e.stopPropagation();
     if (drag.mode === "draw" && drag.drawing && toolRef.current && TOOL_POINT_COUNT[toolRef.current] === -1) {

@@ -21,7 +21,6 @@ import { handle, requireUser, assertPost, rtdb, HttpError, localDate, previousDa
 import { REWARD_CYCLE_DAYS, cycleDayOf, caseTypeForCycleDay, CASES } from "../lib/fragments";
 import { isVipActive } from "../lib/vip";
 import { createAccount } from "../trading/store";
-import { DEFAULT_PROP_RULES } from "../../../shared/trading-engine";
 import { makePaymentReference } from "../wallet/pay402-core";
 import { grantXpOnce } from "../lib/xp-server";
 import { pushNotif } from "../lib/notify";
@@ -76,11 +75,27 @@ async function autoGrantPropReward(uid: string, def: (typeof AUTO_PROP_REWARDS)[
   });
   if (!claim.committed) return null;
   try {
+    // P217 (owner) — reward accounts carry the REAL 2-Step ruleset (the same
+    // rules the level-30 free grant uses): daily loss 3%, max drawdown 6%,
+    // step-1 target 10% (phase 2 auto-halves to 5%), 80/20 split, no min days.
+    // The previous DEFAULT_PROP_RULES here said daily 5 / maxDD 10 and left
+    // kind null — the label said "2-Step" but the account did not obey it.
     const account = await createAccount(uid, def.label, def.size, {
-      rules: { ...DEFAULT_PROP_RULES },
+      rules: {
+        profitTargetPct: 10,
+        maxDrawdownPct: 6,
+        dailyLossLimitPct: 3,
+        minTradingDays: null,
+        maxLotsTotal: null,
+        maxLotsPerOrder: null,
+        maxOpenPositions: null,
+        maxTradingDays: null,
+      } as any,
       challengeName: def.weekly ? `Weekly Reward — ${def.label}` : `Level-${def.minLevel} Reward — ${def.label}`,
       burnAfterPayout: true,
       orderId: null,
+      kind: "2step",
+      profitSplitPct: 80,
     });
     const orderRef = db.ref(`orders/${uid}`).push();
     await orderRef.set({

@@ -392,11 +392,15 @@ export function rewardsForLevel(level: number): LevelRewardBuckets | null {
   // 2-Step prop account at level 30 is granted separately by
   // xp-server.ts grantFreePropLevel (marker xpGrants/freeProp30).
   if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
+  // P217 (owner) — the schedule extends to 50: levels 40-49 grant 3 of EACH
+  // case type (Inspire + Gold + Trading); level 50 grants 4 of each.
+  if (l >= 40 && l <= 49) return { inspire: 3, gold: 3, trading: 3 };
+  if (l >= 50 && l <= 50) return { inspire: 4, gold: 4, trading: 4 };
   return null;
 }
 
 /** Highest level with a defined case reward (the scrollable list's end). */
-export const REWARD_SCHEDULE_MAX_LEVEL = 39;
+export const REWARD_SCHEDULE_MAX_LEVEL = 50;
 
 export type RewardStatus =
   | "locked" // level below the requirement

@@ -7491,12 +7491,30 @@ function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
       let lastErr = null;
       if (futSyms.length) {
         try {
-          const arr = await fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price`);
-          for (const row of arr) {
-            if (futSyms.includes(row.symbol) && Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+          const settled = await Promise.allSettled(
+            futSyms.map((s) => fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(s)}`))
+          );
+          let fetched = 0;
+          for (let i = 0; i < futSyms.length; i++) {
+            const r = settled[i];
+            if (r.status !== "fulfilled") {
+              lastErr = lastErr ?? r.reason;
+              continue;
+            }
+            const j = r.value;
+            const rows = Array.isArray(j) ? j : [j];
+            for (const row of rows) {
+              const sym = String(row?.symbol || futSyms[i]);
+              const p = Number(row?.price);
+              if (futSyms.includes(sym) && Number.isFinite(p) && p > 0) {
+                out[sym] = p;
+                fetched++;
+              }
+            }
           }
+          if (fetched < futSyms.length && !lastErr) lastErr = new Error("fapi partial batch");
         } catch (e) {
-          lastErr = e;
+          lastErr = lastErr ?? e;
         }
       }
       if (spotSyms.length) {
@@ -7929,6 +7947,8 @@ function rewardsForLevel(level) {
   if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
   if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
   if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
+  if (l >= 40 && l <= 49) return { inspire: 3, gold: 3, trading: 3 };
+  if (l >= 50 && l <= 50) return { inspire: 4, gold: 4, trading: 4 };
   return null;
 }
 var MAX_LEVEL, STEP_CAP, ANCHOR_CUM, CUM_TABLE, FOUNDATION, PRESTIGE, LEVEL_STYLES, REWARD_SCHEDULE_MAX_LEVEL, LEVEL_TITLES, COSMETIC_MILESTONES;
@@ -7974,7 +7994,7 @@ var init_xp = __esm({
       ["godlike", "Godlike Trader", "#c084fc", 900, "#1e1b4b"]
     ];
     LEVEL_STYLES = buildTiers();
-    REWARD_SCHEDULE_MAX_LEVEL = 39;
+    REWARD_SCHEDULE_MAX_LEVEL = 50;
     LEVEL_TITLES = [
       { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
       { id: "contender", level: 20, name: "Contender", frame: "contender" },
@@ -10264,13 +10284,13 @@ var init_spot_recorder = __esm({
 // node_modules/web-push/src/web-push-lib.js
 import https from "node:https";
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
 
-// node_modules/web-push/node_modules/agent-base/dist/index.js
+// node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
@@ -10387,10 +10407,10 @@ var Agent2 = class extends http.Agent {
   }
 };
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 import { URL as URL2 } from "url";
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var import_debug = __toESM(require_src(), 1);
 var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
 function parseProxyResponse(socket) {
@@ -10505,7 +10525,7 @@ function createNegotiateAuth() {
   };
 }
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
   if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {

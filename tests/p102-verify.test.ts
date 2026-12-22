@@ -62,7 +62,15 @@ test("P102 schedule: levels 30-39 grant 3 Inspire + 3 Gold + 0 Trading each", ()
   for (let l = 30; l <= 39; l++) {
     assert.deepEqual(rewardsForLevel(l), { inspire: 3, gold: 3, trading: 0 }, `level ${l}`);
   }
-  assert.equal(REWARD_SCHEDULE_MAX_LEVEL, 39);
+  // P217 (owner) — the schedule extends to 50
+  assert.equal(REWARD_SCHEDULE_MAX_LEVEL, 50);
+});
+
+test("P217 schedule: levels 40-49 grant 3 of each case; level 50 grants 4 of each", () => {
+  for (let l = 40; l <= 49; l++) {
+    assert.deepEqual(rewardsForLevel(l), { inspire: 3, gold: 3, trading: 3 }, `level ${l}`);
+  }
+  assert.deepEqual(rewardsForLevel(50), { inspire: 4, gold: 4, trading: 4 }, "level 50");
 });
 
 test("P102 schedule: levels 1-29 are byte-identical to the old schedule", () => {
@@ -74,7 +82,7 @@ test("P102 schedule: levels 1-29 are byte-identical to the old schedule", () => 
     : l <= 24 ? { inspire: 2, gold: 2, trading: 1 }
     : { inspire: 2, gold: 2, trading: 2 };
   for (let l = 1; l <= 29; l++) assert.deepEqual(rewardsForLevel(l), expected(l), `level ${l}`);
-  assert.equal(rewardsForLevel(40), null); // nothing invented beyond 39
+  assert.equal(rewardsForLevel(51), null); // P217 — nothing invented beyond 50
 });
 
 // ---------------------------------------------------------------------------
@@ -96,12 +104,13 @@ test("P102 backfill: a user already at level 35 receives exactly one 30-35 bundl
   assert.equal(replay.levelRewards.length, 0, "no new rows on replay");
 });
 
-test("P102 backfill: a user at level 40+ gets exactly the 30-39 bundles once", () => {
+test("P102/P217 backfill: a user at level 40 gets exactly the 30-40 bundles once", () => {
   const first = applyLevelBundles(40, 40, undefined, 0, 0, 0, 1_000);
-  assert.equal(first.cases, 30);    // 10 levels × 3
-  assert.equal(first.goldCases, 30); // 10 levels × 3
-  const replay = applyLevelBundles(40, 40, first.markers, first.cases, first.goldCases, 0, 2_000);
-  assert.equal(replay.cases, 30, "never duplicated");
+  assert.equal(first.cases, 33);    // 30-39: 10 × 3, level 40: +3
+  assert.equal(first.goldCases, 33); // 30-39: 10 × 3, level 40: +3
+  assert.equal(first.tradingCases, 3); // P217 — level 40 grants 3 Trading cases
+  const replay = applyLevelBundles(40, 40, first.markers, first.cases, first.goldCases, first.tradingCases, 2_000);
+  assert.equal(replay.cases, 33, "never duplicated");
 });
 
 test("P102 crossing 29→31 credits levels 30 and 31 exactly once (both loops cooperate)", () => {

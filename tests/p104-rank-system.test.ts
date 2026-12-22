@@ -164,7 +164,7 @@ test("P104 §9 — reward grants and prop/wallet logic untouched by the rank mig
   const xpServer = read("../api/_src/lib/xp-server.ts");
   assert.ok(xpServer.includes("applyLevelBundles"), "the level-reward engine is untouched");
   const rewards = read("../shared/xp.ts");
-  assert.ok(rewards.includes("REWARD_SCHEDULE_MAX_LEVEL = 39"), "the 1-39 schedule boundary intact");
+  assert.ok(rewards.includes("REWARD_SCHEDULE_MAX_LEVEL = 50"), "the 1-50 schedule boundary intact (P217 owner)");
   assert.ok(rewards.includes("LEVEL_REWARDS"), "request-based prop rewards intact");
   assert.ok(!rewards.includes("grantDuplicate"), "sanity: no duplicate-grant paths added");
 });

@@ -226,7 +226,19 @@ export default function TitlesPage() {
   const invalidateEconomy = useEconomyInvalidator();
   const traderLevel = levelForXp(Number((economy as any)?.xp) || 0);
   const titles = titlesForProfile(profile ? { ...profile, emailVerified: user?.emailVerified, level: traderLevel } : null);
-  const ownedIds = new Set(titles.map((tt) => tt.id));
+  const stripIds = new Set(titles.map((tt) => tt.id));
+  // P216 (owner) — hiding a title must not revoke OWNERSHIP: titlesForProfile
+  // excludes hidden titles, so the old derived Set made a hidden title's row
+  // render without a toggle (hide once → could never un-hide). Ownership is
+  // now computed from the raw entitlements, independent of visibility.
+  const ownedIds = new Set(stripIds);
+  if (profile?.ceo) ownedIds.add("ceo");
+  if (profile?.isPremium || profile?.premiumPlan) ownedIds.add("vip");
+  {
+    const held = profile?.usernames ? Object.keys(profile.usernames as Record<string, unknown>).length : 0;
+    if (held >= 2) ownedIds.add("collector");
+  }
+  for (const at of AWARD_TITLE_DEFS) if ((profile as any)?.titles?.[at.id]) ownedIds.add(at.id);
   // lower level milestones are also "owned" once passed (progression history)
   const unlockedLevelIds = new Set(LEVEL_TITLE_DEFS.filter((tt) => traderLevel >= (tt.level ?? Infinity)).map((tt) => tt.id));
   // P99.10 — the owner picks which titles SHOW on the profile (per-title
@@ -340,7 +352,7 @@ export default function TitlesPage() {
             // readable in FULL; sm+ keeps the compact single-line row
             const owned = tt.level != null ? unlockedLevelIds.has(tt.id) || ownedIds.has(tt.id) : ownedIds.has(tt.id);
             const isHidden = !!hidden[tt.id];
-            const onStrip = ownedIds.has(tt.id); // the strip titlesForProfile currently returns
+            const onStrip = stripIds.has(tt.id); // the strip titlesForProfile currently returns
             return (
             <div key={tt.id} className="flex flex-col items-start justify-between gap-2 rounded-xl border border-border/50 bg-card/40 px-3.5 py-2.5 sm:flex-row sm:items-center sm:gap-3">
               <div className="flex flex-wrap items-center gap-2 min-w-0 sm:flex-nowrap sm:gap-3">

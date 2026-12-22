@@ -1194,7 +1194,7 @@ function validateAgainstRules(args) {
   }
   return { ok: true };
 }
-var SPREAD_PIPS, DEFAULT_LEVERAGE, STOP_OUT_LEVEL_PCT, MIN_LOTS, MAX_LOTS, SWAP_USD_PER_LOT_NIGHT, DEFAULT_PROP_RULES;
+var SPREAD_PIPS, DEFAULT_LEVERAGE, STOP_OUT_LEVEL_PCT, MIN_LOTS, MAX_LOTS, SWAP_USD_PER_LOT_NIGHT;
 var init_trading_engine = __esm({
   "shared/trading-engine.ts"() {
     "use strict";
@@ -1242,16 +1242,6 @@ var init_trading_engine = __esm({
       SPX500: { long: -1.9, short: 0.7 },
       GER40: { long: -1.6, short: -0.7 },
       UK100: { long: -8.3, short: -2.4 }
-    };
-    DEFAULT_PROP_RULES = {
-      dailyLossLimitPct: 5,
-      maxDrawdownPct: 10,
-      profitTargetPct: 10,
-      minTradingDays: 3,
-      maxLotsTotal: 10,
-      maxLotsPerOrder: 5,
-      maxOpenPositions: 10,
-      maxTradingDays: 30
     };
   }
 });
@@ -1339,12 +1329,30 @@ function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
       let lastErr = null;
       if (futSyms.length) {
         try {
-          const arr = await fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price`);
-          for (const row of arr) {
-            if (futSyms.includes(row.symbol) && Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+          const settled = await Promise.allSettled(
+            futSyms.map((s) => fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(s)}`))
+          );
+          let fetched = 0;
+          for (let i = 0; i < futSyms.length; i++) {
+            const r = settled[i];
+            if (r.status !== "fulfilled") {
+              lastErr = lastErr ?? r.reason;
+              continue;
+            }
+            const j = r.value;
+            const rows = Array.isArray(j) ? j : [j];
+            for (const row of rows) {
+              const sym = String(row?.symbol || futSyms[i]);
+              const p = Number(row?.price);
+              if (futSyms.includes(sym) && Number.isFinite(p) && p > 0) {
+                out[sym] = p;
+                fetched++;
+              }
+            }
           }
+          if (fetched < futSyms.length && !lastErr) lastErr = new Error("fapi partial batch");
         } catch (e) {
-          lastErr = e;
+          lastErr = lastErr ?? e;
         }
       }
       if (spotSyms.length) {
@@ -1647,6 +1655,8 @@ function rewardsForLevel(level) {
   if (l >= 20 && l <= 24) return { inspire: 2, gold: 2, trading: 1 };
   if (l >= 25 && l <= 29) return { inspire: 2, gold: 2, trading: 2 };
   if (l >= 30 && l <= 39) return { inspire: 3, gold: 3, trading: 0 };
+  if (l >= 40 && l <= 49) return { inspire: 3, gold: 3, trading: 3 };
+  if (l >= 50 && l <= 50) return { inspire: 4, gold: 4, trading: 4 };
   return null;
 }
 function levelTitleById(id) {
@@ -1706,7 +1716,7 @@ var init_xp = __esm({
       // per valid completed referral (once per referred user)
     };
     VIP_XP_MULTIPLIER = 1.5;
-    REWARD_SCHEDULE_MAX_LEVEL = 39;
+    REWARD_SCHEDULE_MAX_LEVEL = 50;
     LEVEL_TITLES = [
       { id: "rookie", level: 10, name: "Rookie", frame: "rookie" },
       { id: "contender", level: 20, name: "Contender", frame: "contender" },
@@ -3886,7 +3896,6 @@ function caseTypeForCycleDay(day) {
 // api/_src/rewards/claim.ts
 init_vip();
 init_store();
-init_trading_engine();
 
 // api/_src/wallet/pay402-core.ts
 import crypto from "crypto";
@@ -4003,10 +4012,21 @@ async function autoGrantPropReward(uid, def, economy, now) {
   if (!claim.committed) return null;
   try {
     const account = await createAccount(uid, def.label, def.size, {
-      rules: { ...DEFAULT_PROP_RULES },
+      rules: {
+        profitTargetPct: 10,
+        maxDrawdownPct: 6,
+        dailyLossLimitPct: 3,
+        minTradingDays: null,
+        maxLotsTotal: null,
+        maxLotsPerOrder: null,
+        maxOpenPositions: null,
+        maxTradingDays: null
+      },
       challengeName: def.weekly ? `Weekly Reward \u2014 ${def.label}` : `Level-${def.minLevel} Reward \u2014 ${def.label}`,
       burnAfterPayout: true,
-      orderId: null
+      orderId: null,
+      kind: "2step",
+      profitSplitPct: 80
     });
     const orderRef = db2.ref(`orders/${uid}`).push();
     await orderRef.set({
