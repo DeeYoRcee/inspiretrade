@@ -108,21 +108,24 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
             wide card (a huge void before Profit/Rewards): it sits centered
             at a readable width on every screen */}
         <div className="w-full px-3 pb-1 sm:px-4">
-          <div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+          {/* P212 (owner) — a real column structure: PROFIT owns a fixed
+              mid-right column (heading exactly over the centered values)
+              instead of an auto column glued to REWARDS at the far edge. */}
+          <div className="grid grid-cols-[1.75rem_minmax(0,1fr)_5.5rem_auto] items-center gap-2 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
             <span>#</span>
             <span>{t("pfLeaderboardTrader")}</span>
-            <span className="text-right">{t("pfLeaderboardProfit")}</span>
+            <span className="text-center">{t("pfLeaderboardProfit")}</span>
             <span className="text-right">{t("pfLeaderboardRewards")}</span>
           </div>
           {rows.map((r, i) => (
-            <div key={`${r.name}-${i}`} className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-border/40 py-2.5">
+            <div key={`${r.name}-${i}`} className="grid grid-cols-[1.75rem_minmax(0,1fr)_5.5rem_auto] items-center gap-2 border-t border-border/40 py-2.5">
               <span className="font-number font-bold text-muted-foreground">{i + 1}</span>
               <span className="min-w-0">
                 {/* avatar + @handle — click opens the trader's public profile */}
                 <TraderIdentity username={handleFromName(r.name)} fallback={r.name} />
               </span>
               <span
-                className={cn("text-right font-number font-bold", r.profitUsd >= 0 ? "text-emerald-400" : "text-red-400")}
+                className={cn("text-center font-number font-bold", r.profitUsd >= 0 ? "text-emerald-400" : "text-red-400")}
                 title={money2(Math.abs(r.profitUsd))}
               >
                 {r.profitUsd >= 0 ? "+" : "−"}{compactMoney(r.profitUsd)}
