@@ -25,6 +25,9 @@ export interface ChartLineSession {
   scope: "ticket" | "modify";
   /** wire symbol the lines are priced on */
   symbol: string;
+  /** P210 — ticket scope: the order side the lines will ride with. SL/TP seed
+   *  directions are side-aware: BUY = SL below / TP above, SELL mirrored. */
+  side?: "buy" | "sell";
   lines: ChartLineItem[];
   /** modify-only: what to commit on drop */
   kind?: "position" | "order";
@@ -50,10 +53,11 @@ export const chartOrderLines = {
     return () => subs.delete(fn);
   },
   /** ticket scope: both lines, seeded from the ticket's current sl/tp */
-  startTicket(symbol: string, sl: number | null, tp: number | null) {
+  startTicket(symbol: string, sl: number | null, tp: number | null, side: "buy" | "sell" = "buy") {
     session = {
       scope: "ticket",
       symbol,
+      side,
       lines: [
         { field: "sl", price: sl },
         { field: "tp", price: tp },
@@ -62,11 +66,11 @@ export const chartOrderLines = {
     emit();
   },
   /** ticket scope: toggle one line on/off (price kept when re-enabled) */
-  setTicketLine(symbol: string, field: OrderLineField, active: boolean, seedPrice: number | null) {
+  setTicketLine(symbol: string, field: OrderLineField, active: boolean, seedPrice: number | null, side?: "buy" | "sell") {
     const same = session?.scope === "ticket" && session.symbol === symbol ? session : null;
     const rest = (same?.lines ?? []).filter((l) => l.field !== field);
     const lines = active ? [...rest, { field, price: seedPrice ?? null }] : rest;
-    session = lines.length ? { scope: "ticket", symbol, lines } : null;
+    session = lines.length ? { scope: "ticket", symbol, lines, side: side ?? same?.side ?? "buy" } : null;
     emit();
   },
   /** modify scope: ONE line for an existing position/order level */

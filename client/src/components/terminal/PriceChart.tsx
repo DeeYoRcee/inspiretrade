@@ -653,7 +653,17 @@ function OrderLinesOverlay({
       if (l.price != null) continue;
       const close = lastClose();
       if (!close || close <= 0) continue;
-      const seed = l.field === "sl" ? close * 0.99 : close * 1.01;
+      // P210 (owner) — the ±1% seed put fresh lines ~$36 away on XAUUSD
+      // (hundreds on BTC): a long empty drag from the entry. Seed at a NEAR,
+      // instrument-aware offset instead — a fraction of price with a pip
+      // floor, so it stays close on every instrument and zoom level — and
+      // make the direction side-aware (BUY: SL below / TP above, SELL mirror).
+      const inst = getInstrument(symbol);
+      const dist = Math.max(close * 0.0008, (inst?.pipSize ?? 0.0001) * 30);
+      const long = (session.side ?? "buy") === "buy";
+      const seed = l.field === "sl"
+        ? (long ? close - dist : close + dist)
+        : (long ? close + dist : close - dist);
       chartOrderLines.setPrice(l.field, Math.round(seed * 10 ** digits) / 10 ** digits);
     }
   }, [session, symbol, digits, lastClose]);
@@ -2691,7 +2701,9 @@ export function PriceChart({
       toast({ title: "No live price", description: "Wait for a live quote before arming an SL/TP line.", variant: "destructive" });
       return;
     }
-    const dist = Math.max(mid * 0.01, inst.pipSize * 25);
+    // P210 (owner) — 1% placed a fresh line ~$36 from entry on gold; a near
+    // fraction-of-price offset with a pip floor keeps it grabbable at any zoom
+    const dist = Math.max(mid * 0.0008, inst.pipSize * 30);
     const raw = kind === "sl"
       ? (pos.side === "buy" ? mid - dist : mid + dist)
       : (pos.side === "buy" ? mid + dist : mid - dist);

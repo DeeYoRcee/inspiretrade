@@ -352,7 +352,7 @@ export function TradingPanel({
                 <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
                 <button
                   type="button"
-                  onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx)}
+                  onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx, sideRef.current)}
                   className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-border/60 text-red-400/80 hover:border-red-400/60")}
                   title="SL line on the chart — drag it to set the level (MT5-style)"
                 >{ORDER_LINE_LABELS.sl}</button>
@@ -363,7 +363,7 @@ export function TradingPanel({
                 <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
                 <button
                   type="button"
-                  onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx)}
+                  onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx, sideRef.current)}
                   className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-border/60 text-emerald-400/80 hover:border-emerald-400/60")}
                   title="TP line on the chart — drag it to set the level (MT5-style)"
                 >{ORDER_LINE_LABELS.tp}</button>
