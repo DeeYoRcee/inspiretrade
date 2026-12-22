@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { CASES, RARITY_META, type CaseType, type FragmentDef } from "@shared/fragments";
@@ -40,6 +40,13 @@ interface CaseOpeningDialogProps {
    *  only calls this to roll when the user presses Open. Legacy callers that
    *  pass a pre-rolled result skip the preview entirely. */
   onConfirm?: () => Promise<{ fragment?: FragmentDef | null; black?: BlackResult | null }>;
+}
+
+/** P208 — hex (#rrggbb) → "rgba(r,g,b," prefix helper for conic rays. */
+function hexToRgbA(hex: string): string {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},`;
 }
 
 function pickFiller(list: FragmentDef[]): FragmentDef {
@@ -83,6 +90,41 @@ const CASE_SKIN: Record<CaseType, { border: string; glow: string; iconTint: stri
 };
 
 /**
+ * P208 — one-shot particle burst when the case pops: a dozen accent shards
+ * fly outward and fade. Transform/opacity only (no layout, no canvas), mounts
+ * for a single animation and then sits invisible; skipped entirely under
+ * reduced-motion.
+ */
+function CaseBurst({ accent }: { accent: string }) {
+  const shards = useMemo(
+    () => Array.from({ length: 12 }, (_, i) => ({
+      ang: (i / 12) * Math.PI * 2 + Math.random() * 0.45,
+      dist: 58 + Math.random() * 74,
+      dur: 0.8 + Math.random() * 0.55,
+      sz: 3 + Math.random() * 4,
+      delay: Math.random() * 0.12,
+    })),
+    [],
+  );
+  const reduced = useReducedMotion();
+  if (reduced) return null;
+  return (
+    <div aria-hidden className="pointer-events-none absolute left-1/2 top-[38%] z-40 h-0 w-0">
+      {shards.map((s, i) => (
+        <motion.span
+          key={i}
+          className="absolute rounded-full"
+          style={{ width: s.sz, height: s.sz, background: accent, boxShadow: `0 0 9px ${accent}` }}
+          initial={{ x: 0, y: 0, opacity: 0.95, scale: 1 }}
+          animate={{ x: Math.cos(s.ang) * s.dist, y: Math.sin(s.ang) * s.dist - 34, opacity: 0, scale: 0.35 }}
+          transition={{ duration: s.dur, delay: s.delay, ease: "easeOut" }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
  * P77 — the CS2-style 3D container, rebuilt to read like a REAL metal case:
  * brushed-steel faces, a recessed front panel with corner brackets and
  * rivets, twin latch plates with screws, a hasp lock on the lid, a metal
@@ -104,6 +146,12 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
   const lidH = 32 * size;
   const accent = skin.glow;
   const Emblem = kind === "gold" ? Crown : kind === "trading" ? TrendingUp : Gem;
+  // P208 — reduced-motion users get a still case; everyone else gets the
+  // gentle shelf life: a slow rotateY sway layered over the float.
+  const reduced = useReducedMotion();
+  const idleMotion = reduced
+    ? { x: 0, rotateY: -14, rotateX: 0, y: 0 }
+    : { x: 0, rotateY: [-14, -8, -14], rotateX: [0, 2.2, 0], y: [0, -3.5, 0] };
   // brushed steel — fine horizontal grain bands over a dark metal ramp
   const steel = (dark: boolean) =>
     `repeating-linear-gradient(180deg, rgba(255,255,255,0.05) 0 1px, rgba(0,0,0,0.06) 1px 3px), linear-gradient(180deg, ${dark ? "#262c38" : "#333a48"} 0%, ${dark ? "#1b2029" : "#272d39"} 52%, ${dark ? "#10141b" : "#1a1f28"} 100%)`;
@@ -112,6 +160,18 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
   );
   return (
     <div className="relative" style={{ width: w + d, height: h + lidH + 26 * size, perspective: 880 }}>
+      {/* P208 — stage-aware aura: idle subtle, activation brighter, open max */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full"
+        style={{
+          width: (w + d) * 1.4, height: (h + lidH) * 1.6,
+          background: `radial-gradient(ellipse, ${accent}36, transparent 64%)`,
+          filter: "blur(6px)",
+          opacity: popped ? 0.95 : shake ? 0.62 : 0.4,
+          transition: "opacity 0.5s ease",
+        }}
+      />
       {/* floor shadow */}
       <div
         className="absolute rounded-[50%]"
@@ -145,14 +205,14 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
             ? { x: 0, rotateY: -14, rotateX: 7, y: -6 * size }
             : shake
               ? { x: [0, -9, 9, -7, 7, -4, 4, -2, 2, 0], rotateY: [-14, -11, -17, -12, -16, -13, -15, -14] }
-              : { x: 0, rotateY: -14, rotateX: 0, y: [0, -3, 0] } // idle float — the case breathes on the shelf
+              : idleMotion // P208 — gentle floating + a very slow perspective sway
         }
         transition={
           popped
             ? { duration: 0.45, ease: "easeOut" }
             : shake
               ? { duration: 1.3, ease: "easeInOut" }
-              : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }
+              : { duration: 7.5, repeat: Infinity, ease: "easeInOut" }
         }
       >
         {/* LID — metal cap with a center hasp; pops up and tilts on open */}
@@ -174,16 +234,34 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
           <div className="absolute inset-0 overflow-hidden rounded-t-xl" style={{ background: steel(false), boxShadow: `inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -2px 0 ${accent}55` }}>
             {/* accent stripe along the lid */}
             <div className="absolute left-3 right-3 top-1.5 h-[3px] rounded-full" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)`, opacity: 0.8 }} />
-            {/* hasp lock — a real clasp with a keyhole */}
-            <div className="absolute left-1/2 top-1/2 h-[62%] w-9 -translate-x-1/2 -translate-y-1/2 rounded-b-md rounded-t-sm border border-black/60" style={{ background: steel(true), boxShadow: "0 2px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.14)" }}>
+            {/* hasp lock — a real clasp with a keyhole; P208: it flips open
+                on its top hinge a beat before the lid rises */}
+            <motion.div
+              className="absolute left-1/2 top-1/2 h-[62%] w-9 rounded-b-md rounded-t-sm border border-black/60"
+              style={{ background: steel(true), boxShadow: "0 2px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.14)", transformOrigin: "top center" }}
+              initial={false}
+              animate={popped ? { rotateX: -122, x: "-50%", y: "-64%" } : { rotateX: 0, x: "-50%", y: "-50%" }}
+              transition={{ duration: 0.3, ease: "easeOut" }}
+            >
               <span className="absolute left-1/2 top-[58%] h-2 w-2 -translate-x-1/2 rounded-full border border-black/70 bg-[#0c0f15]" />
               <Rivet className="left-0.5 top-0.5" />
               <Rivet className="right-0.5 top-0.5" />
-            </div>
+            </motion.div>
             {/* lid corner screws */}
             <Rivet className="left-1.5 bottom-1" />
             <Rivet className="right-1.5 bottom-1" />
           </div>
+          {/* P208 — rear hinge knuckles: the lid visibly rotates on hardware */}
+          {[-0.2, 0.2].map((f) => (
+            <span
+              key={f}
+              className="absolute h-3.5 w-5 rounded-b-sm border border-black/60"
+              style={{ left: `calc(${50 + f * 100}% - 10px)`, bottom: -8, background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)" }}
+            >
+              <Rivet className="left-1 top-0.5" />
+              <Rivet className="right-1 top-0.5" />
+            </span>
+          ))}
           {/* lid front edge (depth) */}
           <div className="absolute left-0 right-0 top-full origin-top"
             style={{ height: d * 0.42, transform: "rotateX(-88deg)", transformOrigin: "top center", background: steel(true), boxShadow: `inset 0 -2px 0 ${accent}44` }} />
@@ -270,8 +348,9 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
             transform: `rotateX(90deg) translateZ(0px) translateY(-${d * 0.46}px)`,
             transformOrigin: "center",
             zIndex: 8,
-            background: steel(false),
-            filter: "brightness(0.85)",
+            background: popped ? `radial-gradient(ellipse at 50% 32%, ${accent}59, rgba(8,10,14,0.92) 72%)` : steel(false),
+            filter: popped ? "none" : "brightness(0.85)",
+            boxShadow: popped ? `0 0 34px -6px ${accent}` : undefined,
           }}
         />
       </motion.div>
@@ -288,6 +367,7 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
  */
 export function CaseOpeningDialog({ open, result, black = null, caseType = "inspire", pool, caseName, onClose, onConfirm }: CaseOpeningDialogProps) {
   const { t } = useLanguage();
+  const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement>(null);
   const timersRef = useRef<number[]>([]);
   const [stage, setStage] = useState<Stage>(onConfirm ? "preview" : "case");
@@ -477,8 +557,10 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, scale: 0.97 }}
               transition={{ duration: 0.25 }}
-              className="flex w-full min-w-0 flex-col items-center gap-4"
+              className="relative flex w-full min-w-0 flex-col items-center gap-4"
             >
+              {/* P208 stage 1 — the room darkens a touch while the case works */}
+              <div aria-hidden className="pointer-events-none absolute inset-0 -z-10" style={{ background: "radial-gradient(ellipse at 50% 34%, transparent 34%, rgba(0,0,0,0.5) 100%)" }} />
               {/* the case */}
               <div className="relative flex items-end justify-center pt-6">
                 {stage !== "case" && (
@@ -491,6 +573,9 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
                   />
                 )}
                 <Case3D skin={skin} kind={caseType} name={caseDef.name} open={stage !== "case"} shake={true} />
+                {/* P208 stage 2 — mechanical pop releases an accent burst
+                    (case-accent on purpose: no rarity hint before the reel lands) */}
+                {stage !== "case" && <CaseBurst accent={skin.glow} />}
               </div>
 
               {/* fragments dropping from the case */}
@@ -555,11 +640,51 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.35, ease: "easeOut" }}
-              className="flex flex-col items-center gap-4 py-2"
+              className="relative flex flex-col items-center gap-4 py-2"
             >
               <div className="absolute inset-0 pointer-events-none" style={{ background: activeBlack
                 ? "radial-gradient(ellipse at 50% 30%, rgba(120,135,160,0.14), transparent 60%)"
                 : `radial-gradient(ellipse at 50% 30%, ${meta.color}2e, transparent 60%)` }} />
+              {/* P208 stage 4 — rarity-appropriate reveal light: slow silver
+                  rays for the BLACK prop drop, colored rays for Covert, and
+                  for Mythic a counter-rotating second disc + a one-shot pulse
+                  ring. Reduced-motion users get a static faint disc. */}
+              {(() => {
+                const showRays = activeBlack || activeFragment?.rarity === "mythic" || activeFragment?.rarity === "covert";
+                if (!showRays) return null;
+                const c = activeBlack ? "rgba(200,212,228," : hexToRgbA(meta.color);
+                const disc = (opacity: number, dur: number, dir: number) => (
+                  <motion.div
+                    aria-hidden
+                    className="pointer-events-none absolute h-80 w-80 rounded-full"
+                    style={{
+                      left: "50%", top: "46%", marginLeft: -160, marginTop: -160,
+                      background: `conic-gradient(${c}0) 0deg, ${c}0.42) 42deg, ${c}0) 84deg, ${c}0) 200deg, ${c}0.3) 242deg, ${c}0) 284deg)`,
+                      filter: "blur(4px)", opacity,
+                    }}
+                    animate={reducedMotion ? undefined : { rotate: dir * 360 }}
+                    transition={{ duration: dur, repeat: Infinity, ease: "linear" }}
+                  />
+                );
+                return (
+                  <>
+                    {disc(0.45, 24, 1)}
+                    {!activeBlack && activeFragment?.rarity === "mythic" && (
+                      <>
+                        {disc(0.32, 32, -1)}
+                        <motion.div
+                          aria-hidden
+                          className="pointer-events-none absolute h-80 w-80 rounded-full border-2"
+                          style={{ left: "50%", top: "46%", marginLeft: -160, marginTop: -160, borderColor: meta.color }}
+                          initial={{ opacity: 0.8, scale: 0.55 }}
+                          animate={reducedMotion ? undefined : { opacity: 0, scale: 1.35 }}
+                          transition={{ duration: 1.1, ease: "easeOut" }}
+                        />
+                      </>
+                    )}
+                  </>
+                );
+              })()}
               {(activeBlack || activeFragment?.rarity === "mythic") && (
                 <p className="flex items-center gap-2 text-lg font-bold tracking-widest" style={{ color: activeBlack ? "#dfe6ef" : meta.color }}>
                   <Sparkles className="h-5 w-5" /> {activeBlack ? "PROP ACCOUNT" : t("mythicDrop")} <Sparkles className="h-5 w-5" />

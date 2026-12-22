@@ -107,7 +107,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
         {/* P203 (owner) — the board no longer stretches across the whole
             wide card (a huge void before Profit/Rewards): it sits centered
             at a readable width on every screen */}
-        <div className="mx-auto w-full max-w-3xl px-3 pb-1 sm:px-4">
+        <div className="w-full px-3 pb-1 sm:px-4">
           <div className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
             <span>#</span>
             <span>{t("pfLeaderboardTrader")}</span>
@@ -135,7 +135,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
             </div>
           ))}
         </div>
-        <p className="mx-auto w-full max-w-3xl px-4 pb-3 pt-1 text-[10px] text-muted-foreground">{t("pfLeaderboardNote")}</p>
+        <p className="w-full px-4 pb-3 pt-1 text-[10px] text-muted-foreground">{t("pfLeaderboardNote")}</p>
       </CardContent>
     </Card>
   );
@@ -1125,10 +1125,12 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
             closed-challenge feed (leaderboardLog), never client-submitted.
             Sorted by USD profit ("eng ko'p foyda qilganlar"). */}
         {tab === "leaderboard" && (
-          /* P207 (owner) — the Rankings board sits in the middle of the empty
-             space under the tabs, not hugging the title. Desktop viewports
-             center it vertically; short/mobile screens keep the natural flow. */
-          <div className="flex items-center lg:min-h-[calc(100vh-320px)]">
+          /* P208 (owner) — the P207 flex+min-h wrapper made the Card a flex
+             item (shrink-to-fit): it hugged the left, narrowed, and left a
+             320px void. A plain centered block directly under the tabs is
+             the balanced layout: 950px cap, real horizontal centering,
+             natural document flow at every viewport height. */
+          <div className="mx-auto w-full max-w-[950px] pb-8">
             <PropLeaderboard t={t} />
           </div>
         )}

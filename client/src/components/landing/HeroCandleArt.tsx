@@ -256,7 +256,11 @@ export function HeroCandleArt({ className }: { className?: string }) {
 
 /* ============================ LEFT — compact ============================== */
 
-const MINI: Candle[] = [
+/** P208 (owner) — the mini candles under Total Payouts read too small:
+ *  bodies are stretched ~1.9× around their mid and the whole band widened
+ *  (MY scale 92 → 104) so the candles use more of the viewBox height. */
+const MINI_BODY_AMP = 1.9;
+const MINI_RAW: Candle[] = [
   [0.30, 0.36, 0.40, 0.28],
   [0.36, 0.32, 0.38, 0.30],   // blue
   [0.32, 0.42, 0.46, 0.31],
@@ -273,8 +277,15 @@ const MINI: Candle[] = [
   [0.78, 0.86, 0.89, 0.77],
 ];
 
+const MINI: Candle[] = MINI_RAW.map(([o, c, h, l]) => {
+  const mid = (o + c) / 2;
+  const o2 = mid - (mid - o) * MINI_BODY_AMP;
+  const c2 = mid + (c - mid) * MINI_BODY_AMP;
+  return [o2, c2, Math.max(h, Math.max(o2, c2) + 0.015), Math.min(l, Math.min(o2, c2) - 0.015)];
+});
+
 const MW = 15, MSTEP = 33, MX0 = 16;
-const MY = (p: number) => 108 - p * 92;
+const MY = (p: number) => 110 - p * 104;
 
 export function HeroMiniCandles({ className }: { className?: string }) {
   const pts = MINI.map(([o, c], i) => [MX0 + i * MSTEP + MW / 2, MY(c)] as const);

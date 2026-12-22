@@ -357,12 +357,11 @@ function LoadingScreen() {
   );
 }
 
-// P206 (owner) — the ENTRY splash now lingers a second longer (3s) so the
-// wordmark is always SEEN on first arrival; shells that mount LATER inside
-// the same session (mobile shell, public-profile shell) keep the original
-// 2s hold — the extension is for site entry only.
-const ENTRY_SPLASH_MS = 3000;
-const SHELL_SPLASH_MS = 2000;
+// P208 (owner) — back to a quick 0.5s entry splash (the 3s hold felt long);
+// shells that mount LATER inside the same session (mobile shell,
+// public-profile shell) keep their own 0.5s hold as well.
+const ENTRY_SPLASH_MS = 500;
+const SHELL_SPLASH_MS = 500;
 let splashShellMountedOnce = false;
 function useSplashHold(): boolean {
   const [splashHold, setSplashHold] = React.useState(true);
