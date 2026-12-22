@@ -135,6 +135,13 @@ async function pollQuote(symbol: string): Promise<void> {
   }
 }
 
+/** P211 — non-reactive read of the shared per-symbol snapshot (no timer is
+ *  started; null until the first subscriber has fetched). The SL/TP urgency
+ *  watcher uses this ONLY as a boolean crossing detector. */
+export function peekServerQuote(symbol: string): ServerQuote | null {
+  return entries.get(symbol)?.snapshot ?? null;
+}
+
 /** Subscribe one consumer to the shared symbol poller (refcounted). */
 export function subscribeServerQuote(symbol: string, cb: () => void): () => void {
   const e = getEntry(symbol);

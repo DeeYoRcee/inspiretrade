@@ -12,7 +12,8 @@ import { showXpToast } from "@/lib/xp-toast"; // P183 — bottom-screen trade XP
 import { useEffect, useSyncExternalStore } from "react";
 import { tradingApi, type ServerAccount, type ServerTrade, type TradingMetrics, type CreateAccountArgs } from "@/lib/trading-api";
 import { queryClient } from "@/lib/queryClient";
-import type { Side, OrderKind } from "@shared/trading-engine";
+import { checkExitTrigger, type Side, type OrderKind } from "@shared/trading-engine";
+import { subscribeServerQuote, peekServerQuote } from "@/hooks/use-server-quote";
 import { useAuth } from "./use-auth";
 
 export interface TradingState {
@@ -57,6 +58,81 @@ function activeAccount(): ServerAccount | null {
   return state.accounts.find((a) => a.id === state.activeId) ?? state.accounts[0] ?? null;
 }
 
+/* ---------------------------------------------------------------------------
+ * P211 — event-driven SL/TP urgency seed.
+ *
+ * ROOT CAUSE (code-traced): while the terminal is open, a position whose
+ * SL/TP level is crossed still showed "open" for up to a full heartbeat
+ * (10s) — the crossing was already visible in the browser's live executable
+ * quote (use-server-quote: Binance WS ticks re-centering the authoritative
+ * server spread), but the evaluate request only fired on the 10s tick. With
+ * the terminal closed the cron chain covers detection.
+ *
+ * FIX (smallest safe): subscribe to the shared per-symbol quote poller for
+ * every open position that has an SL or TP, run the SAME shared trigger
+ * semantics the engine uses (checkExitTrigger) against the fresh snapshot,
+ * and on a crossing fire the ORDINARY server evaluate immediately. The
+ * client price is display-only and is NEVER sent to the server — the engine
+ * re-checks everything with its own fresh quotes inside the transaction and
+ * settles exactly once (all existing idempotency/risk paths unchanged).
+ * Throttled and coalesced; hidden tabs keep the heartbeat floor.
+ * ------------------------------------------------------------------------- */
+let urgencyBusy = false;
+let urgencyCooldown: ReturnType<typeof setTimeout> | null = null;
+let urgencyPendTimer: ReturnType<typeof setTimeout> | null = null;
+const urgencySubs = new Map<string, () => void>();
+
+function onUrgencyTick(symbol: string) {
+  if (document.hidden || urgencyBusy || urgencyCooldown || urgencyPendTimer) return;
+  const acc = activeAccount();
+  if (!acc) return;
+  const q = peekServerQuote(symbol);
+  if (!q || q.stale || !Number.isFinite(q.bid) || !Number.isFinite(q.ask) || Date.now() - q.time > 15_000) return;
+  const pos = asArray<ServerAccount["positions"][number]>(acc.positions)
+    .find((p) => p.symbol === symbol && (p.sl != null || p.tp != null));
+  if (!pos) return;
+  const hit = checkExitTrigger({
+    id: pos.id, symbol: pos.symbol, side: pos.side, lots: pos.lots, entry: pos.entry,
+    openedAt: pos.openedAt, sl: pos.sl ?? null, tp: pos.tp ?? null,
+  }, {
+    bid: q.bid, ask: q.ask, mid: q.mid, time: q.time, source: q.source, live: q.live,
+  });
+  if (!hit) return;
+  // trailing-coalesce: a burst of WS ticks costs ONE evaluate round trip
+  urgencyPendTimer = setTimeout(() => {
+    urgencyPendTimer = null;
+    urgencyBusy = true;
+    void tradingApi.evaluate(acc.id, true)
+      .catch(() => { /* transient — the heartbeat and the cron chain still cover it */ })
+      .finally(() => {
+        urgencyBusy = false;
+        urgencyCooldown = setTimeout(() => { urgencyCooldown = null; }, 2500);
+      });
+  }, 120);
+}
+
+function syncUrgencySubscriptions() {
+  const acc = activeAccount();
+  const wanted = new Set<string>();
+  for (const p of asArray<ServerAccount["positions"][number]>(acc?.positions)) {
+    if (p.sl != null || p.tp != null) wanted.add(String(p.symbol));
+  }
+  for (const [sym, unsub] of [...urgencySubs]) {
+    if (!wanted.has(sym)) { unsub(); urgencySubs.delete(sym); }
+  }
+  for (const sym of wanted) {
+    if (!urgencySubs.has(sym)) urgencySubs.set(sym, subscribeServerQuote(sym, () => onUrgencyTick(sym)));
+  }
+}
+
+function stopUrgencySubscriptions() {
+  for (const [, unsub] of [...urgencySubs]) unsub();
+  urgencySubs.clear();
+  if (urgencyPendTimer) { clearTimeout(urgencyPendTimer); urgencyPendTimer = null; }
+  if (urgencyCooldown) { clearTimeout(urgencyCooldown); urgencyCooldown = null; }
+  urgencyBusy = false;
+}
+
 function storageKey(uid: string) {
   return `it_terminal_account_${uid}`;
 }
@@ -71,6 +147,7 @@ function applyAccounts(accounts: ServerAccount[]) {
     : accounts.some((a) => a.id === stored) ? stored
     : accounts[0]?.id ?? null;
   patch({ accounts, activeId, loading: false, error: null, lastSync: Date.now() });
+  syncUrgencySubscriptions(); // P211 — keep the SL/TP crossing watchers in step
 }
 
 async function refresh(silent = true) {
@@ -119,6 +196,7 @@ function startHeartbeat() {
 
 function stopHeartbeat() {
   if (heartbeat) { clearInterval(heartbeat); heartbeat = null; }
+  stopUrgencySubscriptions(); // P211 — no account, no urgency watchers
 }
 
 /** Sign-in / sign-out entry point — called by the hook's effect. */
