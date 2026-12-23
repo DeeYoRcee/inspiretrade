@@ -37,19 +37,32 @@ export async function creditPartnerCommission(args: {
   reference?: string | null;
   providerPaymentId?: string | null;
   orderRowId?: string | null;
+  /** P222 (owner PART 1 HOLAT B) — the checkout promo code's partner: used
+   *  ONLY when the buyer has NO referral attribution (the link partner always
+   *  wins the priority rule; one commission per order, never two). */
+  promoPartnerUid?: string | null;
 }, dbOverride?: any): Promise<{ created: boolean; reason?: string }> {
   const db = dbOverride ?? rtdb();
   const refNode = (await db.ref(`referrals/${args.customerUid}`).get()).val() as any;
   const referrerUid = refNode?.referredBy ? String(refNode.referredBy) : null;
   const partner = referrerUid ? (await db.ref(`partners/${referrerUid}`).get()).val() as any : null;
+  // P222 — resolve the checkout promo partner ONLY when no link attribution
+  // exists (a promotion can never out-priority or duplicate a referral link)
+  const promoPartnerUid = !referrerUid && args.promoPartnerUid && args.promoPartnerUid !== args.customerUid
+    ? String(args.promoPartnerUid) : null;
+  const promoPartner = promoPartnerUid ? (await db.ref(`partners/${promoPartnerUid}`).get()).val() as any : null;
   const decision = shouldCreateCommission({
     referrerUid,
     referrerStatus: partner?.status ?? null,
     customerUid: args.customerUid,
     priceUsd: args.priceUsd,
     kind: args.kind,
+    promoPartnerUid,
+    promoPartnerStatus: promoPartner?.status ?? null,
   });
   if (!decision.create) return { created: false, reason: decision.reason };
+  // P222 — the commission lands on the RESOLVED partner (referral or promo)
+  const commissionPartnerUid = decision.partnerUid;
 
   const rowId = commissionRowId(args.source, args.artifactId);
   const rowRef = db.ref(`partnerCommissions/${rowId}`);
@@ -63,7 +76,7 @@ export async function creditPartnerCommission(args: {
     if (cur) return cur; // exists — idempotent no-op (token differs below)
     return {
       key: `${args.source}:${args.artifactId}`,
-      partnerUid: referrerUid,
+      partnerUid: commissionPartnerUid,
       customerUid: args.customerUid,
       source: args.source,
       artifactId: String(args.artifactId),
@@ -72,6 +85,7 @@ export async function creditPartnerCommission(args: {
       providerPaymentId: args.providerPaymentId ?? null,
       orderRowId: args.orderRowId ?? null,
       kind: args.kind ?? null,
+      attribution: decision.attribution, // P222 — "referral" | "promo-code"
       priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
       pct,
       amountUsd,
@@ -95,15 +109,15 @@ export async function creditPartnerCommission(args: {
   // a VALUE so the server round happens. The impossible-negative branch now
   // returns the unchanged value → honest server-round abort, ledgered as
   // balance-missing.
-  const balTx = await db.ref(`partners/${referrerUid}/balances`).transaction((cur: any) => {
+  const balTx = await db.ref(`partners/${commissionPartnerUid}/balances`).transaction((cur: any) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...(cur || {}) };
     const next = Math.round((b.pending + amountUsd) * 100) / 100;
     if (!(next >= amountUsd - 1e-9)) return cur ?? b; // unchanged-value → honest abort (balances can never go negative)
     return { ...b, pending: next };
   });
-  await db.ref(`partners/${referrerUid}/counters/purchases`).transaction((cur: any) => (Number(cur) || 0) + 1);
+  await db.ref(`partners/${commissionPartnerUid}/counters/purchases`).transaction((cur: any) => (Number(cur) || 0) + 1);
   await logLedger({
-    type: "partner_commission", partnerUid: referrerUid, customerUid: args.customerUid,
+    type: "partner_commission", partnerUid: commissionPartnerUid, customerUid: args.customerUid,
     source: args.source, artifactId: String(args.artifactId), priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
     pct, amountUsd, rowId, status: balTx.committed ? "pending" : "balance-missing",
   });

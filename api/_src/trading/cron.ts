@@ -47,20 +47,47 @@ const PAGE_POSITIONS = 300;
 const PAGE_ORDERS = 300;
 const PAGE_ACCOUNTS = 400;
 
-/** Fire the next chain hop. A dropped hop is re-seeded by the daily floor
- *  and by heartbeat kicks — the chain is self-healing, not lossless. */
+/** P222 (owner PART 2) — the hop TRANSPORT must survive edge protection.
+ *
+ * Vercel's Attack Challenge Mode (and any WAF challenge) cannot be satisfied
+ * by an automation fetch — there is no browser to run the challenge JS — so
+ * a challenged self-fetch kills the 24/7 chain and SL/TP monitoring degrades
+ * to client sessions only (the owner's delayed-close report). Two hardening
+ * measures:
+ *  1. when VERCEL_PROTECTION_BYPASS is configured (Vercel → Settings →
+ *     Deployment Protection → "Bypass" secret), the documented
+ *     `x-vercel-protection-bypass` header exempts this server-to-server call;
+ *  2. a non-OK hop is no longer SILENT — a throttled admin alert surfaces the
+ *     transport block so a dead chain is visible instead of invisible. */
+let lastHopAlertAt = 0;
 async function fireChainHop(baseUrl: string, secret: string | undefined): Promise<boolean> {
   if (!secret) return false;
   try {
-    const c = fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json",
+    };
+    const bypass = String(process.env.VERCEL_PROTECTION_BYPASS || "");
+    if (bypass) headers["x-vercel-protection-bypass"] = bypass;
+    const res = await fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
       method: "POST",
-      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      headers,
       body: JSON.stringify({}),
-    });
-    c.catch(() => { /* the next kick/floor re-seeds */ });
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      const now = Date.now();
+      if (now - lastHopAlertAt > 6 * 60 * 60_000) {
+        lastHopAlertAt = now;
+        void writeAdminAlert({
+          type: "engine_error", severity: "warning",
+          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) — the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, set VERCEL_PROTECTION_BYPASS (Deployment Protection → Bypass) or exempt /api/trading in the WAF.`,
+          details: { status: res ? res.status : 0 },
+        }, "chain_hop_blocked", 6 * 60 * 60_000);
+      }
+    }
     // keep the lambda alive until the request actually leaves the runtime
     await new Promise((r) => setTimeout(r, 400));
-    return true;
+    return !!res && res.ok;
   } catch {
     return false;
   }
@@ -134,6 +161,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
   let prev: MonDoc | undefined;
   let staleSkipped = 0;
   let delayedExec = 0;
+  const lagSamples: number[] = [];
   let fatal: string | null = null;
   const ordered: { uid: string; aid: string; prio: number }[] = [];
   // cursor state: where THIS pass starts vs where the NEXT pass continues
@@ -213,10 +241,11 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
     for (const t of ordered) {
       if (Date.now() - started > budgetMs) break;
       try {
-        const r = await store.evaluate(t.uid, t.aid) as { diag?: { skipped?: number; delayed?: number } };
+        const r = await store.evaluate(t.uid, t.aid) as { diag?: { skipped?: number; delayed?: number; lagSamples?: number[] } };
         processed++;
         staleSkipped += r?.diag?.skipped ?? 0;
         delayedExec += r?.diag?.delayed ?? 0;
+        if (r?.diag?.lagSamples?.length) lagSamples.push(...r.diag.lagSamples);
       } catch (e) {
         failed++;
         const msg = e instanceof Error ? e.message : String(e);
@@ -253,6 +282,11 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
       lastError: errors.length ? errors.slice(0, 3).join(" | ") : null,
       runMs, processed, failed, remaining,
       staleSkipped, delayedExec,
+      // P222 — trigger-to-settlement visibility: mean/max detection lag of
+      // this pass's automated closes (ms past the last trusted quote)
+      lagMeanMs: lagSamples.length ? Math.round(lagSamples.reduce((a, b) => a + b, 0) / lagSamples.length) : null,
+      lagMaxMs: lagSamples.length ? Math.max(...lagSamples) : null,
+      lagCount: lagSamples.length,
       cursors: finalCursors,
       runningUntil: 0, // lease released — the next hop may start immediately
       idleStreak,

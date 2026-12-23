@@ -201,13 +201,25 @@ export function filterExecutableQuotes(quotes: Record<string, Quote>, now: numbe
 
 /** Diagnostics counters returned to the caller of store.evaluate() so the
  *  cron can aggregate provider health into the monitoring document. */
-export interface EvalDiag { skipped: number; delayed: number; }
+export interface EvalDiag { skipped: number; delayed: number;
+  /** P222 — detection-lag samples (ms past the last trusted quote) of this
+   *  evaluation's automated closes; the cron aggregates mean/max into the
+   *  monitoring document for trigger-to-settlement visibility. */
+  lagSamples?: number[]; }
 
 // ---------------------------------------------------------------------------
 // Evaluation application (shared by every mutation)
 // ---------------------------------------------------------------------------
 
-interface CloseOutcome { symbol: string; side: Side; lots: number; entry: number; exit: number; pnl: number; swap: number; reason: string; openedAt: number; closedAt: number; positionId: string; commission?: number }
+interface CloseOutcome { symbol: string; side: Side; lots: number; entry: number; exit: number; pnl: number; swap: number; reason: string; openedAt: number; closedAt: number; positionId: string; commission?: number;
+  /** P222 (owner PART 2 §5) — trigger-to-settlement latency on AUTOMATED
+   *  closes (sl/tp/stopout): quoteAt = the executable quote's own timestamp
+   *  (lastQuoteAt), detectedAt = the server evaluation instant
+   *  (triggerDetectedAt ≈ closeRequestedAt — the close IS the settlement,
+   *  one transaction), detectionLagMs = how far the trigger ran past the
+   *  last trusted quote. settlementCompletedAt = closedAt (same commit).
+   *  Manual closes never carry it (they are user-initiated, not triggers). */
+  trigger?: { quoteAt: number | null; detectedAt: number; detectionLagMs: number | null } }
 
 function writeTradeDoc(tx: any, uid: string, aid: string, o: CloseOutcome): string {
   // P183 — an EXPLICIT trade doc id, returned to the caller: it becomes the
@@ -238,6 +250,7 @@ function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: 
     positionId: o.positionId ?? null, symbol: o.symbol, side: o.side, lots: o.lots,
     entry: o.entry, exit: o.exit, pnl: o.pnl, swap: o.swap, commission: o.commission ?? 0,
     reason: o.reason, openedAt: o.openedAt, closedAt: o.closedAt,
+    trigger: o.trigger ?? null, // P222 — trigger-to-settlement latency
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
@@ -378,9 +391,18 @@ function applyEvaluationTx(
     const swap = settleSwap(state, pos, now);
     const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
     state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+    // P222 — trigger latency measurement (sl/tp/stopout only): the gap
+    // between the last TRUSTED quote and this detection is exactly the
+    // monitoring-delay the owner needs to see; the cron aggregates it.
+    const triggerQuote = exec[pos.symbol];
     closed.push({
       symbol: pos.symbol, side: pos.side, lots: pos.lots, entry: pos.entry, exit,
       pnl, swap, reason, openedAt: pos.openedAt, closedAt: now, positionId: pos.id,
+      trigger: {
+        quoteAt: (triggerQuote as { time?: number })?.time ?? null,
+        detectedAt: now,
+        detectionLagMs: (triggerQuote as { time?: number })?.time ? Math.max(0, now - (triggerQuote as { time?: number }).time!) : null,
+      },
     });
     tx.delete(posCol(uid, aid).doc(pos.id));
     state.positions = state.positions.filter((p) => p.id !== pos.id);
@@ -639,9 +661,11 @@ function applyEvaluationTx(
       for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
       state.orders = [];
     }
+    diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger!.detectionLagMs as number);
     return { closed, filled: result.fills.length, ruleState, diag, xpCloses };
   }
 
+  diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger!.detectionLagMs as number);
   return { closed, filled: result.fills.length, ruleState: null, diag, xpCloses };
 }
 

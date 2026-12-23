@@ -2328,7 +2328,9 @@ function recordClose(state, tx, uid, aid, o) {
     commission: o.commission ?? 0,
     reason: o.reason,
     openedAt: o.openedAt,
-    closedAt: o.closedAt
+    closedAt: o.closedAt,
+    trigger: o.trigger ?? null
+    // P222 — trigger-to-settlement latency
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
@@ -2426,6 +2428,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     const swap = settleSwap(state, pos, now);
     const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
     state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+    const triggerQuote = exec[pos.symbol];
     closed.push({
       symbol: pos.symbol,
       side: pos.side,
@@ -2437,7 +2440,12 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       reason,
       openedAt: pos.openedAt,
       closedAt: now,
-      positionId: pos.id
+      positionId: pos.id,
+      trigger: {
+        quoteAt: triggerQuote?.time ?? null,
+        detectedAt: now,
+        detectionLagMs: triggerQuote?.time ? Math.max(0, now - triggerQuote.time) : null
+      }
     });
     tx.delete(posCol(uid, aid).doc(pos.id));
     state.positions = state.positions.filter((p) => p.id !== pos.id);
@@ -2684,8 +2692,10 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
       state.orders = [];
     }
+    diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger.detectionLagMs);
     return { closed, filled: result.fills.length, ruleState, diag, xpCloses };
   }
+  diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger.detectionLagMs);
   return { closed, filled: result.fills.length, ruleState: null, diag, xpCloses };
 }
 function bumpTradingDay(account, closedAt) {

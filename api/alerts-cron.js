@@ -8796,7 +8796,9 @@ function recordClose(state, tx, uid, aid, o) {
     commission: o.commission ?? 0,
     reason: o.reason,
     openedAt: o.openedAt,
-    closedAt: o.closedAt
+    closedAt: o.closedAt,
+    trigger: o.trigger ?? null
+    // P222 — trigger-to-settlement latency
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
@@ -8894,6 +8896,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     const swap = settleSwap(state, pos, now);
     const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
     state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+    const triggerQuote = exec[pos.symbol];
     closed.push({
       symbol: pos.symbol,
       side: pos.side,
@@ -8905,7 +8908,12 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       reason,
       openedAt: pos.openedAt,
       closedAt: now,
-      positionId: pos.id
+      positionId: pos.id,
+      trigger: {
+        quoteAt: triggerQuote?.time ?? null,
+        detectedAt: now,
+        detectionLagMs: triggerQuote?.time ? Math.max(0, now - triggerQuote.time) : null
+      }
     });
     tx.delete(posCol(uid, aid).doc(pos.id));
     state.positions = state.positions.filter((p) => p.id !== pos.id);
@@ -9152,8 +9160,10 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
       state.orders = [];
     }
+    diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger.detectionLagMs);
     return { closed, filled: result.fills.length, ruleState, diag, xpCloses };
   }
+  diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger.detectionLagMs);
   return { closed, filled: result.fills.length, ruleState: null, diag, xpCloses };
 }
 function bumpTradingDay(account, closedAt) {
@@ -11260,18 +11270,35 @@ var LEASE_MS = 9e4;
 var PAGE_POSITIONS = 300;
 var PAGE_ORDERS = 300;
 var PAGE_ACCOUNTS = 400;
+var lastHopAlertAt = 0;
 async function fireChainHop(baseUrl, secret) {
   if (!secret) return false;
   try {
-    const c = fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
+    const headers = {
+      authorization: `Bearer ${secret}`,
+      "content-type": "application/json"
+    };
+    const bypass = String(process.env.VERCEL_PROTECTION_BYPASS || "");
+    if (bypass) headers["x-vercel-protection-bypass"] = bypass;
+    const res = await fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
       method: "POST",
-      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      headers,
       body: JSON.stringify({})
-    });
-    c.catch(() => {
-    });
+    }).catch(() => null);
+    if (!res || !res.ok) {
+      const now = Date.now();
+      if (now - lastHopAlertAt > 6 * 60 * 6e4) {
+        lastHopAlertAt = now;
+        void writeAdminAlert({
+          type: "engine_error",
+          severity: "warning",
+          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) \u2014 the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, set VERCEL_PROTECTION_BYPASS (Deployment Protection \u2192 Bypass) or exempt /api/trading in the WAF.`,
+          details: { status: res ? res.status : 0 }
+        }, "chain_hop_blocked", 6 * 60 * 6e4);
+      }
+    }
     await new Promise((r) => setTimeout(r, 400));
-    return true;
+    return !!res && res.ok;
   } catch {
     return false;
   }
@@ -11303,6 +11330,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   let prev;
   let staleSkipped = 0;
   let delayedExec = 0;
+  const lagSamples = [];
   let fatal = null;
   const ordered = [];
   let startCursors = { positions: null, orders: null, accounts: null };
@@ -11372,6 +11400,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
         processed++;
         staleSkipped += r?.diag?.skipped ?? 0;
         delayedExec += r?.diag?.delayed ?? 0;
+        if (r?.diag?.lagSamples?.length) lagSamples.push(...r.diag.lagSamples);
       } catch (e) {
         failed++;
         const msg = e instanceof Error ? e.message : String(e);
@@ -11398,6 +11427,11 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
       remaining,
       staleSkipped,
       delayedExec,
+      // P222 — trigger-to-settlement visibility: mean/max detection lag of
+      // this pass's automated closes (ms past the last trusted quote)
+      lagMeanMs: lagSamples.length ? Math.round(lagSamples.reduce((a, b) => a + b, 0) / lagSamples.length) : null,
+      lagMaxMs: lagSamples.length ? Math.max(...lagSamples) : null,
+      lagCount: lagSamples.length,
       cursors: finalCursors,
       runningUntil: 0,
       // lease released — the next hop may start immediately

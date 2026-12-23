@@ -2487,7 +2487,9 @@ function recordClose(state, tx, uid, aid, o) {
     commission: o.commission ?? 0,
     reason: o.reason,
     openedAt: o.openedAt,
-    closedAt: o.closedAt
+    closedAt: o.closedAt,
+    trigger: o.trigger ?? null
+    // P222 — trigger-to-settlement latency
   });
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
@@ -2585,6 +2587,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
     const swap = settleSwap(state, pos, now);
     const pnl = positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exit, prices);
     state.account.balance = Math.round((state.account.balance + pnl) * 100) / 100;
+    const triggerQuote = exec[pos.symbol];
     closed.push({
       symbol: pos.symbol,
       side: pos.side,
@@ -2596,7 +2599,12 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       reason,
       openedAt: pos.openedAt,
       closedAt: now,
-      positionId: pos.id
+      positionId: pos.id,
+      trigger: {
+        quoteAt: triggerQuote?.time ?? null,
+        detectedAt: now,
+        detectionLagMs: triggerQuote?.time ? Math.max(0, now - triggerQuote.time) : null
+      }
     });
     tx.delete(posCol(uid, aid).doc(pos.id));
     state.positions = state.positions.filter((p) => p.id !== pos.id);
@@ -2843,8 +2851,10 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       for (const o of state.orders) tx.delete(ordCol(uid, aid).doc(o.id));
       state.orders = [];
     }
+    diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger.detectionLagMs);
     return { closed, filled: result.fills.length, ruleState, diag, xpCloses };
   }
+  diag.lagSamples = closed.filter((c) => c.trigger?.detectionLagMs != null).map((c) => c.trigger.detectionLagMs);
   return { closed, filled: result.fills.length, ruleState: null, diag, xpCloses };
 }
 function bumpTradingDay(account, closedAt) {
@@ -3899,14 +3909,22 @@ function isEligiblePurchase(kind, priceUsd) {
   return ELIGIBLE_KINDS.has(String(kind).toLowerCase());
 }
 function shouldCreateCommission(args) {
-  const { referrerUid, referrerStatus, customerUid, priceUsd, kind } = args;
-  if (!referrerUid || typeof referrerUid !== "string") return { create: false, reason: "no-referrer" };
+  const { referrerUid, referrerStatus, customerUid, priceUsd, kind, promoPartnerUid, promoPartnerStatus } = args;
+  if (!referrerUid || typeof referrerUid !== "string") {
+    if (promoPartnerUid && typeof promoPartnerUid === "string" && promoPartnerUid !== customerUid && promoPartnerStatus === "approved") {
+      if (!isEligiblePurchase(kind, priceUsd)) return { create: false, reason: "ineligible-purchase" };
+      const promo = computeCommission(priceUsd);
+      if (!(promo.amountUsd > 0)) return { create: false, reason: "zero-commission" };
+      return { create: true, pct: COMMISSION_PCT, amountUsd: promo.amountUsd, partnerUid: promoPartnerUid, attribution: "promo-code" };
+    }
+    return { create: false, reason: "no-referrer" };
+  }
   if (referrerUid === customerUid) return { create: false, reason: "self-referral" };
   if (referrerStatus !== "approved") return { create: false, reason: referrerStatus ? `partner-${referrerStatus}` : "no-partner" };
   if (!isEligiblePurchase(kind, priceUsd)) return { create: false, reason: "ineligible-purchase" };
   const { amountUsd } = computeCommission(priceUsd);
   if (!(amountUsd > 0)) return { create: false, reason: "zero-commission" };
-  return { create: true, pct: COMMISSION_PCT, amountUsd };
+  return { create: true, pct: COMMISSION_PCT, amountUsd, partnerUid: referrerUid, attribution: "referral" };
 }
 function commissionKey(source, artifactId) {
   return `${source}:${String(artifactId).slice(0, 120)}`;
@@ -3922,14 +3940,19 @@ async function creditPartnerCommission(args, dbOverride) {
   const refNode = (await db2.ref(`referrals/${args.customerUid}`).get()).val();
   const referrerUid = refNode?.referredBy ? String(refNode.referredBy) : null;
   const partner = referrerUid ? (await db2.ref(`partners/${referrerUid}`).get()).val() : null;
+  const promoPartnerUid = !referrerUid && args.promoPartnerUid && args.promoPartnerUid !== args.customerUid ? String(args.promoPartnerUid) : null;
+  const promoPartner = promoPartnerUid ? (await db2.ref(`partners/${promoPartnerUid}`).get()).val() : null;
   const decision = shouldCreateCommission({
     referrerUid,
     referrerStatus: partner?.status ?? null,
     customerUid: args.customerUid,
     priceUsd: args.priceUsd,
-    kind: args.kind
+    kind: args.kind,
+    promoPartnerUid,
+    promoPartnerStatus: promoPartner?.status ?? null
   });
   if (!decision.create) return { created: false, reason: decision.reason };
+  const commissionPartnerUid = decision.partnerUid;
   const rowId = commissionRowId(args.source, args.artifactId);
   const rowRef = db2.ref(`partnerCommissions/${rowId}`);
   const now = Date.now();
@@ -3939,7 +3962,7 @@ async function creditPartnerCommission(args, dbOverride) {
     if (cur) return cur;
     return {
       key: `${args.source}:${args.artifactId}`,
-      partnerUid: referrerUid,
+      partnerUid: commissionPartnerUid,
       customerUid: args.customerUid,
       source: args.source,
       artifactId: String(args.artifactId),
@@ -3948,6 +3971,8 @@ async function creditPartnerCommission(args, dbOverride) {
       providerPaymentId: args.providerPaymentId ?? null,
       orderRowId: args.orderRowId ?? null,
       kind: args.kind ?? null,
+      attribution: decision.attribution,
+      // P222 — "referral" | "promo-code"
       priceUsd: Math.round(Number(args.priceUsd) * 100) / 100,
       pct,
       amountUsd,
@@ -3962,16 +3987,16 @@ async function creditPartnerCommission(args, dbOverride) {
   if (!createTx.committed || after?.token !== token) {
     return { created: false, reason: "duplicate-commission" };
   }
-  const balTx = await db2.ref(`partners/${referrerUid}/balances`).transaction((cur) => {
+  const balTx = await db2.ref(`partners/${commissionPartnerUid}/balances`).transaction((cur) => {
     const b = { pending: 0, available: 0, paid: 0, reversed: 0, ...cur || {} };
     const next = Math.round((b.pending + amountUsd) * 100) / 100;
     if (!(next >= amountUsd - 1e-9)) return cur ?? b;
     return { ...b, pending: next };
   });
-  await db2.ref(`partners/${referrerUid}/counters/purchases`).transaction((cur) => (Number(cur) || 0) + 1);
+  await db2.ref(`partners/${commissionPartnerUid}/counters/purchases`).transaction((cur) => (Number(cur) || 0) + 1);
   await logLedger({
     type: "partner_commission",
-    partnerUid: referrerUid,
+    partnerUid: commissionPartnerUid,
     customerUid: args.customerUid,
     source: args.source,
     artifactId: String(args.artifactId),
@@ -4749,6 +4774,8 @@ async function createPropOrderWallet(uid, body) {
     artifactId: String(order.id),
     customerUid: uid,
     priceUsd: chargeUsd,
+    promoPartnerUid: promo?.partnerUid ?? null,
+    // P222 HOLAT B attribution fallback
     kind: challenge.priceSpec.kind ?? null,
     paymentId: null,
     reference: order.reference,
@@ -5269,6 +5296,8 @@ async function settle402Event(event) {
       artifactId: refRow.paymentId,
       customerUid: payment.uid,
       priceUsd: Number(payment.amountUsd),
+      promoPartnerUid: payment.promoPartnerUid ? String(payment.promoPartnerUid) : null,
+      // P222 HOLAT B
       kind: ch.kind ?? null,
       paymentId: refRow.paymentId,
       reference: event.reference,

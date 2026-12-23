@@ -143,15 +143,35 @@ export function shouldCreateCommission(args: {
   customerUid: string;
   priceUsd: number;
   kind: string | null | undefined;
-}): { create: true; pct: number; amountUsd: number } | { create: false; reason: string } {
-  const { referrerUid, referrerStatus, customerUid, priceUsd, kind } = args;
-  if (!referrerUid || typeof referrerUid !== "string") return { create: false, reason: "no-referrer" };
+  /** P222 (owner PART 1 HOLAT B) — when the buyer arrived WITHOUT any partner
+   *  attribution (no referredBy) and applies a partner promo code at checkout,
+   *  THIS order's commission attributes to the CODE's partner. A buyer who
+   *  DID arrive through a partner link keeps the link attribution (the
+   *  checkout promo then only gives the 5% buyer discount — the priority rule:
+   *  referral link > checkout promo; one commission per order, never two). */
+  promoPartnerUid?: string | null;
+  promoPartnerStatus?: string | null | undefined;
+}): { create: true; pct: number; amountUsd: number; partnerUid: string; attribution: "referral" | "promo-code" } | { create: false; reason: string } {
+  const { referrerUid, referrerStatus, customerUid, priceUsd, kind, promoPartnerUid, promoPartnerStatus } = args;
+  // P222 — HOLAT B fallback: no referral attribution at all → the checkout
+  // promo code's approved partner takes THIS purchase's commission.
+  if (!referrerUid || typeof referrerUid !== "string") {
+    if (promoPartnerUid && typeof promoPartnerUid === "string" && promoPartnerUid !== customerUid && promoPartnerStatus === "approved") {
+      if (!isEligiblePurchase(kind, priceUsd)) return { create: false, reason: "ineligible-purchase" };
+      const promo = computeCommission(priceUsd);
+      if (!(promo.amountUsd > 0)) return { create: false, reason: "zero-commission" };
+      return { create: true, pct: COMMISSION_PCT, amountUsd: promo.amountUsd, partnerUid: promoPartnerUid, attribution: "promo-code" };
+    }
+    return { create: false, reason: "no-referrer" };
+  }
+  // HOLAT A + priority: the LINK partner keeps the commission (the checkout
+  // promo, same or different partner, NEVER creates a second commission row)
   if (referrerUid === customerUid) return { create: false, reason: "self-referral" }; // defense in depth (apply already blocks it)
   if (referrerStatus !== "approved") return { create: false, reason: referrerStatus ? `partner-${referrerStatus}` : "no-partner" };
   if (!isEligiblePurchase(kind, priceUsd)) return { create: false, reason: "ineligible-purchase" };
   const { amountUsd } = computeCommission(priceUsd);
   if (!(amountUsd > 0)) return { create: false, reason: "zero-commission" };
-  return { create: true, pct: COMMISSION_PCT, amountUsd };
+  return { create: true, pct: COMMISSION_PCT, amountUsd, partnerUid: referrerUid, attribution: "referral" };
 }
 
 /**

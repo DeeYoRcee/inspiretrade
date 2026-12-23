@@ -254,6 +254,7 @@ export default handle(async (req, res) => {
       artifactId: id,
       customerUid: targetUid,
       priceUsd: Number(current.amount),
+      promoPartnerUid: current.promoPartnerUid ? String(current.promoPartnerUid) : null, // P222 HOLAT B
       kind: ch.kind ?? null,
       paymentId: current.orderId || null,
       reference: current.reference || null,

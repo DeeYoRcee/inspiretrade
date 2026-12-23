@@ -188,6 +188,7 @@ export async function createPropOrderWallet(uid: string, body: any) {
     artifactId: String(order.id),
     customerUid: uid,
     priceUsd: chargeUsd,
+    promoPartnerUid: promo?.partnerUid ?? null, // P222 HOLAT B attribution fallback
     kind: challenge.priceSpec.kind ?? null,
     paymentId: null,
     reference: order.reference,
@@ -786,6 +787,7 @@ export async function settle402Event(event: NormalizedWebhookEvent): Promise<{ o
       artifactId: refRow.paymentId,
       customerUid: payment.uid,
       priceUsd: Number(payment.amountUsd),
+      promoPartnerUid: payment.promoPartnerUid ? String(payment.promoPartnerUid) : null, // P222 HOLAT B
       kind: ch.kind ?? null,
       paymentId: refRow.paymentId,
       reference: event.reference,

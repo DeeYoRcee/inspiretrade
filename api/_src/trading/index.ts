@@ -41,6 +41,19 @@ import * as store from "./store";
 import { orderBodyToPlaceOrderRequest, modifyOrderBodyToPatch } from "./route-bodies";
 import { rateLimit } from "../lib/rate-limit";
 import { runTradingCron, kickCronChainIfStale } from "./cron";
+
+/** P222 (owner PART 2) — a MUTATION (place order / manual close) also
+ *  re-seeds the 24/7 chain when it has gone quiet: the browser is a seed,
+ *  never the authority, and the first server-side check of a freshly opened
+ *  position must not wait for the idle backoff. Same best-effort contract
+ *  as the evaluate route's kick — never blocks or fails the mutation. */
+function kickAfterMutation(req: any): void {
+  try {
+    const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
+    const host = String(req.headers.host || "localhost");
+    void kickCronChainIfStale(`${proto}://${host}`);
+  } catch { /* diagnostics only */ }
+}
 import { getQuotes } from "./prices";
 import * as propAdmin from "./admin";
 import * as leaderboard from "./leaderboard";
@@ -143,15 +156,16 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
       rules: body.rules ?? null,
     }) });
   },
-  async order(_req, res, user, body) {
+  async order(req, res, user, body) {
     rlGuard(user, "order");
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     // PHASE 61 §10 — body normalization lives in route-bodies.ts (pure,
     // regression-tested): expiryAt / tsPct / requestId must reach the store.
     const result = await store.placeOrder(user.uid, orderBodyToPlaceOrderRequest(body));
     json(res, 200, result);
+    kickAfterMutation(req); // P222 — new exposure wakes the chain immediately
   },
-  async close(_req, res, user, body) {
+  async close(req, res, user, body) {
     rlGuard(user, "close");
     await requireAccountAccess(user, user.uid, requireAccountId(body));
     if (!body.positionId) throw Object.assign(new Error("positionId is required"), { status: 400 });
@@ -160,6 +174,7 @@ const routes: Record<string, (req: any, res: any, user: AuthedUser, body: any) =
       body.lots != null ? Number(body.lots) : null,
     );
     json(res, 200, result);
+    kickAfterMutation(req); // P222 — exposure changed, keep the chain warm
   },
   async "payout-request"(_req, res, user, body) {
     // PHASE 91 — prop profit payout request (amount = trader USD; null = max).
