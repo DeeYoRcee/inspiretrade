@@ -11,10 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap } from "lucide-react";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X } from "lucide-react";
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import PlatformSections from "@/components/landing/PlatformSections";
+import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { NewYearGarland } from "@/components/landing/NewYearGarland";
@@ -400,10 +401,21 @@ export default function AuthPage() {
   };
 
   // P237 (owner) — GLOBAL MARKETS hero copy: white headline, electric-blue
-  // second line, the spec's description, REAL CTAs (Start Trading opens the
-  // existing signup panel; Explore Platform navigates to the public
-  // /prop-firm section) and three compact feature highlights.
+  // second line, the spec's description, REAL CTAs.
+  // P238 (owner) — Explore Platform now performs its advertised action:
+  // it smooth-scrolls to the real #platform-overview section on THIS page
+  // (keyboard activation works — it stays a <button>; the section carries
+  // scroll-mt-24 so the sticky header never covers it).
   const [, navigate] = useLocation();
+  const scrollToPlatform = () => {
+    document.getElementById("platform-overview")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  };
+  // P238 — subtle scroll-driven "camera approach" on the hero globe: as the
+  // visitor scrolls into the platform sections the Earth gently grows and
+  // lifts (pure transform, no pinning, skipped entirely for reduced motion).
+  const { scrollY } = useScroll();
+  const globeScale = useTransform(scrollY, [0, 700], [1, 1.24]);
+  const globeLift = useTransform(scrollY, [0, 700], [0, -36]);
   const heroHeadline = (
     <>
       <h1 className="font-display text-4xl lg:text-5xl xl:text-6xl font-semibold leading-[1.08] tracking-tight text-foreground">
@@ -426,23 +438,13 @@ export default function AuthPage() {
           size="lg"
           variant="ghost"
           className="rounded-full border border-border/60 bg-background/40 px-6 font-medium backdrop-blur-md transition-colors hover:border-primary/40 hover:text-primary"
-          onClick={() => navigate("/prop-firm")}
+          onClick={scrollToPlatform}
         >
           Explore Platform
         </Button>
       </div>
-      <div className="mt-6 flex flex-wrap gap-2.5">
-        {[
-          { icon: Trophy, label: "Prop Challenges" },
-          { icon: LineChart, label: "Real Market Data" },
-          { icon: Zap, label: "Instant Payouts" },
-        ].map(({ icon: Icon, label }) => (
-          <span key={label} className="flex items-center gap-2 rounded-full border border-border/50 bg-card/40 px-3.5 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur-md">
-            <Icon className="h-3.5 w-3.5 text-primary" />
-            {label}
-          </span>
-        ))}
-      </div>
+      {/* P238 (owner) — the three feature chips were REMOVED: the same themes
+          now live as real content in sections 05/06 below. */}
     </>
   );
 
@@ -821,7 +823,12 @@ export default function AuthPage() {
               market cards. The decorative candle art and mock panels are
               replaced entirely; nothing else shares the column. */}
           <div className="absolute inset-x-0 bottom-4 top-[104px] hidden items-center justify-center md:flex" aria-hidden>
-            <HeroGlobe reduced={reduced} />
+            <motion.div
+              className="flex h-full w-full items-center justify-center"
+              style={reduced ? undefined : { scale: globeScale, y: globeLift }}
+            >
+              <HeroGlobe reduced={reduced} />
+            </motion.div>
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →
               description → Total Payouts → the SAME six feature tiles as the
@@ -847,23 +854,12 @@ export default function AuthPage() {
                 <Button
                   variant="ghost"
                   className="rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md"
-                  onClick={() => navigate("/prop-firm")}
+                  onClick={scrollToPlatform}
                 >
                   Explore Platform
                 </Button>
               </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {[
-                  { icon: Trophy, label: "Prop Challenges" },
-                  { icon: LineChart, label: "Real Market Data" },
-                  { icon: Zap, label: "Instant Payouts" },
-                ].map(({ icon: Icon, label }) => (
-                  <span key={label} className="flex items-center gap-1.5 rounded-full border border-border/50 bg-card/40 px-3 py-1 text-[11px] font-medium text-muted-foreground backdrop-blur-md">
-                    <Icon className="h-3 w-3 text-primary" />
-                    {label}
-                  </span>
-                ))}
-              </div>
+              {/* P238 (owner) — mobile chip row removed with the desktop one */}
             </div>
             {/* P202 (owner) — moved down a touch, and a New Year garland
                 strung edge-to-edge right under it (every viewport) */}
@@ -904,9 +900,18 @@ export default function AuthPage() {
         />
 
         <div className="mx-auto max-w-5xl">
-          {/* ---- 1. feature grid — eight compact cards, one line each ---- */}
-          <div id="features" className="scroll-mt-24">
-            <h2 className="text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">One platform, every tool</h2>
+          {/* ---- 02 — ENTER THE PLATFORM (P238 Explore Platform target) ---- */}
+          <div id="platform-overview" className="scroll-mt-24">
+            <motion.p
+              className="flex items-center justify-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-primary"
+              initial={reduced ? undefined : { opacity: 0, y: 12 }}
+              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+            >
+              <span className="inline-block h-px w-8 bg-primary/40" aria-hidden />
+              02 — Enter the Platform
+            </motion.p>
+            <h2 className="mt-3 text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">One platform, every tool</h2>
             <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
               Free to start. Everything below ships with your account today.
             </p>
@@ -958,7 +963,8 @@ export default function AuthPage() {
               <Particles reduced={reduced} />
               <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">Platform preview</p>
+                  {/* P238 — journey numbering: 03 — Trading Terminal */}
+                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">03 — Trading Terminal</p>
                   <h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">A serious terminal — right in your browser</h3>
                   <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
                     {[
@@ -990,21 +996,33 @@ export default function AuthPage() {
             </div>
           </div>
 
-          {/* ---- 3. final CTA ---- */}
-          <div className="mt-16 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-10 text-center sm:px-10">
-            <h3 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">Start your trading journey today</h3>
+          {/* P238 — sections 04-06: journal / prop firm / rewards, with the
+              existing final CTA upgraded to the owner's Section 07 spec */}
+          <PlatformSections reduced={reduced} />
+
+          {/* ---- 07 — FINAL CTA (P238 owner spec) ---- */}
+          <div id="final-cta" className="mt-16 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-12 text-center sm:px-10">
+            <motion.h3
+              className="font-display text-2xl font-semibold tracking-tight sm:text-3xl"
+              initial={reduced ? undefined : { opacity: 0, y: 18 }}
+              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+            >
+              Your Trading Journey Starts Here.
+            </motion.h3>
             <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
               Create a free account — journal, terminal and rewards included.
             </p>
             <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button size="lg" className="h-12 w-full rounded-xl px-8 font-semibold hover-glow sm:w-auto" onClick={() => gotoMode("signup")}>
-                Create Free Account
+              <Button size="lg" className="h-12 w-full rounded-xl bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-8 font-semibold text-white shadow-[0_0_24px_rgba(22,119,255,0.45)] hover-glow sm:w-auto" onClick={() => gotoMode("signup")}>
+                Get Started <ArrowRight className="ml-1 h-4 w-4" />
               </Button>
               <Button
-                size="lg" variant="ghost" className="h-12 rounded-xl px-6 font-medium text-muted-foreground"
-                onClick={() => gotoMode("signin")}
+                size="lg" variant="ghost"
+                className="h-12 rounded-xl border border-border/60 bg-background/40 px-6 font-medium text-muted-foreground backdrop-blur-md"
+                onClick={() => navigate("/terminal")}
               >
-                I already have an account
+                Explore Trading Terminal
               </Button>
             </div>
           </div>

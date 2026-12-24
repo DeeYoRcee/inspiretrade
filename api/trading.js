@@ -2448,19 +2448,19 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/web-push/node_modules/agent-base/dist/helpers.js
+// node_modules/agent-base/dist/helpers.js
 var init_helpers = __esm({
-  "node_modules/web-push/node_modules/agent-base/dist/helpers.js"() {
+  "node_modules/agent-base/dist/helpers.js"() {
   }
 });
 
-// node_modules/web-push/node_modules/agent-base/dist/index.js
+// node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
 var INTERNAL, Agent2;
 var init_dist = __esm({
-  "node_modules/web-push/node_modules/agent-base/dist/index.js"() {
+  "node_modules/agent-base/dist/index.js"() {
     init_helpers();
     INTERNAL = Symbol("AgentBaseInternalState");
     Agent2 = class extends http.Agent {
@@ -2577,7 +2577,7 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/https-proxy-agent/dist/parse-proxy-response.js
 function parseProxyResponse(socket) {
   return new Promise((resolve, reject) => {
     let buffersLength = 0;
@@ -2661,7 +2661,7 @@ function parseProxyResponse(socket) {
 }
 var import_debug, debug;
 var init_parse_proxy_response = __esm({
-  "node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
+  "node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
     import_debug = __toESM(require_src(), 1);
     debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
   }
@@ -2701,7 +2701,7 @@ var init_dist2 = __esm({
   }
 });
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
@@ -2723,7 +2723,7 @@ function omit(obj, ...keys) {
 }
 var import_debug2, debug2, setServernameFromNonIpHost, HttpsProxyAgent;
 var init_dist3 = __esm({
-  "node_modules/web-push/node_modules/https-proxy-agent/dist/index.js"() {
+  "node_modules/https-proxy-agent/dist/index.js"() {
     import_debug2 = __toESM(require_src(), 1);
     init_dist();
     init_parse_proxy_response();
@@ -10088,6 +10088,9 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       openedAt: pos.openedAt,
       closedAt: now,
       positionId: pos.id,
+      sl: pos.sl ?? null,
+      tp: pos.tp ?? null,
+      // P238 — trigger level vs fill price
       trigger: {
         quoteAt: triggerQuote?.time ?? null,
         detectedAt: now,
@@ -12759,7 +12762,11 @@ var index_default = handle(async (req, res) => {
         lastHopAgeSec: mon?.lastHopAt ? Math.round((Date.now() - mon.lastHopAt) / 1e3) : null,
         lastHopDispatched: mon?.lastHopDispatched ?? null,
         lastHopOk: mon?.lastHopOk ?? null,
-        lastHopError: mon?.lastHopError ?? null
+        lastHopError: mon?.lastHopError ?? null,
+        // P238 — how long ago did an authenticated scheduler (Vercel cron /
+        // external minute scheduler / GHA) actually hit cron-evaluate
+        schedulerAgeSec: mon?.lastSchedulerHit?.at ? Math.round((Date.now() - mon.lastSchedulerHit.at) / 1e3) : null,
+        schedulerVia: mon?.lastSchedulerHit?.via ?? null
       };
     } catch {
     }
@@ -12805,6 +12812,18 @@ var index_default = handle(async (req, res) => {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
+    void (async () => {
+      try {
+        const fdb = (await Promise.resolve().then(() => (init_firebase(), firebase_exports))).firestore();
+        await fdb.collection("platformMonitoring").doc("tradingCron").set({
+          lastSchedulerHit: {
+            at: Date.now(),
+            via: req.headers["x-vercel-cron"] ? "vercel-cron" : String(req.headers["user-agent"] || "external").split(" ")[0].slice(0, 40)
+          }
+        }, { merge: true });
+      } catch {
+      }
+    })();
     try {
       const asked = Number(req.body?.passes) || 3;
       const passes = Math.max(1, Math.min(10, Math.floor(asked)));

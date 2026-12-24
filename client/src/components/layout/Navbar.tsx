@@ -104,10 +104,13 @@ export function Navbar() {
                     header pill wider on every claim; icon + compact number
                     (full value in the tooltip / wallet page) keeps it fixed.
                     P75 — the account balance is displayed in USD. */}
-                <button onClick={() => navigate("/wallet")} className="flex h-7 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10 sm:h-8" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
-                  {/* P83 — the small $ glyph is gone: the formatted amount
-                      already carries "$", so the capsule read "$ $0.00" */}
-                  <span className={`font-number whitespace-nowrap tabular-nums transition-opacity duration-300 ${economySyncing ? "opacity-60" : ""}`}>{formatUsdAmount(economy.coins, { compact: true })}</span>
+                {/* P238 (owner) — the capsule still ate header space on phones:
+                    compact only kicked in at $10k, so "$3,642.30" rendered in
+                    full. The chip now compresses from $1,000 up and runs one
+                    step smaller; the exact balance stays on the tooltip and
+                    the wallet page. */}
+                <button onClick={() => navigate("/wallet")} className="flex h-6 items-center rounded-full px-1.5 text-[11px] font-bold leading-none text-primary transition-colors hover:bg-primary/10 sm:h-7" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
+                  <span className={`font-number whitespace-nowrap tabular-nums transition-opacity duration-300 ${economySyncing ? "opacity-60" : ""}`}>{Math.abs(economy.coins) >= 1000 ? `$${(economy.coins / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 })}k` : formatUsdAmount(economy.coins)}</span>
                 </button>
               </>
             )}

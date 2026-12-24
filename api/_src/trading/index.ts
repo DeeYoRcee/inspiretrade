@@ -453,7 +453,10 @@ export default handle(async (req, res) => {
       lagCount: number | null; lagMeanMs: number | null; lagMaxMs: number | null;
       kickAgeSec: number | null; lastKickOk: boolean | null; lastKickError: string | null;
       nextHopInSec: number | null; idleStreak: number | null;
-      lastHopAgeSec: number | null; lastHopDispatched: boolean | null; lastHopOk: boolean | null; lastHopError: string | null } | null = null;
+      lastHopAgeSec: number | null; lastHopDispatched: boolean | null; lastHopOk: boolean | null; lastHopError: string | null;
+      // P238 — scheduler evidence for the offline-SL/TP repair: age of the
+      // last AUTHENTICATED scheduler hit (browser-independent monitoring)
+      schedulerAgeSec: number | null; schedulerVia: string | null } | null = null;
     try {
       const db = (await import("../lib/firebase")).firestore();
       const mon = (await db.collection("platformMonitoring").doc("tradingCron").get()).data() as any;
@@ -481,6 +484,10 @@ export default handle(async (req, res) => {
         lastHopDispatched: mon?.lastHopDispatched ?? null,
         lastHopOk: mon?.lastHopOk ?? null,
         lastHopError: mon?.lastHopError ?? null,
+        // P238 — how long ago did an authenticated scheduler (Vercel cron /
+        // external minute scheduler / GHA) actually hit cron-evaluate
+        schedulerAgeSec: mon?.lastSchedulerHit?.at ? Math.round((Date.now() - mon.lastSchedulerHit.at) / 1000) : null,
+        schedulerVia: mon?.lastSchedulerHit?.via ?? null,
       };
     } catch { /* monitoring read is best-effort */ }
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });
@@ -548,6 +555,23 @@ export default handle(async (req, res) => {
       const got = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
+    // P238 — INDEPENDENT scheduler evidence: every authenticated scheduler
+    // hit (Vercel cron or an external minute scheduler) stamps the monitor
+    // doc, so "monitoring ran without a browser" is VERIFIABLE from the
+    // public platform-status probe instead of just claimed. Merge-write so
+    // the chain's own fields are never clobbered; best-effort (a
+    // instrumentation failure must never block the sweep).
+    void (async () => {
+      try {
+        const fdb = (await import("../lib/firebase")).firestore();
+        await fdb.collection("platformMonitoring").doc("tradingCron").set({
+          lastSchedulerHit: {
+            at: Date.now(),
+            via: req.headers["x-vercel-cron"] ? "vercel-cron" : String(req.headers["user-agent"] || "external").split(" ")[0].slice(0, 40),
+          },
+        }, { merge: true });
+      } catch { /* instrumentation is best-effort */ }
+    })();
     try {
       // P229 — the hop invocation now runs a bounded IN-PROCESS sequence of
       // passes (runTradingChain) instead of a single pass that then tried to

@@ -114,6 +114,17 @@ export default function HeroGlobe({ reduced }: { reduced: boolean }) {
     const t = setInterval(() => { fetchPayoutStats().then((s) => { if (alive) setPayouts(s); }); }, 60_000);
     return () => { alive = false; clearInterval(t); };
   }, []);
+  // P238 — pause the WebGL loop entirely while the hero is offscreen:
+  // scrolling into the platform sections must not keep burning GPU.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [offscreen, setOffscreen] = useState(false);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setOffscreen(!e.isIntersecting), { threshold: 0.02 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const xauSamples = useRollingSamples(xau?.mid ?? null);
   const btcSamples = useRollingSamples(btc?.mid ?? null);
@@ -128,7 +139,7 @@ export default function HeroGlobe({ reduced }: { reduced: boolean }) {
   }, []);
 
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[min(92vw,640px)] xl:max-w-[680px]" aria-hidden>
+    <div ref={wrapRef} className="relative mx-auto aspect-square w-full max-w-[min(92vw,640px)] xl:max-w-[680px]" aria-hidden>
       {/* deep-space backdrop wash */}
       <div
         className="absolute inset-0 rounded-full"
@@ -141,7 +152,7 @@ export default function HeroGlobe({ reduced }: { reduced: boolean }) {
             <div className="absolute inset-[10%] rounded-full" style={{ background: "radial-gradient(circle at 34% 30%, #2f5fae, #0b1530 58%, #05080f 100%)", boxShadow: "0 0 80px rgba(77,141,255,0.25)" }} />
           }
         >
-          <GlobeCanvas reduced={reduced} />
+          <GlobeCanvas reduced={reduced} paused={offscreen} />
         </Suspense>
       ) : (
         <div className="absolute inset-[10%] rounded-full" style={{ background: "radial-gradient(circle at 34% 30%, #2f5fae, #0b1530 58%, #05080f 100%)", boxShadow: "0 0 80px rgba(77,141,255,0.25)" }} />

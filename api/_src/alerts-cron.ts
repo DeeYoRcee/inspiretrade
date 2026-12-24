@@ -257,6 +257,19 @@ export default handle(async (req, res) => {
     // invocation, no HTTP self-hops — see runTradingChain for the three
     // proven failure modes of HTTP self-chaining). No user is waiting on the
     // scheduler, so the floor takes the full runner budget.
+    // P238 — the daily Vercel-cron floor is itself an AUTHENTICATED
+    // scheduler hit: stamp it so the public platform-status probe shows
+    // browser-independent monitoring evidence twice a day, independent of
+    // any external minute scheduler (lastSchedulerHit.schedulerAgeSec).
+    void (async () => {
+      try {
+        const fdb = (await import("./lib/firebase")).firestore();
+        await fdb.collection("platformMonitoring").doc("tradingCron").set(
+          { lastSchedulerHit: { at: Date.now(), via: "floor-alerts-cron" } },
+          { merge: true },
+        );
+      } catch { /* instrumentation is best-effort */ }
+    })();
     tradingCron = await runTradingChain(55_000, 10); // no user latency budget
   } catch (e) {
     tradingCron = { ok: false, error: e instanceof Error ? e.message : String(e) };

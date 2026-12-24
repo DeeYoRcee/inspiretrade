@@ -212,6 +212,10 @@ export interface EvalDiag { skipped: number; delayed: number;
 // ---------------------------------------------------------------------------
 
 interface CloseOutcome { symbol: string; side: Side; lots: number; entry: number; exit: number; pnl: number; swap: number; reason: string; openedAt: number; closedAt: number; positionId: string; commission?: number;
+  // P238 — the TRIGGER LEVEL recorded next to the fill price (exit): makes
+  // the trigger-vs-execution difference per trade auditable (offline gap
+  // closes settle at the executable price, never silently at the trigger)
+  sl?: number | null; tp?: number | null;
   /** P222 (owner PART 2 §5) — trigger-to-settlement latency on AUTOMATED
    *  closes (sl/tp/stopout): quoteAt = the executable quote's own timestamp
    *  (lastQuoteAt), detectedAt = the server evaluation instant
@@ -431,6 +435,7 @@ function applyEvaluationTx(
     closed.push({
       symbol: pos.symbol, side: pos.side, lots: pos.lots, entry: pos.entry, exit,
       pnl, swap, reason, openedAt: pos.openedAt, closedAt: now, positionId: pos.id,
+      sl: pos.sl ?? null, tp: pos.tp ?? null, // P238 — trigger level vs fill price
       trigger: {
         quoteAt: (triggerQuote as { time?: number })?.time ?? null,
         detectedAt: now,

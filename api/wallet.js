@@ -2432,19 +2432,19 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/web-push/node_modules/agent-base/dist/helpers.js
+// node_modules/agent-base/dist/helpers.js
 var init_helpers = __esm({
-  "node_modules/web-push/node_modules/agent-base/dist/helpers.js"() {
+  "node_modules/agent-base/dist/helpers.js"() {
   }
 });
 
-// node_modules/web-push/node_modules/agent-base/dist/index.js
+// node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
 var INTERNAL, Agent2;
 var init_dist = __esm({
-  "node_modules/web-push/node_modules/agent-base/dist/index.js"() {
+  "node_modules/agent-base/dist/index.js"() {
     init_helpers();
     INTERNAL = Symbol("AgentBaseInternalState");
     Agent2 = class extends http.Agent {
@@ -2561,7 +2561,7 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/https-proxy-agent/dist/parse-proxy-response.js
 function parseProxyResponse(socket) {
   return new Promise((resolve, reject) => {
     let buffersLength = 0;
@@ -2645,7 +2645,7 @@ function parseProxyResponse(socket) {
 }
 var import_debug, debug;
 var init_parse_proxy_response = __esm({
-  "node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
+  "node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
     import_debug = __toESM(require_src(), 1);
     debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
   }
@@ -2685,7 +2685,7 @@ var init_dist2 = __esm({
   }
 });
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
@@ -2707,7 +2707,7 @@ function omit(obj, ...keys) {
 }
 var import_debug2, debug2, setServernameFromNonIpHost, HttpsProxyAgent;
 var init_dist3 = __esm({
-  "node_modules/web-push/node_modules/https-proxy-agent/dist/index.js"() {
+  "node_modules/https-proxy-agent/dist/index.js"() {
     import_debug2 = __toESM(require_src(), 1);
     init_dist();
     init_parse_proxy_response();
@@ -10071,6 +10071,9 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
       openedAt: pos.openedAt,
       closedAt: now,
       positionId: pos.id,
+      sl: pos.sl ?? null,
+      tp: pos.tp ?? null,
+      // P238 — trigger level vs fill price
       trigger: {
         quoteAt: triggerQuote?.time ?? null,
         detectedAt: now,
