@@ -36,9 +36,9 @@
  * nothing grows or shrinks at any point. The count glow (text-shadow only,
  * not a size effect) is kept.
  *
- * P187 R6 — SMOOTH COUNT-UP: the count starts on requestIdleCallback
- * (timeout-guarded fallback) so the heavy dashboard finishes mounting
- * first; the XP bar writes transform: scaleX() (compositor-only); identical
+ * P187 R6 — SMOOTH COUNT-UP (updated by P231): the count no longer waits for
+ * a requestIdleCallback window — it starts on the first frame (see P231
+ * above); the XP bar writes transform: scaleX() (compositor-only); identical
  * text values are skipped; the card is memoized.
  *
  * economy/{uid} is server-only-write, so this card is strictly read-only; the
@@ -74,39 +74,59 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
   const pct = need > 0 ? Math.min(100, (into / need) * 100) : 100;
   const isMax = level >= MAX_LEVEL;
 
-  /** idle = waiting for economy · counting · done (the normal card) */
-  const [phase, setPhase] = useState<"idle" | "counting" | "done">("idle");
+  /** counting (from the first frame — P231) · done (the normal card) */
+  const [phase, setPhase] = useState<"counting" | "done">("counting");
   const numRef = useRef<HTMLSpanElement>(null);
   const xpRef = useRef<HTMLParagraphElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
-  const startedRef = useRef(false);
+
+  // refs the rAF ticker reads WITHOUT re-renders — the count target updates
+  // the moment the economy lands (instantly via the P231 cache on repeat
+  // visits; right after the RTDB get on a cold first visit)
+  const readyRef = useRef(false);
+  readyRef.current = economy != null && typeof (economy as unknown as { xp?: number }).xp === "number";
+  const targetLevelRef = useRef(level);
+  targetLevelRef.current = level;
+  const targetXpRef = useRef(xp);
+  targetXpRef.current = xp;
 
   useEffect(() => {
-    if (startedRef.current) return;
-    if (!economy || typeof (economy as unknown as { xp?: number }).xp !== "number") return;
-    startedRef.current = true;
+    if (playedThisLoad) { setPhase("done"); return; } // one count per page load
+    playedThisLoad = true;
     const reduced = typeof window !== "undefined"
       && typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || playedThisLoad || level <= 0) {
-      playedThisLoad = true;
-      setPhase("done");
-      return;
-    }
-    playedThisLoad = true;
-    setPhase("counting");
-    const start = performance.now();
+    if (reduced) { setPhase("done"); return; }
     let raf = 0;
+    let start = -1; // the 0→level sweep begins the MOMENT the level is known
     let lastNum = "";
     let lastXp = "";
     let lastBar = -1;
+    // land exactly on the REAL values — never a fake level
+    const land = () => {
+      if (numRef.current) numRef.current.textContent = String(targetLevelRef.current);
+      if (xpRef.current) xpRef.current.textContent = `XP ${targetXpRef.current.toLocaleString()}`;
+      if (barRef.current) barRef.current.style.transform = "scaleX(1)";
+      setPhase("done");
+    };
     const tick = (now: number) => {
+      // P231 (owner) — alive from the first frame: before the level is known
+      // (cold first visit, no cache yet) the bar breathes instead of the
+      // card sitting static; once the level is known the full sweep runs.
+      if (!readyRef.current) {
+        const breathe = 0.08 + 0.12 * (0.5 - 0.5 * Math.cos(now / 450));
+        if (barRef.current) barRef.current.style.transform = `scaleX(${breathe.toFixed(3)})`;
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      if (start < 0) start = now;
+      if (targetLevelRef.current <= 0) { land(); return; } // level 0 — nothing to count
       const p = Math.min(1, (now - start) / COUNT_MS);
       const e = easeInOutCubic(p);
       // write only what changed — identical writes still cost style recalc
-      const n = String(Math.round(e * level));
+      const n = String(Math.round(e * targetLevelRef.current));
       if (numRef.current && n !== lastNum) { numRef.current.textContent = n; lastNum = n; }
-      const x = `XP ${Math.round(e * xp).toLocaleString()}`;
+      const x = `XP ${Math.round(e * targetXpRef.current).toLocaleString()}`;
       if (xpRef.current && x !== lastXp) { xpRef.current.textContent = x; lastXp = x; }
       // scaleX is compositor-only — the width write forced layout every frame
       const step = Math.round((8 + e * 92) / 4) * 4 / 100;
@@ -117,32 +137,12 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
       if (p < 1) {
         raf = requestAnimationFrame(tick);
       } else {
-        // land exactly on the REAL values — never a fake level
-        if (numRef.current) numRef.current.textContent = String(level);
-        if (xpRef.current) xpRef.current.textContent = `XP ${xp.toLocaleString()}`;
-        if (barRef.current) barRef.current.style.transform = "scaleX(1)";
-        setPhase("done");
+        land();
       }
     };
-    // P187 R6 — let the dashboard finish mounting before the animation
-    // claims frame budget (the stutter root cause)
-    const begin = () => { raf = requestAnimationFrame(tick); };
-    let idleId = 0;
-    let timerId = 0;
-    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    if (typeof idle === "function") {
-      idleId = idle(begin, { timeout: 900 });
-    } else {
-      timerId = window.setTimeout(begin, 350);
-    }
-    return () => {
-      if (idleId && typeof (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback === "function") {
-        (window as unknown as { cancelIdleCallback: (h: number) => void }).cancelIdleCallback(idleId);
-      }
-      if (timerId) window.clearTimeout(timerId);
-      cancelAnimationFrame(raf);
-    };
-  }, [economy, level, xp]);
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   const counting = phase === "counting";
 

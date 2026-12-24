@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ref, get } from "firebase/database";
 import { db } from "@/lib/firebase";
@@ -26,17 +27,56 @@ export interface Economy {
 
 export const EMPTY_ECONOMY: Economy = { coins: 0, cases: 0, goldCases: 0, streak: 0, totalClaimed: 0 };
 
+/* P231 (owner) — INSTANT BALANCE PAINT: on site entry the INSP capsule used
+ * to render NOTHING until the economy RTDB get resolved (Navbar hid the chip
+ * while the query was in flight), so the balance appeared only seconds after
+ * landing. The last fetched economy for this uid is cached in localStorage
+ * (validated, 7-day TTL) and fed to the query as initialData: the balance
+ * paints on the FIRST render once the uid is known — dimmed in the Navbar
+ * while the live get is in flight, then the authoritative value swaps in.
+ * Strictly a read cache for display fields (coins/xp/streak): every write
+ * path stays server-authoritative and a uid change never crosses entries. */
+const ECON_CACHE_KEY = "it-economy-cache-v1";
+const ECON_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readEconCache(uid?: string): Economy | undefined {
+  if (!uid || typeof localStorage === "undefined") return undefined;
+  try {
+    const raw = localStorage.getItem(ECON_CACHE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { uid?: string; at?: number; coins?: unknown; xp?: unknown; streak?: unknown };
+    if (parsed.uid !== uid || !parsed.at || Date.now() - parsed.at > ECON_CACHE_TTL_MS) return undefined;
+    if (typeof parsed.coins !== "number" || !Number.isFinite(parsed.coins) || parsed.coins < 0) return undefined;
+    const cached: Economy = { ...EMPTY_ECONOMY, coins: parsed.coins };
+    if (typeof parsed.xp === "number" && parsed.xp >= 0) cached.xp = parsed.xp;
+    if (typeof parsed.streak === "number" && parsed.streak >= 0) cached.streak = parsed.streak;
+    return cached;
+  } catch { return undefined; }
+}
+
+function writeEconCache(uid: string, economy: Economy): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(ECON_CACHE_KEY, JSON.stringify({
+      uid, at: Date.now(), coins: economy.coins, xp: economy.xp ?? 0, streak: economy.streak,
+    }));
+  } catch { /* private mode / quota — the cache is strictly optional */ }
+}
+
 export function useEconomy() {
   const { user } = useAuth();
+  const cachedEconomy = useMemo(() => readEconCache(user?.uid), [user?.uid]);
   return useQuery({
     queryKey: ["economy", user?.uid],
     queryFn: async (): Promise<Economy> => {
       if (!user) return EMPTY_ECONOMY;
       const snap = await get(ref(db, `economy/${user.uid}`));
-      if (!snap.exists()) return EMPTY_ECONOMY;
-      return { ...EMPTY_ECONOMY, ...snap.val() };
+      const value = snap.exists() ? ({ ...EMPTY_ECONOMY, ...snap.val() } as Economy) : EMPTY_ECONOMY;
+      writeEconCache(user.uid, value); // coins 0 for a missing doc is still the truth
+      return value;
     },
     enabled: !!user,
+    initialData: cachedEconomy,
   });
 }
 

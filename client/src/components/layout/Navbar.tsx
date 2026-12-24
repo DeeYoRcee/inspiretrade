@@ -32,7 +32,12 @@ export function Navbar() {
   const [langOpen, setLangOpen] = useState(false);
   const [allSettingsOpen, setAllSettingsOpen] = useState(false);
   const { data: isPremium = false } = usePremiumStatus();
-  const { data: economy } = useEconomy();
+  // P231 (owner) — the balance chip paints INSTANTLY from the economy cache
+  // (use-economy initialData) instead of appearing only after the RTDB get;
+  // while the live fetch is still in flight (dataUpdatedAt === 0) the cached
+  // value shows dimmed, then the authoritative number swaps in.
+  const { data: economy, dataUpdatedAt: economyFetchedAt } = useEconomy();
+  const economySyncing = !!economy && economyFetchedAt === 0;
   const isAdmin = useIsAdmin();
   const [location, navigate] = useLocation();
 
@@ -102,7 +107,7 @@ export function Navbar() {
                 <button onClick={() => navigate("/wallet")} className="flex h-7 items-center gap-1 rounded-full px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10 sm:h-8" aria-label={t("inspireBalance")} title={`${formatUsdAmount(economy.coins)} USD`}>
                   {/* P83 — the small $ glyph is gone: the formatted amount
                       already carries "$", so the capsule read "$ $0.00" */}
-                  <span className="font-number whitespace-nowrap tabular-nums">{formatUsdAmount(economy.coins, { compact: true })}</span>
+                  <span className={`font-number whitespace-nowrap tabular-nums transition-opacity duration-300 ${economySyncing ? "opacity-60" : ""}`}>{formatUsdAmount(economy.coins, { compact: true })}</span>
                 </button>
               </>
             )}
