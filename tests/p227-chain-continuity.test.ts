@@ -27,27 +27,24 @@ import { readFileSync } from "node:fs";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-test("P227 ROOT CAUSE FIX — the continuation hop is NOT awaited inside the pass (no recursive stack)", () => {
+test("P227→P229 — runTradingCron NEVER re-invokes itself over HTTP (all three self-chain failure modes retired)", () => {
   const cron = read("../api/_src/trading/cron.ts");
   const fn = cron.indexOf("export async function runTradingCron");
-  const continuation = cron.indexOf("if (chain?.baseUrl) {", fn);
-  const awaited = cron.indexOf("await fireChainHop(", fn);
-  // P229 superseded the bare `void` dispatch with a capped race — the
-  // invariant that survives both: the pass never AWAITS the child's full
-  // response (no nested stack) and the dispatch is documented in-code.
-  const race = cron.indexOf("Promise.race([", continuation);
-  assert.ok(continuation > -1, "the continuation block exists");
-  assert.ok(race > continuation, "the hop dispatch is raced (P229 delivery hold)");
-  assert.ok(awaited === -1 || awaited > cron.indexOf("async function fireChainHop"), "no await inside the pass body");
-  const comment = cron.indexOf("ROOT-CAUSE FIX", fn);
-  assert.ok(comment > -1 && comment < race, "the rationale is documented at the fix site");
+  const body = cron.slice(fn, cron.indexOf("export async function runTradingChain"));
+  assert.ok(!body.includes("fireChainHop"), "no HTTP self-hop inside a pass (P227 stack / P229 freeze / P229.2 disconnect-cancel all retired)");
+  assert.ok(cron.indexOf("NO HTTP SELF-HOP HERE", fn) > -1, "the rationale is documented at the removal site");
+  const runner = cron.indexOf("export async function runTradingChain");
+  assert.ok(runner > fn, "the in-process runner is the chain mechanism");
 });
 
-test("P227 — the hop fires only AFTER the monitor write released the lease (no pre-release hop)", () => {
+test("P229 — the runner drives passes in-process (single invocation, no freeze risk)", () => {
   const cron = read("../api/_src/trading/cron.ts");
-  const release = cron.indexOf("runningUntil: 0, // lease released", cron.indexOf("export async function runTradingCron"));
-  const continuation = cron.indexOf("if (chain?.baseUrl) {", release);
-  assert.ok(release > -1 && continuation > release, "the lease is released before the next hop can start");
+  const runner = cron.indexOf("export async function runTradingChain");
+  const loop = cron.indexOf("while (passes < maxPasses)", runner);
+  const call = cron.indexOf("last = await runTradingCron(Math.min(45_000, left));", runner);
+  const breakSkip = cron.indexOf("if (last.skipped) break;", runner);
+  const breakIdle = cron.indexOf("if (last.processed + last.failed === 0) break;", runner);
+  assert.ok(runner > -1 && loop > runner && call > loop && breakSkip > call && breakIdle > breakSkip, "bounded loop: budget + pass cap, stops on skip and idle");
 });
 
 test("P227 — hop TRANSPORT outcomes are recorded separately from pass outcomes", () => {

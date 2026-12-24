@@ -29,16 +29,18 @@ import { readFileSync } from "node:fs";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-test("P229 ROOT CAUSE FIX — the continuation holds the invocation open with a capped race", () => {
+test("P229 ROOT CAUSE FIX — the chain is the in-process runner, wired into both seed paths", () => {
   const cron = read("../api/_src/trading/cron.ts");
-  const fn = cron.indexOf("export async function runTradingCron");
-  const cont = cron.indexOf("if (chain?.baseUrl) {", fn);
-  const race = cron.indexOf("await Promise.race([", cont);
-  const hop = cron.indexOf("fireChainHop(chain.baseUrl, process.env.CRON_SECRET)", race);
-  const hold = cron.indexOf("setTimeout(r, 2500)", race);
-  assert.ok(cont > -1 && race > cont && hop > race && hold > race, "the hop dispatch is raced against a 2500ms hold");
-  assert.ok(cron.indexOf("await fireChainHop(", fn) === -1, "no bare await of the hop inside the pass (no recursive stack)");
-  assert.ok(cron.indexOf("void fireChainHop(", fn) === -1, "no detached dispatch either (the P229 freeze failure)");
+  assert.ok(cron.includes("export async function runTradingChain"), "the runner exists");
+  assert.ok(!cron.slice(cron.indexOf("export async function runTradingCron"), cron.indexOf("export async function runTradingChain")).includes("fireChainHop"), "no HTTP self-hop in a pass");
+  const idx = read("../api/_src/trading/index.ts");
+  const route = idx.indexOf('action === "cron-evaluate"');
+  const wired = idx.indexOf("await runTradingChain(50_000, passes);", route);
+  const cap = idx.indexOf("Math.min(10, Math.floor(asked))", route);
+  const def = idx.indexOf("?.passes) || 3;", route);
+  assert.ok(route > -1 && wired > route && cap > route && def > route, "cron-evaluate runs the runner; the kick hang is capped (3 passes default, 10 max — under the 15s client timeout)");
+  const ac = read("../api/_src/alerts-cron.ts");
+  assert.ok(ac.includes("await runTradingChain(55_000, 10);"), "the floor runs the full runner in-process");
 });
 
 test("P229 — the dispatch is recorded the moment the request is issued, before its response", () => {
@@ -75,8 +77,7 @@ test("P229 — transport truth is still recorded when the response arrives insid
 });
 
 test("P229 — the floor still seeds the chain (P228) and the schedule is intact", () => {
-  const ac = read("../api/_src/alerts-cron.ts");
-  assert.ok(ac.includes("runTradingCron(60_000, { baseUrl: `${proto}://${host}` })"), "the floor passes the chain baseUrl");
-  const v = JSON.parse(read("../vercel.json")) as { crons?: { path: string; schedule: string }[] };
+  const v = JSON.parse(read("../vercel.json")) as { crons?: { path: string; schedule: string }[]; functions?: Record<string, { maxDuration?: number }> };
   assert.deepEqual(v.crons?.map((c) => c.schedule), ["0 6 * * *", "0 18 * * *"], "two daily floors, Hobby 2/2");
+  assert.equal(v.functions?.["api/alerts-cron.js"]?.maxDuration, 60, "the floor invocation can host the full 55s runner");
 });

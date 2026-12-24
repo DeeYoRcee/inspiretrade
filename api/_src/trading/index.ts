@@ -40,7 +40,7 @@ import { assertRole } from "../admin/platform-guard";
 import * as store from "./store";
 import { orderBodyToPlaceOrderRequest, modifyOrderBodyToPatch } from "./route-bodies";
 import { rateLimit } from "../lib/rate-limit";
-import { runTradingCron, kickCronChainIfStale } from "./cron";
+import { runTradingChain, kickCronChainIfStale } from "./cron";
 
 /** P222 (owner PART 2) — a MUTATION (place order / manual close) also
  *  re-seeds the 24/7 chain when it has gone quiet: the browser is a seed,
@@ -549,9 +549,18 @@ export default handle(async (req, res) => {
       if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
-      const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
-      const host = String(req.headers.host || "localhost");
-      const result = await runTradingCron(45_000, { baseUrl: `${proto}://${host}` });
+      // P229 — the hop invocation now runs a bounded IN-PROCESS sequence of
+      // passes (runTradingChain) instead of a single pass that then tried to
+      // HTTP-self-chain (three proven failure modes, see runTradingChain).
+      // The caller (kick) awaits this response, so the invocation stays
+      // alive — the freeze/disconnect hazards never apply. The kick caps the
+      // hang at ~4 passes; the request body may lower it, never raise it
+      // past 10 (the floor uses 10 with no user waiting).
+      // default 3: the caller is usually the client heartbeat (15s fetch
+      // timeout) — 3 passes ≈ 9s keeps the hang safely inside it
+      const asked = Number((req.body as { passes?: number } | undefined)?.passes) || 3;
+      const passes = Math.max(1, Math.min(10, Math.floor(asked)));
+      const result = await runTradingChain(50_000, passes);
       return json(res, 200, result);
     } catch (e) {
       return json(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) });

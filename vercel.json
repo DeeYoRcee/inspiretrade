@@ -54,6 +54,9 @@
     },
     "api/referral.js": {
       "maxDuration": 60
+    },
+    "api/alerts-cron.js": {
+      "maxDuration": 60
     }
   },
   "regions": [

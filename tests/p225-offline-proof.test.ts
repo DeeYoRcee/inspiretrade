@@ -142,7 +142,7 @@ test("P225 cron-evaluate — the production 401 guard hard-fails WITHOUT a secre
   const idx = read("../api/_src/trading/index.ts");
   const route = idx.indexOf('action === "cron-evaluate"');
   const guard = idx.indexOf('CRON_SECRET_NOT_CONFIGURED', route);
-  const run = idx.indexOf("runTradingCron(45_000", route);
+  const run = idx.indexOf("runTradingChain(50_000", route); // P229: the route runs the in-process runner
   assert.ok(route > -1 && guard > -1 && run > -1, "route + guard + runner exist");
   assert.ok(guard < run, "the 401 guard sits BEFORE any evaluation — anonymous hops can never sweep accounts");
 });

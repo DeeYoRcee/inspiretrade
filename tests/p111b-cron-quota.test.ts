@@ -16,7 +16,7 @@ test("P111.2 alerts-cron: the heavy floor runs only for the real scheduler or an
   assert.ok(c.includes('req.headers["x-vercel-cron"] === "1"'), "Vercel scheduler marker honored");
   assert.ok(c.includes('skipped: "cron-only"'), "stray GETs get a cheap no-op");
   const gate = c.indexOf('const isScheduler');
-  const heavy = c.indexOf("runTradingCron(");
+  const heavy = c.indexOf("runTradingChain("); // P229: the floor now runs the in-process runner
   assert.ok(gate > -1 && heavy > -1 && gate < heavy, "the gate sits BEFORE any heavy work");
   assert.ok(c.includes('error: "UNAUTHORIZED"'), "secret mismatch still 401s");
 });

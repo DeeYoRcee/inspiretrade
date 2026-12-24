@@ -11647,7 +11647,7 @@ async function kickCronChainIfStale(baseUrl) {
   } catch {
   }
 }
-async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
+async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
   const started = Date.now();
   const dbx = firestore();
   const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
@@ -11811,13 +11811,21 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   void Promise.resolve().then(() => (init_spot_recorder(), spot_recorder_exports)).then((m) => m.recorderStep()).catch(() => {
   });
   const runMs = Date.now() - started;
-  if (chain?.baseUrl) {
-    await Promise.race([
-      fireChainHop(chain.baseUrl, process.env.CRON_SECRET),
-      new Promise((r) => setTimeout(r, 2500))
-    ]);
-  }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : void 0 };
+}
+async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
+  const t0 = Date.now();
+  let passes = 0;
+  let last = null;
+  while (passes < maxPasses) {
+    const left = budgetMs - (Date.now() - t0);
+    if (left < 5e3) break;
+    last = await runTradingCron(Math.min(45e3, left));
+    passes++;
+    if (last.skipped) break;
+    if (last.processed + last.failed === 0) break;
+  }
+  return { ok: true, passes, last };
 }
 
 // api/_src/trading/index.ts
@@ -12798,9 +12806,9 @@ var index_default = handle(async (req, res) => {
       if (!safeSecretCompare(got, secret)) return json(res, 401, { ok: false, error: "UNAUTHORIZED" });
     }
     try {
-      const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
-      const host = String(req.headers.host || "localhost");
-      const result = await runTradingCron(45e3, { baseUrl: `${proto}://${host}` });
+      const asked = Number(req.body?.passes) || 3;
+      const passes = Math.max(1, Math.min(10, Math.floor(asked)));
+      const result = await runTradingChain(5e4, passes);
       return json(res, 200, result);
     } catch (e) {
       return json(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) });

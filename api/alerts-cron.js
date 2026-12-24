@@ -11437,71 +11437,7 @@ var LEASE_MS = 9e4;
 var PAGE_POSITIONS = 300;
 var PAGE_ORDERS = 300;
 var PAGE_ACCOUNTS = 400;
-var lastHopAlertAt = 0;
-async function fireChainHop(baseUrl, secret) {
-  if (!secret) {
-    const now = Date.now();
-    if (now - lastHopAlertAt > 6 * 60 * 6e4) {
-      lastHopAlertAt = now;
-      void writeAdminAlert({
-        type: "engine_error",
-        severity: "critical",
-        text: "Trading cron chain CANNOT restart: CRON_SECRET is not configured in the production environment \u2014 every chain hop and the cron-evaluate guard hard-fail. Set CRON_SECRET (Vercel \u2192 Settings \u2192 Environment Variables \u2192 Production) and redeploy; any online dashboard then re-seeds the chain automatically.",
-        details: { status: 0, reason: "CRON_SECRET_NOT_CONFIGURED" }
-      }, "chain_hop_blocked", 6 * 60 * 6e4);
-    }
-    return false;
-  }
-  try {
-    const headers = {
-      authorization: `Bearer ${secret}`,
-      "content-type": "application/json"
-    };
-    const bypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || process.env.VERCEL_PROTECTION_BYPASS || "");
-    if (bypass) headers["x-vercel-protection-bypass"] = bypass;
-    const fetching = fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({})
-    }).catch(() => null);
-    try {
-      const dbd = firestore();
-      await dbd.collection("platformMonitoring").doc("tradingCron").set({
-        lastHopAt: Date.now(),
-        lastHopDispatched: true
-      }, { merge: true });
-    } catch {
-    }
-    const res = await fetching;
-    if (!res || !res.ok) {
-      const now = Date.now();
-      if (now - lastHopAlertAt > 6 * 60 * 6e4) {
-        lastHopAlertAt = now;
-        void writeAdminAlert({
-          type: "engine_error",
-          severity: "warning",
-          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) \u2014 the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, enable Deployment Protection \u2192 "Protection Bypass for Automation" (the VERCEL_AUTOMATION_BYPASS_SECRET system variable is then injected automatically) or exempt /api/trading in the WAF.`,
-          details: { status: res ? res.status : 0 }
-        }, "chain_hop_blocked", 6 * 60 * 6e4);
-      }
-    }
-    await new Promise((r) => setTimeout(r, 400));
-    const ok = !!res && res.ok;
-    try {
-      const dbx = firestore();
-      await dbx.collection("platformMonitoring").doc("tradingCron").set({
-        lastHopAt: Date.now(),
-        lastHopOk: ok,
-        lastHopError: ok ? null : res ? `HTTP ${res.status}` : "network-error"
-      }, { merge: true });
-    } catch {
-    }
-    return ok;
-  } catch {
-    return false;
-  }
-}
-async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
+async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
   const started = Date.now();
   const dbx = firestore();
   const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
@@ -11665,13 +11601,21 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   void Promise.resolve().then(() => (init_spot_recorder(), spot_recorder_exports)).then((m) => m.recorderStep()).catch(() => {
   });
   const runMs = Date.now() - started;
-  if (chain?.baseUrl) {
-    await Promise.race([
-      fireChainHop(chain.baseUrl, process.env.CRON_SECRET),
-      new Promise((r) => setTimeout(r, 2500))
-    ]);
-  }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : void 0 };
+}
+async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
+  const t0 = Date.now();
+  let passes = 0;
+  let last = null;
+  while (passes < maxPasses) {
+    const left = budgetMs - (Date.now() - t0);
+    if (left < 5e3) break;
+    last = await runTradingCron(Math.min(45e3, left));
+    passes++;
+    if (last.skipped) break;
+    if (last.processed + last.failed === 0) break;
+  }
+  return { ok: true, passes, last };
 }
 
 // api/_src/lib/rate-limit.ts
@@ -12093,9 +12037,7 @@ var alerts_cron_default = handle(async (req, res) => {
   if (secret && !authed) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
   let tradingCron = null;
   try {
-    const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
-    const host = String(req.headers.host || "localhost");
-    tradingCron = await runTradingCron(6e4, { baseUrl: `${proto}://${host}` });
+    tradingCron = await runTradingChain(55e3, 10);
   } catch (e) {
     tradingCron = { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

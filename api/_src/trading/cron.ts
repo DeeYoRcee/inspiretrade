@@ -186,7 +186,7 @@ interface MonDoc {
   idleStreak?: number;
 }
 
-export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseUrl: string }): Promise<TradingCronResult> {
+export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<TradingCronResult> {
   const started = Date.now();
   const dbx = firestore();
   const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
@@ -388,28 +388,50 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
   // simply retried on the next hop seconds later.
   void import("../lib/spot-recorder").then((m) => m.recorderStep()).catch(() => { /* diagnosed in RTDB */ });
   const runMs = Date.now() - started;
-  if (chain?.baseUrl) {
-    // P227 + P229 ROOT-CAUSE FIX (two production-proven failure modes):
-    //  · P227 — AWAITING the hop nested the next full pass inside this
-    //    invocation's budget; the stack hit maxDuration (60s) and the whole
-    //    chain unwound every ~60s.
-    //  · P229 — the P227 `void` dispatch went too far: once this invocation
-    //    returns its response the runtime stops pending I/O, and the
-    //    outbound fetch was abandoned MID-FLIGHT — production evidence
-    //    12:34:21→12:34:25 UTC: kick 12:34:21, pass write 12:34:24 (lease
-    //    released, nextHopAt 0 → gate open), the awaited kick hop recorded
-    //    200 OK at 12:34:25, then NOTHING — no pass, no hop record, no
-    //    error record for 18+ minutes. Gate open + free lease rule out the
-    //    busy/idle skips: child #2 never arrived.
-    // The continuation now HOLDS THIS INVOCATION OPEN for a capped window
-    // (Promise.race): the request is DELIVERED to the edge (DNS/TLS/send
-    // complete) while the await NEVER spans the child's full response —
-    // no recursive stack, no freeze risk. Delivery is provable via the
-    // dispatch record above; execution via lastRunAt/lastOkRunAt.
-    await Promise.race([
-      fireChainHop(chain.baseUrl, process.env.CRON_SECRET),
-      new Promise((r) => setTimeout(r, 2500)),
-    ]);
-  }
+  // P229 — NO HTTP SELF-HOP HERE. Three production-proven failure modes
+  // (P227 stack timeout, P229 mid-flight freeze, P229.2 disconnect-cancel)
+  // killed every variant of HTTP self-chaining on this platform; the chain
+  // is now the in-process runTradingChain runner (see its comment), used by
+  // the cron-evaluate route and the daily floor. runTradingCron is strictly
+  // ONE pass; nothing in this file re-invokes itself over HTTP any more.
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : undefined };
+}
+
+/** P229 (owner forensic audit) — THE IN-PROCESS CHAIN RUNNER.
+ *
+ * Three production-proven failure modes killed every HTTP self-chaining
+ * variant of the 24/7 monitoring chain on this platform (maxDuration 60s,
+ * serverless):
+ *   · P227 — awaiting the hop nested the next full pass inside the caller's
+ *     budget; the stack hit 60s and the whole chain unwound every ~60s.
+ *   · P229 — a `void` (detached) continuation fetch was abandoned mid-flight
+ *     when the invocation completed (kick 12:34:21 → pass 12:34:24 → 200 OK
+ *     12:34:25 → then NOTHING: the runtime stops pending I/O at response
+ *     time).
+ *   · P229.2 — a capped-race hold (2.5s) DID deliver the request (dispatch
+ *     recorded), but the child invocation was CANCELED when the parent's
+ *     socket closed mid-pass — its monitor write never landed.
+ * The only pattern that ever worked is the one the daily floor always used:
+ * runTradingCron called IN-PROCESS (its own invocation, alive the whole
+ * time). The runner extends that proven pattern from ONE pass to a bounded
+ * SEQUENCE of passes inside a single invocation — no HTTP self-hops, no
+ * freeze risk, no disconnect cancellation. The loop stops on: the pass
+ * budget, the pass count, an idle-backoff gate skip (P141 rest — the next
+ * pass would gate anyway), a busy skip (another chain holds the lease), or
+ * a pass that found nothing to do (the gate would close next). Each pass
+ * still goes through the full gate + lease + exactly-once settlement path;
+ * the risk engine, cadence budgets and rules are untouched. */
+export async function runTradingChain(budgetMs = 50_000, maxPasses = 4): Promise<{ ok: boolean; passes: number; last: TradingCronResult | null }> {
+  const t0 = Date.now();
+  let passes = 0;
+  let last: TradingCronResult | null = null;
+  while (passes < maxPasses) {
+    const left = budgetMs - (Date.now() - t0);
+    if (left < 5_000) break;
+    last = await runTradingCron(Math.min(45_000, left));
+    passes++;
+    if (last.skipped) break; // idle-backoff gate or busy lease — do not spin
+    if (last.processed + last.failed === 0) break; // nothing found — the gate closes next
+  }
+  return { ok: true, passes, last };
 }
