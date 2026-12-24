@@ -54,9 +54,13 @@ const PAGE_ACCOUNTS = 400;
  * a challenged self-fetch kills the 24/7 chain and SL/TP monitoring degrades
  * to client sessions only (the owner's delayed-close report). Two hardening
  * measures:
- *  1. when VERCEL_PROTECTION_BYPASS is configured (Vercel → Settings →
- *     Deployment Protection → "Bypass" secret), the documented
- *     `x-vercel-protection-bypass` header exempts this server-to-server call;
+ *  1. when a Protection Bypass secret is configured (Vercel → Settings →
+ *     Deployment Protection → "Protection Bypass for Automation"), the
+ *     documented `x-vercel-protection-bypass` header exempts this
+ *     server-to-server call. Vercel injects the secret automatically as the
+ *     SYSTEM variable VERCEL_AUTOMATION_BYPASS_SECRET; a custom
+ *     VERCEL_PROTECTION_BYPASS env is honoured as a fallback. The value is
+ *     never logged or echoed.
  *  2. a non-OK hop is no longer SILENT — a throttled admin alert surfaces the
  *     transport block so a dead chain is visible instead of invisible. */
 let lastHopAlertAt = 0;
@@ -67,7 +71,13 @@ async function fireChainHop(baseUrl: string, secret: string | undefined): Promis
       authorization: `Bearer ${secret}`,
       "content-type": "application/json",
     };
-    const bypass = String(process.env.VERCEL_PROTECTION_BYPASS || "");
+    // P223 — Vercel injects the automation bypass secret as the SYSTEM
+    // variable VERCEL_AUTOMATION_BYPASS_SECRET the moment "Protection Bypass
+    // for Automation" is enabled (P222 read only a CUSTOM env name, so the
+    // header was never sent and the chain stayed dead for 15 days — see the
+    // production ageSec evidence). Prefer the system variable, keep the
+    // custom name as a fallback; never log the value.
+    const bypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || process.env.VERCEL_PROTECTION_BYPASS || "");
     if (bypass) headers["x-vercel-protection-bypass"] = bypass;
     const res = await fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
       method: "POST",
@@ -80,7 +90,7 @@ async function fireChainHop(baseUrl: string, secret: string | undefined): Promis
         lastHopAlertAt = now;
         void writeAdminAlert({
           type: "engine_error", severity: "warning",
-          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) — the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, set VERCEL_PROTECTION_BYPASS (Deployment Protection → Bypass) or exempt /api/trading in the WAF.`,
+          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) — the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, enable Deployment Protection → "Protection Bypass for Automation" (the VERCEL_AUTOMATION_BYPASS_SECRET system variable is then injected automatically) or exempt /api/trading in the WAF.`,
           details: { status: res ? res.status : 0 },
         }, "chain_hop_blocked", 6 * 60 * 60_000);
       }

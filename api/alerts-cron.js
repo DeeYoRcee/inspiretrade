@@ -11278,7 +11278,7 @@ async function fireChainHop(baseUrl, secret) {
       authorization: `Bearer ${secret}`,
       "content-type": "application/json"
     };
-    const bypass = String(process.env.VERCEL_PROTECTION_BYPASS || "");
+    const bypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || process.env.VERCEL_PROTECTION_BYPASS || "");
     if (bypass) headers["x-vercel-protection-bypass"] = bypass;
     const res = await fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
       method: "POST",
@@ -11292,7 +11292,7 @@ async function fireChainHop(baseUrl, secret) {
         void writeAdminAlert({
           type: "engine_error",
           severity: "warning",
-          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) \u2014 the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, set VERCEL_PROTECTION_BYPASS (Deployment Protection \u2192 Bypass) or exempt /api/trading in the WAF.`,
+          text: `Trading cron chain hop BLOCKED (HTTP ${res ? res.status : "network"}) \u2014 the 24/7 SL/TP sweep degrades to client sessions. If Vercel Attack Challenge Mode is on, enable Deployment Protection \u2192 "Protection Bypass for Automation" (the VERCEL_AUTOMATION_BYPASS_SECRET system variable is then injected automatically) or exempt /api/trading in the WAF.`,
           details: { status: res ? res.status : 0 }
         }, "chain_hop_blocked", 6 * 60 * 6e4);
       }

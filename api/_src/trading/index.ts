@@ -449,7 +449,8 @@ export default handle(async (req, res) => {
     const settings = await getPlatformSettings();
     // PHASE 64 §12 — public-safe health summary: only "is monitoring alive"
     // counters, never account data. Full diagnostics stay admin-only.
-    let cron: { ageSec: number; processed: number; failed: number; remaining: number; lastError: string | null } | null = null;
+    let cron: { ageSec: number; processed: number; failed: number; remaining: number; lastError: string | null;
+      lagCount: number | null; lagMeanMs: number | null; lagMaxMs: number | null } | null = null;
     try {
       const db = (await import("../lib/firebase")).firestore();
       const mon = (await db.collection("platformMonitoring").doc("tradingCron").get()).data() as any;
@@ -458,6 +459,10 @@ export default handle(async (req, res) => {
           ageSec: Math.round((Date.now() - mon.lastRunAt) / 1000),
           processed: mon.processed ?? 0, failed: mon.failed ?? 0,
           remaining: mon.remaining ?? 0, lastError: mon.lastError ?? null,
+          // P223 PART 4 — public-safe trigger-detection lag aggregates
+          // (mean/max over THIS pass's automated sl/tp/stopout closes —
+          // aggregate counters only, never account or position data)
+          lagCount: mon.lagCount ?? null, lagMeanMs: mon.lagMeanMs ?? null, lagMaxMs: mon.lagMaxMs ?? null,
         };
       }
     } catch { /* monitoring read is best-effort */ }
