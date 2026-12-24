@@ -15,7 +15,7 @@
  * the owner-review flow.
  */
 import { levelForXp, XP_RULES, boostedXpByTier, propXpForSize, type XpSource } from "../../../shared/xp.ts";
-import { applyLevelBundles } from "../../../shared/level-rewards.ts";
+import { applyLevelBundles, type LevelRewardRow } from "../../../shared/level-rewards.ts";
 import { logLedger } from "./firebase.ts";
 import { vipTierEntitlement } from "./vip.ts";
 
@@ -109,6 +109,7 @@ export async function grantXpOnce(
     let goldCases = Number(e.goldCases) || 0;
     let tradingCases = Number(e.tradingCases) || 0;
     const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+    grantedRewardRows = bundles.levelRewards; // P226 — the ACTUAL rewards granted this grant
     cases = bundles.cases;
     goldCases = bundles.goldCases;
     tradingCases = bundles.tradingCases;
@@ -135,6 +136,7 @@ export async function grantXpOnce(
       __levelUp: newLevel > prevLevel,
     } as any;
   });
+  let grantedRewardRows: LevelRewardRow[] = [];
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
   }
@@ -178,15 +180,40 @@ export async function grantXpOnce(
     }).catch(() => {});
   }
   if (out.levelUp) {
+    // P226 (owner) — the level-up notification carries the EXACT numbers and
+    // the ACTUAL reward bundles credited by THIS grant (several levels
+    // crossed at once are summarized as one accurate list — the id stays
+    // level-scoped, so retried XP updates can never duplicate it).
+    const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
+    const rewardText = grantedRewardRows.length
+      ? `Rewards credited: ` + grantedRewardRows.map((r) =>
+          `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ")
+      : "New level rewards have been added to your account. Check the Rewards page.";
+    const luTitle = `Level up! You reached Level ${out.level}`;
+    const luBody = [
+      `Previous Level: ${prevLevel} · New Level: ${out.level}`,
+      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      rewardText,
+    ].join("\n");
     void db.ref(`notifications/${uid}/levelup_${out.level}`).update({
       category: "rewards",
       priority: "important",
-      title: `Level up — you reached Level ${out.level}`,
-      body: "New level rewards have been added to your account. Check the Rewards page.",
+      title: luTitle,
+      body: luBody,
       url: "/rewards",
       at: now,
       readAt: null,
     }).catch(() => {});
+    // P226 — push delivery for the level-up (gated by the existing
+    // systemNotifs preference; push failure keeps the in-app record above)
+    void (async () => {
+      try {
+        const { sendUserPush, pushEnabledFor } = await import("./webpush-server");
+        if (await pushEnabledFor(uid, "systemNotifs")) {
+          await sendUserPush(uid, { title: luTitle, body: luBody, url: "/rewards", tag: `levelup_${out.level}` });
+        }
+      } catch { /* push is best-effort */ }
+    })();
   }
   // P81 §8 — reaching Level 30 grants ONE free $5,000 2-Step challenge
   // (standard ruleset, burn after payout). Idempotent: the xpGrants marker

@@ -50,6 +50,13 @@ export interface PromoMeta {
   originalUsd: number;
   discountUsd: number;
   finalUsd: number;
+  /** P226 — true when the buyer typed the partner's REFERRAL-LINK code: the
+   *  purchase attributes to the partner (7% commission on the FULL price —
+   *  no discount was given) but the 5% buyer discount never applies (that
+   *  stays exclusive to the custom promo slot). The rails store this partner
+   *  as promoPartnerUid and the P222 precedence in creditPartnerCommission
+   *  still lets a referral LINK win over any checkout code. */
+  attributionOnly?: boolean;
 }
 
 type Rtdb = { ref: (p: string) => any };
@@ -58,7 +65,7 @@ type Rtdb = { ref: (p: string) => any };
  * SERVER-ONLY — resolve a promo code to a discountable partner. The SAME
  * validation runs on the preview endpoint and on EVERY purchase rail.
  * Reasons: BAD_CODE (format) / NOT_FOUND (unknown code) / NOT_PARTNER_PROMO
- * (a referral-link code, a non-approved partner, or a stale slot).
+ * (a non-approved partner, or a stale slot).
  */
 export async function resolvePromoDiscount(db: Rtdb, rawCode: string): Promise<
   | { ok: true; code: string; partnerUid: string; partnerName: string | null }
@@ -79,19 +86,48 @@ export async function resolvePromoDiscount(db: Rtdb, rawCode: string): Promise<
 }
 
 /**
- * SERVER-ONLY — validate + price a promo for an order body. Returns null when
- * the buyer sent no code; throws nothing (the caller decides how to surface
- * an invalid code). `priceUsd` is the SERVER-computed original price.
+ * P226 — attribution-only resolution: the buyer typed a partner code that is
+ * the partner's AUTO REFERRAL-LINK code (the most common real-world checkout
+ * input — it is the code the partner advertises in their link). Before this
+ * fallback such a purchase created NO commission at all (no-referrer), so
+ * partners lost the 7% on customers who explicitly used their code. Rules:
+ *  - NO 5% discount (the discount stays exclusive to the custom promo slot);
+ *  - the commission attributes ONLY when no referral LINK attribution exists
+ *    (the P222 precedence is untouched — the settlement attribution gate decides);
+ *  - suspended partners and self-attribution stay blocked (same gates).
  */
 export async function resolveOrderPromo(db: Rtdb, rawCode: string, priceUsd: number): Promise<PromoMeta | null> {
   const code = String(rawCode || "").trim();
   if (!code) return null;
+  const originalUsd = roundMoney2(Number(priceUsd) || 0);
   const res = await resolvePromoDiscount(db, code);
-  if (!res.ok) return null;
-  const { originalUsd, discountUsd, finalUsd } = applyPromoDiscount(priceUsd);
-  return { code: res.code, partnerUid: res.partnerUid, partnerName: res.partnerName, originalUsd, discountUsd, finalUsd };
+  if (res.ok) {
+    const { discountUsd, finalUsd } = applyPromoDiscount(originalUsd);
+    return { code: res.code, partnerUid: res.partnerUid, partnerName: res.partnerName, originalUsd, discountUsd, finalUsd };
+  }
+  if (res.error !== "NOT_PARTNER_PROMO") return null; // BAD_CODE / NOT_FOUND — not a partner code at all
+  // NOT_PARTNER_PROMO — a real code owned by SOMEONE: attribute when that
+  // owner is an approved partner (their referral-link code); never discount.
+  const owner = (await db.ref(`refCodes/${code.toUpperCase()}`).get()).val();
+  if (!owner || typeof owner !== "string") return null;
+  const partner = (await db.ref(`partners/${owner}`).get()).val() as any;
+  if (!partner || partner.status !== "approved") return null;
+  return {
+    code: code.toUpperCase(),
+    partnerUid: owner,
+    partnerName: String(partner?.name || "").slice(0, 60) || null,
+    originalUsd,
+    discountUsd: 0,
+    finalUsd: originalUsd,
+    attributionOnly: true,
+  };
 }
 
+/**
+ * SERVER-ONLY — validate + price a promo for an order body. Returns null when
+ * the buyer sent no code; throws nothing (the caller decides how to surface
+ * an invalid code). `priceUsd` is the SERVER-computed original price.
+ */
 /**
  * Stats-only, SET-ONCE per purchase: the deterministic marker
  * partnerPromoUses/{source}:{artifactId} is claimed transactionally (the same

@@ -259,6 +259,39 @@ function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: 
   // RTDB transaction), so closed trades never flood the bell. Fire-and-forget
   // after the authoritative commit — never blocks or fails the close.
   void pushTradeDigestNotif(rtdb(), uid, `trade_digest_${aid}_${utcDayKey(o.closedAt)}`, 1, r2(o.pnl + o.swap));
+  // P226 (owner) — an SL/TP close is a STANDALONE event the trader must see
+  // immediately, even when the terminal is closed: ONE idempotent
+  // notification per trade doc (the key embeds the trade doc id, so partial
+  // closes and repeated evaluations can never duplicate) carrying the ACTUAL
+  // server settlement values — never client-calculated numbers. Manual and
+  // other closes keep the daily digest only. Best-effort: never blocks the
+  // settlement transaction; push failure still leaves the in-app record.
+  if (o.reason === "sl" || o.reason === "tp") {
+    const hit = o.reason === "tp" ? "Take Profit Hit!" : "Stop Loss Hit!";
+    const net = r2(o.pnl + o.swap - (o.commission || 0));
+    const sign = net >= 0 ? "+" : "-";
+    const entry = Number(o.entry), exit = Number(o.exit);
+    const body = [
+      `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
+      `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      `Realized PnL: ${sign}$${Math.abs(net).toFixed(2)}`,
+    ].join("\n");
+    const title = `${String(o.symbol).toUpperCase()} — ${hit}`;
+    void pushNotif(rtdb(), uid, `sltp_${tradeId}`, {
+      category: "trading", priority: "important", title, body, url: "/terminal", at: o.closedAt,
+    });
+    // P226 — browser push while the site is in the background / closed
+    // (existing web-push infra). The user's tradeNotifs preference gates the
+    // PUSH only — the in-app history record above always lands.
+    void (async () => {
+      try {
+        const { sendUserPush, pushEnabledFor } = await import("../lib/webpush-server");
+        if (await pushEnabledFor(uid, "tradeNotifs")) {
+          await sendUserPush(uid, { title, body, url: "/terminal", tag: `sltp_${tradeId}` });
+        }
+      } catch { /* push is best-effort */ }
+    })();
+  }
   if (state.account.type === "CHALLENGE") {
     tx.set(firestore().collection("leaderboardLog").doc(), {
       at: o.closedAt,

@@ -90,6 +90,9 @@ function sanitizeSettings(s: any) {
     // PHASE 47 — additive category flags (missing = previous behavior = on)
     tradingAlerts: s?.tradingAlerts !== false,
     systemNotifs: s?.systemNotifs !== false,
+    // P226 — SL/TP settlement pushes (missing = on); the in-app record is
+    // never gated by this — only the browser push is.
+    tradeNotifs: s?.tradeNotifs !== false,
   };
 }
 

@@ -574,17 +574,25 @@ export async function propPromoPrice(uid: string, body: any) {
   }
   const code = String(body?.promoCode || "").trim();
   if (!code) return { valid: false, error: "EMPTY" };
-  const res = await resolvePromoDiscount(rtdb(), code);
-  if (!res.ok) return { valid: false, error: res.error };
-  const { originalUsd, discountUsd, finalUsd } = applyPromoDiscount(price.priceUsd);
+  // P226 — the SAME resolution the purchase rails run (custom promo slot →
+  // 5% discount; a partner's referral-link code → attribution-only, no
+  // discount) so the preview can never disagree with the order path.
+  const promo = await resolveOrderPromo(rtdb(), code, price.priceUsd);
+  if (!promo) {
+    // keep the legacy error vocabulary for the dialog
+    const res = await resolvePromoDiscount(rtdb(), code);
+    return { valid: false, error: res.ok ? "NOT_PARTNER_PROMO" : res.error };
+  }
   return {
     valid: true,
-    code: res.code,
-    partnerName: res.partnerName,
+    code: promo.code,
+    partnerName: promo.partnerName,
     kind: challenge.priceSpec.kind ?? null,
     label: challenge.label,
     size: challenge.size,
-    originalUsd, discountUsd, finalUsd,
+    originalUsd: promo.originalUsd, discountUsd: promo.discountUsd, finalUsd: promo.finalUsd,
+    // P226 — the buyer sees "code applied (no discount)" for a referral-link code
+    attributionOnly: !!promo.attributionOnly,
   };
 }
 

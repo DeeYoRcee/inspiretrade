@@ -32,6 +32,9 @@ export interface AlertSettings {
   // ---- PHASE 47 additions (additive — defaults preserve existing behavior) ----
   /** trading alerts (price / indicator / drawing) master switch */
   tradingAlerts?: boolean;
+  /** P226 — browser push when the SERVER closes a position at SL/TP
+   *  (missing = on; the in-app bell record is never gated by this). */
+  tradeNotifs?: boolean;
   /** platform/system notifications master switch */
   systemNotifs?: boolean;
   /** short beep on alert fire */
@@ -89,6 +92,7 @@ export function loadAlertSettings(): AlertSettings {
     browser: raw.browser ?? DEFAULT_SETTINGS.browser,
     // PHASE 47 — new optional fields; missing = the previous behavior (on)
     tradingAlerts: raw.tradingAlerts ?? true,
+    tradeNotifs: raw.tradeNotifs ?? true,
     systemNotifs: raw.systemNotifs ?? true,
     sound: raw.sound ?? false,
     quietFrom: raw.quietFrom ?? null,

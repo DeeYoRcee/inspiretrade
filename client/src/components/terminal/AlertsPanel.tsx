@@ -101,6 +101,9 @@ export default function AlertsPanel({ symbol: symbolProp, timeframe: tfProp }: {
           <Button variant="outline" size="sm" className="w-full justify-start" onClick={enablePush} disabled={pushState === "subscribed"}>
             <Smartphone className="mr-2 h-3.5 w-3.5" /> {pushState === "subscribed" ? "Web push subscribed" : "Enable web push (works site-closed)"}
           </Button>
+          {/* P226 — the server closes a position at SL/TP → browser push
+              (gated by the user; the in-app bell record always lands) */}
+          <Toggle checked={settings.tradeNotifs ?? true} onChange={(v) => update({ tradeNotifs: v })} label="SL/TP settlement push" hint="Browser push when the server closes a position at your Stop Loss or Take Profit — works even with the site closed." />
         </div>
       </div>
     </div>

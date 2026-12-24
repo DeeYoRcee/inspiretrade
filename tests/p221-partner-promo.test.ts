@@ -59,7 +59,8 @@ test("P221 §3 — the resolver enforces partner + current promo slot", () => {
 // ---- §2/§5: every rail charges the DISCOUNTED server-computed price ------------
 test("P221 §2 — all four rails validate server-side and charge the discounted amount", () => {
   // shared resolver usage on every rail
-  assert.equal((orders.match(/resolveOrderPromo\(rtdb\(\)/g) || []).length, 3, "wallet + 402pay + Dodo order paths");
+  // P226 — the checkout PREVIEW now runs the SAME resolver as the rails (4 sites)
+  assert.ok((orders.match(/resolveOrderPromo\(rtdb\(\)/g) || []).length >= 4, "wallet + 402pay + Dodo order paths + the unified preview");
   assert.ok(p2p.includes("resolveOrderPromo(rtdb(), body?.promoCode, price.priceUsd)"), "P2P rail");
   // the charge is the discounted amount on every rail
   assert.ok(orders.includes("rtdb().ref(`economy/${uid}/coins`),\n    chargeUsd,"), "wallet debit = discounted");
@@ -86,10 +87,13 @@ test("P221 §5 — one discount per order; the webhook matches the discounted pr
 });
 
 // ---- §4: the 7% commission engine is untouched, single attribution -------------
-test("P221 §4 — 7% commission credits the actually-paid amount, referral-link attribution only", () => {
+test("P221 §4 — 7% commission credits the actually-paid amount, attribution via the ledger gate", () => {
   assert.ok(orders.includes("priceUsd: chargeUsd,"), "wallet commission = 7% of the actually paid amount");
   assert.ok(deposits.includes("priceUsd: Number(current.amount)"), "P2P commission = 7% of the actually paid amount");
-  assert.ok(!promoLib.includes("creditPartnerCommission") && !promoLib.includes("ref(`partnerCommissions/`)"), "the promo path NEVER creates a commission row (single attribution)");
+  // P222 HOLAT B (owner) — the RESOLUTION layer stays commission-free; the
+  // settlement passes promoPartnerUid through the ledger's single gate.
+  assert.ok(!promoLib.includes("ref(`partnerCommissions/`)"), "the promo resolution NEVER writes commission rows itself");
+  assert.ok(!promoLib.includes("import { creditPartnerCommission"), "the resolution layer does not import the ledger writer");
   assert.ok(read("../api/_src/lib/partner-ledger.ts").includes("shouldCreateCommission"), "the commission rules module is untouched");
 });
 

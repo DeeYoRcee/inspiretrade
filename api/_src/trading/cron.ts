@@ -65,7 +65,22 @@ const PAGE_ACCOUNTS = 400;
  *     transport block so a dead chain is visible instead of invisible. */
 let lastHopAlertAt = 0;
 async function fireChainHop(baseUrl: string, secret: string | undefined): Promise<boolean> {
-  if (!secret) return false;
+  // P225 — an UNCONFIGURED CRON_SECRET used to kill every kick SILENTLY
+  // (the alert below only fired on non-OK HTTP responses), so the chain
+  // could never restart and the dead state was invisible for 15+ days.
+  // Surface it loudly instead.
+  if (!secret) {
+    const now = Date.now();
+    if (now - lastHopAlertAt > 6 * 60 * 60_000) {
+      lastHopAlertAt = now;
+      void writeAdminAlert({
+        type: "engine_error", severity: "critical",
+        text: "Trading cron chain CANNOT restart: CRON_SECRET is not configured in the production environment — every chain hop and the cron-evaluate guard hard-fail. Set CRON_SECRET (Vercel → Settings → Environment Variables → Production) and redeploy; any online dashboard then re-seeds the chain automatically.",
+        details: { status: 0, reason: "CRON_SECRET_NOT_CONFIGURED" },
+      }, "chain_hop_blocked", 6 * 60 * 60_000);
+    }
+    return false;
+  }
   try {
     const headers: Record<string, string> = {
       authorization: `Bearer ${secret}`,
@@ -114,11 +129,21 @@ export async function kickCronChainIfStale(baseUrl: string): Promise<void> {
   lastKickCheck = now;
   try {
     const dbx = firestore();
-    const cur = (await dbx.collection("platformMonitoring").doc("tradingCron").get()).data() as
+    const monRef = dbx.collection("platformMonitoring").doc("tradingCron");
+    const cur = (await monRef.get()).data() as
       { runningUntil?: number; lastRunAt?: number } | undefined;
     if (cur?.runningUntil && cur.runningUntil > now) return; // chain alive
     if (cur?.lastRunAt && now - cur.lastRunAt < KICK_STALE_MS) return;
-    await fireChainHop(baseUrl, process.env.CRON_SECRET);
+    // P225 — record WHY a kick failed (secret missing vs HTTP status) in the
+    // monitoring doc so the public platform-status probe can show a dead
+    // chain's cause instead of a bare age. One merge per throttled kick only.
+    const secret = process.env.CRON_SECRET;
+    const ok = await fireChainHop(baseUrl, secret);
+    void monRef.set({
+      lastKickAt: now,
+      lastKickOk: ok,
+      lastKickError: ok ? null : (secret ? `hop HTTP non-OK/network` : "CRON_SECRET_NOT_CONFIGURED"),
+    }, { merge: true }).catch(() => { /* diagnostics only */ });
   } catch { /* diagnostics only — never break the trading request */ }
 }
 

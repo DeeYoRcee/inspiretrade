@@ -687,6 +687,461 @@ var require_src = __commonJS({
   }
 });
 
+// node_modules/web-push/node_modules/agent-base/dist/helpers.js
+var init_helpers = __esm({
+  "node_modules/web-push/node_modules/agent-base/dist/helpers.js"() {
+  }
+});
+
+// node_modules/web-push/node_modules/agent-base/dist/index.js
+import * as net from "net";
+import * as http from "http";
+import { Agent as HttpsAgent } from "https";
+var INTERNAL, Agent2;
+var init_dist = __esm({
+  "node_modules/web-push/node_modules/agent-base/dist/index.js"() {
+    init_helpers();
+    INTERNAL = Symbol("AgentBaseInternalState");
+    Agent2 = class extends http.Agent {
+      constructor(opts) {
+        super(opts);
+        this[INTERNAL] = {};
+      }
+      /**
+       * Determine whether this is an `http` or `https` request.
+       */
+      isSecureEndpoint(options) {
+        if (options) {
+          if (typeof options.secureEndpoint === "boolean") {
+            return options.secureEndpoint;
+          }
+          if (typeof options.protocol === "string") {
+            return options.protocol === "https:";
+          }
+        }
+        const { stack } = new Error();
+        if (typeof stack !== "string")
+          return false;
+        return stack.split("\n").some((l) => l.indexOf("(https.js:") !== -1 || l.indexOf("node:https:") !== -1);
+      }
+      // In order to support async signatures in `connect()` and Node's native
+      // connection pooling in `http.Agent`, the array of sockets for each origin
+      // has to be updated synchronously. This is so the length of the array is
+      // accurate when `addRequest()` is next called. We achieve this by creating a
+      // fake socket and adding it to `sockets[origin]` and incrementing
+      // `totalSocketCount`.
+      incrementSockets(name) {
+        if (this.maxSockets === Infinity && this.maxTotalSockets === Infinity) {
+          return null;
+        }
+        if (!this.sockets[name]) {
+          this.sockets[name] = [];
+        }
+        const fakeSocket = new net.Socket({ writable: false });
+        this.sockets[name].push(fakeSocket);
+        this.totalSocketCount++;
+        return fakeSocket;
+      }
+      decrementSockets(name, socket) {
+        if (!this.sockets[name] || socket === null) {
+          return;
+        }
+        const sockets = this.sockets[name];
+        const index = sockets.indexOf(socket);
+        if (index !== -1) {
+          sockets.splice(index, 1);
+          this.totalSocketCount--;
+          if (sockets.length === 0) {
+            delete this.sockets[name];
+          }
+        }
+      }
+      // In order to properly update the socket pool, we need to call `getName()` on
+      // the core `https.Agent` if it is a secureEndpoint.
+      getName(options) {
+        const secureEndpoint = this.isSecureEndpoint(options);
+        if (secureEndpoint) {
+          return HttpsAgent.prototype.getName.call(this, options);
+        }
+        return super.getName(options);
+      }
+      createSocket(req, options, cb) {
+        const connectOpts = {
+          ...options,
+          secureEndpoint: this.isSecureEndpoint(options)
+        };
+        const name = this.getName(connectOpts);
+        const fakeSocket = this.incrementSockets(name);
+        Promise.resolve().then(() => this.connect(req, connectOpts)).then((socket) => {
+          this.decrementSockets(name, fakeSocket);
+          if (typeof socket.addRequest === "function") {
+            try {
+              return socket.addRequest(req, connectOpts);
+            } catch (err) {
+              return cb(err);
+            }
+          }
+          this[INTERNAL].currentSocket = socket;
+          super.createSocket(req, options, cb);
+        }, (err) => {
+          this.decrementSockets(name, fakeSocket);
+          cb(err);
+        });
+      }
+      createConnection() {
+        const socket = this[INTERNAL].currentSocket;
+        this[INTERNAL].currentSocket = void 0;
+        if (!socket) {
+          throw new Error("No socket was returned in the `connect()` function");
+        }
+        return socket;
+      }
+      get defaultPort() {
+        return this[INTERNAL].defaultPort ?? (this.protocol === "https:" ? 443 : 80);
+      }
+      set defaultPort(v) {
+        if (this[INTERNAL]) {
+          this[INTERNAL].defaultPort = v;
+        }
+      }
+      get protocol() {
+        return this[INTERNAL].protocol ?? (this.isSecureEndpoint() ? "https:" : "http:");
+      }
+      set protocol(v) {
+        if (this[INTERNAL]) {
+          this[INTERNAL].protocol = v;
+        }
+      }
+    };
+  }
+});
+
+// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+function parseProxyResponse(socket) {
+  return new Promise((resolve, reject) => {
+    let buffersLength = 0;
+    const buffers = [];
+    function read() {
+      const b = socket.read();
+      if (b)
+        ondata(b);
+      else
+        socket.once("readable", read);
+    }
+    function cleanup() {
+      socket.removeListener("end", onend);
+      socket.removeListener("error", onerror);
+      socket.removeListener("readable", read);
+    }
+    function onend() {
+      cleanup();
+      debug("onend");
+      reject(new Error("Proxy connection ended before receiving CONNECT response"));
+    }
+    function onerror(err) {
+      cleanup();
+      debug("onerror %o", err);
+      reject(err);
+    }
+    function ondata(b) {
+      buffers.push(b);
+      buffersLength += b.length;
+      const buffered = Buffer.concat(buffers, buffersLength);
+      const endOfHeaders = buffered.indexOf("\r\n\r\n");
+      if (endOfHeaders === -1) {
+        debug("have not received end of HTTP headers yet...");
+        read();
+        return;
+      }
+      const headerParts = buffered.slice(0, endOfHeaders).toString("ascii").split("\r\n");
+      const firstLine = headerParts.shift();
+      if (!firstLine) {
+        socket.destroy();
+        return reject(new Error("No header received from proxy CONNECT response"));
+      }
+      const firstLineParts = firstLine.split(" ");
+      const statusCode = +firstLineParts[1];
+      const statusText = firstLineParts.slice(2).join(" ");
+      const headers = {};
+      for (const header of headerParts) {
+        if (!header)
+          continue;
+        const firstColon = header.indexOf(":");
+        if (firstColon === -1) {
+          socket.destroy();
+          return reject(new Error(`Invalid header from proxy CONNECT response: "${header}"`));
+        }
+        const key = header.slice(0, firstColon).toLowerCase();
+        const value = header.slice(firstColon + 1).trimStart();
+        const current = headers[key];
+        if (typeof current === "string") {
+          headers[key] = [current, value];
+        } else if (Array.isArray(current)) {
+          current.push(value);
+        } else {
+          headers[key] = value;
+        }
+      }
+      debug("got proxy server response: %o %o", firstLine, headers);
+      cleanup();
+      resolve({
+        connect: {
+          statusCode,
+          statusText,
+          headers
+        },
+        buffered
+      });
+    }
+    socket.on("error", onerror);
+    socket.on("end", onend);
+    read();
+  });
+}
+var import_debug, debug;
+var init_parse_proxy_response = __esm({
+  "node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
+    import_debug = __toESM(require_src(), 1);
+    debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
+  }
+});
+
+// node_modules/proxy-agent-negotiate/dist/index.js
+function createNegotiateAuth() {
+  return async ({ response, scheme }) => {
+    if (scheme.toLowerCase() !== "negotiate") {
+      throw new Error(`Expected Negotiate scheme but got "${scheme}"`);
+    }
+    let kerberos;
+    try {
+      kerberos = await import("kerberos");
+    } catch {
+      throw new Error('The "kerberos" package is required for Negotiate proxy authentication. Install it with: npm install kerberos');
+    }
+    const proxyAuthenticate = response.headers["proxy-authenticate"] || "";
+    const challengeHeader = Array.isArray(proxyAuthenticate) ? proxyAuthenticate[0] : proxyAuthenticate;
+    const serverToken = typeof challengeHeader === "string" && challengeHeader.includes(" ") ? challengeHeader.split(" ").slice(1).join(" ") : void 0;
+    const client = await kerberos.initializeClient("HTTP@proxy", {
+      mechOID: kerberos.GSS_MECH_OID_SPNEGO
+    });
+    const token = await client.step(serverToken || "");
+    if (!token) {
+      throw new Error("Kerberos client.step() returned no token");
+    }
+    return {
+      headers: {
+        "Proxy-Authorization": `Negotiate ${token}`
+      }
+    };
+  };
+}
+var init_dist2 = __esm({
+  "node_modules/proxy-agent-negotiate/dist/index.js"() {
+  }
+});
+
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+import * as net2 from "net";
+import * as tls from "tls";
+import assert from "assert";
+import { URL as URL2 } from "url";
+function resume(socket) {
+  setImmediate(() => {
+    socket.resume();
+  });
+}
+function omit(obj, ...keys) {
+  const ret = {};
+  let key;
+  for (key in obj) {
+    if (!keys.includes(key)) {
+      ret[key] = obj[key];
+    }
+  }
+  return ret;
+}
+var import_debug2, debug2, setServernameFromNonIpHost, HttpsProxyAgent;
+var init_dist3 = __esm({
+  "node_modules/web-push/node_modules/https-proxy-agent/dist/index.js"() {
+    import_debug2 = __toESM(require_src(), 1);
+    init_dist();
+    init_parse_proxy_response();
+    init_dist2();
+    debug2 = (0, import_debug2.default)("https-proxy-agent");
+    setServernameFromNonIpHost = (options) => {
+      if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {
+        return {
+          ...options,
+          servername: options.host
+        };
+      }
+      return options;
+    };
+    HttpsProxyAgent = class extends Agent2 {
+      constructor(proxy, opts) {
+        super(opts);
+        this.options = { path: void 0 };
+        this.proxy = typeof proxy === "string" ? new URL2(proxy) : proxy;
+        this.proxyHeaders = opts?.headers ?? {};
+        debug2("Creating new HttpsProxyAgent instance: %o", this.proxy.href);
+        if (opts?.negotiate) {
+          this.onProxyAuth = createNegotiateAuth();
+        } else if (opts?.onProxyAuth) {
+          this.onProxyAuth = opts.onProxyAuth;
+        }
+        const host = (this.proxy.hostname || this.proxy.host).replace(/^\[|\]$/g, "");
+        const port = this.proxy.port ? parseInt(this.proxy.port, 10) : this.proxy.protocol === "https:" ? 443 : 80;
+        this.connectOpts = {
+          // Attempt to negotiate http/1.1 for proxy servers that support http/2
+          ALPNProtocols: ["http/1.1"],
+          ...opts ? omit(opts, "headers", "onProxyAuth", "negotiate") : null,
+          host,
+          port
+        };
+      }
+      /**
+       * Called when the node-core HTTP client library is creating a
+       * new HTTP request.
+       */
+      async connect(req, opts) {
+        const { proxy } = this;
+        if (!opts.host) {
+          throw new TypeError('No "host" provided');
+        }
+        let socket;
+        if (proxy.protocol === "https:") {
+          debug2("Creating `tls.Socket`: %o", this.connectOpts);
+          socket = tls.connect(setServernameFromNonIpHost(this.connectOpts));
+        } else {
+          debug2("Creating `net.Socket`: %o", this.connectOpts);
+          socket = net2.connect(this.connectOpts);
+        }
+        const headers = typeof this.proxyHeaders === "function" ? this.proxyHeaders() : { ...this.proxyHeaders };
+        const host = net2.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
+        let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
+`;
+        if (proxy.username || proxy.password) {
+          const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+          headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth).toString("base64")}`;
+        }
+        headers.Host = `${host}:${opts.port}`;
+        if (!headers["Proxy-Connection"]) {
+          headers["Proxy-Connection"] = this.keepAlive ? "Keep-Alive" : "close";
+        }
+        for (const name of Object.keys(headers)) {
+          payload += `${name}: ${headers[name]}\r
+`;
+        }
+        const proxyResponsePromise = parseProxyResponse(socket);
+        socket.write(`${payload}\r
+`);
+        const { connect: connect3, buffered } = await proxyResponsePromise;
+        req.emit("proxyConnect", connect3);
+        this.emit("proxyConnect", connect3, req);
+        req.emit("proxy", { proxy: this.proxy.href, socket });
+        if (connect3.statusCode === 200) {
+          req.once("socket", resume);
+          if (opts.secureEndpoint) {
+            debug2("Upgrading socket connection to TLS");
+            return tls.connect({
+              ...omit(setServernameFromNonIpHost(opts), "host", "path", "port"),
+              socket
+            });
+          }
+          return socket;
+        }
+        if (connect3.statusCode === 407 && this.onProxyAuth) {
+          debug2("Got 407 response, invoking onProxyAuth callback");
+          socket.destroy();
+          const proxyAuthenticate = connect3.headers["proxy-authenticate"] || "";
+          const scheme = Array.isArray(proxyAuthenticate) ? proxyAuthenticate[0].split(/\s/)[0] : proxyAuthenticate.split(/\s/)[0];
+          const authResponse = await this.onProxyAuth({
+            response: connect3,
+            scheme
+          });
+          return this._connectWithAuth(req, opts, authResponse.headers);
+        }
+        socket.destroy();
+        const fakeSocket = new net2.Socket({ writable: false });
+        fakeSocket.readable = true;
+        req.once("socket", (s) => {
+          debug2("Replaying proxy buffer for failed request");
+          assert(s.listenerCount("data") > 0);
+          s.push(buffered);
+          s.push(null);
+        });
+        return fakeSocket;
+      }
+      /**
+       * Retry a CONNECT request with additional auth headers.
+       */
+      async _connectWithAuth(req, opts, authHeaders) {
+        const { proxy } = this;
+        let socket;
+        if (proxy.protocol === "https:") {
+          socket = tls.connect(setServernameFromNonIpHost(this.connectOpts));
+        } else {
+          socket = net2.connect(this.connectOpts);
+        }
+        const headers = typeof this.proxyHeaders === "function" ? this.proxyHeaders() : { ...this.proxyHeaders };
+        const host = net2.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
+        let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
+`;
+        if (proxy.username || proxy.password) {
+          const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+          headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth).toString("base64")}`;
+        }
+        Object.assign(headers, authHeaders);
+        headers.Host = `${host}:${opts.port}`;
+        if (!headers["Proxy-Connection"]) {
+          headers["Proxy-Connection"] = this.keepAlive ? "Keep-Alive" : "close";
+        }
+        for (const name of Object.keys(headers)) {
+          payload += `${name}: ${headers[name]}\r
+`;
+        }
+        const proxyResponsePromise = parseProxyResponse(socket);
+        socket.write(`${payload}\r
+`);
+        const { connect: connect3 } = await proxyResponsePromise;
+        req.emit("proxyConnect", connect3);
+        this.emit("proxyConnect", connect3, req);
+        if (connect3.statusCode === 200) {
+          req.once("socket", resume);
+          if (opts.secureEndpoint) {
+            debug2("Upgrading socket connection to TLS");
+            return tls.connect({
+              ...omit(setServernameFromNonIpHost(opts), "host", "path", "port"),
+              socket
+            });
+          }
+          return socket;
+        }
+        socket.destroy();
+        throw new Error(`Proxy authentication failed with status ${connect3.statusCode} after retry`);
+      }
+    };
+    HttpsProxyAgent.protocols = ["http", "https"];
+  }
+});
+
+// node_modules/web-push/src/web-push-error.js
+var WebPushError;
+var init_web_push_error = __esm({
+  "node_modules/web-push/src/web-push-error.js"() {
+    WebPushError = class extends Error {
+      constructor(message, statusCode, headers, body, endpoint) {
+        super(message);
+        this.name = "WebPushError";
+        this.statusCode = statusCode;
+        this.headers = headers;
+        this.body = body;
+        this.endpoint = endpoint;
+      }
+    };
+  }
+});
+
 // node_modules/bn.js/lib/bn.js
 var require_bn = __commonJS({
   "node_modules/bn.js/lib/bn.js"(exports, module) {
@@ -5897,6 +6352,189 @@ var require_jws = __commonJS({
   }
 });
 
+// node_modules/web-push/src/web-push-constants.js
+var supportedContentEncodings, supportedUrgency;
+var init_web_push_constants = __esm({
+  "node_modules/web-push/src/web-push-constants.js"() {
+    supportedContentEncodings = {
+      AES_GCM: "aesgcm",
+      AES_128_GCM: "aes128gcm"
+    };
+    supportedUrgency = {
+      VERY_LOW: "very-low",
+      LOW: "low",
+      NORMAL: "normal",
+      HIGH: "high"
+    };
+  }
+});
+
+// node_modules/web-push/src/urlsafe-base64-helper.js
+function validate(base64) {
+  return /^[A-Za-z0-9\-_]+$/.test(base64);
+}
+var init_urlsafe_base64_helper = __esm({
+  "node_modules/web-push/src/urlsafe-base64-helper.js"() {
+  }
+});
+
+// node_modules/web-push/src/vapid-helper.js
+import { URL as URL3 } from "node:url";
+function toPEM(key) {
+  return ECPrivateKeyASN.encode({
+    version: 1,
+    privateKey: key,
+    parameters: [1, 2, 840, 10045, 3, 1, 7]
+    // prime256v1
+  }, "pem", {
+    label: "EC PRIVATE KEY"
+  });
+}
+function validateSubject(subject) {
+  if (!subject) {
+    throw new Error("No subject set in vapidDetails.subject.");
+  }
+  if (typeof subject !== "string" || subject.length === 0) {
+    throw new Error("The subject value must be a string containing an https: URL or mailto: address. " + subject);
+  }
+  let subjectParseResult;
+  try {
+    subjectParseResult = new URL3(subject);
+  } catch (err) {
+    throw new Error(
+      "Vapid subject is not a valid URL. " + subject,
+      {
+        cause: err
+      }
+    );
+  }
+  if (!["https:", "mailto:"].includes(subjectParseResult.protocol)) {
+    throw new Error("Vapid subject is not an https: or mailto: URL. " + subject);
+  }
+  if (subjectParseResult.hostname === "localhost") {
+    console.warn("Vapid subject points to a localhost web URI, which is unsupported by Apple's push notification server and will result in a BadJwtToken error when sending notifications.");
+  }
+}
+function validatePublicKey(publicKey) {
+  if (!publicKey) {
+    throw new Error("No key set vapidDetails.publicKey");
+  }
+  if (typeof publicKey !== "string") {
+    throw new Error("Vapid public key is must be a URL safe Base 64 encoded string.");
+  }
+  if (!validate(publicKey)) {
+    throw new Error('Vapid public key must be a URL safe Base 64 (without "=")');
+  }
+  publicKey = Buffer.from(publicKey, "base64url");
+  if (publicKey.length !== 65) {
+    throw new Error("Vapid public key should be 65 bytes long when decoded.");
+  }
+}
+function validatePrivateKey(privateKey) {
+  if (!privateKey) {
+    throw new Error("No key set in vapidDetails.privateKey");
+  }
+  if (typeof privateKey !== "string") {
+    throw new Error("Vapid private key must be a URL safe Base 64 encoded string.");
+  }
+  if (!validate(privateKey)) {
+    throw new Error('Vapid private key must be a URL safe Base 64 (without "=")');
+  }
+  privateKey = Buffer.from(privateKey, "base64url");
+  if (privateKey.length !== 32) {
+    throw new Error("Vapid private key should be 32 bytes long when decoded.");
+  }
+}
+function getFutureExpirationTimestamp(numSeconds) {
+  const futureExp = /* @__PURE__ */ new Date();
+  futureExp.setSeconds(futureExp.getSeconds() + numSeconds);
+  return Math.floor(futureExp.getTime() / 1e3);
+}
+function validateExpiration(expiration) {
+  if (!Number.isInteger(expiration)) {
+    throw new Error("`expiration` value must be a number");
+  }
+  if (expiration < 0) {
+    throw new Error("`expiration` must be a positive integer");
+  }
+  const maxExpirationTimestamp = getFutureExpirationTimestamp(MAX_EXPIRATION_SECONDS);
+  if (expiration >= maxExpirationTimestamp) {
+    throw new Error("`expiration` value is greater than maximum of 24 hours");
+  }
+}
+function getVapidHeaders(audience, subject, publicKey, privateKey, contentEncoding, expiration) {
+  if (!audience) {
+    throw new Error("No audience could be generated for VAPID.");
+  }
+  if (typeof audience !== "string" || audience.length === 0) {
+    throw new Error("The audience value must be a string containing the origin of a push service. " + audience);
+  }
+  try {
+    new URL3(audience);
+  } catch (err) {
+    throw new Error(
+      "VAPID audience is not a url. " + audience,
+      {
+        cause: err
+      }
+    );
+  }
+  validateSubject(subject);
+  validatePublicKey(publicKey);
+  validatePrivateKey(privateKey);
+  privateKey = Buffer.from(privateKey, "base64url");
+  if (expiration) {
+    validateExpiration(expiration);
+  } else {
+    expiration = getFutureExpirationTimestamp(DEFAULT_EXPIRATION_SECONDS);
+  }
+  const header = {
+    typ: "JWT",
+    alg: "ES256"
+  };
+  const jwtPayload = {
+    aud: audience,
+    exp: expiration,
+    sub: subject
+  };
+  const jwt = import_jws.default.sign({
+    header,
+    payload: jwtPayload,
+    privateKey: toPEM(privateKey)
+  });
+  if (contentEncoding === supportedContentEncodings.AES_128_GCM) {
+    return {
+      Authorization: "vapid t=" + jwt + ", k=" + publicKey
+    };
+  }
+  if (contentEncoding === supportedContentEncodings.AES_GCM) {
+    return {
+      Authorization: "WebPush " + jwt,
+      "Crypto-Key": "p256ecdsa=" + publicKey
+    };
+  }
+  throw new Error("Unsupported encoding type specified.");
+}
+var import_asn1, import_jws, DEFAULT_EXPIRATION_SECONDS, MAX_EXPIRATION_SECONDS, ECPrivateKeyASN;
+var init_vapid_helper = __esm({
+  "node_modules/web-push/src/vapid-helper.js"() {
+    import_asn1 = __toESM(require_asn1(), 1);
+    import_jws = __toESM(require_jws(), 1);
+    init_web_push_constants();
+    init_urlsafe_base64_helper();
+    DEFAULT_EXPIRATION_SECONDS = 12 * 60 * 60;
+    MAX_EXPIRATION_SECONDS = 24 * 60 * 60;
+    ECPrivateKeyASN = import_asn1.default.define("ECPrivateKey", function() {
+      this.seq().obj(
+        this.key("version").int(),
+        this.key("privateKey").octstr(),
+        this.key("parameters").explicit(0).objid().optional(),
+        this.key("publicKey").explicit(1).bitstr().optional()
+      );
+    });
+  }
+});
+
 // node_modules/http_ece/ece.js
 var require_ece = __commonJS({
   "node_modules/http_ece/ece.js"(exports, module) {
@@ -6345,6 +6983,402 @@ var require_ece = __commonJS({
       decrypt,
       encrypt: encrypt2
     };
+  }
+});
+
+// node_modules/web-push/src/encryption-helper.js
+import crypto from "node:crypto";
+function encrypt(userPublicKey, userAuth, payload, contentEncoding) {
+  if (!userPublicKey) {
+    throw new Error("No user public key provided for encryption.");
+  }
+  if (typeof userPublicKey !== "string") {
+    throw new Error("The subscription p256dh value must be a string.");
+  }
+  if (Buffer.from(userPublicKey, "base64url").length !== 65) {
+    throw new Error("The subscription p256dh value should be 65 bytes long.");
+  }
+  if (!userAuth) {
+    throw new Error("No user auth provided for encryption.");
+  }
+  if (typeof userAuth !== "string") {
+    throw new Error("The subscription auth key must be a string.");
+  }
+  if (Buffer.from(userAuth, "base64url").length < 16) {
+    throw new Error("The subscription auth key should be at least 16 bytes long");
+  }
+  if (typeof payload !== "string" && !Buffer.isBuffer(payload)) {
+    throw new Error("Payload must be either a string or a Node Buffer.");
+  }
+  if (typeof payload === "string" || payload instanceof String) {
+    payload = Buffer.from(payload);
+  }
+  const localCurve = crypto.createECDH("prime256v1");
+  const localPublicKey = localCurve.generateKeys();
+  const salt = crypto.randomBytes(16).toString("base64url");
+  const cipherText = import_http_ece.default.encrypt(payload, {
+    version: contentEncoding,
+    dh: userPublicKey,
+    privateKey: localCurve,
+    salt,
+    authSecret: userAuth
+  });
+  return {
+    localPublicKey,
+    salt,
+    cipherText
+  };
+}
+var import_http_ece;
+var init_encryption_helper = __esm({
+  "node_modules/web-push/src/encryption-helper.js"() {
+    import_http_ece = __toESM(require_ece(), 1);
+  }
+});
+
+// node_modules/web-push/src/web-push-lib.js
+import https from "node:https";
+var DEFAULT_TTL, gcmAPIKey, vapidDetails, WebPushLib;
+var init_web_push_lib = __esm({
+  "node_modules/web-push/src/web-push-lib.js"() {
+    init_dist3();
+    init_web_push_error();
+    init_vapid_helper();
+    init_encryption_helper();
+    init_web_push_constants();
+    init_urlsafe_base64_helper();
+    DEFAULT_TTL = 2419200;
+    gcmAPIKey = "";
+    WebPushLib = class {
+      /**
+       * When sending messages to a GCM endpoint you need to set the GCM API key
+       * by either calling setGMAPIKey() or passing in the API key as an option
+       * to sendNotification().
+       * @param  {string} apiKey The API key to send with the GCM request.
+       */
+      setGCMAPIKey(apiKey) {
+        if (apiKey === null) {
+          gcmAPIKey = null;
+          return;
+        }
+        if (typeof apiKey === "undefined" || typeof apiKey !== "string" || apiKey.length === 0) {
+          throw new Error("The GCM API Key should be a non-empty string or null.");
+        }
+        gcmAPIKey = apiKey;
+      }
+      /**
+       * When making requests where you want to define VAPID details, call this
+       * method before sendNotification() or pass in the details and options to
+       * sendNotification.
+       * @param  {string} subject    This must be either a URL or a 'mailto:'
+       * address. For example: 'https://my-site.com/contact' or
+       * 'mailto: contact@my-site.com'
+       * @param  {string} publicKey  The public VAPID key, a URL safe, base64 encoded string
+       * @param  {string} privateKey The private VAPID key, a URL safe, base64 encoded string.
+       */
+      setVapidDetails(subject, publicKey, privateKey) {
+        if (arguments.length === 1 && arguments[0] === null) {
+          vapidDetails = null;
+          return;
+        }
+        validateSubject(subject);
+        validatePublicKey(publicKey);
+        validatePrivateKey(privateKey);
+        vapidDetails = {
+          subject,
+          publicKey,
+          privateKey
+        };
+      }
+      /**
+       * To get the details of a request to trigger a push message, without sending
+       * a push notification call this method.
+       *
+       * This method will throw an error if there is an issue with the input.
+       * @param  {PushSubscription} subscription The PushSubscription you wish to
+       * send the notification to.
+       * @param  {string|Buffer} [payload]       The payload you wish to send to the
+       * the user.
+       * @param  {Object} [options]              Options for the GCM API key and
+       * vapid keys can be passed in if they are unique for each notification you
+       * wish to send.
+       * @return {Object}                       This method returns an Object which
+       * contains 'endpoint', 'method', 'headers' and 'payload'.
+       */
+      generateRequestDetails(subscription, payload, options) {
+        if (!subscription || !subscription.endpoint) {
+          throw new Error("You must pass in a subscription with at least an endpoint.");
+        }
+        if (typeof subscription.endpoint !== "string" || subscription.endpoint.length === 0) {
+          throw new Error("The subscription endpoint must be a string with a valid URL.");
+        }
+        if (payload) {
+          if (typeof subscription !== "object" || !subscription.keys || !subscription.keys.p256dh || !subscription.keys.auth) {
+            throw new Error("To send a message with a payload, the subscription must have 'auth' and 'p256dh' keys.");
+          }
+        }
+        let currentGCMAPIKey = gcmAPIKey;
+        let currentVapidDetails = vapidDetails;
+        let timeToLive = DEFAULT_TTL;
+        let extraHeaders = {};
+        let contentEncoding = supportedContentEncodings.AES_128_GCM;
+        let urgency = supportedUrgency.NORMAL;
+        let topic;
+        let proxy;
+        let agent;
+        let timeout;
+        if (options) {
+          const validOptionKeys = [
+            "headers",
+            "gcmAPIKey",
+            "vapidDetails",
+            "TTL",
+            "contentEncoding",
+            "urgency",
+            "topic",
+            "proxy",
+            "agent",
+            "timeout"
+          ];
+          const optionKeys = Object.keys(options);
+          for (let i = 0; i < optionKeys.length; i += 1) {
+            const optionKey = optionKeys[i];
+            if (!validOptionKeys.includes(optionKey)) {
+              throw new Error("'" + optionKey + "' is an invalid option. The valid options are ['" + validOptionKeys.join("', '") + "'].");
+            }
+          }
+          if (options.headers) {
+            extraHeaders = options.headers;
+            let duplicates = Object.keys(extraHeaders).filter(function(header) {
+              return typeof options[header] !== "undefined";
+            });
+            if (duplicates.length > 0) {
+              throw new Error("Duplicated headers defined [" + duplicates.join(",") + "]. Please either define the header in thetop level options OR in the 'headers' key.");
+            }
+          }
+          if (options.gcmAPIKey) {
+            currentGCMAPIKey = options.gcmAPIKey;
+          }
+          if (options.vapidDetails !== void 0) {
+            currentVapidDetails = options.vapidDetails;
+          }
+          if (options.TTL !== void 0) {
+            timeToLive = Number(options.TTL);
+            if (timeToLive < 0) {
+              throw new Error("TTL should be a number and should be at least 0");
+            }
+          }
+          if (options.contentEncoding) {
+            if (options.contentEncoding === supportedContentEncodings.AES_128_GCM || options.contentEncoding === supportedContentEncodings.AES_GCM) {
+              contentEncoding = options.contentEncoding;
+            } else {
+              throw new Error("Unsupported content encoding specified.");
+            }
+          }
+          if (options.urgency) {
+            if (options.urgency === supportedUrgency.VERY_LOW || options.urgency === supportedUrgency.LOW || options.urgency === supportedUrgency.NORMAL || options.urgency === supportedUrgency.HIGH) {
+              urgency = options.urgency;
+            } else {
+              throw new Error("Unsupported urgency specified.");
+            }
+          }
+          if (options.topic) {
+            if (!validate(options.topic)) {
+              throw new Error("Unsupported characters set use the URL or filename-safe Base64 characters set");
+            }
+            if (options.topic.length > 32) {
+              throw new Error("use maximum of 32 characters from the URL or filename-safe Base64 characters set");
+            }
+            topic = options.topic;
+          }
+          if (options.proxy) {
+            if (typeof options.proxy === "string" || typeof options.proxy.host === "string") {
+              proxy = options.proxy;
+            } else {
+              console.warn("Attempt to use proxy option, but invalid type it should be a string or proxy options object.");
+            }
+          }
+          if (options.agent) {
+            if (options.agent instanceof https.Agent) {
+              if (proxy) {
+                console.warn("Agent option will be ignored because proxy option is defined.");
+              }
+              agent = options.agent;
+            } else {
+              console.warn("Wrong type for the agent option, it should be an instance of https.Agent.");
+            }
+          }
+          if (typeof options.timeout === "number") {
+            timeout = options.timeout;
+          }
+        }
+        if (typeof timeToLive === "undefined") {
+          timeToLive = DEFAULT_TTL;
+        }
+        const requestDetails = {
+          method: "POST",
+          headers: {
+            TTL: timeToLive
+          }
+        };
+        Object.keys(extraHeaders).forEach(function(header) {
+          requestDetails.headers[header] = extraHeaders[header];
+        });
+        let requestPayload = null;
+        if (payload) {
+          const encrypted = encrypt(subscription.keys.p256dh, subscription.keys.auth, payload, contentEncoding);
+          requestDetails.headers["Content-Length"] = encrypted.cipherText.length;
+          requestDetails.headers["Content-Type"] = "application/octet-stream";
+          if (contentEncoding === supportedContentEncodings.AES_128_GCM) {
+            requestDetails.headers["Content-Encoding"] = supportedContentEncodings.AES_128_GCM;
+          } else if (contentEncoding === supportedContentEncodings.AES_GCM) {
+            requestDetails.headers["Content-Encoding"] = supportedContentEncodings.AES_GCM;
+            requestDetails.headers.Encryption = "salt=" + encrypted.salt;
+            requestDetails.headers["Crypto-Key"] = "dh=" + encrypted.localPublicKey.toString("base64url");
+          }
+          requestPayload = encrypted.cipherText;
+        } else {
+          requestDetails.headers["Content-Length"] = 0;
+        }
+        const isGCM = subscription.endpoint.startsWith("https://android.googleapis.com/gcm/send");
+        const isFCM = subscription.endpoint.startsWith("https://fcm.googleapis.com/fcm/send");
+        if (isGCM) {
+          if (!currentGCMAPIKey) {
+            console.warn("Attempt to send push notification to GCM endpoint, but no GCM key is defined. Please use setGCMApiKey() or add 'gcmAPIKey' as an option.");
+          } else {
+            requestDetails.headers.Authorization = "key=" + currentGCMAPIKey;
+          }
+        } else if (currentVapidDetails) {
+          const parsedUrl = new URL(subscription.endpoint);
+          const audience = parsedUrl.protocol + "//" + parsedUrl.host;
+          const vapidHeaders = getVapidHeaders(
+            audience,
+            currentVapidDetails.subject,
+            currentVapidDetails.publicKey,
+            currentVapidDetails.privateKey,
+            contentEncoding
+          );
+          requestDetails.headers.Authorization = vapidHeaders.Authorization;
+          if (contentEncoding === supportedContentEncodings.AES_GCM) {
+            if (requestDetails.headers["Crypto-Key"]) {
+              requestDetails.headers["Crypto-Key"] += ";" + vapidHeaders["Crypto-Key"];
+            } else {
+              requestDetails.headers["Crypto-Key"] = vapidHeaders["Crypto-Key"];
+            }
+          }
+        } else if (isFCM && currentGCMAPIKey) {
+          requestDetails.headers.Authorization = "key=" + currentGCMAPIKey;
+        }
+        requestDetails.headers.Urgency = urgency;
+        if (topic) {
+          requestDetails.headers.Topic = topic;
+        }
+        requestDetails.body = requestPayload;
+        requestDetails.endpoint = subscription.endpoint;
+        if (proxy) {
+          requestDetails.proxy = proxy;
+        }
+        if (agent) {
+          requestDetails.agent = agent;
+        }
+        if (timeout) {
+          requestDetails.timeout = timeout;
+        }
+        return requestDetails;
+      }
+      /**
+       * To send a push notification call this method with a subscription, optional
+       * payload and any options.
+       * @param  {PushSubscription} subscription The PushSubscription you wish to
+       * send the notification to.
+       * @param  {string|Buffer} [payload]       The payload you wish to send to the
+       * the user.
+       * @param  {Object} [options]              Options for the GCM API key and
+       * vapid keys can be passed in if they are unique for each notification you
+       * wish to send.
+       * @return {Promise}                       This method returns a Promise which
+       * resolves if the sending of the notification was successful, otherwise it
+       * rejects.
+       */
+      sendNotification(subscription, payload, options) {
+        let requestDetails;
+        try {
+          requestDetails = this.generateRequestDetails(subscription, payload, options);
+        } catch (err) {
+          return Promise.reject(err);
+        }
+        return new Promise(function(resolve, reject) {
+          const httpsOptions = {};
+          const urlParts = new URL(requestDetails.endpoint);
+          httpsOptions.hostname = urlParts.hostname;
+          httpsOptions.port = urlParts.port;
+          httpsOptions.path = urlParts.pathname + urlParts.search;
+          httpsOptions.headers = requestDetails.headers;
+          httpsOptions.method = requestDetails.method;
+          if (requestDetails.timeout) {
+            httpsOptions.timeout = requestDetails.timeout;
+          }
+          if (requestDetails.agent) {
+            httpsOptions.agent = requestDetails.agent;
+          }
+          if (requestDetails.proxy) {
+            httpsOptions.agent = new HttpsProxyAgent(requestDetails.proxy);
+          }
+          const pushRequest = https.request(httpsOptions, function(pushResponse) {
+            let responseText = "";
+            pushResponse.on("data", function(chunk) {
+              responseText += chunk;
+            });
+            pushResponse.on("end", function() {
+              if (pushResponse.statusCode < 200 || pushResponse.statusCode > 299) {
+                reject(new WebPushError(
+                  "Received unexpected response code",
+                  pushResponse.statusCode,
+                  pushResponse.headers,
+                  responseText,
+                  requestDetails.endpoint
+                ));
+              } else {
+                resolve({
+                  statusCode: pushResponse.statusCode,
+                  body: responseText,
+                  headers: pushResponse.headers
+                });
+              }
+            });
+          });
+          if (requestDetails.timeout) {
+            pushRequest.on("timeout", function() {
+              pushRequest.destroy(new Error("Socket timeout"));
+            });
+          }
+          pushRequest.on("error", function(e) {
+            reject(e);
+          });
+          if (requestDetails.body) {
+            pushRequest.write(requestDetails.body);
+          }
+          pushRequest.end();
+        });
+      }
+    };
+  }
+});
+
+// node_modules/web-push/src/index.js
+var webPush, setGCMAPIKey, setVapidDetails, generateRequestDetails, sendNotification;
+var init_src = __esm({
+  "node_modules/web-push/src/index.js"() {
+    init_web_push_lib();
+    init_web_push_error();
+    init_encryption_helper();
+    init_vapid_helper();
+    init_web_push_constants();
+    webPush = new WebPushLib();
+    setGCMAPIKey = webPush.setGCMAPIKey;
+    setVapidDetails = webPush.setVapidDetails;
+    generateRequestDetails = webPush.generateRequestDetails;
+    sendNotification = webPush.sendNotification.bind(webPush);
   }
 });
 
@@ -8064,6 +9098,57 @@ var init_vip = __esm({
   }
 });
 
+// api/_src/lib/webpush-server.ts
+var webpush_server_exports = {};
+__export(webpush_server_exports, {
+  pushConfigured: () => pushConfigured,
+  pushEnabledFor: () => pushEnabledFor,
+  sendUserPush: () => sendUserPush
+});
+function pushConfigured() {
+  return !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+}
+async function sendUserPush(uid, payload) {
+  if (!pushConfigured()) return 0;
+  try {
+    setVapidDetails(VAPID_SUBJECT, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+  } catch {
+    return 0;
+  }
+  const snap = await rtdb().ref(`pushSubs/${uid}`).once("value").catch(() => null);
+  const subs = snap?.val() || {};
+  let sent = 0;
+  await Promise.allSettled(Object.entries(subs).map(async ([key, row]) => {
+    if (!row?.sub?.endpoint) return;
+    try {
+      await sendNotification(row.sub, JSON.stringify(payload), {
+        vapidDetails: { subject: VAPID_SUBJECT, publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY }
+      });
+      sent++;
+    } catch (err) {
+      if (err?.statusCode === 404 || err?.statusCode === 410) {
+        await rtdb().ref(`pushSubs/${uid}/${key}`).remove().catch(() => {
+        });
+      }
+    }
+  }));
+  return sent;
+}
+async function pushEnabledFor(uid, flag) {
+  const prefs = await rtdb().ref(`pushSettings/${uid}`).get().catch(() => null);
+  const v = prefs?.val()?.[flag];
+  return v !== false;
+}
+var VAPID_SUBJECT;
+var init_webpush_server = __esm({
+  "api/_src/lib/webpush-server.ts"() {
+    "use strict";
+    init_src();
+    init_firebase();
+    VAPID_SUBJECT = "mailto:support@inspiretrade.app";
+  }
+});
+
 // api/_src/lib/xp-server.ts
 async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   let tier = null;
@@ -8089,6 +9174,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     let goldCases = Number(e.goldCases) || 0;
     let tradingCases = Number(e.tradingCases) || 0;
     const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+    grantedRewardRows = bundles.levelRewards;
     cases = bundles.cases;
     goldCases = bundles.goldCases;
     tradingCases = bundles.tradingCases;
@@ -8111,6 +9197,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
       __levelUp: newLevel > prevLevel
     };
   });
+  let grantedRewardRows = [];
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
   }
@@ -8143,16 +9230,33 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     });
   }
   if (out.levelUp) {
+    const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
+    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
+    const luTitle = `Level up! You reached Level ${out.level}`;
+    const luBody = [
+      `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
+      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      rewardText
+    ].join("\n");
     void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
       category: "rewards",
       priority: "important",
-      title: `Level up \u2014 you reached Level ${out.level}`,
-      body: "New level rewards have been added to your account. Check the Rewards page.",
+      title: luTitle,
+      body: luBody,
       url: "/rewards",
       at: now,
       readAt: null
     }).catch(() => {
     });
+    void (async () => {
+      try {
+        const { sendUserPush: sendUserPush2, pushEnabledFor: pushEnabledFor2 } = await Promise.resolve().then(() => (init_webpush_server(), webpush_server_exports));
+        if (await pushEnabledFor2(uid, "systemNotifs")) {
+          await sendUserPush2(uid, { title: luTitle, body: luBody, url: "/rewards", tag: `levelup_${out.level}` });
+        }
+      } catch {
+      }
+    })();
   }
   if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
     await grantFreePropLevel(db2, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
@@ -8803,6 +9907,35 @@ function recordClose(state, tx, uid, aid, o) {
   bumpTradingDay(state.account, o.closedAt);
   state.account.stats = bumpTradeStats(state.account.stats, o.pnl);
   void pushTradeDigestNotif(rtdb(), uid, `trade_digest_${aid}_${utcDayKey(o.closedAt)}`, 1, r2(o.pnl + o.swap));
+  if (o.reason === "sl" || o.reason === "tp") {
+    const hit = o.reason === "tp" ? "Take Profit Hit!" : "Stop Loss Hit!";
+    const net3 = r2(o.pnl + o.swap - (o.commission || 0));
+    const sign = net3 >= 0 ? "+" : "-";
+    const entry = Number(o.entry), exit = Number(o.exit);
+    const body = [
+      `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
+      `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      `Realized PnL: ${sign}$${Math.abs(net3).toFixed(2)}`
+    ].join("\n");
+    const title = `${String(o.symbol).toUpperCase()} \u2014 ${hit}`;
+    void pushNotif(rtdb(), uid, `sltp_${tradeId}`, {
+      category: "trading",
+      priority: "important",
+      title,
+      body,
+      url: "/terminal",
+      at: o.closedAt
+    });
+    void (async () => {
+      try {
+        const { sendUserPush: sendUserPush2, pushEnabledFor: pushEnabledFor2 } = await Promise.resolve().then(() => (init_webpush_server(), webpush_server_exports));
+        if (await pushEnabledFor2(uid, "tradeNotifs")) {
+          await sendUserPush2(uid, { title, body, url: "/terminal", tag: `sltp_${tradeId}` });
+        }
+      } catch {
+      }
+    })();
+  }
   if (state.account.type === "CHALLENGE") {
     tx.set(firestore().collection("leaderboardLog").doc(), {
       at: o.closedAt,
@@ -10291,974 +11424,8 @@ var init_spot_recorder = __esm({
   }
 });
 
-// node_modules/web-push/src/web-push-lib.js
-import https from "node:https";
-
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
-var import_debug2 = __toESM(require_src(), 1);
-import * as net2 from "net";
-import * as tls from "tls";
-import assert from "assert";
-
-// node_modules/web-push/node_modules/agent-base/dist/index.js
-import * as net from "net";
-import * as http from "http";
-import { Agent as HttpsAgent } from "https";
-var INTERNAL = Symbol("AgentBaseInternalState");
-var Agent2 = class extends http.Agent {
-  constructor(opts) {
-    super(opts);
-    this[INTERNAL] = {};
-  }
-  /**
-   * Determine whether this is an `http` or `https` request.
-   */
-  isSecureEndpoint(options) {
-    if (options) {
-      if (typeof options.secureEndpoint === "boolean") {
-        return options.secureEndpoint;
-      }
-      if (typeof options.protocol === "string") {
-        return options.protocol === "https:";
-      }
-    }
-    const { stack } = new Error();
-    if (typeof stack !== "string")
-      return false;
-    return stack.split("\n").some((l) => l.indexOf("(https.js:") !== -1 || l.indexOf("node:https:") !== -1);
-  }
-  // In order to support async signatures in `connect()` and Node's native
-  // connection pooling in `http.Agent`, the array of sockets for each origin
-  // has to be updated synchronously. This is so the length of the array is
-  // accurate when `addRequest()` is next called. We achieve this by creating a
-  // fake socket and adding it to `sockets[origin]` and incrementing
-  // `totalSocketCount`.
-  incrementSockets(name) {
-    if (this.maxSockets === Infinity && this.maxTotalSockets === Infinity) {
-      return null;
-    }
-    if (!this.sockets[name]) {
-      this.sockets[name] = [];
-    }
-    const fakeSocket = new net.Socket({ writable: false });
-    this.sockets[name].push(fakeSocket);
-    this.totalSocketCount++;
-    return fakeSocket;
-  }
-  decrementSockets(name, socket) {
-    if (!this.sockets[name] || socket === null) {
-      return;
-    }
-    const sockets = this.sockets[name];
-    const index = sockets.indexOf(socket);
-    if (index !== -1) {
-      sockets.splice(index, 1);
-      this.totalSocketCount--;
-      if (sockets.length === 0) {
-        delete this.sockets[name];
-      }
-    }
-  }
-  // In order to properly update the socket pool, we need to call `getName()` on
-  // the core `https.Agent` if it is a secureEndpoint.
-  getName(options) {
-    const secureEndpoint = this.isSecureEndpoint(options);
-    if (secureEndpoint) {
-      return HttpsAgent.prototype.getName.call(this, options);
-    }
-    return super.getName(options);
-  }
-  createSocket(req, options, cb) {
-    const connectOpts = {
-      ...options,
-      secureEndpoint: this.isSecureEndpoint(options)
-    };
-    const name = this.getName(connectOpts);
-    const fakeSocket = this.incrementSockets(name);
-    Promise.resolve().then(() => this.connect(req, connectOpts)).then((socket) => {
-      this.decrementSockets(name, fakeSocket);
-      if (typeof socket.addRequest === "function") {
-        try {
-          return socket.addRequest(req, connectOpts);
-        } catch (err) {
-          return cb(err);
-        }
-      }
-      this[INTERNAL].currentSocket = socket;
-      super.createSocket(req, options, cb);
-    }, (err) => {
-      this.decrementSockets(name, fakeSocket);
-      cb(err);
-    });
-  }
-  createConnection() {
-    const socket = this[INTERNAL].currentSocket;
-    this[INTERNAL].currentSocket = void 0;
-    if (!socket) {
-      throw new Error("No socket was returned in the `connect()` function");
-    }
-    return socket;
-  }
-  get defaultPort() {
-    return this[INTERNAL].defaultPort ?? (this.protocol === "https:" ? 443 : 80);
-  }
-  set defaultPort(v) {
-    if (this[INTERNAL]) {
-      this[INTERNAL].defaultPort = v;
-    }
-  }
-  get protocol() {
-    return this[INTERNAL].protocol ?? (this.isSecureEndpoint() ? "https:" : "http:");
-  }
-  set protocol(v) {
-    if (this[INTERNAL]) {
-      this[INTERNAL].protocol = v;
-    }
-  }
-};
-
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
-import { URL as URL2 } from "url";
-
-// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
-var import_debug = __toESM(require_src(), 1);
-var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
-function parseProxyResponse(socket) {
-  return new Promise((resolve, reject) => {
-    let buffersLength = 0;
-    const buffers = [];
-    function read() {
-      const b = socket.read();
-      if (b)
-        ondata(b);
-      else
-        socket.once("readable", read);
-    }
-    function cleanup() {
-      socket.removeListener("end", onend);
-      socket.removeListener("error", onerror);
-      socket.removeListener("readable", read);
-    }
-    function onend() {
-      cleanup();
-      debug("onend");
-      reject(new Error("Proxy connection ended before receiving CONNECT response"));
-    }
-    function onerror(err) {
-      cleanup();
-      debug("onerror %o", err);
-      reject(err);
-    }
-    function ondata(b) {
-      buffers.push(b);
-      buffersLength += b.length;
-      const buffered = Buffer.concat(buffers, buffersLength);
-      const endOfHeaders = buffered.indexOf("\r\n\r\n");
-      if (endOfHeaders === -1) {
-        debug("have not received end of HTTP headers yet...");
-        read();
-        return;
-      }
-      const headerParts = buffered.slice(0, endOfHeaders).toString("ascii").split("\r\n");
-      const firstLine = headerParts.shift();
-      if (!firstLine) {
-        socket.destroy();
-        return reject(new Error("No header received from proxy CONNECT response"));
-      }
-      const firstLineParts = firstLine.split(" ");
-      const statusCode = +firstLineParts[1];
-      const statusText = firstLineParts.slice(2).join(" ");
-      const headers = {};
-      for (const header of headerParts) {
-        if (!header)
-          continue;
-        const firstColon = header.indexOf(":");
-        if (firstColon === -1) {
-          socket.destroy();
-          return reject(new Error(`Invalid header from proxy CONNECT response: "${header}"`));
-        }
-        const key = header.slice(0, firstColon).toLowerCase();
-        const value = header.slice(firstColon + 1).trimStart();
-        const current = headers[key];
-        if (typeof current === "string") {
-          headers[key] = [current, value];
-        } else if (Array.isArray(current)) {
-          current.push(value);
-        } else {
-          headers[key] = value;
-        }
-      }
-      debug("got proxy server response: %o %o", firstLine, headers);
-      cleanup();
-      resolve({
-        connect: {
-          statusCode,
-          statusText,
-          headers
-        },
-        buffered
-      });
-    }
-    socket.on("error", onerror);
-    socket.on("end", onend);
-    read();
-  });
-}
-
-// node_modules/proxy-agent-negotiate/dist/index.js
-function createNegotiateAuth() {
-  return async ({ response, scheme }) => {
-    if (scheme.toLowerCase() !== "negotiate") {
-      throw new Error(`Expected Negotiate scheme but got "${scheme}"`);
-    }
-    let kerberos;
-    try {
-      kerberos = await import("kerberos");
-    } catch {
-      throw new Error('The "kerberos" package is required for Negotiate proxy authentication. Install it with: npm install kerberos');
-    }
-    const proxyAuthenticate = response.headers["proxy-authenticate"] || "";
-    const challengeHeader = Array.isArray(proxyAuthenticate) ? proxyAuthenticate[0] : proxyAuthenticate;
-    const serverToken = typeof challengeHeader === "string" && challengeHeader.includes(" ") ? challengeHeader.split(" ").slice(1).join(" ") : void 0;
-    const client = await kerberos.initializeClient("HTTP@proxy", {
-      mechOID: kerberos.GSS_MECH_OID_SPNEGO
-    });
-    const token = await client.step(serverToken || "");
-    if (!token) {
-      throw new Error("Kerberos client.step() returned no token");
-    }
-    return {
-      headers: {
-        "Proxy-Authorization": `Negotiate ${token}`
-      }
-    };
-  };
-}
-
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
-var debug2 = (0, import_debug2.default)("https-proxy-agent");
-var setServernameFromNonIpHost = (options) => {
-  if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {
-    return {
-      ...options,
-      servername: options.host
-    };
-  }
-  return options;
-};
-var HttpsProxyAgent = class extends Agent2 {
-  constructor(proxy, opts) {
-    super(opts);
-    this.options = { path: void 0 };
-    this.proxy = typeof proxy === "string" ? new URL2(proxy) : proxy;
-    this.proxyHeaders = opts?.headers ?? {};
-    debug2("Creating new HttpsProxyAgent instance: %o", this.proxy.href);
-    if (opts?.negotiate) {
-      this.onProxyAuth = createNegotiateAuth();
-    } else if (opts?.onProxyAuth) {
-      this.onProxyAuth = opts.onProxyAuth;
-    }
-    const host = (this.proxy.hostname || this.proxy.host).replace(/^\[|\]$/g, "");
-    const port = this.proxy.port ? parseInt(this.proxy.port, 10) : this.proxy.protocol === "https:" ? 443 : 80;
-    this.connectOpts = {
-      // Attempt to negotiate http/1.1 for proxy servers that support http/2
-      ALPNProtocols: ["http/1.1"],
-      ...opts ? omit(opts, "headers", "onProxyAuth", "negotiate") : null,
-      host,
-      port
-    };
-  }
-  /**
-   * Called when the node-core HTTP client library is creating a
-   * new HTTP request.
-   */
-  async connect(req, opts) {
-    const { proxy } = this;
-    if (!opts.host) {
-      throw new TypeError('No "host" provided');
-    }
-    let socket;
-    if (proxy.protocol === "https:") {
-      debug2("Creating `tls.Socket`: %o", this.connectOpts);
-      socket = tls.connect(setServernameFromNonIpHost(this.connectOpts));
-    } else {
-      debug2("Creating `net.Socket`: %o", this.connectOpts);
-      socket = net2.connect(this.connectOpts);
-    }
-    const headers = typeof this.proxyHeaders === "function" ? this.proxyHeaders() : { ...this.proxyHeaders };
-    const host = net2.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
-    let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
-`;
-    if (proxy.username || proxy.password) {
-      const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
-      headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth).toString("base64")}`;
-    }
-    headers.Host = `${host}:${opts.port}`;
-    if (!headers["Proxy-Connection"]) {
-      headers["Proxy-Connection"] = this.keepAlive ? "Keep-Alive" : "close";
-    }
-    for (const name of Object.keys(headers)) {
-      payload += `${name}: ${headers[name]}\r
-`;
-    }
-    const proxyResponsePromise = parseProxyResponse(socket);
-    socket.write(`${payload}\r
-`);
-    const { connect: connect3, buffered } = await proxyResponsePromise;
-    req.emit("proxyConnect", connect3);
-    this.emit("proxyConnect", connect3, req);
-    req.emit("proxy", { proxy: this.proxy.href, socket });
-    if (connect3.statusCode === 200) {
-      req.once("socket", resume);
-      if (opts.secureEndpoint) {
-        debug2("Upgrading socket connection to TLS");
-        return tls.connect({
-          ...omit(setServernameFromNonIpHost(opts), "host", "path", "port"),
-          socket
-        });
-      }
-      return socket;
-    }
-    if (connect3.statusCode === 407 && this.onProxyAuth) {
-      debug2("Got 407 response, invoking onProxyAuth callback");
-      socket.destroy();
-      const proxyAuthenticate = connect3.headers["proxy-authenticate"] || "";
-      const scheme = Array.isArray(proxyAuthenticate) ? proxyAuthenticate[0].split(/\s/)[0] : proxyAuthenticate.split(/\s/)[0];
-      const authResponse = await this.onProxyAuth({
-        response: connect3,
-        scheme
-      });
-      return this._connectWithAuth(req, opts, authResponse.headers);
-    }
-    socket.destroy();
-    const fakeSocket = new net2.Socket({ writable: false });
-    fakeSocket.readable = true;
-    req.once("socket", (s) => {
-      debug2("Replaying proxy buffer for failed request");
-      assert(s.listenerCount("data") > 0);
-      s.push(buffered);
-      s.push(null);
-    });
-    return fakeSocket;
-  }
-  /**
-   * Retry a CONNECT request with additional auth headers.
-   */
-  async _connectWithAuth(req, opts, authHeaders) {
-    const { proxy } = this;
-    let socket;
-    if (proxy.protocol === "https:") {
-      socket = tls.connect(setServernameFromNonIpHost(this.connectOpts));
-    } else {
-      socket = net2.connect(this.connectOpts);
-    }
-    const headers = typeof this.proxyHeaders === "function" ? this.proxyHeaders() : { ...this.proxyHeaders };
-    const host = net2.isIPv6(opts.host) ? `[${opts.host}]` : opts.host;
-    let payload = `CONNECT ${host}:${opts.port} HTTP/1.1\r
-`;
-    if (proxy.username || proxy.password) {
-      const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
-      headers["Proxy-Authorization"] = `Basic ${Buffer.from(auth).toString("base64")}`;
-    }
-    Object.assign(headers, authHeaders);
-    headers.Host = `${host}:${opts.port}`;
-    if (!headers["Proxy-Connection"]) {
-      headers["Proxy-Connection"] = this.keepAlive ? "Keep-Alive" : "close";
-    }
-    for (const name of Object.keys(headers)) {
-      payload += `${name}: ${headers[name]}\r
-`;
-    }
-    const proxyResponsePromise = parseProxyResponse(socket);
-    socket.write(`${payload}\r
-`);
-    const { connect: connect3 } = await proxyResponsePromise;
-    req.emit("proxyConnect", connect3);
-    this.emit("proxyConnect", connect3, req);
-    if (connect3.statusCode === 200) {
-      req.once("socket", resume);
-      if (opts.secureEndpoint) {
-        debug2("Upgrading socket connection to TLS");
-        return tls.connect({
-          ...omit(setServernameFromNonIpHost(opts), "host", "path", "port"),
-          socket
-        });
-      }
-      return socket;
-    }
-    socket.destroy();
-    throw new Error(`Proxy authentication failed with status ${connect3.statusCode} after retry`);
-  }
-};
-HttpsProxyAgent.protocols = ["http", "https"];
-function resume(socket) {
-  setImmediate(() => {
-    socket.resume();
-  });
-}
-function omit(obj, ...keys) {
-  const ret = {};
-  let key;
-  for (key in obj) {
-    if (!keys.includes(key)) {
-      ret[key] = obj[key];
-    }
-  }
-  return ret;
-}
-
-// node_modules/web-push/src/web-push-error.js
-var WebPushError = class extends Error {
-  constructor(message, statusCode, headers, body, endpoint) {
-    super(message);
-    this.name = "WebPushError";
-    this.statusCode = statusCode;
-    this.headers = headers;
-    this.body = body;
-    this.endpoint = endpoint;
-  }
-};
-
-// node_modules/web-push/src/vapid-helper.js
-var import_asn1 = __toESM(require_asn1(), 1);
-var import_jws = __toESM(require_jws(), 1);
-import { URL as URL3 } from "node:url";
-
-// node_modules/web-push/src/web-push-constants.js
-var supportedContentEncodings = {
-  AES_GCM: "aesgcm",
-  AES_128_GCM: "aes128gcm"
-};
-var supportedUrgency = {
-  VERY_LOW: "very-low",
-  LOW: "low",
-  NORMAL: "normal",
-  HIGH: "high"
-};
-
-// node_modules/web-push/src/urlsafe-base64-helper.js
-function validate(base64) {
-  return /^[A-Za-z0-9\-_]+$/.test(base64);
-}
-
-// node_modules/web-push/src/vapid-helper.js
-var DEFAULT_EXPIRATION_SECONDS = 12 * 60 * 60;
-var MAX_EXPIRATION_SECONDS = 24 * 60 * 60;
-var ECPrivateKeyASN = import_asn1.default.define("ECPrivateKey", function() {
-  this.seq().obj(
-    this.key("version").int(),
-    this.key("privateKey").octstr(),
-    this.key("parameters").explicit(0).objid().optional(),
-    this.key("publicKey").explicit(1).bitstr().optional()
-  );
-});
-function toPEM(key) {
-  return ECPrivateKeyASN.encode({
-    version: 1,
-    privateKey: key,
-    parameters: [1, 2, 840, 10045, 3, 1, 7]
-    // prime256v1
-  }, "pem", {
-    label: "EC PRIVATE KEY"
-  });
-}
-function validateSubject(subject) {
-  if (!subject) {
-    throw new Error("No subject set in vapidDetails.subject.");
-  }
-  if (typeof subject !== "string" || subject.length === 0) {
-    throw new Error("The subject value must be a string containing an https: URL or mailto: address. " + subject);
-  }
-  let subjectParseResult;
-  try {
-    subjectParseResult = new URL3(subject);
-  } catch (err) {
-    throw new Error(
-      "Vapid subject is not a valid URL. " + subject,
-      {
-        cause: err
-      }
-    );
-  }
-  if (!["https:", "mailto:"].includes(subjectParseResult.protocol)) {
-    throw new Error("Vapid subject is not an https: or mailto: URL. " + subject);
-  }
-  if (subjectParseResult.hostname === "localhost") {
-    console.warn("Vapid subject points to a localhost web URI, which is unsupported by Apple's push notification server and will result in a BadJwtToken error when sending notifications.");
-  }
-}
-function validatePublicKey(publicKey) {
-  if (!publicKey) {
-    throw new Error("No key set vapidDetails.publicKey");
-  }
-  if (typeof publicKey !== "string") {
-    throw new Error("Vapid public key is must be a URL safe Base 64 encoded string.");
-  }
-  if (!validate(publicKey)) {
-    throw new Error('Vapid public key must be a URL safe Base 64 (without "=")');
-  }
-  publicKey = Buffer.from(publicKey, "base64url");
-  if (publicKey.length !== 65) {
-    throw new Error("Vapid public key should be 65 bytes long when decoded.");
-  }
-}
-function validatePrivateKey(privateKey) {
-  if (!privateKey) {
-    throw new Error("No key set in vapidDetails.privateKey");
-  }
-  if (typeof privateKey !== "string") {
-    throw new Error("Vapid private key must be a URL safe Base 64 encoded string.");
-  }
-  if (!validate(privateKey)) {
-    throw new Error('Vapid private key must be a URL safe Base 64 (without "=")');
-  }
-  privateKey = Buffer.from(privateKey, "base64url");
-  if (privateKey.length !== 32) {
-    throw new Error("Vapid private key should be 32 bytes long when decoded.");
-  }
-}
-function getFutureExpirationTimestamp(numSeconds) {
-  const futureExp = /* @__PURE__ */ new Date();
-  futureExp.setSeconds(futureExp.getSeconds() + numSeconds);
-  return Math.floor(futureExp.getTime() / 1e3);
-}
-function validateExpiration(expiration) {
-  if (!Number.isInteger(expiration)) {
-    throw new Error("`expiration` value must be a number");
-  }
-  if (expiration < 0) {
-    throw new Error("`expiration` must be a positive integer");
-  }
-  const maxExpirationTimestamp = getFutureExpirationTimestamp(MAX_EXPIRATION_SECONDS);
-  if (expiration >= maxExpirationTimestamp) {
-    throw new Error("`expiration` value is greater than maximum of 24 hours");
-  }
-}
-function getVapidHeaders(audience, subject, publicKey, privateKey, contentEncoding, expiration) {
-  if (!audience) {
-    throw new Error("No audience could be generated for VAPID.");
-  }
-  if (typeof audience !== "string" || audience.length === 0) {
-    throw new Error("The audience value must be a string containing the origin of a push service. " + audience);
-  }
-  try {
-    new URL3(audience);
-  } catch (err) {
-    throw new Error(
-      "VAPID audience is not a url. " + audience,
-      {
-        cause: err
-      }
-    );
-  }
-  validateSubject(subject);
-  validatePublicKey(publicKey);
-  validatePrivateKey(privateKey);
-  privateKey = Buffer.from(privateKey, "base64url");
-  if (expiration) {
-    validateExpiration(expiration);
-  } else {
-    expiration = getFutureExpirationTimestamp(DEFAULT_EXPIRATION_SECONDS);
-  }
-  const header = {
-    typ: "JWT",
-    alg: "ES256"
-  };
-  const jwtPayload = {
-    aud: audience,
-    exp: expiration,
-    sub: subject
-  };
-  const jwt = import_jws.default.sign({
-    header,
-    payload: jwtPayload,
-    privateKey: toPEM(privateKey)
-  });
-  if (contentEncoding === supportedContentEncodings.AES_128_GCM) {
-    return {
-      Authorization: "vapid t=" + jwt + ", k=" + publicKey
-    };
-  }
-  if (contentEncoding === supportedContentEncodings.AES_GCM) {
-    return {
-      Authorization: "WebPush " + jwt,
-      "Crypto-Key": "p256ecdsa=" + publicKey
-    };
-  }
-  throw new Error("Unsupported encoding type specified.");
-}
-
-// node_modules/web-push/src/encryption-helper.js
-var import_http_ece = __toESM(require_ece(), 1);
-import crypto from "node:crypto";
-function encrypt(userPublicKey, userAuth, payload, contentEncoding) {
-  if (!userPublicKey) {
-    throw new Error("No user public key provided for encryption.");
-  }
-  if (typeof userPublicKey !== "string") {
-    throw new Error("The subscription p256dh value must be a string.");
-  }
-  if (Buffer.from(userPublicKey, "base64url").length !== 65) {
-    throw new Error("The subscription p256dh value should be 65 bytes long.");
-  }
-  if (!userAuth) {
-    throw new Error("No user auth provided for encryption.");
-  }
-  if (typeof userAuth !== "string") {
-    throw new Error("The subscription auth key must be a string.");
-  }
-  if (Buffer.from(userAuth, "base64url").length < 16) {
-    throw new Error("The subscription auth key should be at least 16 bytes long");
-  }
-  if (typeof payload !== "string" && !Buffer.isBuffer(payload)) {
-    throw new Error("Payload must be either a string or a Node Buffer.");
-  }
-  if (typeof payload === "string" || payload instanceof String) {
-    payload = Buffer.from(payload);
-  }
-  const localCurve = crypto.createECDH("prime256v1");
-  const localPublicKey = localCurve.generateKeys();
-  const salt = crypto.randomBytes(16).toString("base64url");
-  const cipherText = import_http_ece.default.encrypt(payload, {
-    version: contentEncoding,
-    dh: userPublicKey,
-    privateKey: localCurve,
-    salt,
-    authSecret: userAuth
-  });
-  return {
-    localPublicKey,
-    salt,
-    cipherText
-  };
-}
-
-// node_modules/web-push/src/web-push-lib.js
-var DEFAULT_TTL = 2419200;
-var gcmAPIKey = "";
-var vapidDetails;
-var WebPushLib = class {
-  /**
-   * When sending messages to a GCM endpoint you need to set the GCM API key
-   * by either calling setGMAPIKey() or passing in the API key as an option
-   * to sendNotification().
-   * @param  {string} apiKey The API key to send with the GCM request.
-   */
-  setGCMAPIKey(apiKey) {
-    if (apiKey === null) {
-      gcmAPIKey = null;
-      return;
-    }
-    if (typeof apiKey === "undefined" || typeof apiKey !== "string" || apiKey.length === 0) {
-      throw new Error("The GCM API Key should be a non-empty string or null.");
-    }
-    gcmAPIKey = apiKey;
-  }
-  /**
-   * When making requests where you want to define VAPID details, call this
-   * method before sendNotification() or pass in the details and options to
-   * sendNotification.
-   * @param  {string} subject    This must be either a URL or a 'mailto:'
-   * address. For example: 'https://my-site.com/contact' or
-   * 'mailto: contact@my-site.com'
-   * @param  {string} publicKey  The public VAPID key, a URL safe, base64 encoded string
-   * @param  {string} privateKey The private VAPID key, a URL safe, base64 encoded string.
-   */
-  setVapidDetails(subject, publicKey, privateKey) {
-    if (arguments.length === 1 && arguments[0] === null) {
-      vapidDetails = null;
-      return;
-    }
-    validateSubject(subject);
-    validatePublicKey(publicKey);
-    validatePrivateKey(privateKey);
-    vapidDetails = {
-      subject,
-      publicKey,
-      privateKey
-    };
-  }
-  /**
-   * To get the details of a request to trigger a push message, without sending
-   * a push notification call this method.
-   *
-   * This method will throw an error if there is an issue with the input.
-   * @param  {PushSubscription} subscription The PushSubscription you wish to
-   * send the notification to.
-   * @param  {string|Buffer} [payload]       The payload you wish to send to the
-   * the user.
-   * @param  {Object} [options]              Options for the GCM API key and
-   * vapid keys can be passed in if they are unique for each notification you
-   * wish to send.
-   * @return {Object}                       This method returns an Object which
-   * contains 'endpoint', 'method', 'headers' and 'payload'.
-   */
-  generateRequestDetails(subscription, payload, options) {
-    if (!subscription || !subscription.endpoint) {
-      throw new Error("You must pass in a subscription with at least an endpoint.");
-    }
-    if (typeof subscription.endpoint !== "string" || subscription.endpoint.length === 0) {
-      throw new Error("The subscription endpoint must be a string with a valid URL.");
-    }
-    if (payload) {
-      if (typeof subscription !== "object" || !subscription.keys || !subscription.keys.p256dh || !subscription.keys.auth) {
-        throw new Error("To send a message with a payload, the subscription must have 'auth' and 'p256dh' keys.");
-      }
-    }
-    let currentGCMAPIKey = gcmAPIKey;
-    let currentVapidDetails = vapidDetails;
-    let timeToLive = DEFAULT_TTL;
-    let extraHeaders = {};
-    let contentEncoding = supportedContentEncodings.AES_128_GCM;
-    let urgency = supportedUrgency.NORMAL;
-    let topic;
-    let proxy;
-    let agent;
-    let timeout;
-    if (options) {
-      const validOptionKeys = [
-        "headers",
-        "gcmAPIKey",
-        "vapidDetails",
-        "TTL",
-        "contentEncoding",
-        "urgency",
-        "topic",
-        "proxy",
-        "agent",
-        "timeout"
-      ];
-      const optionKeys = Object.keys(options);
-      for (let i = 0; i < optionKeys.length; i += 1) {
-        const optionKey = optionKeys[i];
-        if (!validOptionKeys.includes(optionKey)) {
-          throw new Error("'" + optionKey + "' is an invalid option. The valid options are ['" + validOptionKeys.join("', '") + "'].");
-        }
-      }
-      if (options.headers) {
-        extraHeaders = options.headers;
-        let duplicates = Object.keys(extraHeaders).filter(function(header) {
-          return typeof options[header] !== "undefined";
-        });
-        if (duplicates.length > 0) {
-          throw new Error("Duplicated headers defined [" + duplicates.join(",") + "]. Please either define the header in thetop level options OR in the 'headers' key.");
-        }
-      }
-      if (options.gcmAPIKey) {
-        currentGCMAPIKey = options.gcmAPIKey;
-      }
-      if (options.vapidDetails !== void 0) {
-        currentVapidDetails = options.vapidDetails;
-      }
-      if (options.TTL !== void 0) {
-        timeToLive = Number(options.TTL);
-        if (timeToLive < 0) {
-          throw new Error("TTL should be a number and should be at least 0");
-        }
-      }
-      if (options.contentEncoding) {
-        if (options.contentEncoding === supportedContentEncodings.AES_128_GCM || options.contentEncoding === supportedContentEncodings.AES_GCM) {
-          contentEncoding = options.contentEncoding;
-        } else {
-          throw new Error("Unsupported content encoding specified.");
-        }
-      }
-      if (options.urgency) {
-        if (options.urgency === supportedUrgency.VERY_LOW || options.urgency === supportedUrgency.LOW || options.urgency === supportedUrgency.NORMAL || options.urgency === supportedUrgency.HIGH) {
-          urgency = options.urgency;
-        } else {
-          throw new Error("Unsupported urgency specified.");
-        }
-      }
-      if (options.topic) {
-        if (!validate(options.topic)) {
-          throw new Error("Unsupported characters set use the URL or filename-safe Base64 characters set");
-        }
-        if (options.topic.length > 32) {
-          throw new Error("use maximum of 32 characters from the URL or filename-safe Base64 characters set");
-        }
-        topic = options.topic;
-      }
-      if (options.proxy) {
-        if (typeof options.proxy === "string" || typeof options.proxy.host === "string") {
-          proxy = options.proxy;
-        } else {
-          console.warn("Attempt to use proxy option, but invalid type it should be a string or proxy options object.");
-        }
-      }
-      if (options.agent) {
-        if (options.agent instanceof https.Agent) {
-          if (proxy) {
-            console.warn("Agent option will be ignored because proxy option is defined.");
-          }
-          agent = options.agent;
-        } else {
-          console.warn("Wrong type for the agent option, it should be an instance of https.Agent.");
-        }
-      }
-      if (typeof options.timeout === "number") {
-        timeout = options.timeout;
-      }
-    }
-    if (typeof timeToLive === "undefined") {
-      timeToLive = DEFAULT_TTL;
-    }
-    const requestDetails = {
-      method: "POST",
-      headers: {
-        TTL: timeToLive
-      }
-    };
-    Object.keys(extraHeaders).forEach(function(header) {
-      requestDetails.headers[header] = extraHeaders[header];
-    });
-    let requestPayload = null;
-    if (payload) {
-      const encrypted = encrypt(subscription.keys.p256dh, subscription.keys.auth, payload, contentEncoding);
-      requestDetails.headers["Content-Length"] = encrypted.cipherText.length;
-      requestDetails.headers["Content-Type"] = "application/octet-stream";
-      if (contentEncoding === supportedContentEncodings.AES_128_GCM) {
-        requestDetails.headers["Content-Encoding"] = supportedContentEncodings.AES_128_GCM;
-      } else if (contentEncoding === supportedContentEncodings.AES_GCM) {
-        requestDetails.headers["Content-Encoding"] = supportedContentEncodings.AES_GCM;
-        requestDetails.headers.Encryption = "salt=" + encrypted.salt;
-        requestDetails.headers["Crypto-Key"] = "dh=" + encrypted.localPublicKey.toString("base64url");
-      }
-      requestPayload = encrypted.cipherText;
-    } else {
-      requestDetails.headers["Content-Length"] = 0;
-    }
-    const isGCM = subscription.endpoint.startsWith("https://android.googleapis.com/gcm/send");
-    const isFCM = subscription.endpoint.startsWith("https://fcm.googleapis.com/fcm/send");
-    if (isGCM) {
-      if (!currentGCMAPIKey) {
-        console.warn("Attempt to send push notification to GCM endpoint, but no GCM key is defined. Please use setGCMApiKey() or add 'gcmAPIKey' as an option.");
-      } else {
-        requestDetails.headers.Authorization = "key=" + currentGCMAPIKey;
-      }
-    } else if (currentVapidDetails) {
-      const parsedUrl = new URL(subscription.endpoint);
-      const audience = parsedUrl.protocol + "//" + parsedUrl.host;
-      const vapidHeaders = getVapidHeaders(
-        audience,
-        currentVapidDetails.subject,
-        currentVapidDetails.publicKey,
-        currentVapidDetails.privateKey,
-        contentEncoding
-      );
-      requestDetails.headers.Authorization = vapidHeaders.Authorization;
-      if (contentEncoding === supportedContentEncodings.AES_GCM) {
-        if (requestDetails.headers["Crypto-Key"]) {
-          requestDetails.headers["Crypto-Key"] += ";" + vapidHeaders["Crypto-Key"];
-        } else {
-          requestDetails.headers["Crypto-Key"] = vapidHeaders["Crypto-Key"];
-        }
-      }
-    } else if (isFCM && currentGCMAPIKey) {
-      requestDetails.headers.Authorization = "key=" + currentGCMAPIKey;
-    }
-    requestDetails.headers.Urgency = urgency;
-    if (topic) {
-      requestDetails.headers.Topic = topic;
-    }
-    requestDetails.body = requestPayload;
-    requestDetails.endpoint = subscription.endpoint;
-    if (proxy) {
-      requestDetails.proxy = proxy;
-    }
-    if (agent) {
-      requestDetails.agent = agent;
-    }
-    if (timeout) {
-      requestDetails.timeout = timeout;
-    }
-    return requestDetails;
-  }
-  /**
-   * To send a push notification call this method with a subscription, optional
-   * payload and any options.
-   * @param  {PushSubscription} subscription The PushSubscription you wish to
-   * send the notification to.
-   * @param  {string|Buffer} [payload]       The payload you wish to send to the
-   * the user.
-   * @param  {Object} [options]              Options for the GCM API key and
-   * vapid keys can be passed in if they are unique for each notification you
-   * wish to send.
-   * @return {Promise}                       This method returns a Promise which
-   * resolves if the sending of the notification was successful, otherwise it
-   * rejects.
-   */
-  sendNotification(subscription, payload, options) {
-    let requestDetails;
-    try {
-      requestDetails = this.generateRequestDetails(subscription, payload, options);
-    } catch (err) {
-      return Promise.reject(err);
-    }
-    return new Promise(function(resolve, reject) {
-      const httpsOptions = {};
-      const urlParts = new URL(requestDetails.endpoint);
-      httpsOptions.hostname = urlParts.hostname;
-      httpsOptions.port = urlParts.port;
-      httpsOptions.path = urlParts.pathname + urlParts.search;
-      httpsOptions.headers = requestDetails.headers;
-      httpsOptions.method = requestDetails.method;
-      if (requestDetails.timeout) {
-        httpsOptions.timeout = requestDetails.timeout;
-      }
-      if (requestDetails.agent) {
-        httpsOptions.agent = requestDetails.agent;
-      }
-      if (requestDetails.proxy) {
-        httpsOptions.agent = new HttpsProxyAgent(requestDetails.proxy);
-      }
-      const pushRequest = https.request(httpsOptions, function(pushResponse) {
-        let responseText = "";
-        pushResponse.on("data", function(chunk) {
-          responseText += chunk;
-        });
-        pushResponse.on("end", function() {
-          if (pushResponse.statusCode < 200 || pushResponse.statusCode > 299) {
-            reject(new WebPushError(
-              "Received unexpected response code",
-              pushResponse.statusCode,
-              pushResponse.headers,
-              responseText,
-              requestDetails.endpoint
-            ));
-          } else {
-            resolve({
-              statusCode: pushResponse.statusCode,
-              body: responseText,
-              headers: pushResponse.headers
-            });
-          }
-        });
-      });
-      if (requestDetails.timeout) {
-        pushRequest.on("timeout", function() {
-          pushRequest.destroy(new Error("Socket timeout"));
-        });
-      }
-      pushRequest.on("error", function(e) {
-        reject(e);
-      });
-      if (requestDetails.body) {
-        pushRequest.write(requestDetails.body);
-      }
-      pushRequest.end();
-    });
-  }
-};
-
-// node_modules/web-push/src/index.js
-var webPush = new WebPushLib();
-var setGCMAPIKey = webPush.setGCMAPIKey;
-var setVapidDetails = webPush.setVapidDetails;
-var generateRequestDetails = webPush.generateRequestDetails;
-var sendNotification = webPush.sendNotification.bind(webPush);
-
 // api/_src/alerts-cron.ts
+init_src();
 init_firebase();
 
 // api/_src/trading/cron.ts
@@ -11272,7 +11439,19 @@ var PAGE_ORDERS = 300;
 var PAGE_ACCOUNTS = 400;
 var lastHopAlertAt = 0;
 async function fireChainHop(baseUrl, secret) {
-  if (!secret) return false;
+  if (!secret) {
+    const now = Date.now();
+    if (now - lastHopAlertAt > 6 * 60 * 6e4) {
+      lastHopAlertAt = now;
+      void writeAdminAlert({
+        type: "engine_error",
+        severity: "critical",
+        text: "Trading cron chain CANNOT restart: CRON_SECRET is not configured in the production environment \u2014 every chain hop and the cron-evaluate guard hard-fail. Set CRON_SECRET (Vercel \u2192 Settings \u2192 Environment Variables \u2192 Production) and redeploy; any online dashboard then re-seeds the chain automatically.",
+        details: { status: 0, reason: "CRON_SECRET_NOT_CONFIGURED" }
+      }, "chain_hop_blocked", 6 * 60 * 6e4);
+    }
+    return false;
+  }
   try {
     const headers = {
       authorization: `Bearer ${secret}`,
@@ -11738,19 +11917,19 @@ var ECON_TTL = 10 * 60 * 1e3;
 
 // api/_src/alerts-cron.ts
 var UA4 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36";
-var VAPID_SUBJECT = "mailto:support@inspiretrade.app";
-function pushConfigured() {
+var VAPID_SUBJECT2 = "mailto:support@inspiretrade.app";
+function pushConfigured2() {
   return !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 }
 async function sendPush(uid, payload) {
-  if (!pushConfigured()) return 0;
+  if (!pushConfigured2()) return 0;
   const snap = await rtdb().ref(`pushSubs/${uid}`).once("value");
   const subs = snap.val() || {};
   let sent = 0;
   await Promise.allSettled(Object.entries(subs).map(async ([key, row]) => {
     if (!row?.sub?.endpoint) return;
     try {
-      await sendNotification(row.sub, JSON.stringify(payload), { vapidDetails: { subject: VAPID_SUBJECT, publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY } });
+      await sendNotification(row.sub, JSON.stringify(payload), { vapidDetails: { subject: VAPID_SUBJECT2, publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY } });
       sent++;
     } catch (err) {
       if (err?.statusCode === 404 || err?.statusCode === 410) {
@@ -11775,7 +11954,10 @@ function sanitizeSettings(s) {
     calCurrencies: Array.isArray(s?.calCurrencies) ? s.calCurrencies.slice(0, 12).map(String) : [],
     // PHASE 47 — additive category flags (missing = previous behavior = on)
     tradingAlerts: s?.tradingAlerts !== false,
-    systemNotifs: s?.systemNotifs !== false
+    systemNotifs: s?.systemNotifs !== false,
+    // P226 — SL/TP settlement pushes (missing = on); the in-app record is
+    // never gated by this — only the browser push is.
+    tradeNotifs: s?.tradeNotifs !== false
   };
 }
 async function recordNotification(uid, id, n) {
@@ -11899,10 +12081,10 @@ var alerts_cron_default = handle(async (req, res) => {
     recorder = await recorderStep2();
   } catch {
   }
-  const pushOn = pushConfigured();
+  const pushOn = pushConfigured2();
   if (pushOn) {
     try {
-      setVapidDetails(VAPID_SUBJECT, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+      setVapidDetails(VAPID_SUBJECT2, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
     } catch {
     }
   }
