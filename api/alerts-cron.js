@@ -12081,7 +12081,9 @@ var alerts_cron_default = handle(async (req, res) => {
   if (secret && !authed) return res.status(401).json({ ok: false, error: "UNAUTHORIZED" });
   let tradingCron = null;
   try {
-    tradingCron = await runTradingCron(6e4);
+    const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
+    const host = String(req.headers.host || "localhost");
+    tradingCron = await runTradingCron(6e4, { baseUrl: `${proto}://${host}` });
   } catch (e) {
     tradingCron = { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

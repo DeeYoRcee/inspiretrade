@@ -252,7 +252,17 @@ export default handle(async (req, res) => {
   // server-side at least once a day, even with no external scheduler wired.
   let tradingCron: Awaited<ReturnType<typeof runTradingCron>> | { ok: false; error: string } | null = null;
   try {
-    tradingCron = await runTradingCron(60_000); // this function has no user latency budget
+    // P228 (owner audit) — the floor used to run exactly ONE in-process pass
+    // (no chain argument), so browser-free operation was 2 passes/day and any
+    // gap longer than one pass read as a 60+ minute stall. Pass the request
+    // origin as the chain baseUrl: the floor pass then fires the P227
+    // continuation hop and the chain self-sustains exactly like a dashboard
+    // kick — same lease, same idle-backoff pacing, same exactly-once
+    // settlement. Risk logic, cadence budgets and rules are untouched; the
+    // hop is fire-and-forget so this response is not delayed by the child.
+    const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
+    const host = String(req.headers.host || "localhost");
+    tradingCron = await runTradingCron(60_000, { baseUrl: `${proto}://${host}` }); // no user latency budget
   } catch (e) {
     tradingCron = { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

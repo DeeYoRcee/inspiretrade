@@ -14,23 +14,17 @@
  *   the tile stays minimal (level + XP + total). The full progression display
  *   lives on the Levels page, which still renders the same shared config.
  *
- * P184 (owner) — TRADER LEVEL COUNT-UP: when the dashboard opens and the
- * economy loads, the big level number counts 0 → the real level with an
- * ease-in-out curve (accelerate through the middle, land exactly on the
- * saved level), the total XP counts along, and the landing gets a one-shot
- * glow/pop flourish. Then the real per-level XP bar takes over unchanged.
- *   · ONE animation per page load (module flag — re-mounts/navigation never
- *     restart it; a refresh replays it);
- *   · driven by a single rAF writing textContent/width through refs — zero
- *     React re-renders per frame (state flips only idle→counting→done);
- *   · no Firebase writes — economy/{uid} stays strictly read-only;
- *   · prefers-reduced-motion → skip straight to the real level;
- *   · level 0 users skip the count (0 → 0).
- * economy/{uid} is server-only-write, so this card is strictly read-only; the
- * progression math comes from shared/xp (same functions the Levels page and
- * the server use).
+ * P228 (owner) — the P184 COUNT-UP IS REMOVED: the big level number used to
+ * tick 0 → the real level like a counter when the dashboard opened; the owner
+ * wants the level shown AS IS — the real value renders the moment the
+ * economy lands (and until then the same layout shows the not-yet-loaded
+ * zeros, exactly like the old animation's first frame). No counter, no
+ * growth, no glow phase, no rAF loop. The card is otherwise unchanged and
+ * strictly read-only (economy/{uid} is server-only-write); the progression
+ * math comes from shared/xp (same functions the Levels page and the server
+ * use).
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo } from "react";
 import { Medal, Zap } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useEconomy } from "@/hooks/use-economy";
@@ -41,27 +35,6 @@ import {
 import { useLanguage } from "@/lib/language-context";
 import { useLocation } from "wouter";
 
-/** one count-up per page load — module scope survives route changes */
-let playedThisLoad = false;
-
-const COUNT_MS = 2600;
-const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
-
-/**
- * P187 R6 — SMOOTH COUNT-UP (the owner reported a freeze/stutter during the
- * animation). The rAF loop itself was never the problem: the animation
- * started the instant `economy` landed — exactly when the heavy dashboard
- * (charts, journal, leaderboard) is still mounting, so the animation frames
- * were starved and the count visibly hitched. Fixes:
- *   · the count starts on requestIdleCallback (timeout-guarded fallback) —
- *     the main thread finishes mounting first, then the animation runs clean;
- *   · the XP bar writes transform: scaleX() — compositor-only, no per-frame
- *     layout/paint (width writes forced layout 60×/s);
- *   · identical text values are skipped (no redundant style recalc);
- *   · the card is memoized so unrelated dashboard re-renders can't churn it
- *     mid-animation. Duration, easing, one-shot-per-load and the exact
- *     landing on the REAL level are unchanged.
- */
 export const TraderLevelCard = memo(function TraderLevelCard() {
   const { t } = useLanguage();
   const [, navigate] = useLocation();
@@ -74,89 +47,13 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
   const pct = need > 0 ? Math.min(100, (into / need) * 100) : 100;
   const isMax = level >= MAX_LEVEL;
 
-  /** idle = waiting for economy · counting · done (the normal card) */
-  const [phase, setPhase] = useState<"idle" | "counting" | "done">("idle");
-  const numRef = useRef<HTMLSpanElement>(null);
-  const xpRef = useRef<HTMLParagraphElement>(null);
-  const barRef = useRef<HTMLSpanElement>(null);
-  const startedRef = useRef(false);
-
-  useEffect(() => {
-    if (startedRef.current) return;
-    if (!economy || typeof (economy as unknown as { xp?: number }).xp !== "number") return;
-    startedRef.current = true;
-    const reduced = typeof window !== "undefined"
-      && typeof window.matchMedia === "function"
-      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || playedThisLoad || level <= 0) {
-      playedThisLoad = true;
-      setPhase("done");
-      return;
-    }
-    playedThisLoad = true;
-    setPhase("counting");
-    const start = performance.now();
-    let raf = 0;
-    let lastNum = "";
-    let lastXp = "";
-    let lastBar = -1;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / COUNT_MS);
-      const e = easeInOutCubic(p);
-      // write only what changed — identical writes still cost style recalc
-      const n = String(Math.round(e * level));
-      if (numRef.current && n !== lastNum) { numRef.current.textContent = n; lastNum = n; }
-      const x = `XP ${Math.round(e * xp).toLocaleString()}`;
-      if (xpRef.current && x !== lastXp) { xpRef.current.textContent = x; lastXp = x; }
-      // scaleX is compositor-only — the width write forced layout every frame
-      const step = Math.round((8 + e * 92) / 4) * 4 / 100;
-      if (barRef.current && step !== lastBar) {
-        barRef.current.style.transform = `scaleX(${Math.max(0.08, step)})`;
-        lastBar = step;
-      }
-      if (p < 1) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        // land exactly on the REAL values — never a fake level
-        if (numRef.current) numRef.current.textContent = String(level);
-        if (xpRef.current) xpRef.current.textContent = `XP ${xp.toLocaleString()}`;
-        if (barRef.current) barRef.current.style.transform = "scaleX(1)";
-        setPhase("done");
-      }
-    };
-    // P187 R6 — let the dashboard finish mounting before the animation
-    // claims frame budget (the stutter root cause)
-    const begin = () => { raf = requestAnimationFrame(tick); };
-    let idleId = 0;
-    let timerId = 0;
-    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    if (typeof idle === "function") {
-      idleId = idle(begin, { timeout: 900 });
-    } else {
-      timerId = window.setTimeout(begin, 350);
-    }
-    return () => {
-      if (idleId && typeof (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback === "function") {
-        (window as unknown as { cancelIdleCallback: (h: number) => void }).cancelIdleCallback(idleId);
-      }
-      if (timerId) window.clearTimeout(timerId);
-      cancelAnimationFrame(raf);
-    };
-  }, [economy, level, xp]);
-
-  const counting = phase === "counting";
-
   return (
     <button
       type="button"
       onClick={() => navigate("/levels")}
       title="Open Trader Levels"
       aria-label="Open Trader Levels"
-      className={`flex h-full w-full cursor-pointer flex-col justify-between gap-1.5 rounded-2xl border px-2 py-1.5 text-left transition-colors hover:border-primary/50 sm:px-4 sm:py-2.5 ${
-        counting
-          ? "border-primary/60 bg-card/[0.12] shadow-[0_0_24px_-6px_hsl(var(--primary)/0.55)]"
-          : "border-border/25 bg-card/[0.08]"
-      }`}
+      className="flex h-full w-full cursor-pointer flex-col justify-between gap-1.5 rounded-2xl border border-border/25 bg-card/[0.08] px-2 py-1.5 text-left transition-colors hover:border-primary/50 sm:px-4 sm:py-2.5"
     >
       {/* header: title · rank chip — P112.3 revert (owner): rank NAMES stay
           (Elite Trader, …, animated tiers shimmer); only the milestone badge
@@ -180,41 +77,19 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
         </span>
       </div>
 
-      {/* big level number + per-level XP progress.
-          P184 — while counting, the number is the visual focus: it grows,
-          glows neon-blue and ticks 0 → level; the landing pop plays once. */}
+      {/* big level number + per-level XP progress — P228 (owner): the number
+          is the REAL level, rendered directly, never a 0→level counter. */}
       <div className="flex items-end gap-1.5 sm:gap-3">
-        <span
-          key={counting ? "count" : "landed"}
-          ref={numRef}
-          className={`font-number font-bold leading-none transition-all duration-500 ${
-            counting
-              ? "text-4xl text-primary it-level-count sm:text-5xl"
-              : "it-level-landed text-2xl text-foreground sm:text-3xl"
-          }`}
-        >
-          {counting ? "0" : level}
+        <span className="font-number font-bold leading-none text-2xl text-foreground sm:text-3xl">
+          {level}
         </span>
         <div className="min-w-0 flex-1 pb-0.5">
-          {counting ? (
-            <>
-              <span className="block h-2 w-full overflow-hidden rounded-full bg-secondary/60">
-                <span ref={barRef} className="block h-full w-full origin-left rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ transform: "scaleX(0.08)" }} />
-              </span>
-              <p ref={xpRef} className="mt-1 truncate text-[10px] text-muted-foreground">
-                XP 0
-              </p>
-            </>
-          ) : (
-            <>
-              <Progress value={pct} className="h-2" />
-              <p className="mt-1 truncate text-[10px] text-muted-foreground">
-                {isMax
-                  ? t("dashLevelMax")
-                  : t("dashLevelNext").replace("{n}", Math.max(0, need - into).toLocaleString()).replace("{m}", String(level + 1))}
-              </p>
-            </>
-          )}
+          <Progress value={pct} className="h-2" />
+          <p className="mt-1 truncate text-[10px] text-muted-foreground">
+            {isMax
+              ? t("dashLevelMax")
+              : t("dashLevelNext").replace("{n}", Math.max(0, need - into).toLocaleString()).replace("{m}", String(level + 1))}
+          </p>
         </div>
       </div>
 
