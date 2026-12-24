@@ -1,0 +1,9 @@
+11:22:10 watch start (every 60s, max 40 min)
+11:22:12 age=976s processed=3 failed=0 kickAge=978 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:23:12 age=1037s processed=3 failed=0 kickAge=1039 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:24:13 age=1097s processed=3 failed=0 kickAge=1100 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:25:13 age=1158s processed=3 failed=0 kickAge=1160 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:26:14 age=1218s processed=3 failed=0 kickAge=1220 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:27:14 age=1279s processed=3 failed=0 kickAge=1281 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:28:14 age=1339s processed=3 failed=0 kickAge=1341 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0
+11:29:15 age=1399s processed=3 failed=0 kickAge=1401 lastKickOk=True hopAge=None lastHopOk=None lastHopErr=None nextHopIn=None idle=0

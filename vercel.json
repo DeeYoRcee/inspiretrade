@@ -39,6 +39,10 @@
     {
       "path": "/api/alerts-cron",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/alerts-cron",
+      "schedule": "0 18 * * *"
     }
   ],
   "functions": {
