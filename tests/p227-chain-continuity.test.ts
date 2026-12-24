@@ -32,12 +32,15 @@ test("P227 ROOT CAUSE FIX — the continuation hop is NOT awaited inside the pas
   const fn = cron.indexOf("export async function runTradingCron");
   const continuation = cron.indexOf("if (chain?.baseUrl) {", fn);
   const awaited = cron.indexOf("await fireChainHop(", fn);
-  const fired = cron.indexOf("void fireChainHop(", fn);
+  // P229 superseded the bare `void` dispatch with a capped race — the
+  // invariant that survives both: the pass never AWAITS the child's full
+  // response (no nested stack) and the dispatch is documented in-code.
+  const race = cron.indexOf("Promise.race([", continuation);
   assert.ok(continuation > -1, "the continuation block exists");
-  assert.ok(fired > continuation, "the hop is fired fire-and-forget");
+  assert.ok(race > continuation, "the hop dispatch is raced (P229 delivery hold)");
   assert.ok(awaited === -1 || awaited > cron.indexOf("async function fireChainHop"), "no await inside the pass body");
-  const comment = cron.indexOf("P227 ROOT-CAUSE FIX", fn);
-  assert.ok(comment > -1 && comment < fired, "the rationale is documented at the fix site");
+  const comment = cron.indexOf("ROOT-CAUSE FIX", fn);
+  assert.ok(comment > -1 && comment < race, "the rationale is documented at the fix site");
 });
 
 test("P227 — the hop fires only AFTER the monitor write released the lease (no pre-release hop)", () => {

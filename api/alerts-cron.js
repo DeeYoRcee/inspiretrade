@@ -11459,11 +11459,20 @@ async function fireChainHop(baseUrl, secret) {
     };
     const bypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || process.env.VERCEL_PROTECTION_BYPASS || "");
     if (bypass) headers["x-vercel-protection-bypass"] = bypass;
-    const res = await fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
+    const fetching = fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
       method: "POST",
       headers,
       body: JSON.stringify({})
     }).catch(() => null);
+    try {
+      const dbd = firestore();
+      await dbd.collection("platformMonitoring").doc("tradingCron").set({
+        lastHopAt: Date.now(),
+        lastHopDispatched: true
+      }, { merge: true });
+    } catch {
+    }
+    const res = await fetching;
     if (!res || !res.ok) {
       const now = Date.now();
       if (now - lastHopAlertAt > 6 * 60 * 6e4) {
@@ -11657,7 +11666,10 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   });
   const runMs = Date.now() - started;
   if (chain?.baseUrl) {
-    void fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
+    await Promise.race([
+      fireChainHop(chain.baseUrl, process.env.CRON_SECRET),
+      new Promise((r) => setTimeout(r, 2500))
+    ]);
   }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : void 0 };
 }

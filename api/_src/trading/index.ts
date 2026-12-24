@@ -453,7 +453,7 @@ export default handle(async (req, res) => {
       lagCount: number | null; lagMeanMs: number | null; lagMaxMs: number | null;
       kickAgeSec: number | null; lastKickOk: boolean | null; lastKickError: string | null;
       nextHopInSec: number | null; idleStreak: number | null;
-      lastHopAgeSec: number | null; lastHopOk: boolean | null; lastHopError: string | null } | null = null;
+      lastHopAgeSec: number | null; lastHopDispatched: boolean | null; lastHopOk: boolean | null; lastHopError: string | null } | null = null;
     try {
       const db = (await import("../lib/firebase")).firestore();
       const mon = (await db.collection("platformMonitoring").doc("tradingCron").get()).data() as any;
@@ -478,6 +478,7 @@ export default handle(async (req, res) => {
         nextHopInSec: mon?.nextHopAt ? Math.max(0, Math.round((mon.nextHopAt - Date.now()) / 1000)) : null,
         idleStreak: mon?.idleStreak ?? null,
         lastHopAgeSec: mon?.lastHopAt ? Math.round((Date.now() - mon.lastHopAt) / 1000) : null,
+        lastHopDispatched: mon?.lastHopDispatched ?? null,
         lastHopOk: mon?.lastHopOk ?? null,
         lastHopError: mon?.lastHopError ?? null,
       };

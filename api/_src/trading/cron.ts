@@ -94,11 +94,22 @@ async function fireChainHop(baseUrl: string, secret: string | undefined): Promis
     // custom name as a fallback; never log the value.
     const bypass = String(process.env.VERCEL_AUTOMATION_BYPASS_SECRET || process.env.VERCEL_PROTECTION_BYPASS || "");
     if (bypass) headers["x-vercel-protection-bypass"] = bypass;
-    const res = await fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
+    // P229 — record the DISPATCH the moment the request is issued, BEFORE
+    // awaiting the response: a dispatch whose parent freezes mid-flight
+    // (see the continuation below) would otherwise be completely invisible
+    // — dispatch recorded + ageSec not resetting = delivery failure.
+    const fetching = fetch(`${baseUrl}/api/trading?action=cron-evaluate`, {
       method: "POST",
       headers,
       body: JSON.stringify({}),
     }).catch(() => null);
+    try {
+      const dbd = firestore();
+      await dbd.collection("platformMonitoring").doc("tradingCron").set({
+        lastHopAt: Date.now(), lastHopDispatched: true,
+      }, { merge: true });
+    } catch { /* diagnostics only */ }
+    const res = await fetching;
     if (!res || !res.ok) {
       const now = Date.now();
       if (now - lastHopAlertAt > 6 * 60 * 60_000) {
@@ -378,20 +389,27 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
   void import("../lib/spot-recorder").then((m) => m.recorderStep()).catch(() => { /* diagnosed in RTDB */ });
   const runMs = Date.now() - started;
   if (chain?.baseUrl) {
-    // P227 ROOT-CAUSE FIX — this hop used to be AWAITED: every cron-evaluate
-    // invocation recursively awaited the NEXT full pass inside its own
-    // function budget, so the nested stack grew one level per pass until the
-    // outermost invocation hit Vercel's maxDuration (60s) and the ENTIRE
-    // chain unwound — the chain died roughly every minute and only a kick /
-    // the daily floor could re-seed it (the observed ageSec growth with
-    // processed frozen at 3). The hop is now fired WITHOUT awaiting its
-    // response: it leaves this runtime as an independent request with its
-    // OWN 60s budget, turning the chain into a sequence of independent
-    // invocations instead of a nested stack. Pacing and safety are
-    // untouched: the idle-backoff gate still rests an idle chain, the lease
-    // still serializes passes (exactly one platform-wide), racing hops are
-    // deduped by the busy skip, and settlement exactly-once ids are unchanged.
-    void fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
+    // P227 + P229 ROOT-CAUSE FIX (two production-proven failure modes):
+    //  · P227 — AWAITING the hop nested the next full pass inside this
+    //    invocation's budget; the stack hit maxDuration (60s) and the whole
+    //    chain unwound every ~60s.
+    //  · P229 — the P227 `void` dispatch went too far: once this invocation
+    //    returns its response the runtime stops pending I/O, and the
+    //    outbound fetch was abandoned MID-FLIGHT — production evidence
+    //    12:34:21→12:34:25 UTC: kick 12:34:21, pass write 12:34:24 (lease
+    //    released, nextHopAt 0 → gate open), the awaited kick hop recorded
+    //    200 OK at 12:34:25, then NOTHING — no pass, no hop record, no
+    //    error record for 18+ minutes. Gate open + free lease rule out the
+    //    busy/idle skips: child #2 never arrived.
+    // The continuation now HOLDS THIS INVOCATION OPEN for a capped window
+    // (Promise.race): the request is DELIVERED to the edge (DNS/TLS/send
+    // complete) while the await NEVER spans the child's full response —
+    // no recursive stack, no freeze risk. Delivery is provable via the
+    // dispatch record above; execution via lastRunAt/lastOkRunAt.
+    await Promise.race([
+      fireChainHop(chain.baseUrl, process.env.CRON_SECRET),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
   }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : undefined };
 }
