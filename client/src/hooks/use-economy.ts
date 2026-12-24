@@ -36,7 +36,7 @@ export const EMPTY_ECONOMY: Economy = { coins: 0, cases: 0, goldCases: 0, streak
  * while the live get is in flight, then the authoritative value swaps in.
  * Strictly a read cache for display fields (coins/xp/streak): every write
  * path stays server-authoritative and a uid change never crosses entries. */
-const ECON_CACHE_KEY = "it-economy-cache-v1";
+const ECON_CACHE_KEY = "it-economy-cache-v2";
 const ECON_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function readEconCache(uid?: string): Economy | undefined {
@@ -44,12 +44,23 @@ function readEconCache(uid?: string): Economy | undefined {
   try {
     const raw = localStorage.getItem(ECON_CACHE_KEY);
     if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as { uid?: string; at?: number; coins?: unknown; xp?: unknown; streak?: unknown };
+    const parsed = JSON.parse(raw) as {
+      uid?: string; at?: number; coins?: unknown; xp?: unknown; streak?: unknown;
+      lastClaimDate?: unknown; vipLastClaimDate?: unknown; vipStreak?: unknown;
+    };
     if (parsed.uid !== uid || !parsed.at || Date.now() - parsed.at > ECON_CACHE_TTL_MS) return undefined;
     if (typeof parsed.coins !== "number" || !Number.isFinite(parsed.coins) || parsed.coins < 0) return undefined;
     const cached: Economy = { ...EMPTY_ECONOMY, coins: parsed.coins };
     if (typeof parsed.xp === "number" && parsed.xp >= 0) cached.xp = parsed.xp;
     if (typeof parsed.streak === "number" && parsed.streak >= 0) cached.streak = parsed.streak;
+    // P231b (owner bug report) — claim-eligibility fields ride the cache too:
+    // a seed WITHOUT lastClaimDate made every page entry look unclaimed, the
+    // DailyRewardDialog auto-opened and the claim answered already:true — the
+    // user saw the reward "given again" on every visit. The v2 key also
+    // discards old v1 entries that lack these fields.
+    if (typeof parsed.lastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastClaimDate)) cached.lastClaimDate = parsed.lastClaimDate;
+    if (typeof parsed.vipLastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.vipLastClaimDate)) cached.vipLastClaimDate = parsed.vipLastClaimDate;
+    if (typeof parsed.vipStreak === "number" && parsed.vipStreak >= 0) cached.vipStreak = parsed.vipStreak;
     return cached;
   } catch { return undefined; }
 }
@@ -59,6 +70,9 @@ function writeEconCache(uid: string, economy: Economy): void {
   try {
     localStorage.setItem(ECON_CACHE_KEY, JSON.stringify({
       uid, at: Date.now(), coins: economy.coins, xp: economy.xp ?? 0, streak: economy.streak,
+      lastClaimDate: economy.lastClaimDate ?? null,
+      vipLastClaimDate: economy.vipLastClaimDate ?? null,
+      vipStreak: economy.vipStreak ?? 0,
     }));
   } catch { /* private mode / quota — the cache is strictly optional */ }
 }

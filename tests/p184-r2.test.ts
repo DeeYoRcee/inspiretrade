@@ -47,15 +47,17 @@ test("R2 — landing: auth panel is revealed, Get Traded, live terminal panel (P
   // HeroMiniCandles — no live chart, no labels, no market data on the
   // landing hero. The real XAUUSD pipeline is untouched and lives in the
   // market-data lib used by the terminal/market pages (pinned below).
-  assert.ok(page.includes("<HeroCandleArt"), "desktop: layered candle illustration");
-  assert.ok(page.includes("<HeroMiniCandles"), "compact slot: mini candle illustration");
+  // P237 (owner) — both hero visual slots carry the real 3D Earth now
+  // (desktop right half + the stacked phone column); the candle
+  // illustrations were replaced entirely by the owner-requested redesign.
+  assert.ok(page.includes("<HeroGlobe"), "desktop: the 3D globe");
+  assert.ok(page.includes('<div className="mx-auto w-full max-w-[340px]">'), "compact mobile slot: the 3D globe");
   assert.ok(!page.includes("HeroXauChart"), "the live hero chart component is retired");
   assert.ok(!page.includes("XAUUSD · live"), "no XAUUSD LIVE label on the landing hero");
-  const art = read("../client/src/components/landing/HeroCandleArt.tsx");
-  assert.ok(art.includes("HeroMiniCandles"), "the mini variant ships in the same file");
-  assert.ok(art.includes("prefers-reduced-motion"), "reduced-motion contract");
+  const art = read("../client/src/components/landing/HeroGlobeScene.tsx");
+  assert.ok(art.includes("reduced"), "reduced-motion contract");
   assert.ok(!art.includes("Math.random()") && !art.includes("gold-api") && !art.includes("binance"), "no random, no market APIs");
-  assert.ok(art.includes("hc-line") && art.includes("sheen"), "glowing trend line + 3D sheen");
+  assert.ok(art.includes("Atmosphere") && art.includes("Ring"), "atmosphere glow + orbital rings (P237 globe)");
   const md = read("../client/src/lib/market-data.ts");
   assert.ok(md.includes("api.gold-api.com/price/XAU") || md.includes("gold-api.com"), "the real gold tick pipeline survives in market-data");
   assert.ok(md.includes("fapi.binance.com") || md.includes("PAXGUSDT"), "the klines pipeline survives in market-data");

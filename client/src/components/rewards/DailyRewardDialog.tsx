@@ -42,7 +42,13 @@ export function DailyRewardDialog() {
   // track — days 1-6 grant a Gold Case, day 7 the Trading Case (25k$).
   const isVip = premiumStatus === true || profile?.isPremium === true || profile?.ceo === true;
   const { toast } = useToast();
-  const { data: economy, isLoading, isFetching: economyFetching } = useEconomy();
+  const { data: economy, isLoading, isFetching: economyFetching, dataUpdatedAt: economyFetchedAt } = useEconomy();
+  // P231b (owner bug report) — the auto-open runs on LIVE economy only:
+  // dataUpdatedAt === 0 means the state came from the P231 localStorage seed
+  // (or nothing at all). A cache-only economy must never pop the reward
+  // dialog — its lastClaimDate can be stale (claimed on another device) or
+  // absent, and the claim would answer already:true ("reward given again").
+  const economyLive = economyFetchedAt > 0;
   const invalidate = useEconomyInvalidator();
 
   // P75 — fresh counter source: the claim response's economy snapshot beats a
@@ -86,7 +92,7 @@ export function DailyRewardDialog() {
   // Phase 32b: the dialog STAYS OPEN through the "claimed" phase — closing it
   // instantly after the claim made the "Open case now" button unreachable.
   const open =
-    (!!user && user.emailVerified !== false && !isLoading && !claimedToday && !dismissed) ||
+    (!!user && user.emailVerified !== false && !isLoading && economyLive && !claimedToday && !dismissed) ||
     // P49 fix: the claimed phase also closes via Later/X — previously this
     // branch ignored `dismissed`, so the dialog could never be closed after a
     // claim and "Open case now" kept re-opening owned cases non-stop

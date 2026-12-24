@@ -11,13 +11,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X } from "lucide-react";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap } from "lucide-react";
+import { useLocation } from "wouter";
+import HeroGlobe from "@/components/landing/HeroGlobe";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
-import { HeroCandleArt, HeroMiniCandles } from "@/components/landing/HeroCandleArt";
 import { NewYearGarland } from "@/components/landing/NewYearGarland";
-import { HeroMockPanels } from "@/components/landing/HeroMockPanels";
 import { HeroPriceStrip } from "@/components/landing/HeroPriceStrip";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
@@ -399,18 +399,50 @@ export default function AuthPage() {
     }
   };
 
+  // P237 (owner) — GLOBAL MARKETS hero copy: white headline, electric-blue
+  // second line, the spec's description, REAL CTAs (Start Trading opens the
+  // existing signup panel; Explore Platform navigates to the public
+  // /prop-firm section) and three compact feature highlights.
+  const [, navigate] = useLocation();
   const heroHeadline = (
     <>
       <h1 className="font-display text-4xl lg:text-5xl xl:text-6xl font-semibold leading-[1.08] tracking-tight text-foreground">
         Everything About Trading.
-        <span className="block text-muted-foreground">All in One Place.</span>
+        <span className="block text-[#4d9fff] drop-shadow-[0_0_18px_rgba(77,141,255,0.55)]">All in One Place.</span>
       </h1>
       <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
-        Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
+        Free Trading Terminal. Prop Challenges.<br className="hidden sm:block" />
+        Real Performance. Infinite Opportunities.
       </p>
-      {/* P181 (owner) — the "Get Started Free" / "Explore Platform" hero CTAs
-          are removed; signup stays reachable via the auth panel's own
-          "Create an account" link. */}
+      <div className="mt-7 flex flex-wrap items-center gap-3">
+        <Button
+          size="lg"
+          className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-6 font-semibold text-white shadow-[0_0_24px_rgba(22,119,255,0.5)] transition-transform hover:scale-[1.03]"
+          onClick={() => gotoMode("signup")}
+        >
+          Start Trading <ArrowRight className="ml-1.5 h-4 w-4" />
+        </Button>
+        <Button
+          size="lg"
+          variant="ghost"
+          className="rounded-full border border-border/60 bg-background/40 px-6 font-medium backdrop-blur-md transition-colors hover:border-primary/40 hover:text-primary"
+          onClick={() => navigate("/prop-firm")}
+        >
+          Explore Platform
+        </Button>
+      </div>
+      <div className="mt-6 flex flex-wrap gap-2.5">
+        {[
+          { icon: Trophy, label: "Prop Challenges" },
+          { icon: LineChart, label: "Real Market Data" },
+          { icon: Zap, label: "Instant Payouts" },
+        ].map(({ icon: Icon, label }) => (
+          <span key={label} className="flex items-center gap-2 rounded-full border border-border/50 bg-card/40 px-3.5 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur-md">
+            <Icon className="h-3.5 w-3.5 text-primary" />
+            {label}
+          </span>
+        ))}
+      </div>
     </>
   );
 
@@ -514,14 +546,6 @@ export default function AuthPage() {
             <PayoutCounter variant="compact" />
           </div>
           <NewYearGarland className="-mx-10 mt-4 xl:-mx-16" />
-          {/* P198 (owner) — the live XAUUSD preview is GONE from the landing
-              hero: the slot under Total Payouts is now a compact decorative
-              candle illustration (same height, transparent, no labels,
-              no live data — the real XAUUSD pipeline lives on untouched in
-              the terminal/market pages). */}
-          <div className="mt-5 max-w-2xl">
-            <HeroMiniCandles className="h-28 w-full sm:h-32" />
-          </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
             Real spot data · Professional charts · Prop-account rewards — one serious platform.
@@ -792,19 +816,12 @@ export default function AuthPage() {
         /* P197 — no column border/wash: the page background flows
            continuously across BOTH hero columns */
         <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-24 sm:p-8 sm:pt-[104px]">
-          {/* P197 (owner) — the right half is a DECORATIVE animated candlestick
-              illustration, not a live chart: transparent SVG candles (hand-
-              crafted series, CSS reveal/drift/glow + a one-shot trend-line
-              draw) sitting directly on the page background. No panel, no
-              grid, no axes, no labels — nothing else shares the column. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[104px] hidden md:block" aria-hidden>
-            {/* P203 (owner) — a New Year garland strung across the top of the
-                right-side candle art */}
-            <NewYearGarland className="absolute inset-x-6 top-0" />
-            {/* P206 (owner) — the reference-design decorative panels, renamed to
-                OUR sections (Terminal/Journal/Prop Firm/Eco Calendar/Rankings) */}
-            <HeroMockPanels />
-            <HeroCandleArt className="h-full w-full" />
+          {/* P237 (owner) — GLOBAL MARKETS: the right half is now a REAL
+              animated 3D Earth (R3F, lazy chunk) with floating real-data
+              market cards. The decorative candle art and mock panels are
+              replaced entirely; nothing else shares the column. */}
+          <div className="absolute inset-x-0 bottom-4 top-[104px] hidden items-center justify-center md:flex" aria-hidden>
+            <HeroGlobe reduced={reduced} />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →
               description → Total Payouts → the SAME six feature tiles as the
@@ -815,11 +832,38 @@ export default function AuthPage() {
             <div>
               <h2 className="font-display text-3xl font-semibold leading-[1.12] tracking-tight text-foreground">
                 Everything About Trading.
-                <span className="block text-muted-foreground">All in One Place.</span>
+                <span className="block text-[#4d9fff] drop-shadow-[0_0_14px_rgba(77,141,255,0.5)]">All in One Place.</span>
               </h2>
               <p className="mt-3 max-w-lg text-sm leading-relaxed text-muted-foreground">
-                Analyze the markets. Track your performance. Master your risk. Build your trading journey with InspireTrade.
+                Free Trading Terminal. Prop Challenges. Real Performance. Infinite Opportunities.
               </p>
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <Button
+                  className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-5 font-semibold text-white shadow-[0_0_20px_rgba(22,119,255,0.45)]"
+                  onClick={() => gotoMode("signup")}
+                >
+                  Start Trading <ArrowRight className="ml-1 h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md"
+                  onClick={() => navigate("/prop-firm")}
+                >
+                  Explore Platform
+                </Button>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {[
+                  { icon: Trophy, label: "Prop Challenges" },
+                  { icon: LineChart, label: "Real Market Data" },
+                  { icon: Zap, label: "Instant Payouts" },
+                ].map(({ icon: Icon, label }) => (
+                  <span key={label} className="flex items-center gap-1.5 rounded-full border border-border/50 bg-card/40 px-3 py-1 text-[11px] font-medium text-muted-foreground backdrop-blur-md">
+                    <Icon className="h-3 w-3 text-primary" />
+                    {label}
+                  </span>
+                ))}
+              </div>
             </div>
             {/* P202 (owner) — moved down a touch, and a New Year garland
                 strung edge-to-edge right under it (every viewport) */}
@@ -828,12 +872,11 @@ export default function AuthPage() {
             </div>
             <NewYearGarland className="-mx-4 sm:-mx-8" />
             {ecosystemGrid}
-            {/* P198 — the mobile preview slot: decorative mini candles
-                instead of the live XAUUSD chart (no labels, no live data) */}
-            <div className="mt-4 max-w-md">
-              {/* P202 (owner) — taller and brighter: the mini chart was nearly
-                  invisible at h-28 with a 0.12 glow; it now reads clearly */}
-              <HeroMiniCandles className="h-44 w-full sm:h-56" />
+            {/* P237 — mobile globe: the same 3D Earth, stacked under the
+                hero content (mobile-first fallback renders a CSS sphere
+                while the 3D chunk lazy-loads) */}
+            <div className="mx-auto w-full max-w-[340px]">
+              <HeroGlobe reduced={reduced} />
             </div>
           </div>
         </div>

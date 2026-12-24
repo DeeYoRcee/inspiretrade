@@ -83,6 +83,6 @@ test("P203 §8 — closes never trap on a stale quote; strip slows; hero holds o
   assert.ok(css.includes("strip-marquee-ltr 60s linear infinite"), "price strip at half speed");
   const auth = read("../client/src/pages/AuthPage.tsx");
   assert.ok(auth.includes("md:grid-cols-[1.15fr_1fr]") && auth.includes("md:grid-cols-[1.08fr_0.92fr]"), "two-column hero from 768px");
-  assert.ok(auth.includes("hidden md:block\" aria-hidden>\n            {/* P203"), "garland above the right-side chart");
+  assert.ok(auth.includes("hidden items-center justify-center md:flex"), "the right column owns the P237 globe");
   assert.ok(auth.includes('flex flex-col gap-5 md:hidden'), "the stacked phone column only below md");
 });

@@ -130,10 +130,11 @@ test("P184-L — the landing: top-right auth actions, dimensional scene, NO fake
   // header actions (both modes focus the SAME panel — no duplicate flows)
   assert.ok(page.includes('gotoMode("signin")') && page.includes('gotoMode("signup")'), "Log In / Get Started");
   assert.ok(page.includes('id="auth-panel"'), "the panel is the single scroll/focus target");
-  // the dimensional market scene replaced the flat candle svg in the hero
-  assert.ok(page.includes("<MarketScene3D"), "hero carries the 3D scene");
-  const scene = read("../client/src/components/landing/MarketScene.tsx");
-  assert.ok(scene.includes("it-hero-float") && scene.includes("it-hero-line"), "float + line animations");
+  // P237 (owner) — the hero's 3D scene is now the REAL R3F Earth
+  // (HeroGlobeScene), still strictly decorative: no numeric data in the scene.
+  assert.ok(page.includes("<HeroGlobe"), "hero carries the 3D scene");
+  const scene = read("../client/src/components/landing/HeroGlobeScene.tsx");
+  assert.ok(scene.includes("reduced"), "the scene honors prefers-reduced-motion");
   assert.ok(!/price:/.test(scene), "the scene carries no numeric data");
   // owner rule: NO invented live prices anywhere on the landing
   assert.ok(!page.includes('price: "'), "fake prices removed from the floating chips");

@@ -42,7 +42,7 @@ import { BadgeDollarSign } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { tickerDigits, buildTickerCells, alignDigits } from "@/lib/payout-ticker-core";
 
-interface PayoutStats {
+export interface PayoutStats {
   totalPaidUsd: number;
   successfulCount: number;
   updatedAt: number | null;
@@ -54,6 +54,10 @@ const ZERO: PayoutStats = { totalPaidUsd: 0, successfulCount: 0, updatedAt: null
 const STATS_TTL_MS = 45_000;
 let statsCache: { at: number; data: PayoutStats } | null = null;
 let statsInflight: Promise<PayoutStats> | null = null;
+
+/** P237 — exported for read-only consumers (Global Markets hero payout card).
+ *  Same shared module fetch/TTL — never a second request, never a write. */
+export const fetchPayoutStats = loadStats;
 
 function loadStats(): Promise<PayoutStats> {
   if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return Promise.resolve(statsCache.data);

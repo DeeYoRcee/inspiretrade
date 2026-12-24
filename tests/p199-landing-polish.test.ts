@@ -58,7 +58,8 @@ test("P199 §5 — ONE seamless hero: no per-half backgrounds/borders, full-page
   assert.ok(!page.includes("radial-gradient(1100px 500px"), "left column private gradient removed");
   assert.ok(!page.includes("radial-gradient(700px 420px"), "auth panel private wash removed");
   assert.ok(!page.includes("border-l border-border/40") && !page.includes("border-r border-border/40"), "no column split borders");
-  assert.ok(page.includes("<HeroCandleArt") && page.includes("<HeroMiniCandles"), "the candle animations stay untouched");
+  // P237 (owner) — the candle animations were replaced by the 3D Earth hero
+  assert.ok(page.includes("<HeroGlobe"), "the hero visual is the P237 globe");
   // P200 — the strip is a 32px marquee now; the art container cleared it at 104px
   assert.ok(page.includes("top-[104px]") && page.includes("h-8 sm:top-[72px]"), "the art container starts below the thin strip");
 });
