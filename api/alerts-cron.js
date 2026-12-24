@@ -11477,7 +11477,17 @@ async function fireChainHop(baseUrl, secret) {
       }
     }
     await new Promise((r) => setTimeout(r, 400));
-    return !!res && res.ok;
+    const ok = !!res && res.ok;
+    try {
+      const dbx = firestore();
+      await dbx.collection("platformMonitoring").doc("tradingCron").set({
+        lastHopAt: Date.now(),
+        lastHopOk: ok,
+        lastHopError: ok ? null : res ? `HTTP ${res.status}` : "network-error"
+      }, { merge: true });
+    } catch {
+    }
+    return ok;
   } catch {
     return false;
   }
@@ -11647,7 +11657,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   });
   const runMs = Date.now() - started;
   if (chain?.baseUrl) {
-    await fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
+    void fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
   }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : void 0 };
 }

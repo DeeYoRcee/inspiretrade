@@ -451,7 +451,9 @@ export default handle(async (req, res) => {
     // counters, never account data. Full diagnostics stay admin-only.
     let cron: { ageSec: number; processed: number; failed: number; remaining: number; lastError: string | null;
       lagCount: number | null; lagMeanMs: number | null; lagMaxMs: number | null;
-      kickAgeSec: number | null; lastKickOk: boolean | null; lastKickError: string | null } | null = null;
+      kickAgeSec: number | null; lastKickOk: boolean | null; lastKickError: string | null;
+      nextHopInSec: number | null; idleStreak: number | null;
+      lastHopAgeSec: number | null; lastHopOk: boolean | null; lastHopError: string | null } | null = null;
     try {
       const db = (await import("../lib/firebase")).firestore();
       const mon = (await db.collection("platformMonitoring").doc("tradingCron").get()).data() as any;
@@ -469,6 +471,15 @@ export default handle(async (req, res) => {
         kickAgeSec: mon?.lastKickAt ? Math.round((Date.now() - mon.lastKickAt) / 1000) : null,
         lastKickOk: mon?.lastKickOk ?? null,
         lastKickError: mon?.lastKickError ?? null,
+        // P227 — chain pacing + hop transport, all operator-level counters:
+        // nextHopInSec > 0 = the chain is INTENTIONALLY resting (idle backoff,
+        // P141) until that many seconds from now; lastHop* = the CONTINUATION
+        // hop's transport outcome (the pass truth stays in ageSec/processed).
+        nextHopInSec: mon?.nextHopAt ? Math.max(0, Math.round((mon.nextHopAt - Date.now()) / 1000)) : null,
+        idleStreak: mon?.idleStreak ?? null,
+        lastHopAgeSec: mon?.lastHopAt ? Math.round((Date.now() - mon.lastHopAt) / 1000) : null,
+        lastHopOk: mon?.lastHopOk ?? null,
+        lastHopError: mon?.lastHopError ?? null,
       };
     } catch { /* monitoring read is best-effort */ }
     return json(res, 200, { maintenance: settings.maintenanceMode, registrationOpen: settings.registrationOpen, challengesEnabled: CHALLENGES_ENABLED, cron });

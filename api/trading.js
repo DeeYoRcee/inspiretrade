@@ -11601,7 +11601,17 @@ async function fireChainHop(baseUrl, secret) {
       }
     }
     await new Promise((r) => setTimeout(r, 400));
-    return !!res && res.ok;
+    const ok = !!res && res.ok;
+    try {
+      const dbx = firestore();
+      await dbx.collection("platformMonitoring").doc("tradingCron").set({
+        lastHopAt: Date.now(),
+        lastHopOk: ok,
+        lastHopError: ok ? null : res ? `HTTP ${res.status}` : "network-error"
+      }, { merge: true });
+    } catch {
+    }
+    return ok;
   } catch {
     return false;
   }
@@ -11793,7 +11803,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain) {
   });
   const runMs = Date.now() - started;
   if (chain?.baseUrl) {
-    await fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
+    void fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
   }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : void 0 };
 }
@@ -12719,7 +12729,16 @@ var index_default = handle(async (req, res) => {
         lagMaxMs: mon?.lagMaxMs ?? null,
         kickAgeSec: mon?.lastKickAt ? Math.round((Date.now() - mon.lastKickAt) / 1e3) : null,
         lastKickOk: mon?.lastKickOk ?? null,
-        lastKickError: mon?.lastKickError ?? null
+        lastKickError: mon?.lastKickError ?? null,
+        // P227 — chain pacing + hop transport, all operator-level counters:
+        // nextHopInSec > 0 = the chain is INTENTIONALLY resting (idle backoff,
+        // P141) until that many seconds from now; lastHop* = the CONTINUATION
+        // hop's transport outcome (the pass truth stays in ageSec/processed).
+        nextHopInSec: mon?.nextHopAt ? Math.max(0, Math.round((mon.nextHopAt - Date.now()) / 1e3)) : null,
+        idleStreak: mon?.idleStreak ?? null,
+        lastHopAgeSec: mon?.lastHopAt ? Math.round((Date.now() - mon.lastHopAt) / 1e3) : null,
+        lastHopOk: mon?.lastHopOk ?? null,
+        lastHopError: mon?.lastHopError ?? null
       };
     } catch {
     }

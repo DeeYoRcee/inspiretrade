@@ -112,7 +112,21 @@ async function fireChainHop(baseUrl: string, secret: string | undefined): Promis
     }
     // keep the lambda alive until the request actually leaves the runtime
     await new Promise((r) => setTimeout(r, 400));
-    return !!res && res.ok;
+    const ok = !!res && res.ok;
+    // P227 — record EVERY hop's TRANSPORT outcome on the monitoring doc so an
+    // outside observer can always separate "hop request failed" from "the
+    // pass itself failed/skipped": the pass truth lives in lastOkRunAt /
+    // processed / failed, the kick transport in lastKickOk / lastKickError.
+    // Secret values are never written or logged.
+    try {
+      const dbx = firestore();
+      await dbx.collection("platformMonitoring").doc("tradingCron").set({
+        lastHopAt: Date.now(),
+        lastHopOk: ok,
+        lastHopError: ok ? null : (res ? `HTTP ${res.status}` : "network-error"),
+      }, { merge: true });
+    } catch { /* diagnostics only */ }
+    return ok;
   } catch {
     return false;
   }
@@ -364,7 +378,20 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS, chain?: { baseU
   void import("../lib/spot-recorder").then((m) => m.recorderStep()).catch(() => { /* diagnosed in RTDB */ });
   const runMs = Date.now() - started;
   if (chain?.baseUrl) {
-    await fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
+    // P227 ROOT-CAUSE FIX — this hop used to be AWAITED: every cron-evaluate
+    // invocation recursively awaited the NEXT full pass inside its own
+    // function budget, so the nested stack grew one level per pass until the
+    // outermost invocation hit Vercel's maxDuration (60s) and the ENTIRE
+    // chain unwound — the chain died roughly every minute and only a kick /
+    // the daily floor could re-seed it (the observed ageSec growth with
+    // processed frozen at 3). The hop is now fired WITHOUT awaiting its
+    // response: it leaves this runtime as an independent request with its
+    // OWN 60s budget, turning the chain into a sequence of independent
+    // invocations instead of a nested stack. Pacing and safety are
+    // untouched: the idle-backoff gate still rests an idle chain, the lease
+    // still serializes passes (exactly one platform-wide), racing hops are
+    // deduped by the busy skip, and settlement exactly-once ids are unchanged.
+    void fireChainHop(chain.baseUrl, process.env.CRON_SECRET);
   }
   return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : undefined };
 }
