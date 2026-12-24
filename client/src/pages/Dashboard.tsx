@@ -10,6 +10,7 @@ import { PrestigeUnlockWatcher } from "@/components/prestige/PrestigeUnlock";
 import PayoutCounter from "@/components/PayoutCounter";
 import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
+import { useTheme } from "@/lib/theme-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTrades, useGlobalStats, useSyncUserStats, StatsPeriod } from "@/hooks/use-trades";
 import { computeSourceStats, sourceFilterPredicate, tradeSource, type JournalSourceStats } from "@/lib/trade-source";
@@ -96,6 +97,19 @@ const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function Dashboard() {
   const { t } = useLanguage();
+  // P223 (owner) — the TRADE CALENDAR paints PROFIT in the dashboard theme's
+  // own accent color; losses stay RED in every theme. Only the two
+  // red-accented themes (f1 = Formula 1, vader = the Skywalker-saga theme)
+  // keep GREEN profits — their accent would read as a loss.
+  const { theme } = useTheme();
+  const redAccentTheme = theme === "f1" || theme === "vader";
+  const calProfitText = redAccentTheme ? "text-success" : "text-primary";
+  const calProfitBorder = redAccentTheme
+    ? "border-[1.5px] border-success/80 shadow-[0_0_8px_rgba(34,197,94,0.25)]"
+    : "border-[1.5px] border-primary/80 shadow-[0_0_8px_hsl(var(--primary)/0.3)]";
+  const calProfitBorderLg = redAccentTheme
+    ? "border-[1.5px] border-success/80 shadow-[0_0_10px_rgba(34,197,94,0.3)]"
+    : "border-[1.5px] border-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.35)]";
   // P75 — warm the chart data pipeline while the user is on the dashboard:
   // after a short idle, loadFeed the last symbol/timeframe so terminal entry
   // paints instantly, even in a completely fresh browser session
@@ -482,7 +496,7 @@ export default function Dashboard() {
                           isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
                           todayDate && !isSelected && "bg-accent/60",
                           hasTrades && dayPnL > 0
-                            ? "border-[1.5px] border-success/80 shadow-[0_0_8px_rgba(34,197,94,0.25)]"
+                            ? calProfitBorder
                             : hasTrades && dayPnL < 0
                               ? "border-[1.5px] border-destructive/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
                               : "border border-border/30 hover:border-border/60"
@@ -504,7 +518,7 @@ export default function Dashboard() {
                              mono/col-bold combo used to sink it to the bottom */
                           <span className={cn(
                             "flex flex-1 items-end justify-center pb-0.5 text-[11px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums",
-                            dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                            dayPnL > 0 ? calProfitText : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
                           )}>
                             {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
                           </span>
@@ -591,7 +605,7 @@ export default function Dashboard() {
                             isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
                             todayDate && !isSelected && "bg-accent/60",
                             hasTrades && dayPnL > 0
-                              ? "border-[1.5px] border-success/80 shadow-[0_0_8px_rgba(34,197,94,0.25)]"
+                              ? calProfitBorder
                               : hasTrades && dayPnL < 0
                                 ? "border-[1.5px] border-destructive/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
                                 : "border-border/30 hover:border-border/60"
@@ -606,7 +620,7 @@ export default function Dashboard() {
                           {hasTrades && (
                             <span className={cn(
                               "compactPnl mt-auto w-full truncate text-center text-[10px] font-medium leading-none tabular-nums",
-                              dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                              dayPnL > 0 ? calProfitText : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
                             )}>
                               {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
                             </span>
@@ -677,7 +691,7 @@ export default function Dashboard() {
                         <div className={cn(
                           "flex flex-col items-center justify-start h-full w-full py-1 rounded-md transition-colors relative",
                           hasTrades && dayPnL > 0
-                            ? "border-[1.5px] border-success/80 shadow-[0_0_10px_rgba(34,197,94,0.3)]"
+                            ? calProfitBorderLg
                             : hasTrades && dayPnL < 0
                               ? "border-[1.5px] border-destructive/80 shadow-[0_0_10px_rgba(239,68,68,0.3)]"
                               : "border border-border/20"
@@ -686,7 +700,7 @@ export default function Dashboard() {
                           {hasTrades && (
                             <span className={cn(
                               "flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden px-0.5 pb-0.5 text-[9px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums",
-                              dayPnL > 0 ? "text-success" : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                              dayPnL > 0 ? calProfitText : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
                             )}>
                               <span className="sm:hidden">{compactPnl(dayPnL)}</span>
                               <span className="hidden sm:inline">{dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$</span>

@@ -17,7 +17,7 @@ import { useIsAdmin } from "@/hooks/use-admin";
 import { useLocation } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { LIQUID_SPRING, GLASS_ITEM_HOVER } from "@/lib/liquid-glass";
+import { LIQUID_SPRING, GLASS_ITEM_HOVER, GLASS_SHEEN_CLASS } from "@/lib/liquid-glass";
 import { formatUsdAmount } from "@shared/wallet";
 
 export function Navbar() {
@@ -65,7 +65,10 @@ export function Navbar() {
             band). xl keeps the classic single-row layout. */}
         <div className="container mx-auto flex max-w-7xl flex-wrap items-center gap-x-2 gap-y-2 px-2.5 py-2 sm:px-4 sm:gap-x-3 lg:min-h-16 lg:flex-nowrap">
           <button onClick={() => navigate("/")} aria-label="InspireTrade home" className="order-1 flex h-10 min-w-0 shrink items-center"><img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-5 w-auto max-w-[80px] min-[400px]:h-6 min-[400px]:max-w-[96px] min-[430px]:h-7 min-[430px]:max-w-[110px] min-w-0 shrink object-contain sm:h-9 sm:max-w-[130px] sm:shrink-0" /></button>
-          {user && <nav aria-label="Main navigation" className="order-3 -mx-3 hidden w-[calc(100%+1.5rem)] min-w-0 items-center overflow-x-auto md:flex rounded-none border-t border-border/40 bg-card/60 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:order-2 lg:mx-auto lg:w-auto lg:max-w-full lg:justify-center lg:overflow-visible lg:rounded-full lg:border lg:border-white/[0.10] lg:border-border/60 lg:bg-white/[0.06] lg:backdrop-blur-[18px] lg:backdrop-saturate-150 lg:p-1 lg:pt-1 lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_32px_-14px_rgba(0,0,0,0.8)]">
+          {user && <nav aria-label="Main navigation" className="order-3 -mx-3 hidden w-[calc(100%+1.5rem)] min-w-0 items-center overflow-x-auto md:flex rounded-none border-t border-border/40 bg-card/60 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:order-2 lg:mx-auto lg:w-auto lg:max-w-full lg:justify-center lg:overflow-visible lg:rounded-full lg:border lg:border-white/[0.14] lg:bg-white/[0.045] lg:backdrop-blur-[22px] lg:backdrop-saturate-150 lg:isolate lg:p-1 lg:pt-1 lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.06),inset_0_0_0_1px_rgba(255,255,255,0.03),0_16px_40px_-16px_rgba(0,0,0,0.85),0_4px_16px_-8px_rgba(0,0,0,0.5)]">
+            {/* P224 — the shared liquid-glass sheen: static shading sweep + two
+                diagonal light streaks refracting the background behind the bar */}
+            <span aria-hidden className={cn(GLASS_SHEEN_CLASS, "hidden lg:block")} />
             {navItems.map(({ href, label, icon: Icon }) => {
               const active = href === "/" ? location === "/" : location.startsWith(href);
               return (
@@ -87,7 +90,9 @@ export function Navbar() {
             })}
           </nav>}
 
-          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-[26px] border border-white/10 bg-black/40 px-1 py-0.5 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] sm:gap-1 sm:p-1 lg:order-3")}>
+          {user && <div className={cn("order-2 ms-auto flex shrink-0 items-center gap-0.5 rounded-[26px] border border-white/[0.14] bg-white/[0.045] px-1 py-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.06),inset_0_0_0_1px_rgba(255,255,255,0.03),0_16px_40px_-16px_rgba(0,0,0,0.85),0_4px_16px_-8px_rgba(0,0,0,0.5)] backdrop-blur-[22px] backdrop-saturate-150 sm:gap-1 sm:p-1 lg:order-3 isolate")}>
+            {/* P224 — the same liquid-glass sheen as the left bar (ONE material) */}
+            <span aria-hidden className={GLASS_SHEEN_CLASS} />
             {economy && (
               <>
                 {/* Phase 34b: compact capsule — the raw balance pushed the

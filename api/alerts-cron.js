@@ -10102,7 +10102,7 @@ var init_store = __esm({
     init_mail();
     init_prop_payout_core();
     admin2 = adminNamespace2.default ?? adminNamespace2;
-    MAX_ACCOUNTS = 20;
+    MAX_ACCOUNTS = 100;
     MAX_OPEN_POSITIONS = 30;
     MAX_PENDING_ORDERS = 30;
     TRADE_HISTORY_KEEP = 500;
@@ -10294,13 +10294,13 @@ var init_spot_recorder = __esm({
 // node_modules/web-push/src/web-push-lib.js
 import https from "node:https";
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var import_debug2 = __toESM(require_src(), 1);
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
 
-// node_modules/agent-base/dist/index.js
+// node_modules/web-push/node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
@@ -10417,10 +10417,10 @@ var Agent2 = class extends http.Agent {
   }
 };
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 import { URL as URL2 } from "url";
 
-// node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var import_debug = __toESM(require_src(), 1);
 var debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
 function parseProxyResponse(socket) {
@@ -10535,7 +10535,7 @@ function createNegotiateAuth() {
   };
 }
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 var debug2 = (0, import_debug2.default)("https-proxy-agent");
 var setServernameFromNonIpHost = (options) => {
   if (options.servername === void 0 && options.host && !net2.isIP(options.host)) {

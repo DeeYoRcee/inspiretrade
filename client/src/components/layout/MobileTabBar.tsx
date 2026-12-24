@@ -6,7 +6,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useLanguage } from "@/lib/language-context";
 import { preloadRoute } from "@/lib/preload-routes";
-import { LIQUID_SPRING, LIQUID_SPRING_SOFT } from "@/lib/liquid-glass";
+import { LIQUID_SPRING, LIQUID_SPRING_SOFT, GLASS_SHEEN_CLASS } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
 /**
@@ -61,12 +61,11 @@ export function MobileTabBar() {
         }}
       >
         <div
-          className="relative grid grid-cols-6 overflow-hidden rounded-[26px] border border-white/10 bg-black/40 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px]"
-          style={{
-            backgroundImage:
-              "linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.02) 42%, rgba(0,0,0,0.16))",
-          }}
+          className="relative isolate grid grid-cols-6 overflow-hidden rounded-[26px] border border-white/[0.14] bg-white/[0.045] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.06),inset_0_0_0_1px_rgba(255,255,255,0.03),0_16px_40px_-16px_rgba(0,0,0,0.85),0_4px_16px_-8px_rgba(0,0,0,0.5)] backdrop-blur-[22px] backdrop-saturate-150"
         >
+          {/* P224 — the same liquid-glass sheen as the top bars (ONE material):
+              shading sweep + diagonal light streaks, painted UNDER the tabs */}
+          <span aria-hidden className={GLASS_SHEEN_CLASS} />
           {/* inner highlights — the glass reflection */}
           <span aria-hidden className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent" />
           <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-white/[0.04] to-transparent" />

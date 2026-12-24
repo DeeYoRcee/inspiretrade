@@ -3634,7 +3634,7 @@ var init_store = __esm({
     init_mail();
     init_prop_payout_core();
     admin2 = adminNamespace2.default ?? adminNamespace2;
-    MAX_ACCOUNTS = 20;
+    MAX_ACCOUNTS = 100;
     MAX_OPEN_POSITIONS = 30;
     MAX_PENDING_ORDERS = 30;
     TRADE_HISTORY_KEEP = 500;

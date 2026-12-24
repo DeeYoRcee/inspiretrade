@@ -36,7 +36,7 @@ import {
   type PayoutAccount, type PayoutSettings, type PayoutLedgerRow, type PayoutDoc, type PayoutState,
 } from "../../../shared/prop-payout-core";
 
-const MAX_ACCOUNTS = 20; // P99.6 — owner raised the prop-account ceiling from 10 to 20
+const MAX_ACCOUNTS = 100; // P223 — owner raised the prop-account ceiling from 20 to 100
 const MAX_OPEN_POSITIONS = 30;
 const MAX_PENDING_ORDERS = 30;
 const TRADE_HISTORY_KEEP = 500;
