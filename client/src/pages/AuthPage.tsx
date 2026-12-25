@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X } from "lucide-react";
+import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap, ShieldCheck, GraduationCap, MoveUpRight } from "lucide-react";
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
 import PlatformSections from "@/components/landing/PlatformSections";
@@ -530,26 +530,46 @@ export default function AuthPage() {
     <>
       {/* P243 §2 — green atmospheric light behind the headline */}
       <div aria-hidden className="pointer-events-none absolute -top-16 left-1/2 -z-10 h-72 w-[130%] -translate-x-1/2" style={{ background: "radial-gradient(ellipse 60% 55% at 50% 40%, rgba(74,222,128,0.13), transparent 70%)" }} />
+      {/* P249b (owner, video reference) — top badge pill with the green dot */}
+      <motion.div
+        initial={reduced ? undefined : { opacity: 0, y: -8 }}
+        animate={reduced ? undefined : { opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-[11px] font-medium tracking-wide text-white/70 backdrop-blur-md"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] shadow-[0_0_8px_rgba(74,222,128,0.9)]" />
+        Our Capital, Your Success
+      </motion.div>
       {/* P240 §3/§5 — refined cinematic entrance: two lines rise out of a
           soft blur in sequence (reduced-motion renders instantly) */}
       <motion.h1
-        className="font-display text-4xl lg:text-5xl xl:text-6xl font-semibold leading-[1.08] tracking-tight text-foreground"
+        className="font-display text-[2.6rem] leading-[1.06] font-light tracking-tight text-foreground lg:text-6xl xl:text-[4.4rem]"
         initial={reduced ? undefined : { opacity: 0, y: 16, filter: "blur(7px)" }}
         animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
       >
         Everything About Trading.
         <motion.span
-          className="block text-[#4ade80] drop-shadow-[0_0_18px_rgba(74,222,128,0.5)]"
+          className="block bg-gradient-to-r from-white via-[#a7f3c6] to-[#4ade80] bg-clip-text pr-2 text-transparent drop-shadow-[0_0_22px_rgba(74,222,128,0.35)]"
           initial={reduced ? undefined : { opacity: 0, y: 14, filter: "blur(7px)" }}
           animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
           transition={{ duration: 0.8, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
         >All in One Place.</motion.span>
       </motion.h1>
-      <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
-        Free Trading Terminal. Prop Challenges.<br className="hidden sm:block" />
-        Real Performance. Infinite Opportunities.
-      </p>
+      {/* P249b (owner, video reference) — the four-item icon feature strip */}
+      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-white/55">
+        {[
+          { Icon: Trophy, t: "No time limit prop firm" },
+          { Icon: Zap, t: "Fast payouts" },
+          { Icon: ShieldCheck, t: "Real performance" },
+          { Icon: GraduationCap, t: "Unique programs" },
+        ].map(({ Icon, t }, i) => (
+          <span key={i} className="inline-flex items-center gap-1.5">
+            <Icon className="h-3.5 w-3.5 text-[#4ade80]/80" aria-hidden />
+            {t}
+          </span>
+        ))}
+      </div>
       {/* P243 §2 (video reference) — kinetic stacked tagline: the existing
           brand line repeated with a blur/fade falloff (decorative, reduced-
           motion renders it static, hidden on phones) */}
@@ -628,7 +648,7 @@ export default function AuthPage() {
         className="pointer-events-none absolute inset-0 z-0"
         style={{
           background:
-            "radial-gradient(ellipse 60% 75% at 75% 80%, rgba(47,224,176,0.16), transparent), radial-gradient(ellipse 58% 70% at 45% 20%, rgba(77,141,255,0.14), transparent)",
+            "radial-gradient(ellipse 55% 60% at 50% 8%, rgba(74,222,128,0.16), transparent 70%), radial-gradient(ellipse 60% 75% at 75% 80%, rgba(47,224,176,0.16), transparent), radial-gradient(ellipse 58% 70% at 45% 20%, rgba(77,141,255,0.14), transparent)",
         }}
       />
       {/* P239 (owner §3) — the starfield now spans the WHOLE page (z-0, behind
@@ -660,12 +680,17 @@ export default function AuthPage() {
             </Button>
           </Magnetic>
           <Magnetic>
+            {/* P249b (owner, video reference) — white pill CTA with the green
+                circular arrow badge */}
             <Button
               size="sm"
-              className="authc-btn rounded-full px-4 font-semibold"
+              className="group rounded-full bg-white px-4 font-semibold text-black shadow-[0_6px_20px_-8px_rgba(255,255,255,0.4)] transition-transform hover:scale-[1.02]"
               onClick={() => gotoMode("signup")}
             >
               Get Traded
+              <span aria-hidden className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#4ade80] text-black transition-transform group-hover:rotate-45">
+                <MoveUpRight className="h-3 w-3" strokeWidth={2.5} />
+              </span>
             </Button>
           </Magnetic>
         </div>
@@ -680,6 +705,34 @@ export default function AuthPage() {
         onMouseMove={onHeroMove}
       >
         <Particles reduced={reduced} />
+        {/* P249b (owner, video reference) — dim floating math cards + sparkles:
+            the reference entry screen scatters outlined math fragments
+            ((12+12), 3y, 5×9 …) across the glow. Decorative only: aria-hidden,
+            pointer-events-none, desktop-only, static under reduced motion. */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-0 hidden select-none lg:block" style={{ opacity: reduced ? 0.5 : 1 }}>
+          {[
+            { t: "12+12", x: "6%", y: "18%", r: -8, s: 1 },
+            { t: "−15+6", x: "30%", y: "12%", r: 6, s: 0.85 },
+            { t: "3y", x: "52%", y: "16%", r: -5, s: 1.15 },
+            { t: "24", x: "84%", y: "14%", r: 10, s: 1 },
+            { t: "17+6−4", x: "88%", y: "34%", r: -7, s: 0.9 },
+            { t: "5×9", x: "74%", y: "72%", r: 8, s: 1.05 },
+            { t: "−8", x: "8%", y: "58%", r: -12, s: 0.9 },
+            { t: "−", x: "40%", y: "84%", r: 4, s: 1.4 },
+          ].map((m, i) => (
+            <span
+              key={i}
+              className="absolute rounded-xl border border-white/12 px-2.5 py-1.5 font-number text-lg text-white/12 blur-[0.4px] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+              style={{ left: m.x, top: m.y, transform: `rotate(${m.r}deg) scale(${m.s})` }}
+            >{m.t}</span>
+          ))}
+          {[
+            { x: "24%", y: "26%" }, { x: "66%", y: "20%" }, { x: "90%", y: "52%" },
+            { x: "18%", y: "72%" }, { x: "58%", y: "64%" },
+          ].map((d, i) => (
+            <span key={`s${i}`} className="absolute h-1 w-1 rounded-full bg-[#7ee08a] shadow-[0_0_8px_rgba(126,224,138,0.8)]" style={{ left: d.x, top: d.y, opacity: 0.55 }} />
+          ))}
+        </div>
         {/* P189 R8 (owner) — when Log In / Get Traded opens the panel, the
             whole hero GLIDES left (motion, not a snap) and slightly recedes
             so the auth column takes the stage. */}
