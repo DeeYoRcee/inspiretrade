@@ -22,4 +22,4 @@ Disallow: /titles
 Disallow: /news
 Disallow: /api/
 
-Sitemap: https://inspiretrade.app/sitemap.xml
+Sitemap: https://inspiretrade.site/sitemap.xml

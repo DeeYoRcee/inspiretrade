@@ -5,7 +5,6 @@ import { useAuth } from "./use-auth";
 import { parseWhopSubscription, type WhopSubscription } from "@/lib/whop";
 
 export interface UserProfile {
-  premiumInterval?: string | null; // P183 — billing interval of the active subscription
   uid: string;
   username: string | null;
   isPremium: boolean;
@@ -26,12 +25,8 @@ export interface UserProfile {
   profileVideo?: string | null;
   /** uploaded avatar video (Telegram-style looping profile video) — data URL */
   avatarVideo?: string | null;
-  /** P78 — Telegram-style media gallery (photos + trimmed video clips) */
-  media?: import("@/lib/profile-media").ProfileMediaMap;
   /** social handles shown on the profile + public profile */
   social?: { instagram?: string; telegram?: string; x?: string };
-  /** P99.10 — per-title visibility choices (id → true = hidden from the profile) */
-  titleHidden?: Record<string, true> | null;
 }
 
 export function useUserProfile() {
@@ -59,14 +54,14 @@ export function useWhopSubscription() {
   return useQuery({
     queryKey: ["premiumStatus", user?.uid],
     queryFn: async (): Promise<WhopSubscription> => {
-      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, subscribedAt: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
+      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, manageUrl: null, source: null };
       const res = await fetch("/api/whop?action=verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firebaseUid: user.uid }),
       });
       if (res.status === 401) {
-        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, subscribedAt: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
+        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, manageUrl: null, source: null };
       }
       if (!res.ok) throw new Error("Premium status request failed");
       return parseWhopSubscription(await res.json());
@@ -84,14 +79,14 @@ export function usePremiumStatus() {
   return useQuery({
     queryKey: ["premiumStatus", user?.uid],
     queryFn: async (): Promise<WhopSubscription> => {
-      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, subscribedAt: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
+      if (!user) return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, manageUrl: null, source: null };
       const res = await fetch("/api/whop?action=verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ firebaseUid: user.uid }),
       });
       if (res.status === 401) {
-        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, subscribedAt: null, premiumSince: null, premiumUntil: null, manageUrl: null, interval: null, source: null };
+        return { isPremium: false, plan: null, status: null, currentPeriodEnd: null, premiumSince: null, manageUrl: null, source: null };
       }
       if (!res.ok) throw new Error("Premium status request failed");
       return parseWhopSubscription(await res.json());

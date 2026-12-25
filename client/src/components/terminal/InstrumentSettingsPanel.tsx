@@ -10,23 +10,21 @@
  *  - global appearance: `it_chart_settings` blob + "it_chart_settings_changed"
  *    broadcast, scale/cursor mode via "it_chart_aux_changed"
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, RotateCcw, X, Lock } from "lucide-react";
+import { RotateCcw, X, Lock } from "lucide-react";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useAuth } from "@/hooks/use-auth";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
-import { authedFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useTheme } from "@/lib/theme-context";
-import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess } from "@shared/cosmetics";
 import { getInstrument } from "@shared/terminal";
 import {
   DEFAULT_SETTINGS, APPEARANCE_PRESETS, applyGridDefaultOff, type ChartSettings,
-  magnetModeOf, ChartThemeSwatch } from "@/components/terminal/chart/dialogs";
+  magnetModeOf,
+} from "@/components/terminal/chart/dialogs";
 import {
   getInstrumentSettings, updateInstrumentSettings, resetInstrumentSettings, useInstrumentSettings,
   type InstrumentSettings,
@@ -157,8 +155,6 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const isVip = bgIsPremium || bgIsAdmin || !!(bgProfileQ.data?.isPremium || (bgProfileQ.data as unknown as { ceo?: boolean } | null)?.ceo);
-  // P172 — the player level gates the level-reward terminal backgrounds
-  const { level } = useTheme();
 
   if (!open) return null;
 
@@ -172,10 +168,6 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
     applyChartSettings(authUser?.uid, next);
   };
   const setAux = (detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent("it_chart_aux_changed", { detail }));
-
-  // P84 — VIP custom chart background image (same pipeline as ChartToolbar:
-  // ≤1280px JPEG → content-addressed media store → `media:{hash}` id, which
-  // the server VIP-gates and the chart layer streams publicly).
 
   return (
     <div className="fixed inset-0 z-[80]">
@@ -291,16 +283,16 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
 
           <Section title="Appearance">
             <div className="flex flex-wrap gap-1.5">
-              {/* P184 R2 (owner) — the tiny two-block swatch became a real
-                  MINI CHART: the theme's own background/grid/candle colors
-                  drawn as a small candle scene with a trend line */}
               {APPEARANCE_PRESETS.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => setGlobalCfg(p.s)}
-                  className="flex items-center gap-2 rounded-lg border border-slate-700/60 px-2 py-1.5 text-xs font-semibold text-slate-300 transition-all hover:border-primary/50 hover:text-primary"
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-700/60 px-2.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-primary/50 hover:text-primary"
                 >
-                  <ChartThemeSwatch s={p.s} />
+                  <span className="relative h-3 w-6 shrink-0 overflow-hidden rounded-sm border border-slate-700" style={{ background: p.s.bgColor }}>
+                    <span className="absolute left-1 top-0 h-2.5 w-1.5 rounded-[1px]" style={{ background: p.s.upColor }} />
+                    <span className="absolute right-1 top-0.5 h-2 w-1.5 rounded-[1px]" style={{ background: p.s.downColor }} />
+                  </span>
                   {p.label}
                 </button>
               ))}
@@ -315,34 +307,22 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {[
-                  { id: "", label: "None", video: "" },
-                  // P172 (owner) — same shared catalog as the toolbar picker:
-                  // ten LEVEL gifts (Rain@2 … Blindfold@50) + eight VIP clips;
-                  // legacy video:snow/knight/storm ids still normalize but are
-                  // no longer offered.
-                  ...LEVEL_TERMINAL_BGS,
-                  ...VIP_TERMINAL_BGS,
-                ].map((o: { id: string; label: string; video?: string; img?: string }) => {
+                  { id: "", label: "None", fx: "" },
+                  // P78 user request — static skywalker/knight JPGs retired;
+                  // two animated CSS backgrounds (always fit the chart area)
+                  { id: "fx:forge", label: "Knight Forge", fx: "it-bgfx-forge" },
+                  { id: "fx:aurora", label: "Night Aurora", fx: "it-bgfx-aurora" },
+                ].map((o) => {
                   const active = (global.bgImage ?? "") === o.id;
-                  const acc = terminalBgAccess(o.id, { isVip, level });
-                  const locked = !!o.id && !acc.allowed;
                   return (
                     <button
                       key={o.label}
-                      disabled={locked}
-                      title={locked
-                        ? (acc.status === "vip" ? "VIP only — unlock on the Premium page" : `Level ${acc.minLevel} reward — see Level rewards`)
-                        : `${o.label}${o.video ? " (video)" : ""}`}
+                      disabled={!isVip}
+                      title={isVip ? `${o.label}${o.fx ? " (animated)" : ""}` : "VIP only — unlock on the Premium page"}
                       onClick={() => {
-                        const acc2 = terminalBgAccess(o.id, { isVip, level });
-                        if (o.id && !acc2.allowed) {
-                          if (acc2.status === "vip") {
-                            toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
-                            navigate("/premium");
-                          } else {
-                            toast({ title: "Level reward", description: `${o.label.replace(" ✦", "")} unlocks as a Level ${acc2.minLevel} reward.` });
-                            navigate("/levels");
-                          }
+                        if (!isVip) {
+                          toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                          navigate("/premium");
                           return;
                         }
                         setGlobalCfg({ bgImage: o.id });
@@ -350,55 +330,33 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                       className={cn(
                         "relative h-14 overflow-hidden rounded-lg border transition-all",
                         active ? "border-primary ring-2 ring-primary/40" : "border-slate-700/60 hover:border-primary/40",
-                        locked && "opacity-80",
+                        !isVip && "opacity-50",
                       )}
                     >
-                      {o.video ? (
-                        // P203 — previews show their FIRST FRAME (metadata
-                        // preload); only the ACTIVE one plays, hover previews
-                        // the rest. The old autoplay mounted ~20 decoding
-                        // videos at once and froze the whole panel.
-                        <video
-                          src={o.video} aria-hidden muted playsInline loop preload="metadata"
-                          autoPlay={active}
-                          onPointerEnter={(e) => { void e.currentTarget.play().catch(() => { /* autoplay block */ }); }}
-                          onPointerLeave={(e) => { e.currentTarget.pause(); }}
-                          className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")}
-                        />
-                      ) : o.img ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={o.img} aria-hidden className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")} />
+                      {o.fx ? (
+                        <span className={cn("it-bgfx", o.fx)} />
                       ) : (
                         <span className="absolute inset-0 flex items-center justify-center bg-slate-900 text-[10px] font-semibold text-slate-400">None</span>
                       )}
-                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-black/55 py-0.5 pl-1 pr-1 text-[9px] font-semibold text-white">
-                        <span className="truncate">{o.label}</span>
-                        {locked ? (
-                          <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/25 px-1 text-[8px] font-bold text-amber-300">
-                            <Lock className="h-2 w-2" />
-                            {acc.status === "vip" ? "VIP" : `Lv ${acc.minLevel ?? "?"}`}
-                          </span>
-                        ) : (
-                          <Check className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
-                        )}
+                      <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-[9px] font-semibold text-white">
+                        {o.label}{o.fx && isVip ? " ✦" : ""}
                       </span>
                     </button>
                   );
                 })}
-                {/* P84 — VIP custom image tile: upload → content-addressed media id */}
               </div>
               {(global.bgImage ?? "") !== "" && (
                 <label className="mt-2 block text-[10px] text-muted-foreground">
                   <span className="mb-0.5 flex items-center justify-between">
                     <span>Background transparency</span>
-                    <span className="text-foreground">{Math.round((global.bgOpacity ?? 0.78) * 100)}%</span>
+                    <span className="text-foreground">{Math.round((global.bgOpacity ?? 0.45) * 100)}%</span>
                   </span>
                   <input
                     type="range"
                     min={0}
                     max={100}
                     disabled={!isVip}
-                    value={Math.round((global.bgOpacity ?? 0.78) * 100)}
+                    value={Math.round((global.bgOpacity ?? 0.45) * 100)}
                     onChange={(e) => {
                       if (!isVip) return;
                       setGlobalCfg({ bgOpacity: Number(e.target.value) / 100 });

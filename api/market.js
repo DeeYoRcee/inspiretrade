@@ -477,36 +477,57 @@ var list_default = handle(async (req, res) => {
   const db = rtdb();
   const now = Date.now();
   await decrementAmount(escrowRef, quantity, insufficientError);
-  const adminRole = await getAdminRole(user).catch(() => null);
-  const allListings = (await db.ref("market").get()).val() || {};
-  const activeMine = Object.values(allListings).filter(
-    (l) => l && l.sellerUid === user.uid && l.status === "active"
-  ).length;
-  if (!adminRole && activeMine >= MAX_ACTIVE_LISTINGS) {
-    await escrowRef.transaction((c) => (c || 0) + quantity);
-    throw new HttpError(400, "TOO_MANY_LISTINGS", `You can have at most ${MAX_ACTIVE_LISTINGS} active listings`);
-  }
-  let sellerName = "Trader";
+  let escrowRefunded = false;
   try {
-    const snap = await db.ref(`users/${user.uid}/profile/username`).get();
-    if (snap.exists() && typeof snap.val() === "string") sellerName = snap.val();
-  } catch {
+    const adminRole = await getAdminRole(user).catch(() => null);
+    const allListings = (await db.ref("market").get()).val() || {};
+    const activeMine = Object.values(allListings).filter(
+      (l) => l && l.sellerUid === user.uid && l.status === "active"
+    ).length;
+    if (!adminRole && activeMine >= MAX_ACTIVE_LISTINGS) {
+      escrowRefunded = true;
+      await escrowRef.transaction((c) => (c || 0) + quantity);
+      throw new HttpError(400, "TOO_MANY_LISTINGS", `You can have at most ${MAX_ACTIVE_LISTINGS} active listings`);
+    }
+    let sellerName = "Trader";
+    try {
+      const snap = await db.ref(`users/${user.uid}/profile/username`).get();
+      if (snap.exists() && typeof snap.val() === "string") sellerName = snap.val();
+    } catch {
+    }
+    const listingRef = db.ref("market").push();
+    const listing = {
+      id: listingRef.key,
+      sellerUid: user.uid,
+      sellerName,
+      itemName,
+      ...listingItem,
+      price: normalizedPrice,
+      quantity,
+      status: "active",
+      listedAt: now
+    };
+    await listingRef.set(listing);
+    await logLedger({ type: "market_list", uid: user.uid, listingId: listingRef.key, kind, caseId: listing.caseId, fragmentId: listing.fragmentId, price: normalizedPrice });
+    res.status(200).json({ ok: true, listing });
+  } catch (e) {
+    if (!escrowRefunded) {
+      await escrowRef.transaction((c) => (c || 0) + quantity).catch(() => {
+      });
+      await logLedger({
+        type: "market_list_escrow_refund",
+        uid: user.uid,
+        kind,
+        caseId,
+        fragmentId,
+        quantity,
+        reason: String(e?.code || e?.message || e).slice(0, 120),
+        at: now
+      }).catch(() => {
+      });
+    }
+    throw e;
   }
-  const listingRef = db.ref("market").push();
-  const listing = {
-    id: listingRef.key,
-    sellerUid: user.uid,
-    sellerName,
-    itemName,
-    ...listingItem,
-    price: normalizedPrice,
-    quantity,
-    status: "active",
-    listedAt: now
-  };
-  await listingRef.set(listing);
-  await logLedger({ type: "market_list", uid: user.uid, listingId: listingRef.key, kind, caseId: listing.caseId, fragmentId: listing.fragmentId, price: normalizedPrice });
-  res.status(200).json({ ok: true, listing });
 });
 
 // api/_src/market/buy.ts

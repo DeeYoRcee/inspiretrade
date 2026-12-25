@@ -13,9 +13,7 @@ import {
 import { CHALLENGES_ENABLED } from "@shared/roles";
 import { cn } from "@/lib/utils";
 
-/* P181 (owner) — leverage is no longer picked at creation: accounts start at
-   the platform default and the trader changes it afterwards from the account
-   settings (set-leverage). */
+const LEVERAGES = [10, 20, 30, 50, 100, 200, 500];
 const BALANCES = [5000, 10000, 25000, 50000, 100000, 200000];
 
 export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -23,6 +21,7 @@ export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: ()
   const { createAccount, busy, accounts } = useTrading();
   const [kind, setKind] = useState<"demo" | "challenge">("demo");
   const [balance, setBalance] = useState(100000);
+  const [leverage, setLeverage] = useState(100);
   const [rules, setRules] = useState<PropRules>({ ...DEFAULT_PROP_RULES });
   const num = (v: string) => (v === "" ? null : Number(v));
 
@@ -33,12 +32,13 @@ export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: ()
     const acc = await createAccount({
       label: kind === "challenge" ? `Challenge ${accounts.length}` : `DEMO ${accounts.length + 1}`,
       startingBalance: balance,
+      leverage,
       rules: kind === "challenge" ? rules : null,
     });
     if (acc) {
       toast({
         title: `${kind === "challenge" ? "Challenge" : "DEMO"} account created`,
-        description: `$${balance.toLocaleString()}${kind === "challenge" ? " · rules active" : ""} · set the leverage in account settings`,
+        description: `$${balance.toLocaleString()} · 1:${leverage}${kind === "challenge" ? " · rules active" : ""}`,
       });
       onClose();
     }
@@ -79,8 +79,17 @@ export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: ()
               ))}
             </div>
           </div>
-          {/* P181 (owner) — leverage picker removed; set it after creation in
-              the account settings. */}
+          <div>
+            <span className="mb-1 block text-[10px] font-medium text-muted-foreground">Leverage (margin = notional / leverage)</span>
+            <div className="flex flex-wrap gap-1">
+              {LEVERAGES.map((l) => (
+                <button key={l} onClick={() => setLeverage(l)}
+                  className={cn("rounded-md border px-2 py-1 text-[11px] font-semibold", leverage === l ? "border-emerald-500/60 text-emerald-400" : "border-border/60 text-muted-foreground hover:text-foreground")}>
+                  1:{l}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {kind === "challenge" && (
             <div className="space-y-2 rounded-lg border border-border/50 bg-card/40 p-2.5">

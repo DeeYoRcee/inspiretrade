@@ -1,8 +1,6 @@
 import { useEffect, useRef } from "react";
-import { usePerfTier, SCENE_LIMITS } from "@/lib/use-perf-tier";
 import { useTheme } from "@/lib/theme-context";
 import { useTerminalSettings } from "@/lib/terminal-settings";
-import { NewYearGarland } from "@/components/landing/NewYearGarland";
 
 /**
  * Steam-style animated theme backdrop. Two kinds of scene:
@@ -14,46 +12,10 @@ import { NewYearGarland } from "@/components/landing/NewYearGarland";
  *    and keeps a much lighter veil. requestAnimationFrame pauses when the
  *    document is hidden so a background tab never burns battery.
  */
-const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string; snow?: boolean }> = {
-  f1: { src: "/videos/f1.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(18,4,4,0.26), rgba(60,8,8,0.13) 45%, rgba(18,4,4,0.28))" },
-  // P146 — veils follow the OWNER's locked color brief: Rainy Traffic
-  // brown/amber, Vanquished Knight pink/black, Sword Girl blue, Blindfold
-  // yellow/black, CS2 Nuke EXACTLY the Snow palette (+ snowfall overlay),
-  // Liquid silver on black. Every entry ships its real owner-supplied video.
-  // P157 — SECOND CLARITY PASS (owner: "tiniq qilib qo'ya qol, xira qilib
-  // qoyma"): opacity 0.78 → 0.88 and every veil sheds another ~35% of its
-  // darkening alpha — hues (the owner color briefs) stay intact.
-  // P152 — CLARITY PASS (owner: "hamma videolar xira bo'lib qoldi"): every
-  // clip now plays at opacity 0.78 (was 0.55) and every veil sheds ~35% of
-  // its darkening alpha — the hue stops (the color brief) are unchanged, so
-  // the videos read sharp and bright while text still stays crisp.
-  "rain-traffic": { src: "/videos/rain-traffic.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(20,13,4,0.23), rgba(158,108,26,0.10) 45%, rgba(16,11,4,0.25))" },
-  "silver-surfer": { src: "/videos/silver-surfer.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(5,5,8,0.25), rgba(56,56,66,0.10) 45%, rgba(4,4,6,0.26))" },
-  porsche: { src: "/videos/porsche-rs.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(8,8,10,0.17), rgba(44,44,54,0.06) 45%, rgba(6,6,8,0.19))" },
-  "vanquished-knight": { src: "/videos/knight.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(13,2,8,0.23), rgba(190,24,109,0.11) 45%, rgba(8,1,6,0.26))" },
-  "sword-girl": { src: "/videos/sword.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(3,8,19,0.23), rgba(29,78,216,0.11) 45%, rgba(2,6,15,0.26))" },
-  blindfold: { src: "/videos/blindfold.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(15,11,2,0.23), rgba(202,138,4,0.10) 45%, rgba(11,8,2,0.26))" },
-  // P146 — CS2 Nuke rides the Snow palette and gets the SAME canvas snowfall
-  // the Snow theme has (owner: "snowlarham qosh bunga")
-  "cs2-nuke": { src: "/videos/cs2-nuke.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(6,11,20,0.17), rgba(20,40,70,0.06) 45%, rgba(6,11,20,0.19))", snow: true },
-  liquid: { src: "/videos/liquid.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(5,6,9,0.20), rgba(148,163,184,0.08) 45%, rgba(4,5,8,0.23))" },
-  // P150 — four new owner clips, SAME three surfaces as before. Owner color
-  // brief: Seamless dark-GREEN/black (plus black), Lake dark-GRAY/black,
-  // Moonlight blue, Queen — owner left the color to us: the clip's own
-  // magenta/pink neon on black.
-  seamless: { src: "/videos/seamless.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(4,14,9,0.23), rgba(16,90,55,0.10) 45%, rgba(3,10,7,0.26))" },
-  lake: { src: "/videos/lake.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(5,8,11,0.23), rgba(46,56,70,0.08) 45%, rgba(4,6,9,0.26))" },
-  queen: { src: "/videos/queen.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(12,3,10,0.23), rgba(157,23,77,0.10) 45%, rgba(8,1,6,0.26))" },
-  moonlight: { src: "/videos/moonlight.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(3,10,22,0.23), rgba(29,78,216,0.10) 45%, rgba(2,7,16,0.26))" },
-  // P157 — the four newest owner clips (same three surfaces as every
-  // previous set). Owner color brief: Campfire ORANGE/gray, Mountains
-  // dark-GREEN/black, Rainy City PURPLE/black, Fallen Knight HD gray/orange.
-  campfire: { src: "/videos/campfire.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(20,9,3,0.22), rgba(122,64,12,0.10) 45%, rgba(14,7,3,0.25))" },
-  mountains: { src: "/videos/mountains.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(4,13,8,0.23), rgba(20,80,48,0.10) 45%, rgba(3,9,6,0.26))" },
-  "rainy-city": { src: "/videos/rainy-city.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(10,4,20,0.22), rgba(107,63,178,0.10) 45%, rgba(6,3,12,0.25))" },
-  "fallen-knight-hd": { src: "/videos/fallen-knight-hd.mp4", opacity: 0.88, veil: "linear-gradient(180deg, rgba(14,10,8,0.22), rgba(110,68,26,0.10) 45%, rgba(9,6,4,0.25))" },
+const THEME_VIDEOS: Record<string, { src: string; opacity: number; veil: string }> = {
+  f1: { src: "/videos/f1.mp4", opacity: 0.55, veil: "linear-gradient(180deg, rgba(18,4,4,0.62), rgba(60,8,8,0.30) 45%, rgba(18,4,4,0.66))" },
 };
-const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.27), rgba(10,50,32,0.10) 45%, rgba(4,20,13,0.30))";
+const MONEY_VEIL = "linear-gradient(180deg, rgba(4,20,13,0.42), rgba(10,50,32,0.16) 45%, rgba(4,20,13,0.46))";
 
 interface Bill {
   x: number; // center x
@@ -123,8 +85,6 @@ function drawBill(ctx: CanvasRenderingContext2D, b: Bill, w: number) {
 
 function MoneyRainCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const tier = usePerfTier();
-  const limits = SCENE_LIMITS[tier];
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -147,46 +107,31 @@ function MoneyRainCanvas() {
       bright: 0.75 + Math.random() * 0.25,
     });
     const resize = () => {
-      // P169 — perf tier: DPR 1 + a halved bill budget on weak devices; the
-      // ambient drift itself is unchanged (same motion language, fewer actors).
-      const dpr = Math.min(window.devicePixelRatio || 1, limits.dprCap);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(canvas.clientWidth * dpr);
       canvas.height = Math.floor(canvas.clientHeight * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = tier === "low"
-        ? Math.max(8, Math.min(16, Math.floor(canvas.clientWidth / 90)))
-        : Math.max(18, Math.min(34, Math.floor(canvas.clientWidth / 52)));
+      const count = Math.max(18, Math.min(34, Math.floor(canvas.clientWidth / 52)));
       bills = Array.from({ length: count }, () => spawn(canvas.clientWidth, canvas.clientHeight, true));
     };
     resize();
     window.addEventListener("resize", resize);
-    // P169 — 30fps draw cap. The drift is slow enough that 30 and 60fps are
-    // visually indistinguishable, and the halved draw load is what buys back
-    // transition FPS on desktop (baseline: 37 idle FPS at 1366px, canvas 26
-    // bills × 60fps × DPR 2). The rAF loop still ticks for timing; only the
-    // clear+redraw work is throttled.
-    let lastDraw = 0;
     const tick = (now: number) => {
-      if (now - lastDraw >= limits.frameMs) {
-        lastDraw = now;
-        const dt = Math.min((now - last) / 1000, 0.05);
-        last = now;
-        const w = canvas.clientWidth;
-        const h = canvas.clientHeight;
-        ctx.clearRect(0, 0, w, h);
-        for (const b of bills) {
-          b.y += b.vy * dt;
-          b.angle += b.spin * dt;
-          b.flip += b.flipSpeed * dt;
-          b.phase += dt * 1.2;
-          if (b.y - b.size > h) Object.assign(b, spawn(w, h, false));
-          drawBill(ctx, b, w);
-        }
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+      for (const b of bills) {
+        b.y += b.vy * dt;
+        b.angle += b.spin * dt;
+        b.flip += b.flipSpeed * dt;
+        b.phase += dt * 1.2;
+        if (b.y - b.size > h) Object.assign(b, spawn(w, h, false));
+        drawBill(ctx, b, w);
       }
       raf = requestAnimationFrame(tick);
     };
-    // P184 (owner) — the theme-spread transition is gone; the canvas runs its
-    // own plain rAF loop and simply re-renders on the new theme's next frame
     raf = requestAnimationFrame(tick);
     const onVisibility = () => {
       if (document.hidden) {
@@ -218,7 +163,7 @@ function MoneyRainCanvas() {
  * wind so the fall reads natural instead of a straight ticker. Same
  * battery discipline as Money Rain: rAF pauses when the document is hidden.
  */
-const SNOW_VEIL = "linear-gradient(180deg, rgba(6,11,20,0.26), rgba(20,40,70,0.09) 45%, rgba(6,11,20,0.29))";
+const SNOW_VEIL = "linear-gradient(180deg, rgba(6,11,20,0.40), rgba(20,40,70,0.14) 45%, rgba(6,11,20,0.44))";
 
 interface Flake {
   x: number;
@@ -231,10 +176,8 @@ interface Flake {
   glow: boolean; // near flakes glow
 }
 
-function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
+function SnowCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const tier = usePerfTier();
-  const limits = SCENE_LIMITS[tier];
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -260,53 +203,42 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
       };
     };
     const resize = () => {
-      // P169 — perf tier: DPR cap 1 on weak devices; flake budget halved.
-      const dpr = Math.min(window.devicePixelRatio || 1, limits.dprCap);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(canvas.clientWidth * dpr);
       canvas.height = Math.floor(canvas.clientHeight * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      const perLayer = tier === "low"
-        ? Math.max(7, Math.min(18, Math.floor(w / 76)))
-        : Math.max(14, Math.min(40, Math.floor(w / 40)));
+      const perLayer = Math.max(14, Math.min(40, Math.floor(w / 40)));
       flakes = [0, 1, 2].flatMap((l) => Array.from({ length: perLayer }, () => spawn(w, h, true, l as 0 | 1 | 2)));
     };
     resize();
     window.addEventListener("resize", resize);
-    // P169 — the same 30fps draw cap as Money Rain (ambient drift is visually
-    // identical at 30fps; glow/shadowBlur arcs are the most expensive ops here).
-    let lastDraw = 0;
     const tick = (now: number) => {
-      if (now - lastDraw >= limits.frameMs) {
-        lastDraw = now;
-        const dt = Math.min((now - last) / 1000, 0.05);
-        last = now;
-        const w = canvas.clientWidth;
-        const h = canvas.clientHeight;
-        ctx.clearRect(0, 0, w, h);
-        for (const f of flakes) {
-          f.y += f.vy * dt;
-          f.phase += dt * (0.6 + f.r * 0.12);
-          const x = f.x + Math.sin(f.phase) * f.sway;
-          if (f.y - f.r > h) Object.assign(f, spawn(w, h, false, f.r > 3 ? 2 : f.r > 1.7 ? 1 : 0));
-          ctx.globalAlpha = f.bright;
-          if (f.glow) {
-            ctx.shadowColor = "rgba(190, 225, 255, 0.9)";
-            ctx.shadowBlur = 10;
-          }
-          ctx.fillStyle = "#eaf4ff";
-          ctx.beginPath();
-          ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowBlur = 0;
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+      for (const f of flakes) {
+        f.y += f.vy * dt;
+        f.phase += dt * (0.6 + f.r * 0.12);
+        const x = f.x + Math.sin(f.phase) * f.sway;
+        if (f.y - f.r > h) Object.assign(f, spawn(w, h, false, f.r > 3 ? 2 : f.r > 1.7 ? 1 : 0));
+        ctx.globalAlpha = f.bright;
+        if (f.glow) {
+          ctx.shadowColor = "rgba(190, 225, 255, 0.9)";
+          ctx.shadowBlur = 10;
         }
-        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#eaf4ff";
+        ctx.beginPath();
+        ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
       }
+      ctx.globalAlpha = 1;
       raf = requestAnimationFrame(tick);
     };
-    // P184 (owner) — the theme-spread transition is gone; the canvas runs its
-    // own plain rAF loop and simply re-renders on the new theme's next frame
     raf = requestAnimationFrame(tick);
     const onVisibility = () => {
       if (document.hidden) {
@@ -326,7 +258,7 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
   return (
     <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
       <canvas ref={canvasRef} className="h-full w-full" />
-      {veil && <div className="absolute inset-0" style={{ background: veil }} />}
+      <div className="absolute inset-0" style={{ background: SNOW_VEIL }} />
     </div>
   );
 }
@@ -334,45 +266,28 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
 export function ThemeBackdrop() {
   const { theme } = useTheme();
   const { themeBackdrop } = useTerminalSettings().appearance;
-  // P172 (owner, item 5) — a theme change APPEARS with a smooth fade instead
-  // of popping: key={theme} remounts the backdrop, the CSS class fades it in.
   if (theme === "money") {
-    return themeBackdrop ? <div key={theme} className="it-theme-fade fixed inset-0 z-[-2] pointer-events-none"><MoneyRainCanvas /></div> : null;
+    return themeBackdrop ? <MoneyRainCanvas /> : null;
   }
   if (theme === "snow") {
-    return (
-      <>
-        {themeBackdrop ? <div key={theme} className="it-theme-fade fixed inset-0 z-[-2] pointer-events-none"><SnowCanvas /></div> : null}
-        {/* P202 (owner) — the Snow theme gets its New Year decorations: a
-            strand of twinkling garland lights across the top edge */}
-        <NewYearGarland className="fixed inset-x-0 top-0 z-40" />
-      </>
-    );
+    return themeBackdrop ? <SnowCanvas /> : null;
   }
-  // P143 — the three static wallpaper themes RETIRED from the site-theme
-  // set (owner request): the backdrop now plays video themes only, and the
-  // wallpapers live on in the profile-background catalog.
   const conf = THEME_VIDEOS[theme];
   if (!conf || !themeBackdrop) return null;
   return (
-    <>
-      <div key={theme} className="it-theme-fade pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
-        <video
-          src={conf.src}
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="auto"
-          className="h-full w-full object-cover"
-          style={{ opacity: conf.opacity }}
-        />
-        {/* readability veil — keeps the theme mood while text stays crisp */}
-        <div className="absolute inset-0" style={{ background: conf.veil }} />
-      </div>
-      {/* P146 — CS2 Nuke stacks the Snow theme's canvas snowfall OVER its
-          snowy-night video (veil:null — the video's own veil already ran) */}
-      {conf.snow && <SnowCanvas veil={null} />}
-    </>
+    <div className="pointer-events-none fixed inset-0 z-[-2] overflow-hidden" aria-hidden>
+      <video
+        src={conf.src}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="metadata"
+        className="h-full w-full object-cover"
+        style={{ opacity: conf.opacity }}
+      />
+      {/* readability veil — keeps the theme mood while text stays crisp */}
+      <div className="absolute inset-0" style={{ background: conf.veil }} />
+    </div>
   );
 }

@@ -1,10 +1,6 @@
-import { XpToaster } from "@/lib/xp-toast";
-import React, { useCallback, startTransition } from "react";
-import { Analytics } from "@vercel/analytics/react";
-import { Router as WouterRouter, Switch, Route, useLocation, useRoute, Redirect } from "wouter";
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
+import React from "react";
+import { Switch, Route, useLocation, useRoute } from "wouter";
 import { queryClient } from "./lib/queryClient";
-import { TermsPage, PrivacyPolicyPage, RiskDisclaimerPage, PricingPage } from "@/pages/LegalPages";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -14,70 +10,47 @@ import { ThemeProvider } from "@/lib/theme-context";
 import { LanguageProvider, useLanguage } from "@/lib/language-context";
 import { clearWhopPending } from "@/lib/whop";
 import { Navbar } from "@/components/layout/Navbar";
-import { cn } from "@/lib/utils";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
-import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
-const TitlesPage = React.lazy(() => import("@/pages/TitlesPage"));
-const Dashboard = React.lazy(() => import("@/pages/Dashboard"));
+import TitlesPage from "@/pages/TitlesPage";
+import Dashboard from "@/pages/Dashboard";
 import AuthPage from "@/pages/AuthPage";
-const YandexAutoplacement = React.lazy(() => import("@/components/YandexAutoplacement"));
-const AdsSuspense = () => null;
-const PremiumPage = React.lazy(() => import("@/pages/PremiumPage"));
-const NewsPage = React.lazy(() => import("@/pages/NewsPage"));
-const PublicProfilePage = React.lazy(() => import("@/pages/PublicProfilePage"));
-const FreeTerminalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.FreeTerminalLanding })));
-const FreeJournalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.FreeJournalLanding })));
-const OnlineTerminalLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.OnlineTerminalLanding })));
-const EconomicCalendarLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.EconomicCalendarLanding })));
-const MarketNewsLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.MarketNewsLanding })));
-const PerformanceTrackerLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.PerformanceTrackerLanding })));
-const PartnerProgramLanding = React.lazy(() => import("@/pages/FreeLandingPages").then((m) => ({ default: m.PartnerProgramLanding })));
-import {
-  FreePropAccountLanding, HowToFreePropLanding, TradingRewardsLanding, FreeFundedAccountLanding,
-  FundedTradingAccountLanding, FreeForexTerminalLanding, XauusdChartLanding, ForexJournalLanding,
-  JournalStatsLanding, PropChallengesLanding, TwoStepChallengeLanding, InstantFundingLanding,
-} from "@/pages/SeoLandingPages";
-const PropFirmPage = React.lazy(() => import("@/pages/PropFirmPage"));
-const LeaderboardPage = React.lazy(() => import("@/pages/LeaderboardPage"));
-const RewardsPage = React.lazy(() => import("@/pages/RewardsPage"));
-const LevelsPage = React.lazy(() => import("@/pages/LevelsPage"));
-const ProfilePage = React.lazy(() => import("@/pages/ProfilePage"));
-const PartnerPage = React.lazy(() => import("@/pages/PartnerPage"));
-const MarketPage = React.lazy(() => import("@/pages/MarketPage"));
-const InventoryPage = React.lazy(() => import("@/pages/InventoryPage"));
+import PremiumPage from "@/pages/PremiumPage";
+import NewsPage from "@/pages/NewsPage";
+import PublicProfilePage from "@/pages/PublicProfilePage";
+import { FreeTerminalLanding, FreeJournalLanding } from "@/pages/FreeLandingPages";
+import PropFirmPage from "@/pages/PropFirmPage";
+import LeaderboardPage from "@/pages/LeaderboardPage";
+import RewardsPage from "@/pages/RewardsPage";
+import ProfilePage from "@/pages/ProfilePage";
+import MarketPage from "@/pages/MarketPage";
+import InventoryPage from "@/pages/InventoryPage";
 // Phase 23 BUG-2: lazy route — the terminal is the heaviest page (chart
 // engine + indicator suite); code-splitting it keeps every OTHER page's first
 // paint free of that download
 const TerminalPage = React.lazy(() => import("@/pages/TerminalPage"));
-const WalletPage = React.lazy(() => import("@/pages/WalletPage"));
-const AdminPage = React.lazy(() => import("@/pages/AdminPage"));
-const CertificatePage = React.lazy(() => import("@/pages/CertificatePage"));
-const PayoutCertificatePage = React.lazy(() => import("@/pages/PayoutCertificatePage"));
-// P99.4 — payout-approved announcement modal
-const PayoutApprovedModal = React.lazy(() => import("@/components/wallet/PayoutApprovedModal").then((m) => ({ default: m.PayoutApprovedModal })));
-// P219 (owner) — prop trading profit XP celebration toast (gold, exactly-once)
-const ProfitXpToast = React.lazy(() => import("@/components/level/ProfitXpToast").then((m) => ({ default: m.ProfitXpToast })));
+import WalletPage from "@/pages/WalletPage";
+import AdminPage from "@/pages/AdminPage";
+import CertificatePage from "@/pages/CertificatePage";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { LegacyDomainBanner } from "@/components/LegacyDomainBanner";
 import { GlobalChat } from "@/components/chat/GlobalChat";
 import { AlertsEngine } from "@/components/news/AlertsEngine";
 import { TradingAlertsEngine } from "@/components/terminal/TradingAlertsEngine";
 import { DailyRewardDialog } from "@/components/rewards/DailyRewardDialog";
-import { FramesSection } from "@/components/profile/FramesSection";
 import { PremiumNudge } from "@/components/premium/PremiumNudge";
 import { MusicPlayer } from "@/components/music/MusicPlayer";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useEconomyInvalidator } from "@/hooks/use-economy";
 import { authedFetch } from "@/lib/api";
-import { captureRefFromUrl, clearStoredRef, peekStoredRef, shouldAttemptStoredReferral } from "@/lib/referral";
+import { captureRefFromUrl, popStoredRef, clearStoredRef } from "@/lib/referral";
 import { useTerminalSettings, setTerminalSettingsUser } from "@/lib/terminal-settings";
 import { setInstrumentSettingsUser } from "@/lib/instrument-settings";
 import { setWatchlistsUser } from "@/lib/watchlists";
 import { loadChartSettingsCloud , saveChartSettingsCloud } from "@/lib/chart-persistence";
-import { Activity } from "lucide-react";
+import { Activity, Send } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 /**
@@ -124,16 +97,8 @@ function SettingsSync() {
           if (localRaw) base = JSON.parse(localRaw) as Record<string, unknown>;
         } catch { /* private mode */ }
         const cfg: Record<string, unknown> = { ...(cloud && typeof cloud === "object" ? cloud : {}) };
-        // P77 — NEWER-STAMP WINS. applyChartSettings stamps every local write
-        // with savedAt and the cloud write flushes on page hide; comparing the
-        // stamps here means a stale cloud copy can never resurrect an older
-        // theme over the user's latest local pick (the "theme not saved"
-        // report), while a genuinely newer cloud blob (another device) still
-        // wins. No stamps at all → the local blob wins (it is the device's
-        // last state; the next write stamps it).
-        const localSavedAt = Number(base.savedAt) || 0;
-        const cloudSavedAt = Number(cfg.savedAt) || 0;
-        const merged = cloudSavedAt > localSavedAt ? { ...base, ...cfg } : { ...cfg, ...base };
+        delete cfg.savedAt;
+        const merged = { ...base, ...cfg };
         if (magnetFlip) { merged.magnet = false; merged.magnetMode = 0; }
         persistMerged(merged);
       });
@@ -196,29 +161,25 @@ function ReferralApplier() {
 
   useEffect(() => {
     if (!user) return;
-    const stored = peekStoredRef();
-    if (!stored) return;
+    const code = popStoredRef();
+    if (!code) return;
     (async () => {
       try {
-        // PHASE 101.1 — the agreed 30-day window, measured on REGISTRATION:
-        // an account created within 30 days of the click claims (retries after
-        // a transient failure included); an account older than the click never
-        // claims (no retroactive attribution). The server re-checks both rules
-        // (REFERRAL_EXPIRED / REFERRAL_RETROACTIVE) with its own clocks — this
-        // guard only avoids doomed calls.
+        // Only fresh accounts can claim the referral bonus (24-hour window —
+        // the server is the final authority; this just avoids doomed calls).
         const created = new Date(user.metadata.creationTime || Date.now()).getTime();
-        if (!shouldAttemptStoredReferral(created)) {
+        if (Date.now() - created > 24 * 60 * 60 * 1000) {
           clearStoredRef();
           return;
         }
-        await authedFetch("/api/referral?action=apply", { code: stored.code, clickedAt: stored.clickedAt ?? undefined });
+        await authedFetch("/api/referral?action=apply", { code });
         clearStoredRef();
         invalidate();
         toast({ title: t("referralAppliedTitle"), description: t("referralAppliedBody") });
       } catch (error: any) {
         const msg = String(error?.message || "");
         // Permanent rejections — give up and surface WHY (was silent before).
-        if (/ALREADY_REFERRED|BAD_CODE|CODE_NOT_FOUND|SELF_REFERRAL|REFERRAL_EXPIRED|REFERRAL_RETROACTIVE|409|400|404|410/.test(msg)) {
+        if (/ALREADY_REFERRED|BAD_CODE|CODE_NOT_FOUND|SELF_REFERRAL|409|400|404/.test(msg)) {
           clearStoredRef();
           toast({ title: t("referralFailedTitle"), description: msg.slice(0, 140), variant: "destructive" });
         }
@@ -230,399 +191,170 @@ function ReferralApplier() {
   return null;
 }
 
-// P150 (owner) — the "For advertising & inquiries / Telegram" footer block was
-// REMOVED from everywhere: the AppFooter component and all three mount points
-// are gone (the i18n key footerInquiries was removed with them).
-
-
-/**
- * P161 — publish the REAL shell chrome height (navbar + mobile tab bar) as
- * --shell-chrome on <html>, measured with a ResizeObserver (the navbar wraps
- * differently per breakpoint and the tab bar embeds the iOS safe-area inset,
- * so constants drift). index.css turns every `.min-h-screen` inside the shell
- * main into "fill the visible main area" with it — the global scroll-boundary
- * normalization. Removed on unmount so public pages keep raw viewport math.
- */
-function useShellChromeVar() {
-  useEffect(() => {
-    const root = document.documentElement;
-    const navbar = document.querySelector<HTMLElement>(".app-shell-root > header");
-    const tabbar = document.querySelector<HTMLElement>('.app-shell-root > [aria-label="Mobile navigation"]');
-    const update = () => {
-      const chrome = (navbar?.offsetHeight ?? 0) + (tabbar?.offsetHeight ?? 0);
-      if (chrome > 0) root.style.setProperty("--shell-chrome", `${chrome}px`);
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    if (navbar) ro.observe(navbar);
-    if (tabbar) ro.observe(tabbar);
-    window.addEventListener("resize", update);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", update);
-      root.style.removeProperty("--shell-chrome");
-    };
-  }, []);
+function AppFooter() {
+  const { t } = useLanguage();
+  const [location] = useLocation();
+  // the terminal is a focused workspace — keep the contact/ad footer out of it
+  if (location.startsWith("/terminal")) return null;
+  return (
+    <footer className="py-8 border-t border-border/50 bg-card/30 backdrop-blur-sm">
+      <div className="container mx-auto px-4 text-center">
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-sm text-muted-foreground uppercase tracking-widest font-medium">{t("footerInquiries")}</p>
+          <a href="https://t.me/fyck7" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-6 py-2 rounded-full bg-[#0088cc]/10 text-[#0088cc] border border-[#0088cc]/20 hover:bg-[#0088cc]/20 transition-all font-semibold">
+            <Send className="w-4 h-4" />
+            Telegram
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
 }
 
 function AppLayout({ children }: { children: ReactNode }) {
   // Phase 32: mandatory email verification — unverified accounts see the
   // verification screen instead of the app (Google accounts are verified).
   const { user } = useAuth();
-  // P184 R2 (owner) — hide the floating chat inside the phone terminal
-  const [chatLoc] = useLocation();
-  const phoneTerminalChatHidden =
-    typeof window !== "undefined"
-    && (window.matchMedia?.("(max-width: 1023px)").matches ?? false)
-    && chatLoc.startsWith("/terminal");
-  // P83 — the mobile app shell: while the authenticated layout is mounted on
-  // a phone-width viewport, the document never scrolls (html.it-app-shell in
-  // index.css). The main content viewport between the header and the six-tab
-  // bar is the only scrolling surface, so the bottom navigation can never be
-  // dragged by page movement or URL-bar collapse. Removed on unmount so
-  // signed-out public pages keep normal document scrolling.
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("it-app-shell");
-    return () => root.classList.remove("it-app-shell");
-  }, []);
-  useShellChromeVar();
-
-  // P99.11 — scroll-lock leak watchdog. Radix dialogs lock the page behind
-  // them with body[data-scroll-locked] + body { pointer-events: none }; if a
-  // dialog goes away through any path Radix does not see (SPA route change
-  // while a modal is open, an exception during unmount, a counter race) the
-  // lock is never released and the phone cannot scroll or tap anything until
-  // a reload — the intermittent "dashboard is stuck" reports. If NO dialog
-  // content is actually mounted, a stale lock is always wrong: clear it.
-  // Genuinely open dialogs keep their lock (the guard below never fires).
-  useEffect(() => {
-    const heal = () => {
-      const dialogOpen = document.querySelector(
-        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
-      );
-      if (dialogOpen) return;
-      if (document.body.getAttribute("data-scroll-locked")) {
-        document.body.removeAttribute("data-scroll-locked");
-      }
-      if (document.body.style.pointerEvents === "none") {
-        document.body.style.pointerEvents = "";
-      }
-    };
-    const id = window.setInterval(heal, 1500);
-    window.addEventListener("popstate", heal);
-    document.addEventListener("visibilitychange", heal);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener("popstate", heal);
-      document.removeEventListener("visibilitychange", heal);
-    };
-  }, []);
   if (user && user.emailVerified === false) return <VerifyEmailScreen />;
   return (
-    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
+    <div className="min-h-screen flex flex-col">
       <ThemeBackdrop />
       <Navbar />
-      {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
-          The tab bar is a flex sibling below it, NOT an overlay: content can
-          never hide behind it and it can never be pushed out of position.
-          The footer rides INSIDE the scroll flow on mobile and stays at the
-          document end on desktop. */}
-      <main className="app-shell-main relative flex min-h-0 flex-1 flex-col md:overflow-visible">
-        {children}
-      </main>
+      <main className="flex-1 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
+      <AppFooter />
       <MobileTabBar />
       <PremiumSuccessHandler />
-      {/* P184 R2 (owner) — the chat bubble hides inside the PHONE terminal
-          (clutter over the chart); desktop keeps it. AppLayout subscribes to
-          the route so the bubble reappears the moment the user leaves. */}
-      {!phoneTerminalChatHidden && <GlobalChat />}
-      {/* P78 — server-confirmed level-up celebration, mounted once app-wide */}
-      <LevelUpWatcher />
+      <GlobalChat />
     </div>
   );
 }
 
 function LoadingScreen() {
   // Phase 34d: the splash entry chime was removed per user request
-  // P202 (owner) — the logo enters in ONE place: a fixed full-viewport
-  // overlay, dead-center, no pulse. A mid-session Suspense fallback used to
-  // render in document flow (below the navbar), which read as the logo
-  // "dropping" slightly lower just before the app appeared — impossible now,
-  // the splash always covers the whole viewport from the exact center.
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center" style={{ background: "#09090c" }}>
-      {/* P205 (owner) — the wordmark breathes while the app loads: a soft
-          fade on/off loop instead of a static image */}
-      <img src="/logo.png" alt="InspireTrade" draggable={false} className="splash-logo-fade h-6 max-w-[72vw] w-auto object-contain lg:h-16 lg:max-w-none" />
+    <div className="min-h-screen flex items-center justify-center">
+      <img src="/logo.png" alt="InspireTrade" draggable={false} className="h-16 w-auto animate-pulse" />
     </div>
   );
 }
 
-// P208 (owner) — back to a quick 0.5s entry splash (the 3s hold felt long);
-// shells that mount LATER inside the same session (mobile shell,
-// public-profile shell) keep their own 0.5s hold as well.
-const ENTRY_SPLASH_MS = 500;
-const SHELL_SPLASH_MS = 500;
-let splashShellMountedOnce = false;
-function useSplashHold(): boolean {
-  const [splashHold, setSplashHold] = React.useState(true);
-  const ms = splashShellMountedOnce ? SHELL_SPLASH_MS : ENTRY_SPLASH_MS;
-  React.useEffect(() => {
-    splashShellMountedOnce = true;
-    const t = setTimeout(() => setSplashHold(false), ms);
-    return () => clearTimeout(t);
-  }, [ms]);
-  return splashHold;
-}
-
-/**
- * PHASE 98.3 — PERSISTENT APP SHELL. Every authed route renders the SAME
- * AuthedShell component; wouter's Switch has no key on the matched element,
- * so React keeps the instance alive across route changes and only the INNER
- * Switch swaps the page. Navbar, GlobalChat (RTDB listeners), MobileTabBar,
- * ThemeBackdrop (canvas), footers and the watchers therefore mount ONCE for
- * the whole signed-in session instead of tearing down and re-initialising on
- * EVERY navigation — that per-click shell rebuild was the reported slowdown
- * (guest SPA routing itself measures ~1ms to URL change / ~25ms to paint).
- */
-function AuthedShell() {
+function DashboardPage() {
   const { user, loading } = useAuth();
-  // Idle prefetch of the authed route chunks once signed in: static dynamic
-  // imports resolve to the same built chunks React.lazy uses, so the module
-  // cache dedupes and the first click on each section pays no network fetch.
-  React.useEffect(() => {
-    if (!user) return;
-    const w = window as any;
-    const idle = w.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 1500));
-    const id = idle(() => {
-      import("@/pages/MarketPage");
-      import("@/pages/TerminalPage");
-      import("@/pages/WalletPage");
-      import("@/pages/PropFirmPage");
-      import("@/pages/RewardsPage");
-      import("@/pages/LeaderboardPage");
-      import("@/pages/LevelsPage");
-      import("@/pages/ProfilePage");
-      import("@/pages/InventoryPage");
-      import("@/pages/TitlesPage");
-      import("@/pages/AdminPage");
-      import("@/pages/CertificatePage");
-      // P118 (owner) — NewsPage used to be fetched ONLY on first /news open;
-      // with no nearby Suspense boundary the lazy suspension blanked the whole
-      // app and the section "opened like a page reload". Preload it here and
-      // give the keep-alive render its own boundary (both below).
-      import("@/pages/NewsPage");
-    });
-    return () => { if (w.cancelIdleCallback) w.cancelIdleCallback(id); };
-  }, [user]);
-  // P206 (owner) — site ENTRY holds the wordmark 3s; later shell mounts keep 2s.
-  const splashHold = useSplashHold();
-  if (loading || splashHold) return <LoadingScreen />;
+  if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
-  return <AppLayout><AuthedPages /></AppLayout>;
-}
-
-/** Inner page switch — the only thing that swaps on navigation. */
-
-// P153 — iOS-STYLE PAGE TRANSITIONS. Canonical nav order gives every route an
-// index: a navigation to a HIGHER index slides content in from the right
-// (and the old page out to the left); a LOWER index (including browser back)
-// plays the reverse. Unknown/deep routes sort last (always "forward").
-const P153_ROUTE_ORDER = ["/", "/market", "/terminal", "/news", "/prop-firm", "/leaderboard", "/rewards", "/levels", "/inventory", "/profile", "/partner", "/wallet", "/titles", "/admin", "/certificate"];
-function routeOrderIndex(loc: string): number {
-  const path = loc.split("?")[0].replace(/\/+$/, "") || "/";
-  let best = -1;
-  let bestLen = 0;
-  P153_ROUTE_ORDER.forEach((r, i) => {
-    if (path === r || path.startsWith(`${r}/`)) {
-      if (r.length > bestLen) { best = i; bestLen = r.length; }
-    }
-  });
-  return best === -1 ? P153_ROUTE_ORDER.length : best;
-}
-
-// direction-aware variants: `custom` carries the CURRENT direction into the
-// EXITING child as well (AnimatePresence forwards its own custom), so the
-// outgoing page always slides toward the side the navigation came from.
-// P165 — "fast first, animated second": with AnimatePresence mode="wait" the
-// EXIT leg runs before the new page mounts, so the old 48px/300-spring exit
-// alone cost ~400ms of waiting before content appeared (measured 737ms
-// click→content on Rewards→Dashboard, zero long tasks — the delay was pure
-// animation sequencing). The exit is now a short deterministic tween with a
-// smaller travel; the enter keeps a snappy interruptible spring.
-// P172 (owner) — the dashboard froze under heavy slide animations AND the
-// 28px x-slide extended the document's scrollable area, producing a transient
-// page-level horizontal scrollbar on desktop. Both gone: the route transition
-// is now a simple opacity fade (item 12) and nothing ever overflows (item 14).
-const P153_EXIT_TRANSITION = { duration: 0.16, ease: "easeOut" as const };
-const P153_ENTER_TRANSITION = { duration: 0.22, ease: "easeOut" as const };
-const P153_VARIANTS = {
-  enter: () => ({ opacity: 0, transition: P153_ENTER_TRANSITION }),
-  in: { opacity: 1, transition: P153_ENTER_TRANSITION },
-  out: () => ({ opacity: 0, transition: P153_EXIT_TRANSITION }),
-};
-const P153_VARIANTS_REDUCED = {
-  enter: { opacity: 0 },
-  in: { opacity: 1 },
-  out: { opacity: 0 },
-};
-
-function AuthedPages() {
-  const [loc, navigate] = useLocation();
-  const reduced = useReducedMotion() ?? false;
-  const prev = React.useRef<string | null>(null);
-  const dirRef = React.useRef(1);
-  // direction is computed at RENDER time (the exiting child's props must
-  // already know it); the scroll reset below stays a DOM effect
-  if (prev.current !== null && loc !== prev.current) {
-    dirRef.current = routeOrderIndex(loc) >= routeOrderIndex(prev.current) ? 1 : -1;
-  }
-  // the per-route shells used to mount fresh (scroll at top); keep that
-  // behaviour by resetting the scroll surface when the page changes
-  React.useEffect(() => {
-    if (prev.current !== null && loc !== prev.current) {
-      const main = document.querySelector(".app-shell-main");
-      if (main) main.scrollTop = 0;
-      window.scrollTo(0, 0);
-    }
-    prev.current = loc;
-  }, [loc]);
-  // key by PATH only: query-string changes (?tab=…) must NOT remount or
-  // replay a page transition — only real page switches animate
-  const pathKey = loc.split("?")[0] || "/";
-  // P157 — News keep-alive: the NewsPage INSTANCE mounts ONCE here (as a
-  // sibling of the keyed page wrapper) and is hidden on every other route —
-  // React never unmounts it, so the economic-calendar iframe and its filters
-  // survive navigation (the P107 guarantee), while the shell, the tab bar
-  // and the page-transition system stay shared with every other section.
-  const isNews = pathKey === "/news";
-  return (
-    <React.Suspense fallback={<LoadingScreen />}>
-      {/* P169 — global reduced-motion contract: framer animations app-wide
-          degrade to opacity-only when the OS asks for reduced motion.
-          Transitions stay fluid for everyone else — nothing changes there. */}
-      <MotionConfig reducedMotion="user">
-      {/* P99.4 — the owner approved a payout? The trader sees a one-time
-          level-up style announcement with PNG/PDF certificate download, on
-          this visit or live while the site is open. */}
-      <PayoutApprovedModal />
-      {/* P219 (owner) — the prop trading profit XP celebration: appears only
-          after the server actually credited the XP, exactly once per grant. */}
-      <ProfitXpToast />
-      {/* P153 — keyed, wait-mode route transitions: the outgoing page
-          completes its slide before the incoming page enters. The nested
-          <WouterRouter> FREEZES each child's location snapshot: wouter's
-          live-context Switch inside an exiting subtree would otherwise
-          re-match the NEW path mid-exit and show the incoming page twice.
-          Direct URL loads, refresh and back/forward behave exactly as
-          before — popstate simply produces a normal location change. */}
-      <AnimatePresence mode="wait" initial={false} custom={dirRef.current}>
-        <motion.div
-          key={pathKey}
-          custom={dirRef.current}
-          variants={reduced ? P153_VARIANTS_REDUCED : P153_VARIANTS}
-          initial="enter"
-          animate="in"
-          exit="out"
-          transition={reduced
-            ? { duration: 0.15, ease: "easeOut" }
-            : { type: "spring", stiffness: 300, damping: 32, mass: 0.9 }}
-          className="p153-route"
-        >
-          <WouterRouter hook={() => [loc, navigate] as const}>
-            <Switch>
-        {/* P157 — /news renders through the persistent keep-alive layer below;
-            this empty match keeps NotFound from swallowing the route */}
-        <Route path="/news"><></></Route>
-        <Route path="/" component={Dashboard} />
-        <Route path="/prop-firm/:challengeId" component={PropFirmPage} />
-        <Route path="/prop-firm" component={PropFirmPage} />
-        <Route path="/leaderboard" component={LeaderboardPage} />
-        <Route path="/rewards" component={RewardsPage} />
-        <Route path="/levels" component={LevelsPage} />
-        <Route path="/profile" component={ProfilePage} />
-        <Route path="/partner" component={PartnerPage} />
-        <Route path="/market" component={MarketPage} />
-        <Route path="/inventory" component={InventoryPage} />
-        <Route path="/terminal" component={TerminalPage} />
-        <Route path="/wallet" component={WalletPage} />
-        <Route path="/admin" component={AdminGate} />
-        <Route path="/certificate" component={CertificatePage} />
-        <Route path="/titles" component={TitlesPage} />
-        <Route path="/frames">
-          <div className="container mx-auto max-w-3xl space-y-6 p-4 sm:px-6">
-            <FramesSection />
-          </div>
-        </Route>
-        <Route component={NotFound} />
-      </Switch>
-          </WouterRouter>
-        </motion.div>
-      </AnimatePresence>
-      {/* P157 — the persistent News layer (always mounted, absolutely filling
-          the shell main). Enter/exit ride the SAME direction-aware variants as
-          the page wrapper; while hidden it is inert (opacity 0, no pointer
-          events, aria-hidden) and the calendar iframe keeps its state. */}
-      {/* P173 — data-hidden drives the root-cause scroll fix in index.css:
-          while hidden the layer is clipped to its box (overflow:hidden) and
-          visibility:hidden, so the invisible NewsPage content can no longer
-          extend the page's scrollable area on any route. */}
-      <div aria-hidden={!isNews} data-hidden={String(!isNews)} className={cn("p153-news-layer", isNews ? "pointer-events-auto" : "pointer-events-none")}>
-        <motion.div
-          variants={reduced ? P153_VARIANTS_REDUCED : P153_VARIANTS}
-          initial={false}
-          animate={isNews ? "in" : "out"}
-          custom={dirRef.current}
-          transition={reduced
-            ? { duration: 0.15, ease: "easeOut" }
-            : { type: "spring", stiffness: 300, damping: 32, mass: 0.9 }}
-          className="absolute inset-0"
-        >
-          <React.Suspense fallback={<LoadingScreen />}>
-            <NewsPage />
-          </React.Suspense>
-        </motion.div>
-      </div>
-      </MotionConfig>
-    </React.Suspense>
-  );
-}
-
-/** The admin gate rides INSIDE the persistent shell (owner panel only). */
-function AdminGate() {
-  const isAdmin = useIsAdmin();
-  if (!isAdmin) return <AdminRedirect />;
-  return <AdminPage />;
+  return <AppLayout><Dashboard /></AppLayout>;
 }
 
 function PremiumRoute() {
   const { user, loading } = useAuth();
   const [, navigate] = useLocation();
-  // P84 — the shell class rides this route too (AppLayout's effect unmounted
-  // with the previous route; without it the shell CSS is inert here).
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("it-app-shell");
-    return () => root.classList.remove("it-app-shell");
-  }, []);
-  useShellChromeVar();
-  // P206 (owner) — site ENTRY holds the wordmark 3s; later shell mounts keep 2s.
-  const splashHold = useSplashHold();
-  if (loading || splashHold) return <LoadingScreen />;
+  if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
-  // P84 — the premium page rides the mobile app shell too: the P83 tab bar
-  // vanished on this route (it only mounts inside AppLayout), which stranded
-  // every non-VIP the background pickers route here.
+  return <div className="min-h-screen flex flex-col"><Navbar /><PremiumPage onClose={() => navigate("/")} /></div>;
+}
+
+function NullRoute() {
+  // The Economic Calendar lives in CalendarKeepAlive (below) so its iframe —
+  // and the widget's currency/importance filters — survive route changes.
+  return null;
+}
+
+function CalendarKeepAlive() {
+  const { user, loading } = useAuth();
+  const [match] = useRoute("/news");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    if (match) setMounted(true);
+  }, [match]);
+
+  if (loading) return match ? <LoadingScreen /> : null;
+  if (!user) return match ? <AuthPage /> : null;
+  if (!mounted) return null;
+
   return (
-    <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
-      <Navbar />
-      <main className="app-shell-main relative flex min-h-0 flex-1 flex-col md:overflow-visible">
-        <PremiumPage onClose={() => navigate("/")} />
+    <div className={match ? "min-h-screen flex flex-col" : "contents"}>
+      {match && <Navbar />}
+      <main className="flex-1">
+        {/* display:none keeps the widget iframe alive while other pages are open */}
+        <div className={match ? "" : "hidden"}>
+          <NewsPage />
+        </div>
       </main>
-      <MobileTabBar />
+      {match && <AppFooter />}
     </div>
   );
+}
+
+function PropFirmRoute({ params }: { params: { challengeId?: string } }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><PropFirmPage params={params} /></AppLayout>;
+}
+
+function LeaderboardRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><LeaderboardPage /></AppLayout>;
+}
+
+function RewardsRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><RewardsPage /></AppLayout>;
+}
+
+function ProfileRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><ProfilePage /></AppLayout>;
+}
+
+function MarketRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><MarketPage /></AppLayout>;
+}
+
+function InventoryRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><InventoryPage /></AppLayout>;
+}
+
+function TerminalRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return (
+    <AppLayout>
+      <React.Suspense fallback={<LoadingScreen />}>
+        <TerminalPage />
+      </React.Suspense>
+    </AppLayout>
+  );
+}
+
+function WalletRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><WalletPage /></AppLayout>;
+}
+
+function AdminRoute() {
+  const { user, loading } = useAuth();
+  const isAdmin = useIsAdmin();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  if (!isAdmin) return <AdminRedirect />;
+  return <AppLayout><AdminPage /></AppLayout>;
 }
 
 function AdminRedirect() {
@@ -633,15 +365,27 @@ function AdminRedirect() {
   return <LoadingScreen />;
 }
 
+function CertificateRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><CertificatePage /></AppLayout>;
+}
+
+function TitlesRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AuthPage />;
+  return <AppLayout><TitlesPage /></AppLayout>;
+}
+
 function PublicProfileRoute({ params }: { params: { handle: string } }) {
   const { user, loading } = useAuth();
   if (!params.handle.startsWith("@")) return <NotFound />;
   const username = params.handle.slice(1);
   // unified profile: signed-in visitors see it in the app chrome (same look
   // as the regular profile page); logged-out visitors keep the standalone page
-  // P206 (owner) — site ENTRY holds the wordmark 3s; later shell mounts keep 2s.
-  const splashHold = useSplashHold();
-  if (loading || splashHold) return <LoadingScreen />;
+  if (loading) return <LoadingScreen />;
   return user
     ? <AppLayout><PublicProfilePage username={username} embedded /></AppLayout>
     : <PublicProfilePage username={username} />;
@@ -650,81 +394,30 @@ function PublicProfileRoute({ params }: { params: { handle: string } }) {
 function Router() {
   return (
     <>
-      {/* PHASE 107 — Yandex Autoplacement (page-id 20592188): mounted ONCE
-          outside the route Switch; it self-gates on public content routes,
-          injects the owner-supplied scripts exactly once, and suppresses any
-          rendered ad DOM on app/private surfaces via html.ads-off. */}
-      <React.Suspense fallback={<AdsSuspense />}>
-        <YandexAutoplacement />
-      </React.Suspense>
       <Switch>
-        {/* P98.3 — every authed section renders the SAME AuthedShell so the
-            app shell (Navbar, GlobalChat, tab bar, backdrop) stays mounted
-            across navigation; the page itself swaps in the inner Switch. */}
-        <Route path="/" component={AuthedShell} />
-        {/* P98 — legacy bookmarks/links that never existed in this router.
-            They used to fall into the /:handle catch-all and render the
-            "404 — Did you forget to add the page to the router?" page; now
-            each redirects to its canonical section. */}
-        <Route path="/dashboard"><Redirect to="/" /></Route>
-        <Route path="/prop"><Redirect to="/prop-firm" /></Route>
-        <Route path="/challenges"><Redirect to="/prop-firm-challenges" /></Route>
-        <Route path="/owner"><Redirect to="/admin" /></Route>
+        <Route path="/" component={DashboardPage} />
         <Route path="/premium" component={PremiumRoute} />
-        {/* P157 — News rides the SAME AuthedShell as every other section
-            (owner: "News must feel like a native InspireTrade page"). The
-            old NullRoute + CalendarKeepAlive parallel shell — its own Navbar
-            and tab-bar instance mounted OUTSIDE the animated wrapper — was
-            the architectural reason News felt like a separate site. The
-            calendar iframe keep-alive now lives INSIDE AuthedPages. */}
-        <Route path="/news" component={AuthedShell} />
+        <Route path="/news" component={NullRoute} />
         {/* P74 — public FREE landing pages (no auth gate, self-canonical);
             registered BEFORE /:handle so the profile catch-all never eats them */}
         <Route path="/free-trading-terminal" component={FreeTerminalLanding} />
         <Route path="/free-trading-journal" component={FreeJournalLanding} />
-        <Route path="/free-prop-account" component={FreePropAccountLanding} />
-        <Route path="/how-to-get-a-free-prop-account" component={HowToFreePropLanding} />
-        <Route path="/trading-rewards" component={TradingRewardsLanding} />
-        <Route path="/free-funded-account" component={FreeFundedAccountLanding} />
-        <Route path="/funded-trading-account" component={FreeFundedAccountLanding} />
-        <Route path="/free-forex-trading-terminal" component={FreeForexTerminalLanding} />
-        <Route path="/xauusd-trading-chart" component={XauusdChartLanding} />
-        <Route path="/forex-trading-journal" component={ForexJournalLanding} />
-        <Route path="/free-trading-journal-stats" component={JournalStatsLanding} />
-        <Route path="/prop-firm-challenges" component={PropChallengesLanding} />
-        <Route path="/two-step-prop-challenge" component={TwoStepChallengeLanding} />
-        <Route path="/instant-funding" component={InstantFundingLanding} />
-        {/* P104 — keyword-coverage landings (public, indexable) */}
-        <Route path="/online-trading-terminal" component={OnlineTerminalLanding} />
-        <Route path="/economic-calendar-for-traders" component={EconomicCalendarLanding} />
-        <Route path="/trading-market-news" component={MarketNewsLanding} />
-        <Route path="/trading-performance-tracker" component={PerformanceTrackerLanding} />
-        <Route path="/partner-program" component={PartnerProgramLanding} />
-        {/* P187 R7 — PUBLIC LEGAL + PRICING (payment-provider compliance;
-            no auth gate, self-canonical, in the sitemap) */}
-        <Route path="/terms" component={TermsPage} />
-        <Route path="/privacy-policy" component={PrivacyPolicyPage} />
-        <Route path="/risk-disclaimer" component={RiskDisclaimerPage} />
-        <Route path="/pricing" component={PricingPage} />
-        <Route path="/prop-firm/:challengeId" component={AuthedShell} />
-        <Route path="/prop-firm" component={AuthedShell} />
-        <Route path="/leaderboard" component={AuthedShell} />
-        <Route path="/rewards" component={AuthedShell} />
-        <Route path="/levels" component={AuthedShell} />
-        <Route path="/profile" component={AuthedShell} />
-        <Route path="/partner" component={AuthedShell} />
-        <Route path="/market" component={AuthedShell} />
-        <Route path="/inventory" component={AuthedShell} />
-        <Route path="/terminal" component={AuthedShell} />
-        <Route path="/wallet" component={AuthedShell} />
-        <Route path="/admin" component={AuthedShell} />
-        <Route path="/certificate" component={AuthedShell} />
-        <Route path="/titles" component={AuthedShell} />
-        <Route path="/frames" component={AuthedShell} />
-        <Route path="/certificate/payout/:pid"><PayoutCertificatePage /></Route>
+        <Route path="/prop-firm/:challengeId" component={PropFirmRoute} />
+        <Route path="/prop-firm" component={PropFirmRoute} />
+        <Route path="/leaderboard" component={LeaderboardRoute} />
+        <Route path="/rewards" component={RewardsRoute} />
+        <Route path="/profile" component={ProfileRoute} />
+        <Route path="/market" component={MarketRoute} />
+        <Route path="/inventory" component={InventoryRoute} />
+        <Route path="/terminal" component={TerminalRoute} />
+        <Route path="/wallet" component={WalletRoute} />
+        <Route path="/admin" component={AdminRoute} />
+        <Route path="/certificate" component={CertificateRoute} />
+        <Route path="/titles"><TitlesRoute /></Route>
         <Route path="/:handle" component={PublicProfileRoute} />
         <Route component={NotFound} />
       </Switch>
+      <CalendarKeepAlive />
     </>
   );
 }
@@ -787,54 +480,16 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-/**
- * PHASE 96c hotfix — React error #426 ("A component suspended while
- * responding to synchronous input"): wouter v3 reads location through
- * useSyncExternalStore, which React always processes synchronously, so a
- * click → route change → lazy-page suspend crashed into the app boundary on
- * EVERY page. This hook replaces the default: plain useState updates wrapped
- * in startTransition, so suspending route changes keep the current page on
- * screen (fallback only while a chunk loads) instead of throwing.
- * Event names/behaviour mirror wouter's own browser location (it dispatches
- * "pushState"/"replaceState" events from its history monkey-patch).
- */
-function useTransitionLocation(): [
-  string,
-  (to: string, opts?: { replace?: boolean; state?: unknown }) => void,
-] {
-  const read = () => location.pathname;
-  const [loc, setLoc] = useState(read);
-  useEffect(() => {
-    const update = () => startTransition(() => setLoc(read()));
-    const events = ["popstate", "pushState", "replaceState", "hashchange"] as const;
-    events.forEach((e) => window.addEventListener(e, update));
-    return () => events.forEach((e) => window.removeEventListener(e, update));
-  }, []);
-  const navigate = useCallback((to: string, opts?: { replace?: boolean; state?: unknown }) => {
-    (opts?.replace ? history.replaceState : history.pushState).call(history, opts?.state ?? null, "", to);
-  }, []);
-  return [loc, navigate];
-}
-
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      {/* P118 — Vercel Web Analytics, ONE instance at the app root. The React
-          build auto-tracks page views on history navigations (wouter's client
-          side routing included) and is a no-op outside Vercel deployments —
-          no keys, no PII, existing Firebase Analytics untouched. */}
-      <Analytics />
       <LanguageProvider>
         <ThemeProvider>
           <AuthProvider>
             <TooltipProvider>
               <AppErrorBoundary>
-                <WouterRouter hook={useTransitionLocation}>
                 <SettingsSync />
                 <Toaster />
-                {/* P183 (owner) — the compact bottom-screen trade XP toast */}
-                <XpToaster />
-                <React.Suspense fallback={<LoadingScreen />}>
                 <Router />
                 <MusicPlayer />
                 <ReferralApplier />
@@ -847,8 +502,6 @@ function App() {
                     day per session via "Later") */}
                 <DailyRewardDialog />
                 <PremiumNudge />
-                </React.Suspense>
-                </WouterRouter>
               </AppErrorBoundary>
             </TooltipProvider>
           </AuthProvider>

@@ -17,12 +17,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Settings2 } from "lucide-react";
-import { displaySymbol, getInstrument } from "@shared/terminal";
+import { getInstrument } from "@shared/terminal";
 import { tradingApi } from "@/lib/trading-api";
-import { adoptPlacedOrder } from "@/hooks/use-trading";
 import { useServerQuote } from "@/hooks/use-server-quote";
 import { useToast } from "@/hooks/use-toast";
-import { chartOrderLines, ORDER_LINE_LABELS, type OrderLineField } from "@/lib/chart-order-lines";
 import { cn } from "@/lib/utils";
 
 interface TradePrefs { lots: number; confirm: boolean; }
@@ -53,14 +51,6 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lotsDraft, setLotsDraft] = useState(String(prefs.lots));
   const [armedSide, setArmedSide] = useState<"buy" | "sell" | null>(null);
-  // P113 — the SL/TP CHIPS moved out of this overlay (owner: the top-right
-  // ticket stays clean; the order panel owns the toggles). The draggable
-  // chart lines still exist — a session started from the panel rides into
-  // this overlay's market order too, read at execute time.
-  const linePrice = (f: OrderLineField) => {
-    const s = chartOrderLines.get();
-    return s?.scope === "ticket" && s.symbol === symbol ? s.lines.find((l) => l.field === f)?.price ?? null : null;
-  };
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -89,23 +79,20 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
         lots: prefs.lots,
         kind: "market",
         price: null,
-        sl: linePrice("sl"),
-        tp: linePrice("tp"),
+        sl: null,
+        tp: null,
         expiryAt: null,
       });
-      chartOrderLines.stop(); // P112 — the placed lines served their purpose
-      // P110 — the blotter sees the fill instantly (was: next 10s heartbeat)
-      adoptPlacedOrder(accountId, result);
       const entry = result?.position?.entry;
       if (entry != null) {
         toast({
-          title: `${side === "buy" ? "BUY" : "SELL"} ${prefs.lots.toFixed(2)} ${displaySymbol(symbol)}`,
-          description: `Filled @ ${entry.toFixed(dg)}${linePrice("sl") != null ? ` · SL ${linePrice("sl")!.toFixed(dg)}` : ""}${linePrice("tp") != null ? ` · TP ${linePrice("tp")!.toFixed(dg)}` : ""}`,
+          title: `${side === "buy" ? "BUY" : "SELL"} ${prefs.lots.toFixed(2)} ${symbol}`,
+          description: `Filled @ ${entry.toFixed(dg)} · server-confirmed`,
         });
       } else {
         // a market order can settle as a pending fill receipt in rare races —
         // the store refresh will reflect the true state either way
-        toast({ title: "Order submitted", description: `${displaySymbol(symbol)} — check the blotter for the fill` });
+        toast({ title: "Order submitted", description: `${symbol} — check the blotter for the fill` });
       }
     } catch (e) {
       toast({
@@ -133,7 +120,7 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
   return (
     <div data-chart-ui className="absolute right-2 top-9 z-40 w-[124px] select-none rounded-xl border border-slate-700/80 bg-[#0d1526]/95 p-1.5 shadow-2xl backdrop-blur">
       <div className="mb-1 flex items-center justify-between px-0.5">
-        <span className="truncate text-[9px] font-bold uppercase tracking-wider text-slate-400">{displaySymbol(symbol)}</span>
+        <span className="truncate text-[9px] font-bold uppercase tracking-wider text-slate-400">{symbol}</span>
         <button
           onClick={() => setSettingsOpen((v) => !v)}
           className="rounded p-0.5 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
@@ -206,7 +193,6 @@ export function ChartTradeOverlay({ symbol, accountId }: { symbol: string; accou
           <span className="font-number text-[10px] text-emerald-300">{ask != null ? ask.toFixed(dg) : "—"}</span>
         </span>
       </button>
-
     </div>
   );
 }

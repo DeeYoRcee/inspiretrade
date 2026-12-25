@@ -59,10 +59,6 @@ export async function authedFetch<T = any>(path: string, body?: unknown, opts?: 
         error.code = data?.error;
         error.status = res.status;
         lastErr = error;
-        // P142 — an exhausted Firebase quota is NOT transient: retrying
-        // (even the single bounded GET retry) doubles the burn on a
-        // guaranteed-failing call. Fail fast; callers back off instead.
-        if (res.status === 503 && error.code === "QUOTA_EXHAUSTED") throw error;
         // 4xx = the server decided — never retried; 5xx may be a transient
         // instance recycle, one bounded retry is safe for idempotent GETs
         if (!shouldRetryFetch(attempt, maxRetries, res.status, false)) throw error;
@@ -87,19 +83,4 @@ export async function authedFetch<T = any>(path: string, body?: unknown, opts?: 
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
-}
-
-/**
- * P77 — claimActivityXp (journal/replay/backtest activity XP) was RETIRED:
- * the server answers `action=xp` with 400 XP_DISABLED and no client flow
- * claims activity XP anymore. XP now comes from the daily claim, cases,
- * VIP, referrals and prop purchases only.
- */
-
-/** P244 — per-invocation idempotency key for non-GET reward mutations
- * (case opens and fragment assemblies): a lost response can never turn a
- * retry into a double burn / double assembly. */
-export function combineKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return `itk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }

@@ -19,16 +19,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PriceChart, ChartErrorBoundary, type PriceMark } from "@/components/terminal/PriceChart";
 import type { ServerOrder, ServerPosition } from "@/lib/trading-api";
-import { LAYOUTS, LAYOUT_ORDER, MC_LAYOUT_MIN_TIER, dividers, gridStyle, normWeights, pointerPct, pointerPctY, resizePair, clampLayoutForTier, layoutAllowedForTier, type DividerSeg, type LayoutId, type LayoutTier } from "@/lib/chart-layouts";
-import { TIER_LABEL } from "@shared/plan-benefits";
+import { LAYOUTS, LAYOUT_ORDER, dividers, gridStyle, normWeights, pointerPct, pointerPctY, resizePair, type DividerSeg, type LayoutId } from "@/lib/chart-layouts";
 import { loadLastActive, saveLastActive } from "@/lib/workspace-presets";
 import { loadSyncSettings, saveSyncSettings, type SyncSettings } from "@/lib/chart-sync";
 import { WorkspaceDialog } from "@/components/terminal/chart/WorkspaceDialog";
 import type { WorkspacePreset } from "@/lib/workspace-presets";
 import type { ChartType } from "@/lib/chart-types";
-import { displaySymbol, type Timeframe } from "@shared/terminal";
+import type { Timeframe } from "@shared/terminal";
 import { cn } from "@/lib/utils";
-import { Lock } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
 const LS_LAYOUT = "it_mc_layout";
@@ -76,7 +74,7 @@ export function MultiChartWorkspace({
   replayPositions = null, replayMarks = null,
   /** P56 UX: the layout picker moved into the events strip — the parent owns
    *  the layout state; the internal fallback keeps the harness working */
-  layout: layoutProp, onLayoutChange, mcTier,
+  layout: layoutProp, onLayoutChange,
 }: {
   symbol: string;
   timeframe: Timeframe;
@@ -97,8 +95,6 @@ export function MultiChartWorkspace({
   onOpenReplay: () => void;
   layout?: LayoutId;
   onLayoutChange?: (id: LayoutId) => void;
-  /** P186 R2 — backend-verified VIP tier gating the big grids (null = free) */
-  mcTier?: LayoutTier;
   /* ---- P76 replay props (see above) ---- */
   replaySelect?: boolean;
   onReplaySelect?: ((timeSec: number) => void) | null;
@@ -111,22 +107,15 @@ export function MultiChartWorkspace({
   replayMarks?: PriceMark[] | null;
 }) {
   const narrow = useIsNarrow();
-  const mcTierPropInit = mcTier ?? null;
   const [layoutInner, setLayoutInner] = useState<LayoutId>(() => {
-    try {
-      const v = localStorage.getItem(LS_LAYOUT) as LayoutId | null;
-      if (v && LAYOUT_ORDER.includes(v)) return clampLayoutForTier(mcTierPropInit, v);
-    } catch { /* ignore */ }
+    try { const v = localStorage.getItem(LS_LAYOUT) as LayoutId | null; if (v && LAYOUT_ORDER.includes(v)) return v; } catch { /* ignore */ }
     return "1";
   });
   const layout = layoutProp ?? layoutInner;
-  // P186 R2 — the setter refuses layouts the verified tier has not unlocked;
-  // restore/persist paths clamp through clampLayoutForTier below.
   const setLayout = useCallback((id: LayoutId) => {
-    if (!layoutAllowedForTier(mcTier ?? null, id)) return;
     setLayoutInner(id);
     onLayoutChange?.(id);
-  }, [onLayoutChange, mcTier]);
+  }, [onLayoutChange]);
   const def = LAYOUTS[layout];
   // panels 1..N are workspace-owned; panel 0 mirrors the terminal's primary state
   const [panels, setPanels] = useState<PanelState[]>([]);
@@ -177,7 +166,7 @@ export function MultiChartWorkspace({
       if (!last) {
         const { getDefaultWorkspace } = await import("@/lib/workspace-presets");
         const def = await getDefaultWorkspace().catch(() => null);
-        if (def && LAYOUT_ORDER.includes(def.layout) && def.layout !== "1" && layoutAllowedForTier(mcTier ?? null, def.layout)) {
+        if (def && LAYOUT_ORDER.includes(def.layout) && def.layout !== "1") {
           setLayout(def.layout);
           setPanels(def.panels.slice(1).map((p) => ({
             symbol: p.symbol,
@@ -189,7 +178,7 @@ export function MultiChartWorkspace({
           }
         }
       }
-      if (last && LAYOUT_ORDER.includes(last.layout) && last.layout !== "1" && layoutAllowedForTier(mcTier ?? null, last.layout)) {
+      if (last && LAYOUT_ORDER.includes(last.layout) && last.layout !== "1") {
         setLayout(last.layout);
         setPanels(last.panels.slice(1).map((p) => ({ symbol: p.symbol, timeframe: p.timeframe as Timeframe, chartType: p.chartType })));
         if (last.colW?.length) setColW(last.colW);
@@ -324,11 +313,6 @@ export function MultiChartWorkspace({
           "relative min-h-0 min-w-0 overflow-hidden rounded-md border border-slate-800 bg-[#0b1220]",
           !narrow && "hover:border-slate-600",
           narrow && !isActive && "hidden",
-          /* P106 — on phones the container is display:block (P94), so the
-             panel loses its grid-cell height and the chart collapsed to 0px
-             (toolbar + TF bar stacked at the top, Retry hidden behind the TF
-             row). The one visible panel now fills the definite flex-1 height. */
-          narrow && isActive && "h-full",
         )}
         style={{
           gridColumn: `${cell.c + 1} / span ${cell.cs ?? 1}`,
@@ -399,7 +383,7 @@ export function MultiChartWorkspace({
               onClick={() => setMobilePanel(i)}
               className={cn("shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold", mobilePanel === i ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200")}
             >
-              {i + 1} · {displaySymbol(p.symbol)}
+              {i + 1} · {p.symbol}
             </button>
           ))}
         </div>
@@ -446,37 +430,23 @@ export function MultiChartWorkspace({
 
 
 /** P56 UX — the 6-layout split picker, rendered inside the events strip
- *  (the old workspace bar was removed to give the chart more height).
- *  P186 R2 — layouts above the verified VIP tier stay visible but LOCKED
- *  with their required membership label (free keeps 1/2h/2v, Pro unlocks 3,
- *  Pro+ 2×2, Premium 2×3). */
-export function LayoutPicker({ layout, onChange, tier }: { layout: LayoutId; onChange: (id: LayoutId) => void; tier?: LayoutTier }) {
+ *  (the old workspace bar was removed to give the chart more height). */
+export function LayoutPicker({ layout, onChange }: { layout: LayoutId; onChange: (id: LayoutId) => void }) {
   return (
     <div className="flex items-center gap-0.5 rounded-md border border-slate-700/70 bg-slate-950/60 p-0.5" role="group" aria-label="Chart layout">
-      {LAYOUT_ORDER.map((id) => {
-        const allowed = layoutAllowedForTier(tier ?? null, id);
-        const need = MC_LAYOUT_MIN_TIER[id];
-        return (
-          <button
-            key={id}
-            onClick={() => { if (allowed) onChange(id); }}
-            disabled={!allowed}
-            title={allowed ? LAYOUTS[id].label : `${LAYOUTS[id].label} — ${TIER_LABEL[need!]}`}
-            className={cn(
-              "relative flex items-center justify-center rounded px-1.5 py-1 text-slate-400 transition-colors",
-              layout === id && allowed ? "bg-sky-600 text-white" : allowed ? "hover:bg-slate-800 hover:text-slate-200" : "cursor-not-allowed text-slate-600",
-            )}
-          >
-            <LayoutGlyph id={id} />
-            {!allowed && (
-              <>
-                <Lock className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-slate-900 p-px text-amber-400/90" />
-                <span className="sr-only">{TIER_LABEL[need!]}</span>
-              </>
-            )}
-          </button>
-        );
-      })}
+      {LAYOUT_ORDER.map((id) => (
+        <button
+          key={id}
+          onClick={() => onChange(id)}
+          title={LAYOUTS[id].label}
+          className={cn(
+            "flex items-center justify-center rounded px-1.5 py-1 text-slate-400 transition-colors",
+            layout === id ? "bg-sky-600 text-white" : "hover:bg-slate-800 hover:text-slate-200",
+          )}
+        >
+          <LayoutGlyph id={id} />
+        </button>
+      ))}
     </div>
   );
 }

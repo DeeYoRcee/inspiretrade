@@ -11420,7 +11420,31 @@ var open_default = handle(async (req, res) => {
     counterRef = db2.ref(`economy/${user.uid}/customCases/${caseType}`);
     noCasesError = new HttpError(400, "NO_CASES", "No cases of this type left to open");
   }
-  const after = await decrementCounter(counterRef, noCasesError);
+  if (idemKey) {
+    const prior = (await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).get()).val();
+    if (prior && prior.pending) {
+      if (Date.now() - (prior.startedAt || 0) < 9e4) {
+        throw new HttpError(409, "OPEN_IN_PROGRESS", "This case is already being opened \u2014 try again in a moment");
+      }
+      const fragId = String(prior.awardedFragmentId || "");
+      if (fragId) {
+        let remainingAfter = 0;
+        try {
+          remainingAfter = await decrementCounter(counterRef, noCasesError);
+        } catch {
+          remainingAfter = 0;
+        }
+        const recFragment = fragments.find((f) => f.id === fragId) || { id: fragId, name: fragId, rarity: "common" };
+        const recPayload = { ok: true, caseType, caseName, fragment: recFragment, remaining: remainingAfter, recovered: true };
+        await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ ok: true, payload: recPayload });
+        await logLedger({ type: "case_open_recovered", uid: user.uid, caseType, fragmentId: fragId });
+        return res.status(200).json(recPayload);
+      }
+    }
+  }
+  if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "start" });
+  let after = 0;
+  let awardedFragment = null;
   const blackDef = caseType === "inspire" || caseType === "gold" || caseType === "trading" ? CASES[caseType].blackDrop : null;
   if (blackDef && Math.random() < BLACK_DROP_PERCENT / 100) {
     const reference = makeBlackReference(caseType);
@@ -11436,6 +11460,9 @@ var open_default = handle(async (req, res) => {
       fragments: {}
     };
     await claimRef.set(claim);
+    if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "claim" });
+    after = await decrementCounter(counterRef, noCasesError).catch(() => 0);
+    if (after === 0) await logLedger({ type: "case_open_award_without_consume", uid: user.uid, caseType, blackClaim: claimRef.key });
     await logLedger({ type: "case_open_black", uid: user.uid, caseType, caseName, claimId: claimRef.key, accountSize: blackDef.accountSize });
     await grantXpOnce(db2, user.uid, "case", `open:${idemKey || `blk${claimRef.key}`}`, caseXpForType(caseType), now, (e) => logLedger(e));
     void pushNotif(db2, user.uid, `case_${idemKey || claimRef.key}`, {
@@ -11447,13 +11474,21 @@ var open_default = handle(async (req, res) => {
       at: now
     });
     const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
-    if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
+    if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ ok: true, payload: blackPayload });
     return res.status(200).json(blackPayload);
   }
   const totalWeight = fragments.reduce((s, f) => s + f.dropPercent, 0);
   const fragment = rollFragment(fragments, totalWeight);
   await db2.ref(`inventory/${user.uid}/${fragment.id}/count`).transaction((current) => (current || 0) + 1);
   await db2.ref(`inventory/${user.uid}/${fragment.id}/updatedAt`).set(now);
+  awardedFragment = fragment;
+  if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "awarded", awardedFragmentId: fragment.id });
+  try {
+    after = await decrementCounter(counterRef, noCasesError);
+  } catch (consumeErr) {
+    after = 0;
+    await logLedger({ type: "case_open_award_without_consume", uid: user.uid, caseType, fragmentId: fragment.id, detail: String(consumeErr?.code || consumeErr?.message || "consume-failed").slice(0, 120) });
+  }
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
   const xpGrant = await grantXpOnce(
     db2,
@@ -11473,7 +11508,7 @@ var open_default = handle(async (req, res) => {
     url: "/inventory",
     at: now
   });
-  if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
+  if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ ok: true, payload });
   res.status(200).json(payload);
 });
 export {

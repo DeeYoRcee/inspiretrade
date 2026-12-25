@@ -12,7 +12,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
-import { authedFetch, combineKey } from "@/lib/api";
+import { authedFetch } from "@/lib/api";
 import { useEconomy, useInventory, useEconomyInvalidator, useCustomCases, type CustomCaseDef } from "@/hooks/use-economy";
 import { CaseOpeningDialog } from "@/components/rewards/CaseOpeningDialog";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
@@ -22,7 +22,7 @@ import {
   type FragmentDef, type CaseType,
 } from "@shared/fragments";
 import { cn } from "@/lib/utils";
-import { formatUsdAmount } from "@shared/wallet";
+import { formatINSP } from "@/lib/number-format";
 
 export default function InventoryPage() {
   const { t } = useLanguage();
@@ -64,7 +64,7 @@ export default function InventoryPage() {
 
   const combineMutation = useMutation({
     mutationFn: async (set: CaseType) => {
-      const res = await authedFetch("/api/fragments/combine", { set, key: combineKey() });
+      const res = await authedFetch("/api/fragments/combine", { set });
       return res as { claim: { reference: string } };
     },
     onSuccess: (data) => {
@@ -241,8 +241,8 @@ export default function InventoryPage() {
           <p className="text-sm text-muted-foreground">{t("inventorySubtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-primary">
-            {formatUsdAmount(coins)}
+          <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold text-amber-400">
+            <Coins className="h-4 w-4" /> {formatINSP(coins)} INSP
           </Badge>
           <Badge variant="outline" className="gap-1.5 rounded-full border-border/60 bg-card/60 px-3 py-1.5 text-sm font-bold">
             <PackageOpen className="h-4 w-4 text-primary" /> {cases}
@@ -446,7 +446,7 @@ export default function InventoryPage() {
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2 font-display"><Crown className="h-5 w-5 text-amber-400" />{t("combineTitle")}</AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground">
-              {combineConfirm === "gold" ? t("combineDescriptionGold") : combineConfirm === "trading" ? "This burns one of each 25k$ fragment (9 total) and grants a $25,000 2-Step prop account instantly (10% / 6% / 3% / 80%, burns after payout)." : t("combineDescription")}
+              {combineConfirm === "gold" ? t("combineDescriptionGold") : combineConfirm === "trading" ? "This burns one of each 25k$ fragment (9 total) and creates a $25,000 prop-account claim for the team to review." : t("combineDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

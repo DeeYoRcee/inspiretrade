@@ -11352,6 +11352,41 @@ var TOTAL_DROP_WEIGHT_TRADING = TRADING_FRAGMENTS.reduce((s, f) => s + f.dropPer
 // api/_src/fragments/combine.ts
 init_xp_server();
 init_xp();
+async function recoverStaleIntents(db2, uid, caseDefFor, fragmentIdsFor) {
+  const intents = (await db2.ref(`combineIntents/${uid}`).get()).val() || {};
+  for (const [key, stale] of Object.entries(intents)) {
+    if (!stale?.pending || Date.now() - (stale.startedAt || 0) < 12e4) continue;
+    const set = stale.set === "gold" ? "gold" : stale.set === "trading" ? "trading" : "inspire";
+    const def = caseDefFor(set);
+    let accountId = stale.accountId || null;
+    if (!accountId) {
+      const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
+      const acc = await createAccount2(uid, `${def.name} 2-Step`, def.accountSize, {
+        rules: { profitTargetPct: 10, maxDrawdownPct: 6, dailyLossLimitPct: 3, minTradingDays: null, maxLotsTotal: null, maxLotsPerOrder: null, maxOpenPositions: null, maxTradingDays: null },
+        challengeName: `${def.name} 2-Step (fragment assembly)`,
+        burnAfterPayout: true
+      });
+      accountId = acc.id;
+    }
+    const claimRef = db2.ref(`claims/${uid}`).push();
+    const claim = {
+      id: claimRef.key,
+      createdAt: stale.createdAt || Date.now(),
+      reference: stale.reference,
+      status: "granted",
+      set,
+      accountSize: def.accountSize,
+      accountId,
+      rules: { profitTargetPct: 10, maxDrawdownPct: 6, dailyLossLimitPct: 3, profitSplitPct: 80 },
+      burnAfterPayout: true,
+      recovered: true,
+      fragments: Object.fromEntries(fragmentIdsFor(set).map((f) => [f.id, true]))
+    };
+    await claimRef.set(claim);
+    await db2.ref(`combineIntents/${uid}/${key}`).set({ pending: false, ok: true, finishedAt: Date.now(), claimId: claimRef.key });
+    await logLedger({ type: "combine_recovered", uid, reference: stale.reference, set, accountId, intentKey: key });
+  }
+}
 function makeReference(prefix) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
@@ -11367,8 +11402,20 @@ var combine_default = handle(async (req, res) => {
   const set = body.set === "gold" ? "gold" : body.set === "trading" ? "trading" : "inspire";
   const caseDef = CASES[set];
   const fragmentList = caseDef.fragments;
+  await recoverStaleIntents(db2, user.uid, (st) => CASES[st], (st) => CASES[st].fragments).catch((e) => logLedger({ type: "combine_sweep_failed", uid: user.uid, error: String(e?.message || e).slice(0, 120) }));
+  const idemKey = typeof body.key === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(body.key) ? body.key : null;
+  if (idemKey) {
+    const prior = (await db2.ref(`combineResults/${user.uid}/${idemKey}`).get()).val();
+    if (prior && prior?.ok) return res.status(200).json(prior.payload);
+    if (prior && prior.pending && Date.now() - (prior.startedAt || 0) < 12e4) {
+      throw new HttpError(409, "COMBINE_IN_PROGRESS", "An assembly is already in progress \u2014 try again in a moment");
+    }
+  }
+  const reference = makeReference(set === "gold" ? "GLD" : set === "trading" ? "TRD" : "INSP");
+  const intentRef = idemKey ? db2.ref(`combineIntents/${user.uid}/${idemKey}`) : null;
   const invRef = db2.ref(`inventory/${user.uid}`);
   const beforeSnap = (await invRef.get()).val() || {};
+  if (intentRef) await intentRef.set({ pending: true, startedAt: now, createdAt: now, stage: "start", reference, set, accountSize: caseDef.accountSize });
   const burn = (inv) => {
     const next = JSON.parse(JSON.stringify(inv));
     for (const fragment of fragmentList) {
@@ -11389,7 +11436,7 @@ var combine_default = handle(async (req, res) => {
   if (!tx?.committed || JSON.stringify(after) === JSON.stringify(beforeSnap)) {
     throw new HttpError(400, "MISSING_FRAGMENTS", "You need at least one fragment of every type (9 total)");
   }
-  const reference = makeReference(set === "gold" ? "GLD" : set === "trading" ? "TRD" : "INSP");
+  if (intentRef) await intentRef.update({ stage: "burned" });
   const { createAccount: createAccount2 } = await Promise.resolve().then(() => (init_store(), store_exports));
   const account = await createAccount2(user.uid, `${caseDef.name} 2-Step`, caseDef.accountSize, {
     rules: {
@@ -11419,6 +11466,8 @@ var combine_default = handle(async (req, res) => {
     fragments: Object.fromEntries(fragmentList.map((f) => [f.id, true]))
   };
   await claimRef.set(claim);
+  if (intentRef) await intentRef.set({ pending: false, ok: true, finishedAt: now, claimId: claimRef.key, accountId: account.id });
+  if (idemKey) await db2.ref(`combineResults/${user.uid}/${idemKey}`).set({ ok: true, payload: { ok: true, claim } });
   await logLedger({ type: "combine", uid: user.uid, claimId: claimRef.key, reference, set, accountId: account.id });
   const fragXp = propXpForSize(claim.accountSize);
   if (fragXp > 0) {
