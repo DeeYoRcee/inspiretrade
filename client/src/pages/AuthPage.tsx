@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   signInWithEmailAndPassword, createUserWithEmailAndPassword,
   signInWithPopup, signInWithRedirect, sendPasswordResetEmail, sendEmailVerification,
@@ -251,6 +251,114 @@ function Particles({ reduced }: { reduced: boolean }) {
         />
       ))}
     </div>
+  );
+}
+
+
+/* ================= P242 — AUTH CINEMATIC LAYER ==========================
+   Green identity (#101112 stage, #4ade80 accent) for the authentication
+   experience ONLY — scoped classes (authc-*), the landing keeps its blue.
+   Cursor grid + light follow the pointer with an rAF lerp (fine pointers,
+   non-reduced only); the card tilts ±4deg and its gradient border + inner
+   glow track the cursor; everything cleans up on unmount. */
+function useFinePointer(reduced: boolean) {
+  const [fine, setFine] = useState(false);
+  useEffect(() => {
+    if (reduced || typeof window === "undefined" || !window.matchMedia) { setFine(false); return; }
+    const mq = window.matchMedia("(pointer: fine) and (hover: hover)");
+    const update = () => setFine(mq.matches);
+    update();
+    mq.addEventListener?.("change", update);
+    return () => mq.removeEventListener?.("change", update);
+  }, [reduced]);
+  return fine;
+}
+
+function AuthCineBackdrop({ reduced }: { reduced: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const fine = useFinePointer(reduced);
+  useEffect(() => {
+    if (!fine || !ref.current) return;
+    const el = ref.current;
+    let tx = -9999, ty = -9999, cx = tx, cy = ty, raf = 0;
+    const tick = () => {
+      cx += (tx - cx) * 0.12; cy += (ty - cy) * 0.12;
+      el.style.setProperty("--amx", `${cx.toFixed(1)}px`);
+      el.style.setProperty("--amy", `${cy.toFixed(1)}px`);
+      raf = (Math.abs(tx - cx) > 0.5 || Math.abs(ty - cy) > 0.5) ? requestAnimationFrame(tick) : 0;
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    const onMove = (e: PointerEvent) => { tx = e.clientX; ty = e.clientY; kick(); };
+    const onLeave = () => { tx = -9999; ty = -9999; kick(); };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onLeave);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [fine]);
+  return (
+    <div ref={ref} className="authc-backdrop" aria-hidden>
+      <div className="authc-blob authc-blob-a" />
+      <div className="authc-blob authc-blob-b" />
+      <div className="authc-blob authc-blob-c" />
+    </div>
+  );
+}
+
+function AuthTiltCard({ reduced, children }: { reduced: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const fine = useFinePointer(reduced);
+  useEffect(() => {
+    if (!fine || !ref.current) return;
+    const el = ref.current;
+    let rx = 0, ry = 0, trx = 0, tryy = 0, px = 50, py = 50, tpx = 50, tpy = 50, raf = 0;
+    const tick = () => {
+      rx += (trx - rx) * 0.14; ry += (tryy - ry) * 0.14;
+      px += (tpx - px) * 0.14; py += (tpy - py) * 0.14;
+      el.style.transform = `perspective(1000px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      el.style.setProperty("--gx", `${px.toFixed(1)}%`);
+      el.style.setProperty("--gy", `${py.toFixed(1)}%`);
+      const settled = Math.abs(trx - rx) < 0.02 && Math.abs(tryy - ry) < 0.02 && Math.abs(tpx - px) < 0.1 && Math.abs(tpy - py) < 0.1;
+      raf = settled ? 0 : requestAnimationFrame(tick);
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    const onMove = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+      tryy = Math.max(-4, Math.min(4, (nx - 0.5) * 8));
+      trx = Math.max(-4, Math.min(4, -(ny - 0.5) * 8));
+      tpx = Math.max(0, Math.min(100, nx * 100));
+      tpy = Math.max(0, Math.min(100, ny * 100));
+      kick();
+    };
+    const onLeave = () => { trx = 0; tryy = 0; tpx = 50; tpy = 50; kick(); };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
+    return () => { el.removeEventListener("pointermove", onMove); el.removeEventListener("pointerleave", onLeave); if (raf) cancelAnimationFrame(raf); };
+  }, [fine]);
+  return <div ref={ref} className="authc-card">{children}</div>;
+}
+
+function RevealWords({ text, reduced, className, delay = 0 }: { text: string; reduced: boolean; className?: string; delay?: number }) {
+  if (reduced) return <span className={className}>{text}</span>;
+  const words = text.split(" ");
+  return (
+    <span className={className} aria-label={text}>
+      {words.map((w, i) => (
+        <motion.span
+          key={`${i}-${w}`}
+          aria-hidden
+          className="inline-block will-change-transform"
+          initial={{ opacity: 0, y: 12, filter: "blur(6px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          transition={{ duration: 0.5, delay: delay + i * 0.07, ease: [0.16, 1, 0.3, 1] }}
+        >
+          {w}{i < words.length - 1 ? "\u00A0" : ""}
+        </motion.span>
+      ))}
+    </span>
   );
 }
 
@@ -586,8 +694,10 @@ export default function AuthPage() {
         initial={{ opacity: 0, x: 44 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex scroll-mt-16 items-center justify-center p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"
+        className="relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"
       >
+        {/* P242 §2 — cinematic green stage: cursor-lit grid + atmosphere */}
+        <AuthCineBackdrop reduced={reduced} />
         <Particles reduced={reduced} />
         {/* P184 R2 (owner) — close returns to the 3D playground */}
         <button
@@ -612,8 +722,11 @@ export default function AuthPage() {
             <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
           </div>
 
-          <div className="glass-panel rounded-2xl border border-border/50 shadow-2xl overflow-hidden">
-            <div className="p-6 sm:p-8">
+          {/* P242 §3 — floating glass card: 3D tilt + cursor-tracked border */}
+          <AuthTiltCard reduced={reduced}>
+          <div className="authc-frame shadow-2xl">
+          <div className="authc-inner">
+            <div className="relative p-6 sm:p-8">
               <div className="hidden lg:flex items-center gap-2.5 mb-6">
                 <img src="/logo.png" alt="InspireTrade" draggable={false} className="select-none h-8 w-auto object-contain" />
               </div>
@@ -626,16 +739,24 @@ export default function AuthPage() {
                   exit={{ opacity: 0, x: -14 }}
                   transition={{ duration: 0.22, ease: "easeOut" }}
                 >
-                  <h2 className="font-display text-2xl font-semibold tracking-tight">
-                    {mode === "signin" ? "Welcome Back" : mode === "signup" ? "Create Your Account" : "Reset Password"}
-                  </h2>
-                  <p className="mt-1.5 text-sm text-muted-foreground">
+                  {/* P242 §4 — word-by-word blur-rise reveal per mode */}
+                  <RevealWords
+                    reduced={reduced}
+                    className="font-display text-2xl font-semibold tracking-tight"
+                    text={mode === "signin" ? "Welcome Back" : mode === "signup" ? "Create Your Account" : "Reset Password"}
+                  />
+                  <motion.p
+                    className="mt-1.5 text-sm text-[#9aa0a6]"
+                    initial={reduced ? undefined : { opacity: 0.35 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.6, delay: 0.3 }}
+                  >
                     {mode === "signin"
                       ? "Sign in to continue your trading journey."
                       : mode === "signup"
                         ? "Start tracking your performance — it takes a minute."
                         : "Enter your email and we'll send you a reset link."}
-                  </p>
+                  </motion.p>
                 </motion.div>
               </AnimatePresence>
 
@@ -645,7 +766,7 @@ export default function AuthPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4 mt-6">
+              <form onSubmit={handleSubmit} className="authc-form space-y-4 mt-6">
                 <div className="space-y-1.5">
                   <Label htmlFor="email">Email</Label>
                   <div className="relative">
@@ -658,7 +779,7 @@ export default function AuthPage() {
                       placeholder="trader@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="pl-9 bg-background/50 border-border/50 transition-all focus:border-primary focus:ring-2 focus:ring-primary/25 h-10"
+                      className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white transition-all focus:border-[#4ade80] focus:ring-2 focus:ring-[#4ade80]/20 focus:shadow-[0_0_0_1px_rgba(74,222,128,0.3),0_0_18px_-4px_rgba(74,222,128,0.45)] h-10"
                       required
                     />
                   </div>
@@ -688,7 +809,7 @@ export default function AuthPage() {
                         placeholder="••••••••"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="pl-9 pr-10 bg-background/50 border-border/50 focus:border-primary transition-colors h-10"
+                        className="pl-9 pr-10 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#4ade80] focus:shadow-[0_0_0_1px_rgba(74,222,128,0.3),0_0_18px_-4px_rgba(74,222,128,0.45)] transition-all h-10"
                         minLength={6}
                         required
                       />
@@ -721,7 +842,7 @@ export default function AuthPage() {
                         value={promoCode}
                         onChange={(e) => setPromoCode(e.target.value)}
                         maxLength={12}
-                        className="pl-9 bg-background/50 border-border/50 focus:border-primary transition-colors h-10 uppercase"
+                        className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#4ade80] focus:shadow-[0_0_0_1px_rgba(74,222,128,0.3),0_0_18px_-4px_rgba(74,222,128,0.45)] transition-all h-10 uppercase"
                       />
                     </div>
                     {promoState.kind === "checking" && (
@@ -744,7 +865,8 @@ export default function AuthPage() {
                   </div>
                 )}
 
-                <Button type="submit" className="w-full h-11 hover-glow font-semibold" disabled={loading}>
+                <Button type="submit" className="authc-btn w-full h-11 font-semibold" disabled={loading}>
+                  <span className="authc-specks" aria-hidden><span style={{ left: "18%" }} /><span /><span /></span>
                   {loading ? (
                     <span className="flex items-center gap-2">
                       <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
@@ -762,7 +884,7 @@ export default function AuthPage() {
 
               {mode === "forgot" ? (
                 <div className="text-center text-sm mt-5">
-                  <button type="button" onClick={() => setMode("signin")} className="text-primary hover:underline font-medium">
+                  <button type="button" onClick={() => setMode("signin")} className="text-[#4ade80] hover:underline font-medium">
                     Back to sign in
                   </button>
                 </div>
@@ -782,9 +904,9 @@ export default function AuthPage() {
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={googleLoading}
-                    className="group relative mt-4 flex h-12 w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] font-medium text-foreground transition-all duration-300 hover:border-primary/40 hover:from-white/[0.1] hover:shadow-[0_0_28px_-8px_hsl(var(--primary)/0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
+                    className="group relative mt-4 flex h-12 w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] font-medium text-foreground transition-all duration-300 hover:border-[#4ade80]/50 hover:from-white/[0.1] hover:shadow-[0_0_28px_-8px_rgba(74,222,128,0.5)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
                   >
-                    <span className="absolute inset-x-10 -top-px h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-all duration-300 group-hover:via-primary/60" aria-hidden />
+                    <span className="absolute inset-x-10 -top-px h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-all duration-300 group-hover:via-[#4ade80]/70" aria-hidden />
                     {googleLoading ? (
                       <span className="h-5 w-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                     ) : (
@@ -803,7 +925,7 @@ export default function AuthPage() {
                     <button
                       type="button"
                       onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-                      className="text-primary hover:underline font-medium focus:outline-none"
+                      className="text-[#4ade80] hover:underline font-medium focus:outline-none"
                     >
                       {mode === "signin" ? "Create an account" : "Sign in"}
                     </button>
@@ -812,6 +934,8 @@ export default function AuthPage() {
               )}
             </div>
           </div>
+          </div>
+          </AuthTiltCard>
 
           <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
             By continuing you agree to the InspireTrade{" "}

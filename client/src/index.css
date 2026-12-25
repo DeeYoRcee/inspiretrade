@@ -1821,3 +1821,97 @@ html.ads-off iframe[src*="adfox.ru"] {
 .stars-trail-b::before { top: 64%; left: -50vmax; width: 30vmax; opacity: 0.12; animation: it-trail-drift 38s linear infinite reverse; }
 @keyframes it-trail-drift { to { transform: translateX(150vmax) rotate(-24deg); } }
 @media (prefers-reduced-motion: reduce) { .stars-trail-a::before, .stars-trail-b::before { animation: none; opacity: 0.08; } }
+
+
+/* ===================== P242 — AUTH CINEMATIC (green identity) =============
+   Scoped to the authentication panel only: #101112 stage, #4ade80 accent,
+   cursor-lit grid, tilt card with a cursor-tracked gradient border. */
+.authc-backdrop {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  --amx: -9999px; --amy: -9999px;
+  background:
+    radial-gradient(circle 300px at var(--amx) var(--amy), rgba(74,222,128,0.10), transparent 70%),
+    linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 44px 44px, 44px 44px;
+}
+.authc-backdrop::before {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(74,222,128,0.55) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74,222,128,0.55) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(circle 240px at var(--amx) var(--amy), rgba(0,0,0,0.85), transparent 78%);
+  mask-image: radial-gradient(circle 240px at var(--amx) var(--amy), rgba(0,0,0,0.85), transparent 78%);
+}
+.authc-backdrop::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(120% 92% at 50% 0%, transparent 55%, rgba(0,0,0,0.5));
+}
+.authc-blob { position: absolute; border-radius: 9999px; filter: blur(90px); }
+.authc-blob-a { width: 44vw; height: 44vw; left: -10%; top: -12%; background: rgba(74,222,128,0.10); animation: authc-drift 22s ease-in-out infinite alternate; }
+.authc-blob-b { width: 36vw; height: 36vw; right: -8%; bottom: -10%; background: rgba(74,222,128,0.07); animation: authc-drift 26s ease-in-out infinite alternate-reverse; }
+.authc-blob-c { width: 26vw; height: 26vw; right: 22%; top: 6%; background: rgba(153,255,196,0.05); animation: authc-drift 30s ease-in-out infinite alternate; }
+@keyframes authc-drift { to { transform: translate(4vw, 3vh) scale(1.06); } }
+
+/* the floating glass card: cursor-tracked gradient border + inner glow */
+.authc-card { will-change: transform; transform-style: preserve-3d; }
+.authc-frame {
+  position: relative; border-radius: 1rem; padding: 1px;
+  background: radial-gradient(460px circle at var(--gx, 50%) var(--gy, 50%), rgba(74,222,128,0.55), rgba(38,40,43,0.9) 62%);
+}
+.authc-inner {
+  position: relative; border-radius: calc(1rem - 1px); overflow: hidden;
+  background: rgba(16,17,18,0.86); backdrop-filter: blur(10px);
+}
+.authc-inner::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(340px circle at var(--gx, 50%) var(--gy, 0%), rgba(74,222,128,0.09), transparent 70%);
+}
+
+/* inputs: dark surface, green focus */
+.authc-form label { color: #9aa0a6; }
+.authc-form input {
+  background: rgba(11,12,13,0.6); border-color: #26282b; color: #fff;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+}
+.authc-form input::placeholder { color: #5f6368; }
+.authc-form input:focus {
+  border-color: #4ade80;
+  box-shadow: 0 0 0 1px rgba(74,222,128,0.3), 0 0 18px -4px rgba(74,222,128,0.45);
+}
+
+/* primary button: illumination, light sweep, specks, press */
+.authc-btn {
+  position: relative; overflow: hidden; color: #eafff2;
+  background: linear-gradient(135deg, #22c55e, #15803d);
+  border: 1px solid rgba(74,222,128,0.45);
+  transition: transform 0.2s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+}
+.authc-btn:hover { transform: translateY(-1px); border-color: rgba(74,222,128,0.9); box-shadow: 0 0 24px -6px rgba(74,222,128,0.55); }
+.authc-btn:active { transform: translateY(0) scale(0.985); }
+.authc-btn::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s ease;
+  background: radial-gradient(140px 44px at 50% 115%, rgba(163,255,196,0.4), transparent 70%);
+}
+.authc-btn:hover::before { opacity: 1; }
+.authc-btn::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; pointer-events: none;
+  transform: skewX(-18deg);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+  transition: left 0.55s ease;
+}
+.authc-btn:hover::after { left: 115%; }
+.authc-specks { position: absolute; inset: 0; pointer-events: none; }
+.authc-specks span { position: absolute; bottom: 4px; width: 3px; height: 3px; border-radius: 9999px; background: rgba(163,255,196,0.9); opacity: 0; }
+.authc-btn:hover .authc-specks span { animation: authc-speck 0.9s ease-out infinite; }
+.authc-specks span:nth-child(1) { left: 18%; }
+.authc-specks span:nth-child(2) { left: 46%; animation-delay: 0.25s; }
+.authc-specks span:nth-child(3) { left: 74%; animation-delay: 0.5s; }
+@keyframes authc-speck { 0% { opacity: 0; transform: translateY(6px); } 25% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(-12px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .authc-blob, .authc-specks span { animation: none !important; }
+  .authc-btn:hover { transform: none; }
+  .authc-btn::after { display: none; }
+}
