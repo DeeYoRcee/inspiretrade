@@ -13,9 +13,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap, ShieldCheck, GraduationCap, MoveUpRight } from "lucide-react";
 import { useLocation } from "wouter";
-import { VideoSections } from "@/components/landing/VideoSections";
+import HeroGlobe from "@/components/landing/HeroGlobe";
 import PlatformSections from "@/components/landing/PlatformSections";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { StarField } from "@/components/landing/StarField";
@@ -523,6 +523,9 @@ export default function AuthPage() {
   // P238 — subtle scroll-driven "camera approach" on the hero globe: as the
   // visitor scrolls into the platform sections the Earth gently grows and
   // lifts (pure transform, no pinning, skipped entirely for reduced motion).
+  const { scrollY } = useScroll();
+  const globeScale = useTransform(scrollY, [0, 700], [1, 1.24]);
+  const globeLift = useTransform(scrollY, [0, 700], [0, -36]);
   const heroHeadline = (
     <>
       {/* P243 §2 — green atmospheric light behind the headline */}
@@ -554,7 +557,7 @@ export default function AuthPage() {
         >All in One Place.</motion.span>
       </motion.h1>
       {/* P249b (owner, video reference) — the four-item icon feature strip */}
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] text-white/55">
+      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-white/55">
         {[
           { Icon: Trophy, t: "No time limit prop firm" },
           { Icon: Zap, t: "Fast payouts" },
@@ -577,7 +580,7 @@ export default function AuthPage() {
         <span>All in One Place.</span>
         <span>All in One Place.</span>
       </div>
-      <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+      <div className="mt-7 flex flex-wrap items-center gap-3">
         <Button
           size="lg"
           className="authc-btn rounded-full px-6 font-semibold"
@@ -599,6 +602,25 @@ export default function AuthPage() {
     </>
   );
 
+  const ecosystemGrid = (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-w-2xl">
+      {ECOSYSTEM.map(({ icon: Icon, label }, i) => (
+        <motion.div
+          key={label}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.25 + i * 0.06, duration: 0.4 }}
+          className="group flex items-center gap-2.5 rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-3.5 py-2.5 transition-all duration-300 hover:border-primary/40 hover:bg-card/70 hover:-translate-y-0.5"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60 group-hover:shadow-[0_0_20px_rgba(22,119,255,0.45)]">
+            <Icon className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">{label}</span>
+        </motion.div>
+      ))}
+    </div>
+  );
+
   // P184 (owner) — the top-right actions: Log In focuses the sign-in form,
   // Get Started focuses registration. No new auth flows — the same panel.
   const gotoMode = (m: Mode) => {
@@ -617,7 +639,7 @@ export default function AuthPage() {
     // P203 (owner) — the two-column desktop hero now holds from md (768px)
     // up: small laptops and tablets get the SAME full layout instead of
     // everything collapsing into the stacked phone column.
-    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "md:grid-cols-[1.15fr_1fr]" : "md:grid-cols-1"}`}>
+    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "md:grid-cols-[1.15fr_1fr]" : "md:grid-cols-[1.08fr_0.92fr]"}`}>
       {/* P199 (owner) — ONE soft glow layer across the FULL page, behind all
           content: it replaces the per-half gradients that used to split the
           hero into two visibly different background colors */}
@@ -679,7 +701,7 @@ export default function AuthPage() {
           that P239 put under the Total Payouts panel is removed. */}
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh flex-col items-center justify-center px-6 py-16 pt-[104px] text-center md:flex lg:px-10 xl:px-16"
+        className="relative hidden min-h-dvh flex-col justify-center px-6 py-16 pt-[104px] md:flex lg:px-10 xl:px-16"
         onMouseMove={onHeroMove}
       >
         <Particles reduced={reduced} />
@@ -718,9 +740,21 @@ export default function AuthPage() {
           animate={authOpen && !reduced ? { x: -44, scale: 0.97, opacity: 0.92 } : { x: 0, scale: 1, opacity: 1 }}
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
           style={reduced ? undefined : { transform: `perspective(900px) rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)` }}
-          className="relative z-10 flex flex-col items-center text-center transition-transform duration-200 ease-out will-change-transform"
+          className="relative z-10 transition-transform duration-200 ease-out will-change-transform"
         >
+          <div className="mb-10 flex items-center gap-3">
+            <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-10 w-auto object-contain" />
+          </div>
           {heroHeadline}
+          {/* P148 — LIVE PAYOUT COUNTER: visible without scrolling on the
+              desktop hero, real aggregate from /api/payout-stats */}
+          <div className="p243-dotgrid relative mt-8 max-w-2xl">
+            <PayoutCounter variant="compact" />
+          </div>
+          <div className="mt-10">{ecosystemGrid}</div>
+          <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
+            Real spot data · Professional charts · Prop-account rewards — one serious platform.
+          </p>
         </motion.div>
       </div>
 
@@ -731,7 +765,7 @@ export default function AuthPage() {
         initial={{ opacity: 0, x: 44 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"
+        className="authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"
       >
         {/* P242 §2 — cinematic green stage: cursor-lit grid + atmosphere */}
         <AuthCineBackdrop reduced={reduced} />
@@ -816,7 +850,7 @@ export default function AuthPage() {
                       placeholder="trader@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white transition-all focus:border-[#4ade80] focus:ring-2 focus:ring-[#4ade80]/20 focus:shadow-[0_0_0_1px_rgba(74,222,128,0.3),0_0_18px_-4px_rgba(74,222,128,0.45)] h-10"
+                      className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white transition-all focus:border-[#dbe2ea] focus:ring-2 focus:ring-[#dbe2ea]/20 focus:shadow-[0_0_0_1px_rgba(219,226,234,0.3),0_0_18px_-4px_rgba(219,226,234,0.45)] h-10"
                       required
                     />
                   </div>
@@ -846,7 +880,7 @@ export default function AuthPage() {
                         placeholder="••••••••"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="pl-9 pr-10 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#4ade80] focus:shadow-[0_0_0_1px_rgba(74,222,128,0.3),0_0_18px_-4px_rgba(74,222,128,0.45)] transition-all h-10"
+                        className="pl-9 pr-10 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#dbe2ea] focus:shadow-[0_0_0_1px_rgba(219,226,234,0.3),0_0_18px_-4px_rgba(219,226,234,0.45)] transition-all h-10"
                         minLength={6}
                         required
                       />
@@ -879,14 +913,14 @@ export default function AuthPage() {
                         value={promoCode}
                         onChange={(e) => setPromoCode(e.target.value)}
                         maxLength={12}
-                        className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#4ade80] focus:shadow-[0_0_0_1px_rgba(74,222,128,0.3),0_0_18px_-4px_rgba(74,222,128,0.45)] transition-all h-10 uppercase"
+                        className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#dbe2ea] focus:shadow-[0_0_0_1px_rgba(219,226,234,0.3),0_0_18px_-4px_rgba(219,226,234,0.45)] transition-all h-10 uppercase"
                       />
                     </div>
                     {promoState.kind === "checking" && (
                       <p className="text-[11px] text-muted-foreground">Checking code…</p>
                     )}
                     {promoState.kind === "valid" && (
-                      <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
+                      <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300/90">
                         <BadgeCheck className="h-3.5 w-3.5 shrink-0" />
                         {promoState.name
                           ? `Partner code confirmed — ${promoState.name}'s code will be applied.`
@@ -921,7 +955,7 @@ export default function AuthPage() {
 
               {mode === "forgot" ? (
                 <div className="text-center text-sm mt-5">
-                  <button type="button" onClick={() => setMode("signin")} className="text-[#4ade80] hover:underline font-medium">
+                  <button type="button" onClick={() => setMode("signin")} className="text-[#dbe2ea] hover:underline font-medium">
                     Back to sign in
                   </button>
                 </div>
@@ -941,9 +975,9 @@ export default function AuthPage() {
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={googleLoading}
-                    className="group relative mt-4 flex h-12 w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] font-medium text-foreground transition-all duration-300 hover:border-[#4ade80]/50 hover:from-white/[0.1] hover:shadow-[0_0_28px_-8px_rgba(74,222,128,0.5)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
+                    className="group relative mt-4 flex h-12 w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] font-medium text-foreground transition-all duration-300 hover:border-[#dbe2ea]/50 hover:from-white/[0.1] hover:shadow-[0_0_28px_-8px_rgba(219,226,234,0.5)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
                   >
-                    <span className="absolute inset-x-10 -top-px h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-all duration-300 group-hover:via-[#4ade80]/70" aria-hidden />
+                    <span className="absolute inset-x-10 -top-px h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-all duration-300 group-hover:via-[#dbe2ea]/70" aria-hidden />
                     {googleLoading ? (
                       <span className="h-5 w-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                     ) : (
@@ -962,7 +996,7 @@ export default function AuthPage() {
                     <button
                       type="button"
                       onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-                      className="text-[#4ade80] hover:underline font-medium focus:outline-none"
+                      className="text-[#dbe2ea] hover:underline font-medium focus:outline-none"
                     >
                       {mode === "signin" ? "Create an account" : "Sign in"}
                     </button>
@@ -996,35 +1030,71 @@ export default function AuthPage() {
         </motion.div>
       </motion.div>
       ) : (
-        <div className="relative flex min-h-dvh flex-col items-center justify-center px-5 pt-24 text-center md:hidden">
-          {/* P251 §1 (owner, video reference) — mobile entry: centered headline,
-              feature strip, hero CTAs and the live payout counter — the 3D
-              globe is gone from the landing entirely */}
-          <h2 className="font-display text-4xl font-light leading-[1.12] tracking-tight text-foreground">
-            Everything About Trading.
-            <span className="block bg-gradient-to-r from-white via-[#86efac] to-[#34d97b] bg-clip-text text-transparent drop-shadow-[0_0_18px_rgba(74,222,128,0.25)]">All in One Place.</span>
-          </h2>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] text-white/55">
-            {[["No time limit prop firm", Trophy], ["Fast payouts", Zap], ["Real performance", ShieldCheck], ["Unique programs", GraduationCap]].map(([t, Icon]: any, n: number) => (
-              <span key={n} className="inline-flex items-center gap-1.5">
-                <Icon className="h-3.5 w-3.5 text-[#4ade80]/80" aria-hidden />
-                {t as string}
-              </span>
-            ))}
+        /* P190 R5b (owner) — the cramped 3D candle stack is replaced by a
+           FULL-HEIGHT live terminal: big animated candles, instrument tabs,
+           floating chips and an order ticket — the column owns the space
+           top-to-bottom instead of leaving awkward bands above and below. */
+        /* P197 — no column border/wash: the page background flows
+           continuously across BOTH hero columns */
+        <div className="relative flex min-h-dvh flex-col justify-center p-4 pt-24 sm:p-8 sm:pt-[104px]">
+          {/* P237 (owner) — GLOBAL MARKETS: the right half is now a REAL
+              animated 3D Earth (R3F, lazy chunk) with floating real-data
+              market cards. The decorative candle art and mock panels are
+              replaced entirely; nothing else shares the column. */}
+          <div className="absolute inset-x-0 -bottom-12 top-[72px] hidden items-center justify-center md:flex" aria-hidden>
+            <motion.div
+              className="flex h-full w-full items-center justify-center md:translate-x-[5%] xl:translate-x-[7%]"
+              style={reduced ? undefined : { scale: globeScale, y: globeLift }}
+            >
+              <HeroGlobe reduced={reduced} />
+            </motion.div>
+            {/* P243 §2 — green horizon arc: the video's planet glow, blending
+                the blue Earth into the green stage (decorative) */}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-44" style={{ background: "radial-gradient(ellipse 70% 60% at 50% 118%, rgba(219,226,234,0.22), rgba(219,226,234,0.07) 45%, transparent 70%)" }} />
           </div>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button size="lg" className="group rounded-full bg-white px-6 font-semibold text-black shadow-[0_6px_20px_-8px_rgba(255,255,255,0.4)] transition-transform hover:scale-[1.02]" onClick={() => gotoMode("signup")}>
-              Start Trading
-              <span aria-hidden className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#4ade80] text-black transition-transform group-hover:rotate-45">
-                <MoveUpRight className="h-3 w-3" strokeWidth={2.5} />
-              </span>
-            </Button>
-            <Button size="lg" variant="ghost" className="rounded-full border border-white/25 bg-transparent px-6 backdrop-blur-md hover:border-primary/40 hover:text-primary" onClick={scrollToPlatform}>
-              Explore Platform
-            </Button>
-          </div>
-          <div className="p243-dotgrid mt-8 w-full max-w-sm">
-            <PayoutCounter variant="compact" />
+          {/* P194 mobile entry (owner task 3) — content-first: headline →
+              description → Total Payouts → the SAME six feature tiles as the
+              desktop left column → a small live XAUUSD preview. The auth form
+              stays one tap away via the header's Log In / Get Traded buttons
+              (P191 kept: once opened, the phone shows ONLY the form). */}
+          <div className="relative z-10 flex flex-col gap-5 md:hidden">
+            <div>
+              <h2 className="font-display text-3xl font-semibold leading-[1.12] tracking-tight text-foreground">
+                Everything About Trading.
+                <span className="block text-[#4d9fff] drop-shadow-[0_0_14px_rgba(77,141,255,0.5)]">All in One Place.</span>
+              </h2>
+              <p className="mt-3 max-w-lg text-sm leading-relaxed text-muted-foreground">
+                Free Trading Terminal. Prop Challenges. Real Performance. Infinite Opportunities.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <Button
+                  className="authc-btn rounded-full px-5 font-semibold"
+                  onClick={() => gotoMode("signup")}
+                >
+                  Start Trading <ArrowRight className="ml-1 h-4 w-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md"
+                  onClick={scrollToPlatform}
+                >
+                  Explore Platform
+                </Button>
+              </div>
+              {/* P238 (owner) — mobile chip row removed with the desktop one */}
+            </div>
+            {/* P202 (owner) — moved down a touch, and a New Year garland
+                strung edge-to-edge right under it (every viewport) */}
+            <div className="mt-4 max-w-md">
+              <PayoutCounter variant="compact" />
+            </div>
+            {ecosystemGrid}
+            {/* P237 — mobile globe: the same 3D Earth, stacked under the
+                hero content (mobile-first fallback renders a CSS sphere
+                while the 3D chunk lazy-loads) */}
+            <div className="mx-auto w-full max-w-[360px]">
+              <HeroGlobe reduced={reduced} />
+            </div>
           </div>
         </div>
       )}
@@ -1034,7 +1104,7 @@ export default function AuthPage() {
           compact FAQ accordion. The FAQPage JSON-LD below still carries the
           full answers for search engines — visible copy stays short. */}
       {/* P243 §4 — the whole public landing body runs on the green identity:
-          --primary is re-scoped to #4ade80 inside this section only, so every
+          --primary is re-scoped to #dbe2ea inside this section only, so every
           eyebrow label, border tint and hover accent turns green without
           touching shared components (the dashboard keeps its own theme). */}
       <section className="p243-scope lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-14">
@@ -1054,11 +1124,100 @@ export default function AuthPage() {
         />
 
         <div className="mx-auto max-w-5xl">
-          {/* P251 §1 (owner, video reference) — the below-hero scroll story:
-              how-it-works → programs → who-we-are → marquee CTA. The Explore
-              Platform buttons smooth-scroll to this story's first section. */}
+          {/* ---- 02 — ENTER THE PLATFORM (P238 Explore Platform target) ---- */}
           <div id="platform-overview" className="scroll-mt-24">
-            <VideoSections reduced={reduced} onCta={() => gotoMode("signup")} />
+            <motion.p
+              initial={reduced ? undefined : { opacity: 0, y: 10 }}
+              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="text-center text-[11px] font-bold uppercase tracking-[0.28em] text-primary"
+            >
+              Enter the Platform
+            </motion.p>
+            <h2 className="mt-3 text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">
+              Everything About Trading. <span className="text-primary">All in One Place.</span>
+            </h2>
+            <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
+              Free Trading Terminal. Prop Challenges. Real Performance. Infinite Opportunities.
+            </p>
+            {/* REAL FEATURES ONLY — every tile describes a shipped surface */}
+            <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                { icon: TerminalSquare, t: "Trading Terminal", d: "Live spot quotes, professional charts and one-click orders in one workspace." },
+                { icon: BookOpen, t: "Trade Journal", d: "Every trade auto-logged — CSV import and a bar-by-bar replay harness included." },
+                { icon: Briefcase, t: "Prop Firm Tools", d: "Server-enforced challenge rules, payout certificates and progress tracking." },
+                { icon: Newspaper, t: "Market News", d: "A curated news feed for the instruments you actually trade." },
+                { icon: CalendarDays, t: "Economic Calendar", d: "Upcoming events with impact levels, actual-vs-forecast and alerts." },
+                { icon: Gift, t: "Rewards", d: "XP levels, the fragments market and the 7-day case cycle." },
+              ].map(({ icon: Icon, t, d }, i) => (
+                <motion.div
+                  key={t}
+                  initial={reduced ? undefined : { opacity: 0, y: 14 }}
+                  whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: i * 0.04, duration: 0.4 }}
+                  className="rounded-xl border border-border/50 bg-card/40 p-4 transition-colors hover:border-primary/40"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <p className="mt-3 text-sm font-semibold">{t}</p>
+                  <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{d}</p>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+
+          {/* ---- 03 — LIVE PREVIEW (P85: a lightweight mock of the real
+              terminal — pure CSS/SVG, nothing fetched or faked) ---- */}
+          <div id="preview" className="scroll-mt-24">
+            <div className="mt-14 overflow-hidden rounded-2xl border border-border/50 bg-card/50">
+              <div className="flex items-center gap-2 border-b border-border/40 px-4 py-2.5">
+                {["XAUUSD", "EURUSD", "BTCUSD"].map((t, i) => (
+                  <span key={t} className={cn("rounded-md px-2 py-1 text-[10px] font-semibold tracking-wide", i === 0 ? "bg-primary/15 text-primary" : "text-muted-foreground")}>{t}</span>
+                ))}
+                <span className="ml-auto font-number text-[10px] text-muted-foreground">M1 · LIVE</span>
+              </div>
+              <div className="relative p-4">
+                <svg viewBox="0 0 600 120" className="h-28 w-full" aria-hidden>
+                  {[[20, 52, 34], [50, 44, 62], [80, 58, 70], [110, 38, 50], [140, 62, 48], [170, 46, 66], [200, 54, 78], [230, 66, 58], [260, 48, 60], [290, 58, 82], [320, 44, 56], [350, 60, 74], [380, 52, 64], [410, 40, 52], [440, 56, 70], [470, 62, 50], [500, 46, 58], [530, 54, 76]].map(([x, o, c], i) => (
+                    <g key={i}>
+                      <line x1={x + 7} y1={Math.min(o, c) - 8} x2={x + 7} y2={Math.max(o, c) + 8} stroke={c > o ? "#34d97b" : "#ef4d4d"} strokeWidth="1" />
+                      <rect x={x} y={Math.min(o, c)} width="14" height={Math.abs(c - o) + 4} rx="1.5" fill={c > o ? "#34d97b" : "#ef4d4d"} opacity="0.85" />
+                    </g>
+                  ))}
+                </svg>
+                <div className="absolute right-4 top-4 rounded-lg border border-border/50 bg-background/70 p-2.5 text-right backdrop-blur-sm">
+                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Order ticket</p>
+                  <p className="mt-1 font-number text-sm font-bold text-primary">BUY · 0.10</p>
+                  <p className="font-number text-[10px] text-muted-foreground">SL −$120 · TP +$240</p>
+                </div>
+              </div>
+              <p className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">
+                A quick look at this section — the full surface ships free with your account.
+              </p>
+            </div>
+          </div>
+
+          {/* ---- 04-06 — journal / prop firm / rewards (P238 Part B) ---- */}
+          <PlatformSections reduced={reduced} />
+
+          {/* ---- 07 — FINAL CTA (P238 owner spec) ---- */}
+          <div className="mt-16 text-center">
+            <h2 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
+              Ready when you are.
+            </h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              Open a free account and start on the terminal in minutes — keep the discipline, we keep the score.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Button size="lg" className="authc-btn rounded-full px-6 font-semibold" onClick={() => gotoMode("signup")}>
+                Start Trading <ArrowRight className="ml-1.5 h-4 w-4" />
+              </Button>
+              <Button size="lg" variant="ghost" className="rounded-full border border-border/60 bg-background/40 px-6 font-medium backdrop-blur-md" onClick={() => gotoMode("signin")}>
+                Log In
+              </Button>
+            </div>
           </div>
 
           

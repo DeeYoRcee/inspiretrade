@@ -101,6 +101,11 @@ export function ChartToolbar({
   const [themeOpen, setThemeOpen] = useState(false);
   // P64R4 user request: chart BACKGROUND dropdown to the LEFT of the theme icon
   const [bgOpen, setBgOpen] = useState(false);
+  // P252 — the picker used to mount an autoPlay <video> for EVERY background
+  // row at once (~10 simultaneous decoders + mp4 fetches) — that was the
+  // freeze when opening the background picker. Previews mount only on the
+  // hovered (or active) row now, one decoder at a time.
+  const [bgPreview, setBgPreview] = useState<string | null>(null);
   const { user } = useAuth();
   // PHASE 103 — optional shell-injected slots (mobile account chip)
   const slots = useToolbarSlots();
@@ -214,6 +219,8 @@ export function ChartToolbar({
                             setBgOpen(false);
                             applyBgImage(o.id);
                           }}
+                          onMouseEnter={() => setBgPreview(o.id)}
+                          onMouseLeave={() => setBgPreview((cur) => (cur === o.id ? null : cur))}
                           className={cn(
                             "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
                             active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
@@ -221,8 +228,10 @@ export function ChartToolbar({
                         >
                           {o.video
                             ? (
-                              <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
-                                <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                              <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700 bg-slate-800", locked && "grayscale brightness-[0.45]")}>
+                                {(bgPreview === o.id || active) && (
+                                  <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                                )}
                               </span>
                             )
                             : o.img

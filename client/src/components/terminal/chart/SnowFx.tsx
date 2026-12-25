@@ -35,14 +35,14 @@ export interface SnowFxProps {
  * rounded bumps piling on top, and one tiny glint. Zoomed-out charts (bar
  * spacing below ~3px) degrade to a thin snow line instead of mush.
  */
-function drawSnowCap(ctx: CanvasRenderingContext2D, x: number, yTop: number, barSpacing: number, barIndex: number): void {
+function drawSnowCap(ctx: CanvasRenderingContext2D, x: number, yTop: number, barSpacing: number, barIndex: number, depth: number): void {
   if (barSpacing < 3) {
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     ctx.fillRect(x - barSpacing / 2 - 0.5, yTop - 1.2, barSpacing + 1, 1.2);
     return;
   }
-  const half = Math.min(barSpacing / 2 + 0.8, 8);
-  const capH = Math.max(1.8, Math.min(4.5, barSpacing * 0.38));
+  const half = Math.min(barSpacing / 2 + 0.8, 8) + Math.min(2.2, depth * 0.28); // deep piles overhang
+  const capH = Math.max(1.4, Math.min(depth, 8));
   const rnd = (n: number) => {
     const v = Math.sin(barIndex * 12.9898 + n * 78.233) * 43758.5453;
     return v - Math.floor(v); // 0…1, stable per bar
@@ -65,7 +65,7 @@ function drawSnowCap(ctx: CanvasRenderingContext2D, x: number, yTop: number, bar
   ctx.fill();
 
   // 3) uneven piled bumps (2–4) — wider ones first, small ones cresting
-  const bumps = 2 + Math.round(rnd(1) * 2);
+  const bumps = 2 + Math.round(rnd(1) * 2) + (depth > 4.5 ? 1 : 0); // thicker pile = more bumps
   for (let k = 0; k < bumps; k++) {
     const off = (rnd(k + 2) * 1.6 - 0.8) * half; // horizontal scatter
     const r = half * (0.34 + rnd(k + 3) * 0.3) * (k === 0 ? 1 : 0.8);
@@ -86,6 +86,8 @@ function drawSnowCap(ctx: CanvasRenderingContext2D, x: number, yTop: number, bar
 
 export function SnowFx({ active, bottom = 0, getKind, getChart, getSeries, getBars }: SnowFxProps): null | JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // P252 — per-bar accumulated snow: bar index → { body-top y, depth px }
+  const snowRef = useRef<Map<number, { top: number; depth: number }>>(new Map());
 
   useEffect(() => {
     if (!active) return;
@@ -151,6 +153,12 @@ export function SnowFx({ active, bottom = 0, getKind, getChart, getSeries, getBa
               const barSpacing = ts.options().barSpacing ?? 6;
               const from = Math.max(0, Math.ceil(range.from));
               const to = Math.min(bars.length - 1, Math.floor(range.to) + 1);
+              // P252 (owner) — ACCUMULATING snow: every closed bar piles up
+              // more snow over time (~1.15px per second up to a thick cap);
+              // when the body's top RISES (a bull move under the pile) the
+              // snow is knocked off and starts gathering again.
+              const snow = snowRef.current;
+              if (snow.size > 1500) snow.clear(); // series rebuild safety
               for (let i = from; i <= to; i++) {
                 const b = bars[i];
                 if (!b) continue;
@@ -158,7 +166,14 @@ export function SnowFx({ active, bottom = 0, getKind, getChart, getSeries, getBa
                 if (x == null) continue;
                 const y = series.priceToCoordinate(Math.max(b.open, b.close));
                 if (y == null) continue;
-                drawSnowCap(ctx, x, y, barSpacing, i);
+                const st = snow.get(i);
+                if (!st || Math.abs(st.top - y) > 0.6) {
+                  snow.set(i, { top: y, depth: 1.4 });
+                } else {
+                  st.depth = Math.min(7.5, st.depth + dt * 1.15);
+                  st.top = y;
+                }
+                drawSnowCap(ctx, x, y, barSpacing, i, snow.get(i)!.depth);
               }
             }
           } catch { /* chart torn down mid-frame — next frame retries */ }

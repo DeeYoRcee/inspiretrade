@@ -174,19 +174,7 @@ export default function Dashboard() {
     return `${sign}${a.toFixed(0)}$`;
   };
 
-  const getDayEmotion = (date: Date): string | null => {
-    const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
-    if (dayTrades.length === 0) return null;
-    const withEmotion = dayTrades.filter(t => t.emotion);
-    if (withEmotion.length === 0) return null;
-    const counts: Record<string, number> = {};
-    for (const t of withEmotion) {
-      if (t.emotion) counts[t.emotion] = (counts[t.emotion] || 0) + 1;
-    }
-    return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-  };
 
-  // Weekly view: 7 days starting from Monday of the offset week
   const weekStart = addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), weekOffset * 7);
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
@@ -483,7 +471,6 @@ export default function Dashboard() {
                     const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
                     const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
                     const hasTrades = dayTrades.length > 0;
-                    const emotion = getDayEmotion(date);
                     const todayDate = isToday(date);
                     const isSelected = selectedDate && isSameDay(date, selectedDate);
 
@@ -529,14 +516,6 @@ export default function Dashboard() {
                         )}
                         {!hasTrades && (
                           <span className="text-[8px] text-muted-foreground/40">{format(date, "MMM")}</span>
-                        )}
-                        {emotion && (
-                          <span className={cn(
-                            "absolute bottom-0.5 right-0.5 text-[9px] sm:text-[10px] font-bold font-mono",
-                            EMOTION_COLOR[emotion]
-                          )}>
-                            {EMOTION_MAP[emotion]}
-                          </span>
                         )}
                       </button>
                     );
@@ -685,8 +664,7 @@ export default function Dashboard() {
                       const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
                       const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
                       const hasTrades = dayTrades.length > 0;
-                      const emotion = getDayEmotion(date);
-
+  
                       return (
                         <div className={cn(
                           "flex flex-col items-center justify-start h-full w-full py-1 rounded-md transition-colors relative",
@@ -704,16 +682,6 @@ export default function Dashboard() {
                             )}>
                               <span className="sm:hidden">{compactPnl(dayPnL)}</span>
                               <span className="hidden sm:inline">{dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$</span>
-                            </span>
-                          )}
-                          {emotion && (
-                            <span className={cn(
-                              // P183 — hidden on phones: the dots crowded the
-                              // 40px cell and pushed the PnL value out of view
-                              "hidden sm:block absolute bottom-0.5 right-0.5 text-[9px] sm:text-[10px] font-bold font-mono leading-none",
-                              EMOTION_COLOR[emotion]
-                            )}>
-                              {EMOTION_MAP[emotion]}
                             </span>
                           )}
                           {hasTrades && (
