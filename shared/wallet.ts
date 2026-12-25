@@ -14,7 +14,9 @@
  */
 
 /** Account sizes the platform supports (server clamp: 5,000…5,000,000). */
-export const PROP_SIZES = [5000, 10000, 25000, 50000, 100000, 200000] as const;
+// P247 (owner) — $500,000 and $1,000,000 join the custom sizes; the price
+// tables below define their standard-configuration base prices.
+export const PROP_SIZES = [5000, 10000, 25000, 50000, 100000, 200000, 500000, 1000000] as const;
 
 /** Official 2-Step base price list in USD (owner's fixed table, Phase 78 —
  *  kept as the legacy export; the per-kind tables below are authoritative). */
@@ -25,6 +27,8 @@ export const PROP_BASE_PRICE_USD: Record<number, number> = {
   50000: 189,
   100000: 350,
   200000: 650,
+  500000: 1400,
+  1000000: 2550,
 };
 
 /**
@@ -34,9 +38,12 @@ export const PROP_BASE_PRICE_USD: Record<number, number> = {
  * with the P79 custom-rule factors and the Burn/Keep +25% surcharge.
  */
 export const PROP_PRICE_TABLES: Record<PropKind, Record<number, number | null>> = {
-  "2step": { 5000: 20, 10000: 40, 25000: 100, 50000: 189, 100000: 350, 200000: 650 },
-  "1step": { 5000: 40, 10000: 75, 25000: 180, 50000: 300, 100000: 550, 200000: 1000 },
-  instant: { 5000: 109, 10000: 199, 25000: 439, 50000: 859, 100000: 1489, 200000: 2899 },
+  // P247 — 2-Step: $500K=$1,400 / $1M=$2,550 · 1-Step: $2,300 / $4,350 ·
+  // Instant: $6,100 / $11,100 (standard configuration: 6% DD, 3% daily,
+  // 10% target, 80% split)
+  "2step": { 5000: 20, 10000: 40, 25000: 100, 50000: 189, 100000: 350, 200000: 650, 500000: 1400, 1000000: 2550 },
+  "1step": { 5000: 40, 10000: 75, 25000: 180, 50000: 300, 100000: 550, 200000: 1000, 500000: 2300, 1000000: 4350 },
+  instant: { 5000: 109, 10000: 199, 25000: 439, 50000: 859, 100000: 1489, 200000: 2899, 500000: 6100, 1000000: 11100 },
 };
 
 /** Keeping the account alive after a payout = +25% of the base price. */
