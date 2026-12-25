@@ -1915,3 +1915,53 @@ html.ads-off iframe[src*="adfox.ru"] {
   .authc-btn:hover { transform: none; }
   .authc-btn::after { display: none; }
 }
+
+
+/* ===================== P243 — PUBLIC HOMEPAGE GREEN STAGE ==================
+   The P242 cinematic language applied to the whole public landing page:
+   page-wide cursor-lit grid (authc-backdrop reused inside a z-0 wrapper),
+   green primary scope, kinetic stacked tagline, glowing dot-grid, horizon
+   arc and the silk ribbon. Scoped classes only — authenticated pages keep
+   their own theme. */
+.p243-fixed { position: fixed; z-index: 0; }
+.p243-scope {
+  --primary: 142 69% 58%; /* #4ade80 — greens every primary tint below */
+  --ring: 142 69% 58%;
+}
+.p243-kinetic { pointer-events: none; }
+.p243-kinetic span {
+  display: block;
+  font-family: var(--font-display, inherit);
+  font-weight: 600;
+  font-size: clamp(1.4rem, 3.4vw, 2.2rem);
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  color: #4ade80;
+  animation: p243-breathe 5.5s ease-in-out infinite;
+}
+.p243-kinetic span:nth-child(1) { opacity: 0.85; }
+.p243-kinetic span:nth-child(2) { opacity: 0.45; filter: blur(1.5px); transform: translateX(10px); animation-delay: 0.18s; }
+.p243-kinetic span:nth-child(3) { opacity: 0.28; filter: blur(3px); transform: translateX(22px); animation-delay: 0.36s; }
+.p243-kinetic span:nth-child(4) { opacity: 0.16; filter: blur(5px); transform: translateX(36px); animation-delay: 0.54s; }
+.p243-kinetic span:nth-child(5) { opacity: 0.08; filter: blur(7px); transform: translateX(52px); animation-delay: 0.72s; }
+@keyframes p243-breathe {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(6px); }
+}
+.p243-kinetic span:nth-child(1), .p243-kinetic span:nth-child(2), .p243-kinetic span:nth-child(3), .p243-kinetic span:nth-child(4), .p243-kinetic span:nth-child(5) { transform-origin: left center; }
+.p243-kinetic span:nth-child(1) { animation: p243-breathe-main 5.5s ease-in-out infinite; }
+@keyframes p243-breathe-main { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
+
+/* glowing data dot-grid behind the live payout counter (video reference) */
+.p243-dotgrid::before {
+  content: ""; position: absolute; inset: -14px -10px; pointer-events: none;
+  background-image: radial-gradient(rgba(74,222,128,0.35) 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(ellipse 75% 90% at 30% 50%, black, transparent 78%);
+  mask-image: radial-gradient(ellipse 75% 90% at 30% 50%, black, transparent 78%);
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p243-kinetic span { animation: none !important; }
+}

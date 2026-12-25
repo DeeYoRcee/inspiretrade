@@ -528,6 +528,8 @@ export default function AuthPage() {
   const globeLift = useTransform(scrollY, [0, 700], [0, -36]);
   const heroHeadline = (
     <>
+      {/* P243 §2 — green atmospheric light behind the headline */}
+      <div aria-hidden className="pointer-events-none absolute -top-16 left-1/2 -z-10 h-72 w-[130%] -translate-x-1/2" style={{ background: "radial-gradient(ellipse 60% 55% at 50% 40%, rgba(74,222,128,0.13), transparent 70%)" }} />
       {/* P240 §3/§5 — refined cinematic entrance: two lines rise out of a
           soft blur in sequence (reduced-motion renders instantly) */}
       <motion.h1
@@ -538,7 +540,7 @@ export default function AuthPage() {
       >
         Everything About Trading.
         <motion.span
-          className="block text-[#4d9fff] drop-shadow-[0_0_18px_rgba(77,141,255,0.55)]"
+          className="block text-[#4ade80] drop-shadow-[0_0_18px_rgba(74,222,128,0.5)]"
           initial={reduced ? undefined : { opacity: 0, y: 14, filter: "blur(7px)" }}
           animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
           transition={{ duration: 0.8, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
@@ -548,10 +550,20 @@ export default function AuthPage() {
         Free Trading Terminal. Prop Challenges.<br className="hidden sm:block" />
         Real Performance. Infinite Opportunities.
       </p>
+      {/* P243 §2 (video reference) — kinetic stacked tagline: the existing
+          brand line repeated with a blur/fade falloff (decorative, reduced-
+          motion renders it static, hidden on phones) */}
+      <div aria-hidden className="p243-kinetic relative mt-6 hidden select-none sm:block">
+        <span>All in One Place.</span>
+        <span>All in One Place.</span>
+        <span>All in One Place.</span>
+        <span>All in One Place.</span>
+        <span>All in One Place.</span>
+      </div>
       <div className="mt-7 flex flex-wrap items-center gap-3">
         <Button
           size="lg"
-          className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-6 font-semibold text-white shadow-[0_0_24px_rgba(22,119,255,0.5)] transition-transform hover:scale-[1.03]"
+          className="authc-btn rounded-full px-6 font-semibold"
           onClick={() => gotoMode("signup")}
         >
           Start Trading <ArrowRight className="ml-1.5 h-4 w-4" />
@@ -622,6 +634,12 @@ export default function AuthPage() {
       {/* P239 (owner §3) — the starfield now spans the WHOLE page (z-0, behind
           content, pointer-events-none) and follows it on scroll */}
       <StarField />
+      {/* P243 §1/§3 — the P242 cinematic layer now spans the whole PUBLIC
+          page: cursor-lit green grid + atmospheric blobs (authc-backdrop CSS
+          reused; fine-pointer only for the cursor tracking) */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+        <AuthCineBackdrop reduced={reduced} />
+      </div>
       {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
       <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-4 py-3 sm:px-8 sm:py-4">
         {/* P186 R1 fix — cap the wordmark: its intrinsic width (~212px at h-7)
@@ -644,7 +662,7 @@ export default function AuthPage() {
           <Magnetic>
             <Button
               size="sm"
-              className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-4 font-semibold text-white shadow-[0_0_18px_rgba(22,119,255,0.45)] transition-[transform,box-shadow] hover:scale-[1.03] hover:shadow-[0_0_30px_rgba(22,119,255,0.7)]"
+              className="authc-btn rounded-full px-4 font-semibold"
               onClick={() => gotoMode("signup")}
             >
               Get Traded
@@ -677,7 +695,7 @@ export default function AuthPage() {
           {heroHeadline}
           {/* P148 — LIVE PAYOUT COUNTER: visible without scrolling on the
               desktop hero, real aggregate from /api/payout-stats */}
-          <div className="mt-8 max-w-2xl">
+          <div className="p243-dotgrid relative mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
@@ -977,6 +995,9 @@ export default function AuthPage() {
             >
               <HeroGlobe reduced={reduced} />
             </motion.div>
+            {/* P243 §2 — green horizon arc: the video's planet glow, blending
+                the blue Earth into the green stage (decorative) */}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-44" style={{ background: "radial-gradient(ellipse 70% 60% at 50% 118%, rgba(74,222,128,0.22), rgba(74,222,128,0.07) 45%, transparent 70%)" }} />
           </div>
           {/* P194 mobile entry (owner task 3) — content-first: headline →
               description → Total Payouts → the SAME six feature tiles as the
@@ -994,7 +1015,7 @@ export default function AuthPage() {
               </p>
               <div className="mt-5 flex flex-wrap items-center gap-2.5">
                 <Button
-                  className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-5 font-semibold text-white shadow-[0_0_20px_rgba(22,119,255,0.45)]"
+                  className="authc-btn rounded-full px-5 font-semibold"
                   onClick={() => gotoMode("signup")}
                 >
                   Start Trading <ArrowRight className="ml-1 h-4 w-4" />
@@ -1030,7 +1051,11 @@ export default function AuthPage() {
           an icon feature grid, a real-UI preview strip, one final CTA and a
           compact FAQ accordion. The FAQPage JSON-LD below still carries the
           full answers for search engines — visible copy stays short. */}
-      <section className="lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-14">
+      {/* P243 §4 — the whole public landing body runs on the green identity:
+          --primary is re-scoped to #4ade80 inside this section only, so every
+          eyebrow label, border tint and hover accent turns green without
+          touching shared components (the dashboard keeps its own theme). */}
+      <section className="p243-scope lg:col-span-2 border-t border-border/40 px-6 sm:px-10 xl:px-16 py-14">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
@@ -1161,9 +1186,21 @@ export default function AuthPage() {
           <PlatformSections reduced={reduced} />
 
           {/* ---- 07 — FINAL CTA (P238 owner spec) ---- */}
-          <div id="final-cta" className="relative mt-16 overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-12 text-center shadow-[0_0_70px_-24px_rgba(22,119,255,0.45)] sm:px-10">
-            {/* P240 Scene 05 — soft atmospheric glow behind the final scene */}
-            <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse 55% 65% at 50% 115%, rgba(22,119,255,0.16), transparent)" }} />
+          <div id="final-cta" className="relative mt-16 overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-12 text-center shadow-[0_0_70px_-24px_rgba(74,222,128,0.45)] sm:px-10">
+            {/* P240 Scene 05 — soft atmospheric glow behind the final scene
+                (P243: green) + the video-reference silk ribbon */}
+            <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse 55% 65% at 50% 115%, rgba(74,222,128,0.16), transparent)" }} />
+            <svg aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-28 w-full opacity-40" viewBox="0 0 800 120" fill="none" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="p243ribbon" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#4ade80" stopOpacity="0.05" />
+                  <stop offset="0.45" stopColor="#4ade80" stopOpacity="0.5" />
+                  <stop offset="1" stopColor="#22d97a" stopOpacity="0.05" />
+                </linearGradient>
+              </defs>
+              <path d="M-20 90 C 160 20, 320 120, 480 55 S 720 10, 820 60" stroke="url(#p243ribbon)" strokeWidth="26" strokeLinecap="round" style={{ filter: "blur(14px)" }} />
+              <path d="M-20 90 C 160 20, 320 120, 480 55 S 720 10, 820 60" stroke="url(#p243ribbon)" strokeWidth="3" strokeLinecap="round" />
+            </svg>
             <motion.h3
               className="font-display text-2xl font-semibold tracking-tight sm:text-3xl"
               initial={reduced ? undefined : { opacity: 0, y: 18 }}
@@ -1176,7 +1213,7 @@ export default function AuthPage() {
               Create a free account — journal, terminal and rewards included.
             </p>
             <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button size="lg" className="h-12 w-full rounded-xl bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-8 font-semibold text-white shadow-[0_0_24px_rgba(22,119,255,0.45)] hover-glow sm:w-auto" onClick={() => gotoMode("signup")}>
+              <Button size="lg" className="authc-btn h-12 w-full rounded-xl px-8 font-semibold sm:w-auto" onClick={() => gotoMode("signup")}>
                 Get Started <ArrowRight className="ml-1 h-4 w-4" />
               </Button>
               <Button
