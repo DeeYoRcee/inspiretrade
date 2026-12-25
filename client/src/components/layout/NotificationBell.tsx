@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Bell, BellRing, CalendarDays, CheckCheck, Dna, LineChart, Newspaper, Radar, Trash2, Trophy, Wallet, Wrench } from "lucide-react";
+import { Bell, BellRing, CalendarDays, CheckCheck, Dna, LineChart, Newspaper, Radar, Trash2, Trophy, Wallet, Wrench, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
@@ -35,12 +35,15 @@ function timeAgo(ts: number): string {
 
 /** P155 — the smart filters. "trading" also catches the legacy alert feed;
  *  "wallet" catches the legacy payout records; content feeds stay under All. */
-const FILTERS: { id: NotifCategory | "all"; label: string; match: NotifCategory[] }[] = [
-  { id: "all", label: "All", match: ["news", "calendar", "alert", "system", "payout", "trading", "challenges", "wallet", "rewards", "community"] },
+const FILTERS: { id: NotifCategory | "all" | "account"; label: string; match: NotifCategory[] }[] = [
+  { id: "all", label: "All", match: ["news", "calendar", "alert", "system", "payout", "trading", "challenges", "wallet", "rewards", "community", "levels"] },
   { id: "trading", label: "Trading", match: ["trading", "alert"] },
+  // P245 — the owner's suggested groups: Levels & XP + Account
+  { id: "levels", label: "Levels & XP", match: ["levels"] },
   { id: "challenges", label: "Challenges", match: ["challenges"] },
   { id: "wallet", label: "Wallet", match: ["wallet", "payout"] },
   { id: "rewards", label: "Rewards", match: ["rewards"] },
+  { id: "account", label: "Account", match: ["system", "community"] },
   { id: "community", label: "Community", match: ["community"] },
 ];
 const CONTENT_FILTERS: { id: NotifCategory | "all"; label: string; match: NotifCategory[] }[] = [
@@ -58,12 +61,14 @@ function CategoryIcon({ category, symbol }: { category: NotifCategory; symbol?: 
   if (category === "trading") return <LineChart className="h-2.5 w-2.5" />;
   if (category === "challenges") return <Trophy className="h-2.5 w-2.5" />;
   if (category === "rewards") return <Dna className="h-2.5 w-2.5" />;
+  if (category === "levels") return <TrendingUp className="h-2.5 w-2.5" />;
   return <Wrench className="h-2.5 w-2.5" />;
 }
 
 const CATEGORY_LABEL: Record<NotifCategory, string> = {
   news: "News", calendar: "Calendar", alert: "Alert", system: "System", payout: "Payout",
   trading: "Trading", challenges: "Challenges", wallet: "Wallet", rewards: "Rewards", community: "Community",
+  levels: "Levels & XP",
 };
 
 /**
@@ -84,7 +89,7 @@ export function NotificationBell() {
   const reduced = useReducedMotion();
   const [items, setItems] = useState<NotifItem[]>([]);
   const [localUnread, setLocalUnread] = useState(0);
-  const [filter, setFilter] = useState<NotifCategory | "all">("all");
+  const [filter, setFilter] = useState<NotifCategory | "all" | "account">("all");
   const [open, setOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);

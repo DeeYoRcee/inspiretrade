@@ -112,6 +112,21 @@ export default handle(async (req, res) => {
     note,
     by: admin.email || admin.uid,
   });
+  // P245 — the credited reward is announced (idempotency rides the ledger
+  // moment; a retried gift is a distinct event by design).
+  await pushNotif(rtdb(), targetUid, `admin_gift_${Date.now()}`, {
+    category: "rewards",
+    priority: "important",
+    title: "Reward credited to your account",
+    body: [
+      coins ? `+${coins.toLocaleString("en-US")} INSP` : "",
+      cases ? `${cases} Inspire Case${cases === 1 ? "" : "s"}` : "",
+      goldCases ? `${goldCases} Gold Case${goldCases === 1 ? "" : "s"}` : "",
+      tradingCases ? `${tradingCases} Trading Case${tradingCases === 1 ? "" : "s"}` : "",
+    ].filter(Boolean).join(" · ") + (note ? ` — ${note}` : ""),
+    url: "/inventory",
+    at: Date.now(),
+  }).catch(() => {});
 
   res.status(200).json({ ok: true, targetUid, coins: tx.snapshot.val().coins, cases: tx.snapshot.val().cases });
 });

@@ -193,18 +193,21 @@ export async function grantXpOnce(
     // crossed at once are summarized as one accurate list — the id stays
     // level-scoped, so retried XP updates can never duplicate it).
     const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
+    // P245 — the reward list names EVERY reward actually credited (per level
+    // crossed); with no reward unlocked the message says so plainly.
     const rewardText = grantedRewardRows.length
       ? `Rewards credited: ` + grantedRewardRows.map((r) =>
           `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ")
-      : "New level rewards have been added to your account. Check the Rewards page.";
-    const luTitle = `Level up! You reached Level ${out.level}`;
+      : "You reached a new Level without an additional reward.";
+    const luTitle = `LEVEL UP! You reached Level ${out.level}`;
     const luBody = [
       `Previous Level: ${prevLevel} · New Level: ${out.level}`,
-      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      `XP earned: +${gainedActual.toLocaleString("en-US")} · Total XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
       rewardText,
     ].join("\n");
+    // P245 — dedicated "levels" category: the bell's "Levels & XP" filter
     void db.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
+      category: "levels",
       priority: "important",
       title: luTitle,
       body: luBody,

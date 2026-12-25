@@ -115,6 +115,17 @@ async function autoGrantPropReward(uid: string, def: (typeof AUTO_PROP_REWARDS)[
       note: def.weekly ? `weekly reward (auto-granted, ${scopedId})` : `level-${def.minLevel} reward (auto-granted)`,
     });
     await logLedger({ type: def.ledger, uid, level, accountId: account.id, scopedId });
+    // P245 — the reward is announced only AFTER the account + order actually
+    // landed (this line runs past every creation step); the id embeds the
+    // stable scopedId so a re-run can never duplicate the announcement.
+    void pushNotif(rtdb(), uid, `prop_reward_${scopedId}`, {
+      category: "rewards",
+      priority: "important",
+      title: `Reward unlocked — ${def.label}`,
+      body: `A $${Number(def.size).toLocaleString("en-US")} funded challenge account was credited to your account.`,
+      url: "/prop-firm",
+      at: now,
+    });
     return account.id;
   } catch (e: any) {
     // release the flag so the next claim retries; log the failure loudly

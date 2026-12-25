@@ -23,7 +23,8 @@ import { getAlertLog, type AlertLogEntry } from "@/lib/notifications";
 // maps to "challenges", and news/calendar/alert stay under All.
 export type NotifCategory =
   | "news" | "calendar" | "alert" | "system" | "payout"
-  | "trading" | "challenges" | "wallet" | "rewards" | "community";
+  | "trading" | "challenges" | "wallet" | "rewards" | "community"
+  | "levels"; // P245 — level-ups & XP events ("Levels & XP" filter)
 
 export type NotifPriority = "critical" | "important" | "normal";
 
