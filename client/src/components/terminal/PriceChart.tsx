@@ -27,6 +27,7 @@ import { spotActiveSource, spotSanityRejects,
   type FeedStatus,
 } from "@/lib/market-data";
 import { displaySymbol, getInstrument, TF_SECONDS, type Bar, type Timeframe } from "@shared/terminal";
+import { SnowFx } from "./chart/SnowFx";
 import { fractionalLogicalToX, findBarIndex, findBarIndexOpt, timeToLogical, logicalToTime } from "@/lib/chart-coords";
 import { SPREAD_PIPS } from "@shared/trading-engine";
 import { loadChartType, saveChartType, type ChartType } from "@/lib/chart-types";
@@ -826,6 +827,12 @@ export function PriceChart({
 }) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mainHostRef = useRef<HTMLDivElement | null>(null);
+  // P249 item 3 — stable accessors for the SnowFx overlay (refs never change
+  // identity, so the overlay's effect never re-binds on re-render)
+  const snowGetChart = useCallback(() => chartRef.current, []);
+  const snowGetSeries = useCallback(() => candleRef.current, []);
+  const snowGetBars = useCallback(() => barsRef.current, []);
+  const snowGetKind = useCallback(() => mainKindRef.current, []);
   const chartAreaRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<MainSeriesApi | null>(null);
@@ -1306,7 +1313,7 @@ export function PriceChart({
         // Phase 34: appearance (background / grid / crosshair) now user-settable
         // P64R2 — with a VIP background image (or animated fx layer) the chart
         // canvas must be transparent
-        layout: { background: { type: ColorType.Solid, color: mergedSettings.bgImage ? "rgba(0,0,0,0)" : safeColor(mergedSettings.bgColor, COLORS.bg) }, textColor: safeColor(mergedSettings.textColor, COLORS.text), fontSize: 11 },
+        layout: { background: { type: ColorType.Solid, color: (mergedSettings.bgImage || mergedSettings.snowFx) ? "rgba(0,0,0,0)" : safeColor(mergedSettings.bgColor, COLORS.bg) }, textColor: safeColor(mergedSettings.textColor, COLORS.text), fontSize: 11 },
         grid: mergedSettings.grid
           ? { vertLines: { color: safeColor(mergedSettings.gridColor, COLORS.grid) }, horzLines: { color: safeColor(mergedSettings.gridColor, COLORS.grid) } }
           : { vertLines: { visible: false }, horzLines: { visible: false } },
@@ -1316,8 +1323,9 @@ export function PriceChart({
           // candle body". The crosshair mode stays Normal and the full-OHLC
           // magnet below (magnetCrosshair effect) does the real snapping.
           mode: CrosshairMode.Normal,
-          vertLine: { visible: true, labelVisible: true, color: safeColor(mergedSettings.crosshairColor, "rgba(224,229,237,0.35)"), labelBackgroundColor: "#2a2e39" },
-          horzLine: { visible: true, labelVisible: true, color: safeColor(mergedSettings.crosshairColor, "rgba(224,229,237,0.35)"), labelBackgroundColor: "#2a2e39" },
+          // P249 item 3 — Snow theme: dashed #9CC4EA crosshair
+          vertLine: { visible: true, labelVisible: true, color: safeColor(mergedSettings.crosshairColor, "rgba(224,229,237,0.35)"), labelBackgroundColor: "#2a2e39", ...(mergedSettings.snowFx ? { lineStyle: LineStyle.Dashed } : {}) },
+          horzLine: { visible: true, labelVisible: true, color: safeColor(mergedSettings.crosshairColor, "rgba(224,229,237,0.35)"), labelBackgroundColor: "#2a2e39", ...(mergedSettings.snowFx ? { lineStyle: LineStyle.Dashed } : {}) },
         },
       });
       candle.applyOptions({
@@ -1331,6 +1339,13 @@ export function PriceChart({
       applyMainTheme(candle, mainKindRef.current, mergedSettings);
       const lp = mergedSettings.lastPrice ?? true;
       (candle as unknown as { applyOptions: (o: Record<string, unknown>) => void }).applyOptions({ priceLineVisible: lp, lastValueVisible: lp });
+      // P249 item 3 — the Snow theme's diagonal teal-blue→deep-blue gradient
+      // lives on the HOST element behind the transparent chart canvas
+      if (mainHostRef.current) {
+        mainHostRef.current.style.backgroundImage = mergedSettings.snowFx
+          ? "linear-gradient(135deg, #2F6D8F 0%, #1F3F74 100%)"
+          : "";
+      }
     } catch (err) {
       console.warn("[PriceChart] theme apply skipped (bad option or torn-down chart):", err);
     }
@@ -1479,7 +1494,9 @@ export function PriceChart({
       autoSize: true,
       // P78 — persisted colors sanitized before they reach lightweight-charts
       // (a stale/tampered blob used to throw right here, on first paint)
-      layout: { background: { type: ColorType.Solid, color: s0.bgImage ? "rgba(0,0,0,0)" : safeColor(s0.bgColor, COLORS.bg) }, textColor: safeColor(s0.textColor, COLORS.text), fontSize: 11, attributionLogo: false },
+      // P249 item 3 — the Snow theme paints its diagonal gradient on the HOST
+      // element, so the chart canvas itself must be transparent
+      layout: { background: { type: ColorType.Solid, color: (s0.bgImage || s0.snowFx) ? "rgba(0,0,0,0)" : safeColor(s0.bgColor, COLORS.bg) }, textColor: safeColor(s0.textColor, COLORS.text), fontSize: 11, attributionLogo: false },
       grid: s0.grid === false
         ? { vertLines: { visible: false }, horzLines: { visible: false } }
         : { vertLines: { color: safeColor(s0.gridColor, COLORS.grid) }, horzLines: { color: safeColor(s0.gridColor, COLORS.grid) } },
@@ -3672,6 +3689,16 @@ updateLegendRef.current = updateLegend;
           ref={mainHostRef}
           className="absolute inset-x-0 top-0 z-10"
           style={{ bottom: subList.length * SUB_PANE_HEIGHT, touchAction: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+        />
+        {/* P249 item 3 — "Snow" FX: rounded snow caps + slow snowfall; the
+            layer is pointer-events:none and mounts only for the Snow theme */}
+        <SnowFx
+          active={mergedSettings.snowFx === true}
+          bottom={subList.length * SUB_PANE_HEIGHT}
+          getKind={snowGetKind}
+          getChart={snowGetChart}
+          getSeries={snowGetSeries}
+          getBars={snowGetBars}
         />
         {/* sub-panes */}
         {subList.map((cfg) => (

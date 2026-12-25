@@ -23,12 +23,15 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { PropRules } from "@shared/trading-engine";
-import { computePropPriceUsd } from "@shared/wallet";
+import { computePropPriceUsd, PROP_SIZES } from "@shared/wallet";
 import { cn } from "@/lib/utils";
 import { CHALLENGES_ENABLED } from "@shared/roles";
 
-/** Server clamps startingBalance to 5,000…5,000,000 (store.createAccount). */
-const SIZE_STOPS = [5000, 10000, 25000, 50000, 100000, 200000];
+/** P250 — the slider stops ARE the server's own size list (single source of
+ *  truth from shared/wallet): $500K and $1M join $5K…$200K. The server clamps
+ *  startingBalance to 5,000…5,000,000 and prices every size from the P247
+ *  tables — no hardcoded frontend list to fall out of sync again. */
+const SIZE_STOPS: readonly number[] = PROP_SIZES;
 
 /* P181 (owner) — leverage is no longer chosen at purchase: the account is
    created with the platform default and the trader adjusts it afterwards in

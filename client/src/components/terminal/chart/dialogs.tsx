@@ -41,6 +41,10 @@ export interface ChartSettings {
   borderColor?: string;
   wickColor?: string;
   textColor?: string;
+  // P249 item 3 — "Snow" chart theme FX: diagonal teal-blue gradient
+  // background, rounded-top snow caps on candle bodies and a slow
+  // semi-transparent snowfall (SnowFx overlay). Off for every other theme.
+  snowFx?: boolean;
   // ---- P64R2 user request: per-side border/wick colors (the new presets
   // style borders and wicks independently of the bodies; undefined = the
   // shared override above, else the body color)
@@ -175,6 +179,21 @@ export const APPEARANCE_PRESETS: { id: string; label: string; s: Partial<ChartSe
     // follow each candle's own color — none was specified)
     id: "nero", label: "Nero",
     s: { bgColor: "#11131a", gridColor: "#1a1d28", crosshairColor: "rgba(199,204,225,0.5)", upColor: "#c7cce1", downColor: "#0040f0", borderUpColor: "#c7cce1", wickUpColor: "#c7cce1", borderDownColor: "#0040f0", wickDownColor: "#0040f0", borderColor: undefined, wickColor: undefined, bgImage: "" },
+  },
+  {
+    // P249 item 3 (owner) — "Snow": diagonal teal-blue→deep-blue gradient,
+    // white-edged pale-blue candles, 6% white grid, #DCEBFA axis text,
+    // dashed #9CC4EA crosshair, rounded snow caps + slow snowfall via the
+    // SnowFx overlay. Applied only while this preset is selected.
+    id: "snow", label: "Snow",
+    s: {
+      bgColor: "#1F3F74", gridColor: "rgba(255,255,255,0.06)", crosshairColor: "rgba(156,196,234,0.9)",
+      textColor: "#DCEBFA",
+      upColor: "#D6ECFF", downColor: "#4A82CC",
+      borderUpColor: "#FFFFFF", borderDownColor: "#FFFFFF",
+      wickUpColor: "#FFFFFF", wickDownColor: "#B8D9F5",
+      borderColor: undefined, wickColor: undefined, bgImage: "", snowFx: true,
+    },
   },
   {
     id: "brown", label: "Brown",
