@@ -8046,6 +8046,19 @@ var init_account_name = __esm({
 });
 
 // shared/trading-engine.ts
+function sltpTriggered(specs, quotes) {
+  for (const s of specs) {
+    const q = quotes[s.symbol];
+    if (!q || !(q.mid > 0)) continue;
+    const mid = q.mid;
+    const bid = q.bid > 0 ? q.bid : mid;
+    const ask = q.ask > 0 ? q.ask : mid;
+    const buy = String(s.side).toLowerCase() === "buy";
+    if (s.tp != null && s.tp > 0 && (buy && (bid >= s.tp || mid >= s.tp) || !buy && (ask <= s.tp || mid <= s.tp))) return true;
+    if (s.sl != null && s.sl > 0 && (buy && (bid <= s.sl || mid <= s.sl) || !buy && (ask >= s.sl || mid >= s.sl))) return true;
+  }
+  return false;
+}
 function quoteFromMid(mid, spec, source, live, time = Date.now()) {
   const spread = (SPREAD_PIPS[spec.symbol] ?? 2) * spec.pipSize;
   return { mid, bid: mid - spread / 2, ask: mid + spread / 2, time, source, live };
@@ -9231,15 +9244,15 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   }
   if (out.levelUp) {
     const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
-    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
-    const luTitle = `Level up! You reached Level ${out.level}`;
+    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "You reached a new Level without an additional reward.";
+    const luTitle = `LEVEL UP! You reached Level ${out.level}`;
     const luBody = [
       `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
-      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      `XP earned: +${gainedActual.toLocaleString("en-US")} \xB7 Total XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
       rewardText
     ].join("\n");
     void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
+      category: "levels",
       priority: "important",
       title: luTitle,
       body: luBody,
@@ -9915,6 +9928,8 @@ function recordClose(state, tx, uid, aid, o) {
     const body = [
       `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
       `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      // P245 — the closing record also reports the position size
+      `Size: ${Number(o.lots).toFixed(2)} lots`,
       `Realized PnL: ${sign}$${Math.abs(net3).toFixed(2)}`
     ].join("\n");
     const title = `${String(o.symbol).toUpperCase()} \u2014 ${hit}`;
@@ -11437,6 +11452,8 @@ init_firebase();
 init_firebase();
 init_platform();
 init_store();
+init_prices();
+init_trading_engine();
 var CHAIN_BUDGET_MS = 45e3;
 var LEASE_MS = 9e4;
 var PAGE_POSITIONS = 300;
@@ -11464,6 +11481,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
   }
   let processed = 0;
   let failed = 0;
+  const watchCapture = [];
   const errors = [];
   let quotaFatal = false;
   let prev;
@@ -11507,6 +11525,17 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
         return;
       }
       addTargets(snap, 0);
+      if (col === "positions") {
+        for (const d of snap.docs) {
+          const sl = Number(d.get("sl")), tp = Number(d.get("tp"));
+          if (!(sl > 0) && !(tp > 0)) continue;
+          const accRef = d.ref.parent.parent;
+          if (!accRef) continue;
+          const uid = accRef.parent.parent?.id ?? "";
+          if (!uid) continue;
+          watchCapture.push({ uid, aid: accRef.id, symbol: String(d.get("symbol") || ""), side: String(d.get("side") || "buy"), sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null });
+        }
+      }
       nextCursors[col] = snap.docs.length === limit ? snap.docs[snap.docs.length - 1].ref.path : null;
       return snap;
     };
@@ -11613,7 +11642,15 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
   void Promise.resolve().then(() => (init_spot_recorder(), spot_recorder_exports)).then((m) => m.recorderStep()).catch(() => {
   });
   const runMs = Date.now() - started;
-  return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : void 0 };
+  const watchGroups = /* @__PURE__ */ new Map();
+  for (const w of watchCapture) {
+    const k = `${w.uid}:${w.aid}`;
+    const g = watchGroups.get(k) || { uid: w.uid, aid: w.aid, specs: [] };
+    g.specs.push(w);
+    watchGroups.set(k, g);
+  }
+  const watch = watchGroups.size ? { groups: [...watchGroups.values()], symbols: [...new Set(watchCapture.map((w) => w.symbol))] } : void 0;
+  return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, watch, skipped: fatal ? `error: ${fatal}` : void 0 };
 }
 async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
   const t0 = Date.now();
@@ -11626,6 +11663,24 @@ async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
     passes++;
     if (last.skipped) break;
     if (last.processed + last.failed === 0) break;
+  }
+  const watch = last?.watch;
+  if (watch && watch.groups.length) {
+    const deadline = t0 + budgetMs - 3e3;
+    let ticks = 0;
+    while (Date.now() < deadline && ticks < 12 && watch.groups.length) {
+      await new Promise((r) => setTimeout(r, 1500));
+      ticks++;
+      const quotes = await getQuotes(watch.symbols).catch(() => ({}));
+      const due = watch.groups.filter((g) => sltpTriggered(g.specs, quotes));
+      for (const g of due) {
+        try {
+          await evaluate(g.uid, g.aid);
+        } catch {
+        }
+        watch.groups.splice(watch.groups.indexOf(g), 1);
+      }
+    }
   }
   return { ok: true, passes, last };
 }

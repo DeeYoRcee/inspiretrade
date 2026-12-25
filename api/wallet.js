@@ -9260,15 +9260,15 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   }
   if (out.levelUp) {
     const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
-    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
-    const luTitle = `Level up! You reached Level ${out.level}`;
+    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "You reached a new Level without an additional reward.";
+    const luTitle = `LEVEL UP! You reached Level ${out.level}`;
     const luBody = [
       `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
-      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      `XP earned: +${gainedActual.toLocaleString("en-US")} \xB7 Total XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
       rewardText
     ].join("\n");
     void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
+      category: "levels",
       priority: "important",
       title: luTitle,
       body: luBody,
@@ -9944,6 +9944,8 @@ function recordClose(state, tx, uid, aid, o) {
     const body = [
       `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
       `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      // P245 — the closing record also reports the position size
+      `Size: ${Number(o.lots).toFixed(2)} lots`,
       `Realized PnL: ${sign}$${Math.abs(net3).toFixed(2)}`
     ].join("\n");
     const title = `${String(o.symbol).toUpperCase()} \u2014 ${hit}`;
@@ -11615,11 +11617,14 @@ async function countPromoUse(db2, source, artifactId, partnerUid, paidUsd) {
 }
 
 // shared/wallet.ts
-var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5];
+var PROP_SIZES = [5e3, 1e4, 25e3, 5e4, 1e5, 2e5, 5e5, 1e6];
 var PROP_PRICE_TABLES = {
-  "2step": { 5e3: 20, 1e4: 40, 25e3: 100, 5e4: 189, 1e5: 350, 2e5: 650 },
-  "1step": { 5e3: 40, 1e4: 75, 25e3: 180, 5e4: 300, 1e5: 550, 2e5: 1e3 },
-  instant: { 5e3: 109, 1e4: 199, 25e3: 439, 5e4: 859, 1e5: 1489, 2e5: 2899 }
+  // P247 — 2-Step: $500K=$1,400 / $1M=$2,550 · 1-Step: $2,300 / $4,350 ·
+  // Instant: $6,100 / $11,100 (standard configuration: 6% DD, 3% daily,
+  // 10% target, 80% split)
+  "2step": { 5e3: 20, 1e4: 40, 25e3: 100, 5e4: 189, 1e5: 350, 2e5: 650, 5e5: 1400, 1e6: 2550 },
+  "1step": { 5e3: 40, 1e4: 75, 25e3: 180, 5e4: 300, 1e5: 550, 2e5: 1e3, 5e5: 2300, 1e6: 4350 },
+  instant: { 5e3: 109, 1e4: 199, 25e3: 439, 5e4: 859, 1e5: 1489, 2e5: 2899, 5e5: 6100, 1e6: 11100 }
 };
 var BURN_SURCHARGE_PCT = 25;
 var MIN_DEPOSIT_USD = 10;

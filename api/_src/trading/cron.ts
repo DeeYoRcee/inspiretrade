@@ -23,6 +23,8 @@
 import { firestore, indexReadyError } from "../lib/firebase";
 import { writeAdminAlert } from "../lib/platform";
 import * as store from "./store";
+import { getQuotes } from "./prices";
+import { sltpTriggered, type WatchSpec, type Quote } from "../../../shared/trading-engine";
 
 export interface TradingCronResult {
   ok: boolean;
@@ -32,6 +34,8 @@ export interface TradingCronResult {
   remaining: number;
   runMs: number;
   errors: string[];
+  /** P246 — captured open-position triggers for the in-process watch tail */
+  watch?: { groups: { uid: string; aid: string; specs: WatchSpec[] }[]; symbols: string[] };
   /** PHASE 64 — set when the lease said another pass is already running */
   skipped?: string;
 }
@@ -224,6 +228,8 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
 
   let processed = 0;
   let failed = 0;
+  // P246 — this pass's captured SL/TP triggers (open positions only)
+  const watchCapture: WatchSpec[] = [];
   const errors: string[] = [];
   let quotaFatal = false;
   let prev: MonDoc | undefined;
@@ -275,6 +281,19 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
       });
       if (snap.empty) { nextCursors[col] = null; return; }
       addTargets(snap, 0);
+      // P246 — capture open-position SL/TP triggers from the SAME snapshot
+      // (no extra reads) so the watch tail can pre-detect crossings.
+      if (col === "positions") {
+        for (const d of snap.docs) {
+          const sl = Number(d.get("sl")), tp = Number(d.get("tp"));
+          if (!(sl > 0) && !(tp > 0)) continue;
+          const accRef = d.ref.parent.parent;
+          if (!accRef) continue;
+          const uid = accRef.parent.parent?.id ?? "";
+          if (!uid) continue;
+          watchCapture.push({ uid, aid: accRef.id, symbol: String(d.get("symbol") || ""), side: String(d.get("side") || "buy"), sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null });
+        }
+      }
       // a full page means more documents may exist → continue there next pass
       nextCursors[col] = snap.docs.length === limit ? snap.docs[snap.docs.length - 1].ref.path : null;
       return snap;
@@ -413,7 +432,17 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
   // is now the in-process runTradingChain runner (see its comment), used by
   // the cron-evaluate route and the daily floor. runTradingCron is strictly
   // ONE pass; nothing in this file re-invokes itself over HTTP any more.
-  return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, skipped: fatal ? `error: ${fatal}` : undefined };
+  const watchGroups = new Map<string, { uid: string; aid: string; specs: WatchSpec[] }>();
+  for (const w of watchCapture) {
+    const k = `${w.uid}:${w.aid}`;
+    const g = watchGroups.get(k) || { uid: w.uid, aid: w.aid, specs: [] };
+    g.specs.push(w);
+    watchGroups.set(k, g);
+  }
+  const watch = watchGroups.size
+    ? { groups: [...watchGroups.values()], symbols: [...new Set(watchCapture.map((w) => w.symbol))] }
+    : undefined;
+  return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, watch, skipped: fatal ? `error: ${fatal}` : undefined };
 }
 
 /** P229 (owner forensic audit) — THE IN-PROCESS CHAIN RUNNER.
@@ -451,6 +480,33 @@ export async function runTradingChain(budgetMs = 50_000, maxPasses = 4): Promise
     passes++;
     if (last.skipped) break; // idle-backoff gate or busy lease — do not spin
     if (last.processed + last.failed === 0) break; // nothing found — the gate closes next
+  }
+
+  // P246 — SL/TP WATCH TAIL (owner latency report). Root cause of the
+  // delayed-close feeling: on a quiet platform a pass finds nothing to do,
+  // the chain exits, and the next detection waits for the 2-minute cron kick —
+  // up to ~2 minutes. The tail keeps monitoring INSIDE the remaining
+  // invocation budget (maxDuration 60s): every ~1.5s it fetches fresh quotes
+  // for the captured open-position symbols (cached sources — no Firestore
+  // reads) and pre-detects SL/TP crossings with a SUPERSET of the engine's
+  // conditions; a hit fires one authoritative store.evaluate (the
+  // transactional engine alone settles — exactly-once, stale-quote and risk
+  // rules all stay intact). Evaluated groups drop off the list; the next
+  // cron pass re-captures everything fresh.
+  const watch = last?.watch;
+  if (watch && watch.groups.length) {
+    const deadline = t0 + budgetMs - 3_000;
+    let ticks = 0;
+    while (Date.now() < deadline && ticks < 12 && watch.groups.length) {
+      await new Promise((r) => setTimeout(r, 1_500));
+      ticks++;
+      const quotes = await getQuotes(watch.symbols).catch(() => ({} as Record<string, Quote>));
+      const due = watch.groups.filter((g) => sltpTriggered(g.specs, quotes));
+      for (const g of due) {
+        try { await store.evaluate(g.uid, g.aid); } catch { /* the next tick or the next pass retries */ }
+        watch.groups.splice(watch.groups.indexOf(g), 1);
+      }
+    }
   }
   return { ok: true, passes, last };
 }

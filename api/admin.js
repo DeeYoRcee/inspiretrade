@@ -9354,15 +9354,15 @@ async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
   }
   if (out.levelUp) {
     const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
-    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
-    const luTitle = `Level up! You reached Level ${out.level}`;
+    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "You reached a new Level without an additional reward.";
+    const luTitle = `LEVEL UP! You reached Level ${out.level}`;
     const luBody = [
       `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
-      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      `XP earned: +${gainedActual.toLocaleString("en-US")} \xB7 Total XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
       rewardText
     ].join("\n");
     void db3.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
+      category: "levels",
       priority: "important",
       title: luTitle,
       body: luBody,
@@ -10038,6 +10038,8 @@ function recordClose(state, tx, uid, aid, o) {
     const body = [
       `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
       `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      // P245 — the closing record also reports the position size
+      `Size: ${Number(o.lots).toFixed(2)} lots`,
       `Realized PnL: ${sign}$${Math.abs(net3).toFixed(2)}`
     ].join("\n");
     const title = `${String(o.symbol).toUpperCase()} \u2014 ${hit}`;
@@ -11484,6 +11486,20 @@ var gift_default = handle(async (req, res) => {
     tradingCases,
     note,
     by: admin3.email || admin3.uid
+  });
+  await pushNotif(rtdb(), targetUid, `admin_gift_${Date.now()}`, {
+    category: "rewards",
+    priority: "important",
+    title: "Reward credited to your account",
+    body: [
+      coins ? `+${coins.toLocaleString("en-US")} INSP` : "",
+      cases ? `${cases} Inspire Case${cases === 1 ? "" : "s"}` : "",
+      goldCases ? `${goldCases} Gold Case${goldCases === 1 ? "" : "s"}` : "",
+      tradingCases ? `${tradingCases} Trading Case${tradingCases === 1 ? "" : "s"}` : ""
+    ].filter(Boolean).join(" \xB7 ") + (note ? ` \u2014 ${note}` : ""),
+    url: "/inventory",
+    at: Date.now()
+  }).catch(() => {
   });
   res.status(200).json({ ok: true, targetUid, coins: tx.snapshot.val().coins, cases: tx.snapshot.val().cases });
 });

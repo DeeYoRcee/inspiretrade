@@ -33,6 +33,31 @@ export interface Quote {
   live: boolean;
 }
 
+/** P246 — one captured price-trigger from the monitoring sweep: the SL/TP
+ *  watch tail pre-detects crossings between passes (pure — no I/O). */
+export interface WatchSpec { uid: string; aid: string; symbol: string; side: string; sl: number | null; tp: number | null }
+
+/**
+ * P246 — conservative SL/TP pre-check for the monitoring watch tail. The
+ * conditions are a deliberate SUPERSET of the engine's own comparisons (bid/
+ * ask AND mid per side): a false positive costs one idempotent evaluate call
+ * (the transactional engine re-prices and re-decides authoritatively), a
+ * false negative would delay a close — so err on the extra-evaluate side.
+ */
+export function sltpTriggered(specs: WatchSpec[], quotes: Record<string, Quote>): boolean {
+  for (const s of specs) {
+    const q = quotes[s.symbol];
+    if (!q || !(q.mid > 0)) continue;
+    const mid = q.mid;
+    const bid = q.bid > 0 ? q.bid : mid;
+    const ask = q.ask > 0 ? q.ask : mid;
+    const buy = String(s.side).toLowerCase() === "buy";
+    if (s.tp != null && s.tp > 0 && ((buy && (bid >= s.tp || mid >= s.tp)) || (!buy && (ask <= s.tp || mid <= s.tp)))) return true;
+    if (s.sl != null && s.sl > 0 && ((buy && (bid <= s.sl || mid <= s.sl)) || (!buy && (ask >= s.sl || mid >= s.sl)))) return true;
+  }
+  return false;
+}
+
 /** End of the current UTC day (UNIX ms) — the ticket's "Day" pending-order
  *  expiry. Pure helper shared by the client ticket/blotter and the tests. */
 export function endOfUtcDay(): number {

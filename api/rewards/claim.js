@@ -9263,15 +9263,15 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   }
   if (out.levelUp) {
     const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
-    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
-    const luTitle = `Level up! You reached Level ${out.level}`;
+    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "You reached a new Level without an additional reward.";
+    const luTitle = `LEVEL UP! You reached Level ${out.level}`;
     const luBody = [
       `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
-      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      `XP earned: +${gainedActual.toLocaleString("en-US")} \xB7 Total XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
       rewardText
     ].join("\n");
     void db2.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
+      category: "levels",
       priority: "important",
       title: luTitle,
       body: luBody,
@@ -9948,6 +9948,8 @@ function recordClose(state, tx, uid, aid, o) {
     const body = [
       `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
       `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      // P245 — the closing record also reports the position size
+      `Size: ${Number(o.lots).toFixed(2)} lots`,
       `Realized PnL: ${sign}$${Math.abs(net3).toFixed(2)}`
     ].join("\n");
     const title = `${String(o.symbol).toUpperCase()} \u2014 ${hit}`;
@@ -11532,6 +11534,14 @@ async function autoGrantPropReward(uid, def, economy, now) {
       note: def.weekly ? `weekly reward (auto-granted, ${scopedId})` : `level-${def.minLevel} reward (auto-granted)`
     });
     await logLedger({ type: def.ledger, uid, level, accountId: account.id, scopedId });
+    void pushNotif(rtdb(), uid, `prop_reward_${scopedId}`, {
+      category: "rewards",
+      priority: "important",
+      title: `Reward unlocked \u2014 ${def.label}`,
+      body: `A $${Number(def.size).toLocaleString("en-US")} funded challenge account was credited to your account.`,
+      url: "/prop-firm",
+      at: now
+    });
     return account.id;
   } catch (e) {
     await ecoRef.set(null).catch(() => {

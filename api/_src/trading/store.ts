@@ -280,6 +280,8 @@ function recordClose(state: AccountState, tx: any, uid: string, aid: string, o: 
     const body = [
       `${String(o.symbol).toUpperCase()} ${String(o.side).toUpperCase()} position closed ${o.reason === "tp" ? "successfully" : "automatically"}.`,
       `Entry: ${Number.isFinite(entry) ? entry.toFixed(2) : String(o.entry)} | Exit: ${Number.isFinite(exit) ? exit.toFixed(2) : String(o.exit)}`,
+      // P245 — the closing record also reports the position size
+      `Size: ${Number(o.lots).toFixed(2)} lots`,
       `Realized PnL: ${sign}$${Math.abs(net).toFixed(2)}`,
     ].join("\n");
     const title = `${String(o.symbol).toUpperCase()} — ${hit}`;
