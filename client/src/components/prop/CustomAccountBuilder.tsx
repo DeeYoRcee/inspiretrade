@@ -152,7 +152,7 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
     }
     setPurchaseSpec({
       challengeTypeId: null,
-      label: `Custom ${kindLabel} ${size / 1000}K`.slice(0, 32),
+      label: `Custom ${kindLabel} ${size >= 1_000_000 ? `${size / 1_000_000}M` : `${size / 1000}K`}`.slice(0, 32),
       size,
       kind,
       rules,
@@ -184,7 +184,7 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
             <div className="mt-1 flex justify-between gap-0.5 overflow-x-auto font-number text-[10px] text-muted-foreground">
               {SIZE_STOPS.map((s, i) => (
                 <button key={s} onClick={() => setSizeIdx(i)} className={cn("tabular-nums hover:text-foreground", i === sizeIdx && "font-bold text-foreground")}>
-                  {s >= 1000 ? `$${s / 1000}K` : `$${s}`}
+                  {s >= 1_000_000 ? `$${s / 1_000_000}M` : s >= 1000 ? `$${s / 1000}K` : `$${s}`}
                 </button>
               ))}
             </div>
@@ -329,10 +329,15 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
                     (server refuses the order too — never $0) */}
                 {!priceMissing ? (
                   <>
+                    {/* P251 §3 (owner) — the price is LIVE from the first drag:
+                        rule deviations reprice immediately (price.priceUsd
+                        already carries them); the burn surcharge joins once
+                        the buyer commits to Keep. The purchase itself stays
+                        locked until the required Burn/Keep choice is made. */}
                     {priceKnown && price.burnSurchargeUsd > 0 && (
                       <span className="mr-2 font-number text-xs text-muted-foreground line-through">{money2(price.baseUsd)}</span>
                     )}
-                    <span className="font-number text-2xl font-bold">{money2(priceKnown ? price.priceUsd : price.baseUsd)}</span>
+                    <span className="font-number text-2xl font-bold">{money2(price.priceUsd)}</span>
                   </>
                 ) : (
                   <span className="font-number text-2xl font-bold">TBA</span>

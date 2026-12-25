@@ -1342,7 +1342,9 @@ export function PriceChart({
       // P249 item 3 — the Snow theme's diagonal teal-blue→deep-blue gradient
       // lives on the HOST element behind the transparent chart canvas
       if (mainHostRef.current) {
-        mainHostRef.current.style.backgroundImage = mergedSettings.snowFx
+        // P251 §2 — a chosen background image always wins over the Snow
+        // gradient (the FX flag alone can no longer keep a stuck background)
+        mainHostRef.current.style.backgroundImage = mergedSettings.snowFx && !mergedSettings.bgImage
           ? "linear-gradient(135deg, #2F6D8F 0%, #1F3F74 100%)"
           : "";
       }
@@ -1490,6 +1492,9 @@ export function PriceChart({
     // chartRef is still null, so the old hardcoded dark colors survived the
     // first visit and only repainted after the next settings change.
     const s0 = mergedSettingsRef.current;
+    // P249 item 3 / P251 §2 — first paint must already carry the saved Snow
+    // gradient, but a chosen background image always wins over it
+    el.style.backgroundImage = s0.snowFx && !s0.bgImage ? "linear-gradient(135deg, #2F6D8F 0%, #1F3F74 100%)" : "";
     const chart = createChart(el, {
       autoSize: true,
       // P78 — persisted colors sanitized before they reach lightweight-charts
@@ -3693,7 +3698,7 @@ updateLegendRef.current = updateLegend;
         {/* P249 item 3 — "Snow" FX: rounded snow caps + slow snowfall; the
             layer is pointer-events:none and mounts only for the Snow theme */}
         <SnowFx
-          active={mergedSettings.snowFx === true}
+          active={mergedSettings.snowFx === true && !mergedSettings.bgImage}
           bottom={subList.length * SUB_PANE_HEIGHT}
           getKind={snowGetKind}
           getChart={snowGetChart}

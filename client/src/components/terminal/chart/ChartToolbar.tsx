@@ -133,8 +133,11 @@ export function ChartToolbar({
     let next: ChartSettings;
     try {
       const prev = JSON.parse(localStorage.getItem("it_chart_settings") || "{}") as Partial<ChartSettings>;
-      next = { ...prev, bgImage: id, bgOpacity: opacity ?? (typeof prev.bgOpacity === "number" ? prev.bgOpacity : 0.45) } as ChartSettings;
-    } catch { next = { bgImage: id, bgOpacity: opacity ?? 0.45 } as ChartSettings; }
+      // P251 §2 (owner) — picking ANY background must fully leave the Snow
+      // theme: snowFx used to linger in the blob and the caps/snowfall kept
+      // rendering on top of the new background ("stuck weird background")
+      next = { ...prev, bgImage: id, snowFx: false, bgOpacity: opacity ?? (typeof prev.bgOpacity === "number" ? prev.bgOpacity : 0.45) } as ChartSettings;
+    } catch { next = { bgImage: id, snowFx: false, bgOpacity: opacity ?? 0.45 } as ChartSettings; }
     applyChartSettings(user?.uid, next); // P64R4 — cloud-save included
   };
 
@@ -153,6 +156,9 @@ export function ChartToolbar({
     try {
       next = { ...JSON.parse(localStorage.getItem("it_chart_settings") || "{}"), ...s };
     } catch { next = { ...(s as ChartSettings) }; }
+    // P251 §2 — the Snow flag must never survive another preset (the preset
+    // objects carry no snowFx key, so an uncleaned merge kept the overlay)
+    if (!("snowFx" in s)) next.snowFx = false;
     applyChartSettings(user?.uid, next);
     for (const sym of Array.from(new Set<string>([symbol, ...SYMBOLS]))) {
       updateInstrumentSettings(sym, { upColor: undefined, downColor: undefined });

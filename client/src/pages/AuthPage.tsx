@@ -13,9 +13,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap, ShieldCheck, GraduationCap, MoveUpRight } from "lucide-react";
 import { useLocation } from "wouter";
-import HeroGlobe from "@/components/landing/HeroGlobe";
+import { VideoSections } from "@/components/landing/VideoSections";
 import PlatformSections from "@/components/landing/PlatformSections";
-import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
 import { StarField } from "@/components/landing/StarField";
@@ -523,9 +523,6 @@ export default function AuthPage() {
   // P238 — subtle scroll-driven "camera approach" on the hero globe: as the
   // visitor scrolls into the platform sections the Earth gently grows and
   // lifts (pure transform, no pinning, skipped entirely for reduced motion).
-  const { scrollY } = useScroll();
-  const globeScale = useTransform(scrollY, [0, 700], [1, 1.24]);
-  const globeLift = useTransform(scrollY, [0, 700], [0, -36]);
   const heroHeadline = (
     <>
       {/* P243 §2 — green atmospheric light behind the headline */}
@@ -557,7 +554,7 @@ export default function AuthPage() {
         >All in One Place.</motion.span>
       </motion.h1>
       {/* P249b (owner, video reference) — the four-item icon feature strip */}
-      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-white/55">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] text-white/55">
         {[
           { Icon: Trophy, t: "No time limit prop firm" },
           { Icon: Zap, t: "Fast payouts" },
@@ -580,7 +577,7 @@ export default function AuthPage() {
         <span>All in One Place.</span>
         <span>All in One Place.</span>
       </div>
-      <div className="mt-7 flex flex-wrap items-center gap-3">
+      <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
         <Button
           size="lg"
           className="authc-btn rounded-full px-6 font-semibold"
@@ -602,25 +599,6 @@ export default function AuthPage() {
     </>
   );
 
-  const ecosystemGrid = (
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-w-2xl">
-      {ECOSYSTEM.map(({ icon: Icon, label }, i) => (
-        <motion.div
-          key={label}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 + i * 0.06, duration: 0.4 }}
-          className="group flex items-center gap-2.5 rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-3.5 py-2.5 transition-all duration-300 hover:border-primary/40 hover:bg-card/70 hover:-translate-y-0.5"
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60 group-hover:shadow-[0_0_20px_rgba(22,119,255,0.45)]">
-            <Icon className="h-4 w-4" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">{label}</span>
-        </motion.div>
-      ))}
-    </div>
-  );
-
   // P184 (owner) — the top-right actions: Log In focuses the sign-in form,
   // Get Started focuses registration. No new auth flows — the same panel.
   const gotoMode = (m: Mode) => {
@@ -639,7 +617,7 @@ export default function AuthPage() {
     // P203 (owner) — the two-column desktop hero now holds from md (768px)
     // up: small laptops and tablets get the SAME full layout instead of
     // everything collapsing into the stacked phone column.
-    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "md:grid-cols-[1.15fr_1fr]" : "md:grid-cols-[1.08fr_0.92fr]"}`}>
+    <div className={`relative min-h-dvh w-full overflow-x-clip bg-[#09090c] text-foreground grid ${authOpen ? "md:grid-cols-[1.15fr_1fr]" : "md:grid-cols-1"}`}>
       {/* P199 (owner) — ONE soft glow layer across the FULL page, behind all
           content: it replaces the per-half gradients that used to split the
           hero into two visibly different background colors */}
@@ -701,7 +679,7 @@ export default function AuthPage() {
           that P239 put under the Total Payouts panel is removed. */}
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh flex-col justify-center px-6 py-16 pt-[104px] md:flex lg:px-10 xl:px-16"
+        className="relative hidden min-h-dvh flex-col items-center justify-center px-6 py-16 pt-[104px] text-center md:flex lg:px-10 xl:px-16"
         onMouseMove={onHeroMove}
       >
         <Particles reduced={reduced} />
@@ -740,21 +718,9 @@ export default function AuthPage() {
           animate={authOpen && !reduced ? { x: -44, scale: 0.97, opacity: 0.92 } : { x: 0, scale: 1, opacity: 1 }}
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
           style={reduced ? undefined : { transform: `perspective(900px) rotateX(${tilt.y}deg) rotateY(${tilt.x}deg)` }}
-          className="relative z-10 transition-transform duration-200 ease-out will-change-transform"
+          className="relative z-10 flex flex-col items-center text-center transition-transform duration-200 ease-out will-change-transform"
         >
-          <div className="mb-10 flex items-center gap-3">
-            <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-10 w-auto object-contain" />
-          </div>
           {heroHeadline}
-          {/* P148 — LIVE PAYOUT COUNTER: visible without scrolling on the
-              desktop hero, real aggregate from /api/payout-stats */}
-          <div className="p243-dotgrid relative mt-8 max-w-2xl">
-            <PayoutCounter variant="compact" />
-          </div>
-          <div className="mt-10">{ecosystemGrid}</div>
-          <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
-            Real spot data · Professional charts · Prop-account rewards — one serious platform.
-          </p>
         </motion.div>
       </div>
 
@@ -1030,75 +996,38 @@ export default function AuthPage() {
         </motion.div>
       </motion.div>
       ) : (
-        /* P190 R5b (owner) — the cramped 3D candle stack is replaced by a
-           FULL-HEIGHT live terminal: big animated candles, instrument tabs,
-           floating chips and an order ticket — the column owns the space
-           top-to-bottom instead of leaving awkward bands above and below. */
-        /* P197 — no column border/wash: the page background flows
-           continuously across BOTH hero columns */
-        <div className="relative flex min-h-dvh flex-col justify-center p-4 pt-24 sm:p-8 sm:pt-[104px]">
-          {/* P237 (owner) — GLOBAL MARKETS: the right half is now a REAL
-              animated 3D Earth (R3F, lazy chunk) with floating real-data
-              market cards. The decorative candle art and mock panels are
-              replaced entirely; nothing else shares the column. */}
-          <div className="absolute inset-x-0 -bottom-12 top-[72px] hidden items-center justify-center md:flex" aria-hidden>
-            <motion.div
-              className="flex h-full w-full items-center justify-center md:translate-x-[5%] xl:translate-x-[7%]"
-              style={reduced ? undefined : { scale: globeScale, y: globeLift }}
-            >
-              <HeroGlobe reduced={reduced} />
-            </motion.div>
-            {/* P243 §2 — green horizon arc: the video's planet glow, blending
-                the blue Earth into the green stage (decorative) */}
-            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-44" style={{ background: "radial-gradient(ellipse 70% 60% at 50% 118%, rgba(74,222,128,0.22), rgba(74,222,128,0.07) 45%, transparent 70%)" }} />
+        <div className="relative flex min-h-dvh flex-col items-center justify-center px-5 pt-24 text-center md:hidden">
+          {/* P251 §1 (owner, video reference) — mobile entry: centered headline,
+              feature strip, hero CTAs and the live payout counter — the 3D
+              globe is gone from the landing entirely */}
+          <h2 className="font-display text-4xl font-light leading-[1.12] tracking-tight text-foreground">
+            Everything About Trading.
+            <span className="block bg-gradient-to-r from-white via-[#86efac] to-[#34d97b] bg-clip-text text-transparent drop-shadow-[0_0_18px_rgba(74,222,128,0.25)]">All in One Place.</span>
+          </h2>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] text-white/55">
+            {[["No time limit prop firm", Trophy], ["Fast payouts", Zap], ["Real performance", ShieldCheck], ["Unique programs", GraduationCap]].map(([t, Icon]: any, n: number) => (
+              <span key={n} className="inline-flex items-center gap-1.5">
+                <Icon className="h-3.5 w-3.5 text-[#4ade80]/80" aria-hidden />
+                {t as string}
+              </span>
+            ))}
           </div>
-          {/* P194 mobile entry (owner task 3) — content-first: headline →
-              description → Total Payouts → the SAME six feature tiles as the
-              desktop left column → a small live XAUUSD preview. The auth form
-              stays one tap away via the header's Log In / Get Traded buttons
-              (P191 kept: once opened, the phone shows ONLY the form). */}
-          <div className="relative z-10 flex flex-col gap-5 md:hidden">
-            <div>
-              <h2 className="font-display text-3xl font-semibold leading-[1.12] tracking-tight text-foreground">
-                Everything About Trading.
-                <span className="block text-[#4d9fff] drop-shadow-[0_0_14px_rgba(77,141,255,0.5)]">All in One Place.</span>
-              </h2>
-              <p className="mt-3 max-w-lg text-sm leading-relaxed text-muted-foreground">
-                Free Trading Terminal. Prop Challenges. Real Performance. Infinite Opportunities.
-              </p>
-              <div className="mt-5 flex flex-wrap items-center gap-2.5">
-                <Button
-                  className="authc-btn rounded-full px-5 font-semibold"
-                  onClick={() => gotoMode("signup")}
-                >
-                  Start Trading <ArrowRight className="ml-1 h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md"
-                  onClick={scrollToPlatform}
-                >
-                  Explore Platform
-                </Button>
-              </div>
-              {/* P238 (owner) — mobile chip row removed with the desktop one */}
-            </div>
-            {/* P202 (owner) — moved down a touch, and a New Year garland
-                strung edge-to-edge right under it (every viewport) */}
-            <div className="mt-4 max-w-md">
-              <PayoutCounter variant="compact" />
-            </div>
-            {ecosystemGrid}
-            {/* P237 — mobile globe: the same 3D Earth, stacked under the
-                hero content (mobile-first fallback renders a CSS sphere
-                while the 3D chunk lazy-loads) */}
-            <div className="mx-auto w-full max-w-[360px]">
-              <HeroGlobe reduced={reduced} />
-            </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Button size="lg" className="group rounded-full bg-white px-6 font-semibold text-black shadow-[0_6px_20px_-8px_rgba(255,255,255,0.4)] transition-transform hover:scale-[1.02]" onClick={() => gotoMode("signup")}>
+              Start Trading
+              <span aria-hidden className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#4ade80] text-black transition-transform group-hover:rotate-45">
+                <MoveUpRight className="h-3 w-3" strokeWidth={2.5} />
+              </span>
+            </Button>
+            <Button size="lg" variant="ghost" className="rounded-full border border-white/25 bg-transparent px-6 backdrop-blur-md hover:border-primary/40 hover:text-primary" onClick={scrollToPlatform}>
+              Explore Platform
+            </Button>
+          </div>
+          <div className="p243-dotgrid mt-8 w-full max-w-sm">
+            <PayoutCounter variant="compact" />
           </div>
         </div>
       )}
-
       {/* ================= P78 — compact landing body =======================
           The Phase-73 long-copy paragraphs are GONE: the landing body is now
           an icon feature grid, a real-UI preview strip, one final CTA and a
@@ -1125,160 +1054,14 @@ export default function AuthPage() {
         />
 
         <div className="mx-auto max-w-5xl">
-          {/* ---- 02 — ENTER THE PLATFORM (P238 Explore Platform target) ---- */}
+          {/* P251 §1 (owner, video reference) — the below-hero scroll story:
+              how-it-works → programs → who-we-are → marquee CTA. The Explore
+              Platform buttons smooth-scroll to this story's first section. */}
           <div id="platform-overview" className="scroll-mt-24">
-            <motion.p
-              className="flex items-center justify-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-primary"
-              initial={reduced ? undefined : { opacity: 0, y: 12 }}
-              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-            >
-              <span className="inline-block h-px w-8 bg-primary/40" aria-hidden />
-              02 — Enter the Platform
-            </motion.p>
-            <h2 className="mt-3 text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">One platform, every tool</h2>
-            <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
-              Free to start. Everything below ships with your account today.
-            </p>
-            {/* P202 (owner) — the phone grid is 3 rows: 3 cards, then 2
-                centered, then 3 (grid-cols-6 spans); sm+ keeps 3/4 columns */}
-            <div className="mt-8 grid grid-cols-6 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {FEATURES.map(({ id, icon: Icon, title, desc }, i) => (
-                <button
-                  key={title}
-                  type="button"
-                  onClick={() => setPreview(FEATURES.find((f) => f.id === id) || null)}
-                  aria-haspopup="dialog"
-                  className={`group cursor-pointer rounded-2xl border border-border/50 bg-card/40 p-3 text-left transition-colors hover:border-primary/40 hover:bg-card/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:p-4 ${(i < 3 || i >= 5) ? "col-span-2" : "col-span-3"} sm:col-span-1`}
-                >
-                  <Icon className="h-4 w-4 text-primary/80 transition-colors group-hover:text-primary sm:h-5 sm:w-5" />
-                  <p className="mt-2 text-xs font-semibold leading-tight sm:mt-2.5 sm:text-sm">{title}</p>
-                  <p className="mt-1 hidden text-[11px] leading-snug text-muted-foreground sm:block">{desc}</p>
-                </button>
-              ))}
-            </div>
+            <VideoSections reduced={reduced} onCta={() => gotoMode("signup")} />
           </div>
 
-          {/* P150 — the small preview dialog: a lightweight mock of the exact
-              section the card stands for; nothing is fetched or faked */}
-          <Dialog open={!!preview} onOpenChange={(o) => { if (!o) setPreview(null); }}>
-            <DialogContent className="max-w-sm rounded-2xl border-border/50 bg-card/95">
-              {preview && (
-                <>
-                  <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2 text-base">
-                      <preview.icon className="h-4 w-4 text-primary" />
-                      {preview.title}
-                    </DialogTitle>
-                    <DialogDescription>{preview.desc}</DialogDescription>
-                  </DialogHeader>
-                  <FeaturePreviewArt id={preview.id} />
-                  <p className="text-[10px] leading-relaxed text-muted-foreground">
-                    A quick look at this section — the full surface ships free with your account.
-                  </p>
-                  <Button className="rounded-xl" onClick={() => setPreview(null)}>Got it</Button>
-                </>
-              )}
-            </DialogContent>
-          </Dialog>
-
-          {/* ---- 2. platform preview — the real terminal look, styled ---- */}
-          {/* P239 (owner §6A) — cinematic scroll parallax around the terminal preview */}
-          <ParallaxBox reduced={reduced} className="mt-16 scroll-mt-24">
-          <div id="preview" className="mt-16 scroll-mt-24">
-            <div className="relative overflow-hidden rounded-3xl border border-border/50 bg-card/40 p-6 sm:p-10">
-              <Particles reduced={reduced} />
-              <div className="relative z-10 grid items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
-                <div>
-                  {/* P238 — journey numbering: 03 — Trading Terminal */}
-                  <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">03 — Trading Terminal</p>
-                  <h3 className="mt-2 font-display text-2xl font-semibold tracking-tight">A serious terminal — right in your browser</h3>
-                  <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
-                    {[
-                      "Multi-chart workspaces with drawing tools and indicators",
-                      "Live forex, gold and crypto spot data",
-                      "Journal, economic calendar and market news in one shell",
-                    ].map((line) => (
-                      <li key={line} className="flex items-start gap-2">
-                        <LineChart className="mt-0.5 h-4 w-4 shrink-0 text-primary/70" />
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="relative">
-                  <motion.div
-                    className="relative"
-                    style={{ transformPerspective: 900 }}
-                    initial={reduced ? undefined : { opacity: 0, y: 26, rotateX: 7 }}
-                    whileInView={reduced ? undefined : { opacity: 1, y: 0, rotateX: 0 }}
-                    viewport={{ once: true, amount: 0.3 }}
-                    transition={{ duration: 0.7, delay: 0.12, ease: "easeOut" }}
-                  >
-                    <CandleSceneLegacy reduced={reduced} />
-                  </motion.div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {SYMBOLS.map((s) => (
-                      <span key={s.name} className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
-                        <span className="text-[10px] font-bold tracking-wide">{s.name}</span>
-                        <svg viewBox="0 0 34 12" className="h-2.5 w-7" aria-hidden>
-                          <path d={s.up ? "M0,9 L6,6 L12,8 L18,4 L24,6 L30,2" : "M0,3 L6,6 L12,4 L18,8 L24,6 L30,10"} fill="none" stroke={s.up ? "#22c55e" : "#ef4444"} strokeWidth="1.4" strokeLinecap="round" opacity="0.9" />
-                        </svg>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          </ParallaxBox>
-
-          {/* P238 — sections 04-06: journal / prop firm / rewards, with the
-              existing final CTA upgraded to the owner's Section 07 spec */}
-          <PlatformSections reduced={reduced} />
-
-          {/* ---- 07 — FINAL CTA (P238 owner spec) ---- */}
-          <div id="final-cta" className="relative mt-16 overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-12 text-center shadow-[0_0_70px_-24px_rgba(74,222,128,0.45)] sm:px-10">
-            {/* P240 Scene 05 — soft atmospheric glow behind the final scene
-                (P243: green) + the video-reference silk ribbon */}
-            <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse 55% 65% at 50% 115%, rgba(74,222,128,0.16), transparent)" }} />
-            <svg aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-28 w-full opacity-40" viewBox="0 0 800 120" fill="none" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="p243ribbon" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#4ade80" stopOpacity="0.05" />
-                  <stop offset="0.45" stopColor="#4ade80" stopOpacity="0.5" />
-                  <stop offset="1" stopColor="#22d97a" stopOpacity="0.05" />
-                </linearGradient>
-              </defs>
-              <path d="M-20 90 C 160 20, 320 120, 480 55 S 720 10, 820 60" stroke="url(#p243ribbon)" strokeWidth="26" strokeLinecap="round" style={{ filter: "blur(14px)" }} />
-              <path d="M-20 90 C 160 20, 320 120, 480 55 S 720 10, 820 60" stroke="url(#p243ribbon)" strokeWidth="3" strokeLinecap="round" />
-            </svg>
-            <motion.h3
-              className="font-display text-2xl font-semibold tracking-tight sm:text-3xl"
-              initial={reduced ? undefined : { opacity: 0, y: 18 }}
-              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-            >
-              Your Trading Journey Starts Here.
-            </motion.h3>
-            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-              Create a free account — journal, terminal and rewards included.
-            </p>
-            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button size="lg" className="authc-btn h-12 w-full rounded-xl px-8 font-semibold sm:w-auto" onClick={() => gotoMode("signup")}>
-                Get Started <ArrowRight className="ml-1 h-4 w-4" />
-              </Button>
-              <Button
-                size="lg" variant="ghost"
-                className="h-12 rounded-xl border border-border/60 bg-background/40 px-6 font-medium text-muted-foreground backdrop-blur-md"
-                onClick={() => navigate("/terminal")}
-              >
-                Explore Trading Terminal
-              </Button>
-            </div>
-          </div>
-
+          
           {/* ---- 4. FAQ — compact accordion near the footer ---- */}
           <div id="faq" className="mt-14 scroll-mt-24">
             <h2 className="text-center font-display text-xl font-semibold tracking-tight">Frequently asked questions</h2>

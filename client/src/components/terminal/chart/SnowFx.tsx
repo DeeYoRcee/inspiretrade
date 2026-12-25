@@ -27,17 +27,61 @@ export interface SnowFxProps {
   getBars: () => Bar[];
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const rr = Math.min(r, w / 2, h / 2);
+/**
+ * drawSnowCap — P251 §2 (owner): a REALISTIC snow cap on the candle body.
+ * Deterministic per-bar seeding (sin-based hash of the bar index) keeps the
+ * bumps stable frame-to-frame — no flicker. Layered look: a soft ice-blue
+ * shadow slab where the cap meets the body, a bright white base, 2–4 uneven
+ * rounded bumps piling on top, and one tiny glint. Zoomed-out charts (bar
+ * spacing below ~3px) degrade to a thin snow line instead of mush.
+ */
+function drawSnowCap(ctx: CanvasRenderingContext2D, x: number, yTop: number, barSpacing: number, barIndex: number): void {
+  if (barSpacing < 3) {
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.fillRect(x - barSpacing / 2 - 0.5, yTop - 1.2, barSpacing + 1, 1.2);
+    return;
+  }
+  const half = Math.min(barSpacing / 2 + 0.8, 8);
+  const capH = Math.max(1.8, Math.min(4.5, barSpacing * 0.38));
+  const rnd = (n: number) => {
+    const v = Math.sin(barIndex * 12.9898 + n * 78.233) * 43758.5453;
+    return v - Math.floor(v); // 0…1, stable per bar
+  };
+
+  // 1) ice shadow where the cap meets the body
+  ctx.fillStyle = "rgba(148,196,234,0.35)";
+  ctx.fillRect(x - half, yTop - 0.8, half * 2, 1.6);
+
+  // 2) bright base slab with rounded corners
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
   ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.lineTo(x + w - rr, y);
-  ctx.arcTo(x + w, y, x + w, y + rr, rr);
-  ctx.lineTo(x + w, y + h);
-  ctx.lineTo(x, y + h);
-  ctx.lineTo(x, y + rr);
-  ctx.arcTo(x, y, x + rr, y, rr);
+  ctx.moveTo(x - half + 1, yTop);
+  ctx.lineTo(x - half + 1, yTop - capH * 0.55);
+  ctx.arcTo(x - half + 1, yTop - capH * 0.55 - 1, x - half + 2.4, yTop - capH * 0.55 - 1, 1.4);
+  ctx.lineTo(x + half - 2.4, yTop - capH * 0.55 - 1);
+  ctx.arcTo(x + half - 1, yTop - capH * 0.55 - 1, x + half - 1, yTop - capH * 0.55, 1.4);
+  ctx.lineTo(x + half - 1, yTop);
   ctx.closePath();
+  ctx.fill();
+
+  // 3) uneven piled bumps (2–4) — wider ones first, small ones cresting
+  const bumps = 2 + Math.round(rnd(1) * 2);
+  for (let k = 0; k < bumps; k++) {
+    const off = (rnd(k + 2) * 1.6 - 0.8) * half; // horizontal scatter
+    const r = half * (0.34 + rnd(k + 3) * 0.3) * (k === 0 ? 1 : 0.8);
+    ctx.beginPath();
+    ctx.arc(x + off, yTop - capH * 0.5 - r * 0.55, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${0.88 + rnd(k + 9) * 0.1})`;
+    ctx.fill();
+  }
+
+  // 4) a single tiny glint on the tallest bump (only on wide candles)
+  if (barSpacing >= 6) {
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.beginPath();
+    ctx.arc(x + (rnd(4) * 1.2 - 0.6) * half, yTop - capH * 0.5 - half * 0.52, Math.max(0.5, barSpacing * 0.06), 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 export function SnowFx({ active, bottom = 0, getKind, getChart, getSeries, getBars }: SnowFxProps): null | JSX.Element {
@@ -105,10 +149,8 @@ export function SnowFx({ active, bottom = 0, getKind, getChart, getSeries, getBa
             const range = ts.getVisibleLogicalRange();
             if (range) {
               const barSpacing = ts.options().barSpacing ?? 6;
-              const capH = Math.max(1.6, Math.min(3.2, barSpacing * 0.34));
               const from = Math.max(0, Math.ceil(range.from));
               const to = Math.min(bars.length - 1, Math.floor(range.to) + 1);
-              ctx.fillStyle = "rgba(255,255,255,0.92)";
               for (let i = from; i <= to; i++) {
                 const b = bars[i];
                 if (!b) continue;
@@ -116,14 +158,7 @@ export function SnowFx({ active, bottom = 0, getKind, getChart, getSeries, getBa
                 if (x == null) continue;
                 const y = series.priceToCoordinate(Math.max(b.open, b.close));
                 if (y == null) continue;
-                const w = Math.min(barSpacing + 2.5, 15);
-                roundRect(ctx, x - w / 2, y - capH - 0.5, w, capH, Math.min(2.2, capH / 2));
-                ctx.fill();
-                // soft rounded-corner hint on the body's top edge
-                ctx.fillStyle = "rgba(255,255,255,0.35)";
-                roundRect(ctx, x - w / 2, y - 1.5, w, 1.5, 0.8);
-                ctx.fill();
-                ctx.fillStyle = "rgba(255,255,255,0.92)";
+                drawSnowCap(ctx, x, y, barSpacing, i);
               }
             }
           } catch { /* chart torn down mid-frame — next frame retries */ }
