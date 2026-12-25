@@ -93,9 +93,46 @@ export default handle(async (req, res) => {
     noCasesError = new HttpError(400, "NO_CASES", "No cases of this type left to open");
   }
 
-  // Atomically consume one case of the requested type (see decrementCounter
-  // for why the transaction update fn must never return undefined).
-  const after = await decrementCounter(counterRef, noCasesError);
+  if (idemKey) {
+    const prior = (await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).get()).val() as any;
+    // P244 — write-ahead recovery: a stamp left PENDING means a previous
+    // attempt died mid-flight. `awardedFragmentId` records that the reward
+    // write ALREADY committed (P244 order: reward first, consume second), so
+    // the retry finishes the job instead of losing the case or the fragment.
+    // A fresh pending stamp from another in-flight request is refused (no
+    // double-run); a stale one (>90s) is recovered below.
+    if (prior && prior.pending) {
+      if (Date.now() - (prior.startedAt || 0) < 90_000) {
+        throw new HttpError(409, "OPEN_IN_PROGRESS", "This case is already being opened — try again in a moment");
+      }
+      const fragId = String(prior.awardedFragmentId || "");
+      if (fragId) {
+        // stage=awarded: the fragment is already in the inventory — finish
+        // the consume side and replay a complete payload.
+        let remainingAfter = 0;
+        try { remainingAfter = await decrementCounter(counterRef, noCasesError); }
+        catch { remainingAfter = 0; } // counter was already drained — keep the reward
+        const recFragment = (fragments.find((f) => f.id === fragId) || { id: fragId, name: fragId, rarity: "common" }) as FragmentDef;
+        const recPayload = { ok: true, caseType, caseName, fragment: recFragment, remaining: remainingAfter, recovered: true };
+        await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ ok: true, payload: recPayload });
+        await logLedger({ type: "case_open_recovered", uid: user.uid, caseType, fragmentId: fragId });
+        return res.status(200).json(recPayload);
+      }
+      // stage=start (nothing awarded yet) — fall through and re-run cleanly.
+    }
+  }
+
+  // P244 (owner: cases/fragments kept disappearing) — ORDER FIX + WAL.
+  // Old order: consume case -> write fragment; the two writes hit DIFFERENT
+  // RTDB subtrees, so a failure between them (quota recycle, network) burned
+  // the case WITHOUT awarding the fragment — the reported disappearance.
+  // New order: the FRAGMENT is awarded first, then the case is consumed. A
+  // failure now can only leave a fragment WITHOUT consuming the case
+  // (harmless, opposite of data loss), never the reverse. The intent stamp
+  // (below) makes even that self-healing on retry.
+  if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "start" });
+  let after = 0;
+  let awardedFragment: FragmentDef | null = null;
 
   // P77 — the BLACK special drop: 0.00000001% odds on every built-in case.
   // A hit never touches the fragment pool: the case is consumed and a
@@ -106,6 +143,8 @@ export default handle(async (req, res) => {
     : null;
   if (blackDef && Math.random() < BLACK_DROP_PERCENT / 100) {
     const reference = makeBlackReference(caseType);
+    // P244 — the claim is written BEFORE the case is consumed: a failure
+    // after this point can never burn the case without a claim existing.
     const claimRef = db.ref(`claims/${user.uid}`).push();
     const claim = {
       id: claimRef.key,
@@ -118,6 +157,9 @@ export default handle(async (req, res) => {
       fragments: {},
     };
     await claimRef.set(claim);
+    if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "claim" });
+    after = await decrementCounter(counterRef, noCasesError).catch(() => 0);
+    if (after === 0) await logLedger({ type: "case_open_award_without_consume", uid: user.uid, caseType, blackClaim: claimRef.key });
     await logLedger({ type: "case_open_black", uid: user.uid, caseType, caseName, claimId: claimRef.key, accountSize: blackDef.accountSize });
     // P76 — a black drop is a successful opening: it grants the case XP too
     // (idempotent via the same key as the open itself)
@@ -132,17 +174,32 @@ export default handle(async (req, res) => {
       at: now,
     });
     const blackPayload = { ok: true, caseType, caseName, black: { label: blackDef.label, accountSize: blackDef.accountSize, set: caseType, claimId: claimRef.key, reference }, remaining: after };
-    if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(blackPayload);
+    if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ ok: true, payload: blackPayload });
     return res.status(200).json(blackPayload);
   }
 
   const totalWeight = fragments.reduce((s, f) => s + f.dropPercent, 0);
   const fragment = rollFragment(fragments, totalWeight);
 
+  // P244 step 1 — award the fragment (this commit is the point of no return,
+  // and it happens FIRST: whatever fails after this can only be recovered).
   await db
     .ref(`inventory/${user.uid}/${fragment.id}/count`)
     .transaction((current: any) => (current || 0) + 1);
   await db.ref(`inventory/${user.uid}/${fragment.id}/updatedAt`).set(now);
+  awardedFragment = fragment;
+  if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "awarded", awardedFragmentId: fragment.id });
+
+  // P244 step 2 — consume the case. A race that drains the counter between
+  // the client's view and now used to surface NO_CASES AFTER the fragment
+  // existed; that is a SUCCESS now (the user keeps the reward, the ledger
+  // records the anomaly) instead of a confusing error after a real drop.
+  try {
+    after = await decrementCounter(counterRef, noCasesError);
+  } catch (consumeErr) {
+    after = 0;
+    await logLedger({ type: "case_open_award_without_consume", uid: user.uid, caseType, fragmentId: fragment.id, detail: String((consumeErr as any)?.code || (consumeErr as any)?.message || "consume-failed").slice(0, 120) });
+  }
 
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
 
@@ -167,6 +224,6 @@ export default handle(async (req, res) => {
     url: "/inventory",
     at: now,
   });
-  if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set(payload);
+  if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ ok: true, payload });
   res.status(200).json(payload);
 });

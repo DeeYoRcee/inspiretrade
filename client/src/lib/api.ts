@@ -95,3 +95,11 @@ export async function authedFetch<T = any>(path: string, body?: unknown, opts?: 
  * claims activity XP anymore. XP now comes from the daily claim, cases,
  * VIP, referrals and prop purchases only.
  */
+
+/** P244 — per-invocation idempotency key for non-GET reward mutations
+ * (case opens and fragment assemblies): a lost response can never turn a
+ * retry into a double burn / double assembly. */
+export function combineKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `itk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}

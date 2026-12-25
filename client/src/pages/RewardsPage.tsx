@@ -14,7 +14,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
-import { authedFetch } from "@/lib/api";
+import { authedFetch, combineKey } from "@/lib/api";
 import {
   useEconomy, useInventory, useClaims, useEconomyInvalidator, todayTashkent,
 } from "@/hooks/use-economy";
@@ -158,7 +158,7 @@ export default function RewardsPage() {
 
   const combineMutation = useMutation({
     mutationFn: async (set: CaseType) => {
-      const res = await authedFetch("/api/fragments/combine", { set });
+      const res = await authedFetch("/api/fragments/combine", { set, key: combineKey() });
       return res as { claim: { reference: string } };
     },
     onSuccess: (data) => {

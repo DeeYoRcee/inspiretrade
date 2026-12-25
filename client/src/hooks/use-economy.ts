@@ -36,7 +36,11 @@ export const EMPTY_ECONOMY: Economy = { coins: 0, cases: 0, goldCases: 0, streak
  * while the live get is in flight, then the authoritative value swaps in.
  * Strictly a read cache for display fields (coins/xp/streak): every write
  * path stays server-authoritative and a uid change never crosses entries. */
-const ECON_CACHE_KEY = "it-economy-cache-v2";
+const ECON_CACHE_KEY = "it-economy-cache-v3";
+/** P244 §4 — fragment/case inventory cache (uid-scoped): last KNOWN inventory
+ * paints instantly and survives a failed/slow refetch — a transient RTDB
+ * error can never render an empty inventory again. */
+const INV_CACHE_KEY = "it-inventory-cache-v1";
 const ECON_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function readEconCache(uid?: string): Economy | undefined {
@@ -47,6 +51,7 @@ function readEconCache(uid?: string): Economy | undefined {
     const parsed = JSON.parse(raw) as {
       uid?: string; at?: number; coins?: unknown; xp?: unknown; streak?: unknown;
       lastClaimDate?: unknown; vipLastClaimDate?: unknown; vipStreak?: unknown;
+      cases?: unknown; goldCases?: unknown; tradingCases?: unknown; customCases?: unknown;
     };
     if (parsed.uid !== uid || !parsed.at || Date.now() - parsed.at > ECON_CACHE_TTL_MS) return undefined;
     if (typeof parsed.coins !== "number" || !Number.isFinite(parsed.coins) || parsed.coins < 0) return undefined;
@@ -61,6 +66,17 @@ function readEconCache(uid?: string): Economy | undefined {
     if (typeof parsed.lastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastClaimDate)) cached.lastClaimDate = parsed.lastClaimDate;
     if (typeof parsed.vipLastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.vipLastClaimDate)) cached.vipLastClaimDate = parsed.vipLastClaimDate;
     if (typeof parsed.vipStreak === "number" && parsed.vipStreak >= 0) cached.vipStreak = parsed.vipStreak;
+    // P244 §4 — restore the case counters (validated numbers only)
+    if (typeof parsed.cases === "number" && parsed.cases >= 0) cached.cases = parsed.cases;
+    if (typeof parsed.goldCases === "number" && parsed.goldCases >= 0) cached.goldCases = parsed.goldCases;
+    if (typeof parsed.tradingCases === "number" && parsed.tradingCases >= 0) cached.tradingCases = parsed.tradingCases;
+    if (parsed.customCases && typeof parsed.customCases === "object") {
+      const cc: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed.customCases as Record<string, unknown>)) {
+        if (typeof v === "number" && v >= 0 && /^[a-z0-9][a-z0-9-]{2,23}$/.test(k)) cc[k] = v;
+      }
+      cached.customCases = cc;
+    }
     return cached;
   } catch { return undefined; }
 }
@@ -73,6 +89,11 @@ function writeEconCache(uid: string, economy: Economy): void {
       lastClaimDate: economy.lastClaimDate ?? null,
       vipLastClaimDate: economy.vipLastClaimDate ?? null,
       vipStreak: economy.vipStreak ?? 0,
+      // P244 §4 — the case counters ride the cache too: without them a slow
+      // or failed economy read rendered "cases: 0" and the owner saw their
+      // cases "disappear" on every bad network moment.
+      cases: economy.cases ?? 0, goldCases: economy.goldCases ?? 0, tradingCases: economy.tradingCases ?? 0,
+      customCases: economy.customCases ?? {},
     }));
   } catch { /* private mode / quota — the cache is strictly optional */ }
 }
@@ -98,8 +119,28 @@ export function useEconomy() {
 export type Inventory = Record<string, number>;
 export const EMPTY_INVENTORY: Inventory = {};
 
+function readInvCache(uid?: string): Inventory | undefined {
+  if (!uid || typeof localStorage === "undefined") return undefined;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(INV_CACHE_KEY) || "null") as { uid?: string; counts?: Record<string, number> } | null;
+    if (!parsed || parsed.uid !== uid || !parsed.counts || typeof parsed.counts !== "object") return undefined;
+    const inv: Inventory = {};
+    for (const fragment of ALL_FRAGMENTS) inv[fragment.id] = Number(parsed.counts[fragment.id]) || 0;
+    return inv;
+  } catch { return undefined; }
+}
+
+function writeInvCache(uid: string, inventory: Inventory): void {
+  if (typeof localStorage === "undefined") return;
+  try { localStorage.setItem(INV_CACHE_KEY, JSON.stringify({ uid, at: Date.now(), counts: inventory })); } catch { /* optional */ }
+}
+
 export function useInventory() {
   const { user } = useAuth();
+  // P244 §4 — last-known inventory seeds the query: a slow refetch (or a
+  // failed one — react-query keeps the previous data on error) can no longer
+  // blank the inventory out. The cache is strictly per-uid.
+  const cachedInventory = useMemo(() => readInvCache(user?.uid), [user?.uid]);
   return useQuery({
     queryKey: ["inventory", user?.uid],
     queryFn: async (): Promise<Inventory> => {
@@ -111,9 +152,11 @@ export function useInventory() {
       for (const fragment of ALL_FRAGMENTS) {
         inventory[fragment.id] = data[fragment.id]?.count || 0;
       }
+      writeInvCache(user.uid, inventory);
       return inventory;
     },
     enabled: !!user,
+    initialData: cachedInventory ?? EMPTY_INVENTORY,
   });
 }
 
