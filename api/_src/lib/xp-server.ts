@@ -94,6 +94,15 @@ export async function grantXpOnce(
   // legacy "monthly"/"yearly" plans map to the Pro tier).
   const gained = boostedXpByTier(xp, tier);
   const ref = db.ref(`economy/${uid}`);
+  // P244 ROOT-CAUSE FIX — this declaration used to sit BELOW the transaction
+  // while the transaction callback assigned it (P226): a TDZ ReferenceError
+  // fired EVERY time the callback ran, so grantXpOnce threw, and every
+  // /api/cases/open answered 500 "Unexpected server error" AFTER the case had
+  // already been consumed and the fragment awarded — the client showed an
+  // error, the user retried, and every retry burned another case. That is
+  // exactly the "cases disappeared from the inventory" report. The variable
+  // now lives BEFORE the transaction.
+  let grantedRewardRows: LevelRewardRow[] = [];
   const result = await ref.transaction((eco: any) => {
     const e = eco || {};
     const grants = e.xpGrants || {};
@@ -136,7 +145,6 @@ export async function grantXpOnce(
       __levelUp: newLevel > prevLevel,
     } as any;
   });
-  let grantedRewardRows: LevelRewardRow[] = [];
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
   }

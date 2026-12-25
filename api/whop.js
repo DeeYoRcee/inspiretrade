@@ -11919,6 +11919,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   }
   const gained = boostedXpByTier(xp, tier);
   const ref = db2.ref(`economy/${uid}`);
+  let grantedRewardRows = [];
   const result = await ref.transaction((eco) => {
     const e = eco || {};
     const grants = e.xpGrants || {};
@@ -11953,7 +11954,6 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
       __levelUp: newLevel > prevLevel
     };
   });
-  let grantedRewardRows = [];
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
   }

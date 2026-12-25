@@ -11137,6 +11137,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   }
   const gained = boostedXpByTier(xp, tier);
   const ref = db2.ref(`economy/${uid}`);
+  let grantedRewardRows = [];
   const result = await ref.transaction((eco) => {
     const e = eco || {};
     const grants = e.xpGrants || {};
@@ -11171,7 +11172,6 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
       __levelUp: newLevel > prevLevel
     };
   });
-  let grantedRewardRows = [];
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
   }
@@ -11442,6 +11442,8 @@ var open_default = handle(async (req, res) => {
       }
     }
   }
+  const preCount = (await counterRef.get()).val() || 0;
+  if (preCount < 1) throw noCasesError;
   if (idemKey) await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "start" });
   let after = 0;
   let awardedFragment = null;
@@ -11490,21 +11492,27 @@ var open_default = handle(async (req, res) => {
     await logLedger({ type: "case_open_award_without_consume", uid: user.uid, caseType, fragmentId: fragment.id, detail: String(consumeErr?.code || consumeErr?.message || "consume-failed").slice(0, 120) });
   }
   await logLedger({ type: "case_open", uid: user.uid, caseType, caseName, fragmentId: fragment.id, rarity: fragment.rarity });
-  const xpGrant = await grantXpOnce(
-    db2,
-    user.uid,
-    "case",
-    `open:${idemKey || `${caseType}:${now}:${crypto2.randomBytes(4).toString("hex")}`}`,
-    caseXpForType(caseType),
-    now,
-    (e) => logLedger(e)
-  );
-  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant.gained, level: xpGrant.level, levelUp: xpGrant.levelUp } };
+  let xpGrant = null;
+  try {
+    xpGrant = await grantXpOnce(
+      db2,
+      user.uid,
+      "case",
+      `open:${idemKey || `${caseType}:${now}:${crypto2.randomBytes(4).toString("hex")}`}`,
+      caseXpForType(caseType),
+      now,
+      (e) => logLedger(e)
+    );
+  } catch (xpErr) {
+    await logLedger({ type: "case_open_xp_failed", uid: user.uid, caseType, fragmentId: awardedFragment?.id, detail: String(xpErr?.message || xpErr).slice(0, 160) }).catch(() => {
+    });
+  }
+  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant?.gained || 0, level: xpGrant?.level || 0, levelUp: !!xpGrant?.levelUp } };
   void pushNotif(db2, user.uid, `case_${idemKey || `${caseType}:${now}`}`, {
     category: "rewards",
     priority: "normal",
     title: `Case opened \u2014 ${fragment.name}`,
-    body: `${caseName} dropped a ${fragment.rarity} fragment (+${xpGrant.gained || 0} XP).`,
+    body: `${caseName} dropped a ${fragment.rarity} fragment (+${xpGrant?.gained || 0} XP).`,
     url: "/inventory",
     at: now
   });

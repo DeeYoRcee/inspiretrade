@@ -130,6 +130,14 @@ export default handle(async (req, res) => {
   // failure now can only leave a fragment WITHOUT consuming the case
   // (harmless, opposite of data loss), never the reverse. The intent stamp
   // (below) makes even that self-healing on retry.
+  // P244 — cheap pre-check BEFORE the award: an account with zero cases of
+  // this type must be refused up front (the old award-first ordering granted
+  // a free fragment on every attempt before failing the consume). The
+  // authoritative guard stays the consume transaction below; this only
+  // removes the common 0-case case from the path entirely.
+  const preCount = (await counterRef.get()).val() || 0;
+  if (preCount < 1) throw noCasesError;
+
   if (idemKey) await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).set({ pending: true, startedAt: now, caseType, stage: "start" });
   let after = 0;
   let awardedFragment: FragmentDef | null = null;
@@ -206,21 +214,29 @@ export default handle(async (req, res) => {
   // P76 — successful opening grants XP (+15 Inspire / +25 Gold / +40 Trading);
   // the grant rides the SAME idempotency key as the open (replays never award
   // twice; a failed/consumed open never awards anything).
-  const xpGrant = await grantXpOnce(
-    db, user.uid, "case",
-    `open:${idemKey || `${caseType}:${now}:${crypto.randomBytes(4).toString("hex")}`}`,
-    caseXpForType(caseType), now, (e) => logLedger(e as any),
-  );
+  // P244 — the XP tail is NON-FATAL: the award + consume are already
+  // committed; an XP/level-up failure (e.g. an auto-reward hiccup) must never
+  // turn a successful opening into a 500 again. Failures are ledgered.
+  let xpGrant: Awaited<ReturnType<typeof grantXpOnce>> | null = null;
+  try {
+    xpGrant = await grantXpOnce(
+      db, user.uid, "case",
+      `open:${idemKey || `${caseType}:${now}:${crypto.randomBytes(4).toString("hex")}`}`,
+      caseXpForType(caseType), now, (e) => logLedger(e as any),
+    );
+  } catch (xpErr) {
+    await logLedger({ type: "case_open_xp_failed", uid: user.uid, caseType, fragmentId: awardedFragment?.id, detail: String((xpErr as any)?.message || xpErr).slice(0, 160) }).catch(() => {});
+  }
 
   // P75 — `remaining` lets the client keep its counter exact without a
   // refetch; the whole payload is replayed verbatim on an idempotent retry.
-  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant.gained, level: xpGrant.level, levelUp: xpGrant.levelUp } };
+  const payload = { ok: true, caseType, caseName, fragment, remaining: after, xp: { gained: xpGrant?.gained || 0, level: xpGrant?.level || 0, levelUp: !!xpGrant?.levelUp } };
   // P155 — case opened (normal priority, idempotent by the open key)
   void pushNotif(db, user.uid, `case_${idemKey || `${caseType}:${now}`}`, {
     category: "rewards",
     priority: "normal",
     title: `Case opened — ${fragment.name}`,
-    body: `${caseName} dropped a ${fragment.rarity} fragment (+${xpGrant.gained || 0} XP).`,
+    body: `${caseName} dropped a ${fragment.rarity} fragment (+${xpGrant?.gained || 0} XP).`,
     url: "/inventory",
     at: now,
   });
