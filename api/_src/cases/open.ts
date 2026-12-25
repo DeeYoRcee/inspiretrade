@@ -46,7 +46,9 @@ export default handle(async (req, res) => {
   const idemKey = typeof body.key === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(body.key) ? body.key : null;
   if (idemKey) {
     const prior = (await db.ref(`caseOpenResults/${user.uid}/${idemKey}`).get()).val() as any;
-    if (prior && prior?.ok) return res.status(200).json(prior);
+    // P244 — stamps store { ok, payload }; the client replay must receive the
+    // payload itself (the P75 shape), falling back for any legacy flat stamp.
+    if (prior && prior?.ok) return res.status(200).json(prior.payload || prior);
   }
 
   // Case definition: built-in (Inspire / Gold) or a custom one from economyConfig.

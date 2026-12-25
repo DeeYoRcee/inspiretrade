@@ -11390,7 +11390,7 @@ var open_default = handle(async (req, res) => {
   const idemKey = typeof body.key === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(body.key) ? body.key : null;
   if (idemKey) {
     const prior = (await db2.ref(`caseOpenResults/${user.uid}/${idemKey}`).get()).val();
-    if (prior && prior?.ok) return res.status(200).json(prior);
+    if (prior && prior?.ok) return res.status(200).json(prior.payload || prior);
   }
   let fragments;
   let counterRef;
