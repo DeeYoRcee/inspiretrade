@@ -465,7 +465,7 @@ export async function payoutSettle(
     payoutSettledAt: Date.now(),
     payoutSettledBy: admin.email || admin.uid,
     payoutNote: String(body.note || "").slice(0, 300) || null,
-    ...(burn ? { status: "payout_burned" as const, burnedAt: Date.now() } : {}),
+    ...(burn ? { status: "payout_burned" as const, burnedAt: Date.now(), finishedAt: Date.now() } : {}),
   });
   await writeAudit(admin, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
   return { ok: true, burn, status: burn ? "payout_burned" : "active" };

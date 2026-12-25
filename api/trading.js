@@ -10256,6 +10256,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
         details: { aid, balance: state.account.balance }
       });
     } else if (ruleState.status !== prevStatus && ruleState.status === "failed") {
+      state.account.finishedAt = Date.now();
       void writeAdminAlert({
         type: "challenge_failed",
         severity: "critical",
@@ -10367,6 +10368,7 @@ function persistAccountTx(tx, uid, aid, state, quotes, prices, force = false) {
     status: state.account.status || "active",
     rules: state.account.rules ?? null,
     failedReason: state.account.failedReason ?? null,
+    finishedAt: state.account.finishedAt ?? null,
     peakEquity: state.account.peakEquity ?? state.account.balance,
     tradingDays: state.account.tradingDays || {},
     stats: state.account.stats || { totalTrades: 0, wins: 0, losses: 0 },
@@ -12181,7 +12183,7 @@ async function payoutSettle(admin3, body) {
     payoutSettledAt: Date.now(),
     payoutSettledBy: admin3.email || admin3.uid,
     payoutNote: String(body.note || "").slice(0, 300) || null,
-    ...burn ? { status: "payout_burned", burnedAt: Date.now() } : {}
+    ...burn ? { status: "payout_burned", burnedAt: Date.now(), finishedAt: Date.now() } : {}
   });
   await writeAudit(admin3, "payout_settle", { uid, aid, burn, challengeName: acc.challengeName ?? null, note: body.note ?? null });
   return { ok: true, burn, status: burn ? "payout_burned" : "active" };

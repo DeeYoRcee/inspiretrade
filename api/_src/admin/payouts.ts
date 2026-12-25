@@ -167,7 +167,10 @@ export default handle(async (req, res) => {
       // only clearing the reservation — the old hand-built patch silently
       // dropped the cooldown and the keep-account lifecycle.
       const patch: Record<string, any> = { payoutReservation: null, ...(res.accountPatch || {}) };
-      if (acc.burnAfterPayout) patch.status = "payout_burned"; // burn ONLY after a successful payout
+      if (acc.burnAfterPayout) {
+        patch.status = "payout_burned"; // burn ONLY after a successful payout
+        patch.finishedAt = Date.now(); // P248e — 30-day Finished-section TTL
+      }
       tx.update(accRef, patch);
       return { payout, account: acc, next: res.payout };
     }

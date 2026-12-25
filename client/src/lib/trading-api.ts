@@ -68,6 +68,9 @@ export interface ServerAccount {
   status: AccountStatus;
   rules: PropRules | null;
   failedReason: string | null;
+  /** P248e — one-time finish stamp (failed / payout_burned); legacy finished
+   * accounts may lack it and then stay visible. */
+  finishedAt?: number | null;
   /** admin freeze — trading blocked while set */
   adminSuspended: boolean;
   peakEquity: number;

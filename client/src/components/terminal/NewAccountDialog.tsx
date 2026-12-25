@@ -6,11 +6,9 @@
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useTrading } from "@/hooks/use-trading";
-import { DEFAULT_PROP_RULES, type PropRules } from "@shared/trading-engine";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { CHALLENGES_ENABLED } from "@shared/roles";
 import { cn } from "@/lib/utils";
 
 /* P181 (owner) — leverage is no longer picked at creation: accounts start at
@@ -21,24 +19,22 @@ const BALANCES = [5000, 10000, 25000, 50000, 100000, 200000];
 export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { toast } = useToast();
   const { createAccount, busy, accounts } = useTrading();
-  const [kind, setKind] = useState<"demo" | "challenge">("demo");
+  // P248b (owner) — the PROP CHALLENGE option is GONE from this dialog: prop
+  // accounts are purchased / claimed / admin-gifted only (the API already
+  // rejects client challenge creation with 403 CHALLENGE_ORDER_REQUIRED).
+  // This dialog now creates DEMO accounts exclusively.
   const [balance, setBalance] = useState(100000);
-  const [rules, setRules] = useState<PropRules>({ ...DEFAULT_PROP_RULES });
-  const num = (v: string) => (v === "" ? null : Number(v));
-
-  const patchRule = (patch: Partial<PropRules>) => setRules((r) => ({ ...r, ...patch }));
 
   const submit = async () => {
-    if (kind === "challenge" && !CHALLENGES_ENABLED) return; // P38 kill-switch
     const acc = await createAccount({
-      label: kind === "challenge" ? `Challenge ${accounts.length}` : `DEMO ${accounts.length + 1}`,
+      label: `DEMO ${accounts.length + 1}`,
       startingBalance: balance,
-      rules: kind === "challenge" ? rules : null,
+      rules: null,
     });
     if (acc) {
       toast({
-        title: `${kind === "challenge" ? "Challenge" : "DEMO"} account created`,
-        description: `$${balance.toLocaleString()}${kind === "challenge" ? " · rules active" : ""} · set the leverage in account settings`,
+        title: "DEMO account created",
+        description: `$${balance.toLocaleString()} · set the leverage in account settings`,
       });
       onClose();
     }
@@ -50,22 +46,11 @@ export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: ()
         <DialogHeader>
           <DialogTitle>New trading account</DialogTitle>
           <DialogDescription>
-            A DEMO account trades freely. A CHALLENGE account enforces prop-firm rules
-            server-side and reports Active / Passed / Failed status.
+            Creates a DEMO account with a virtual balance — free trading, no prop
+            rules. Prop challenges are purchased on the Prop Firm page or claimed
+            as rewards.
           </DialogDescription>
         </DialogHeader>
-
-        <div className="flex gap-1.5">
-          {((["demo", "challenge"] as const).filter((k) => k === "demo" || CHALLENGES_ENABLED)).map((k) => (
-            <button
-              key={k} onClick={() => setKind(k)}
-              className={cn(
-                "flex-1 rounded-lg border px-3 py-1.5 text-xs font-semibold capitalize",
-                kind === k ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-400" : "border-border/60 text-muted-foreground",
-              )}
-            >{k === "demo" ? "DEMO (free trading)" : "PROP CHALLENGE"}</button>
-          ))}
-        </div>
 
         <div className="space-y-2.5 text-xs">
           <div>
@@ -81,24 +66,6 @@ export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: ()
           </div>
           {/* P181 (owner) — leverage picker removed; set it after creation in
               the account settings. */}
-
-          {kind === "challenge" && (
-            <div className="space-y-2 rounded-lg border border-border/50 bg-card/40 p-2.5">
-              <p className="text-[11px] font-semibold text-amber-300">Prop-firm rules (server-enforced)</p>
-              <div className="grid grid-cols-2 gap-2">
-                <RuleInput label="Daily loss limit %" value={rules.dailyLossLimitPct} onChange={(v) => patchRule({ dailyLossLimitPct: v })} placeholder="5" />
-                <RuleInput label="Max drawdown %" value={rules.maxDrawdownPct} onChange={(v) => patchRule({ maxDrawdownPct: v })} placeholder="10" />
-                <RuleInput label="Profit target %" value={rules.profitTargetPct} onChange={(v) => patchRule({ profitTargetPct: v })} placeholder="10" />
-                <RuleInput label="Min trading days" value={rules.minTradingDays} onChange={(v) => patchRule({ minTradingDays: v == null ? 0 : Math.floor(v) })} placeholder="3" />
-                <RuleInput label="Max lots per order" value={rules.maxLotsPerOrder} onChange={(v) => patchRule({ maxLotsPerOrder: v })} placeholder="5" />
-                <RuleInput label="Max combined lots" value={rules.maxLotsTotal} onChange={(v) => patchRule({ maxLotsTotal: v })} placeholder="10" />
-                <RuleInput label="Max open positions" value={rules.maxOpenPositions} onChange={(v) => patchRule({ maxOpenPositions: v == null ? null : Math.floor(v) })} placeholder="10" />
-              </div>
-              <p className="text-[10px] text-muted-foreground">
-                Breaching the daily loss or drawdown limit fails the challenge instantly and closes every position.
-              </p>
-            </div>
-          )}
         </div>
 
         <DialogFooter>
@@ -109,19 +76,5 @@ export function NewAccountDialog({ open, onClose }: { open: boolean; onClose: ()
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function RuleInput({ label, value, onChange, placeholder }: { label: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string }) {
-  return (
-    <label>
-      <span className="mb-0.5 block text-[10px] text-muted-foreground">{label}</span>
-      <input
-        type="number" step="any" className="num-input" placeholder={placeholder}
-        defaultValue={value ?? ""}
-        onBlur={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-        key={String(value ?? "empty")}
-      />
-    </label>
   );
 }

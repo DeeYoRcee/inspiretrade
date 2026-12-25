@@ -83,6 +83,8 @@ interface AccountDoc {
   startingBalance: number;
   leverage: number;
   status: AccountStatus;
+  /** P248e — one-time stamp of the failed/payout_burned finish (30-day display TTL) */
+  finishedAt?: number | null;
   /** prop-firm rules; null/absent for DEMO accounts */
   rules: PropRules | null;
   /** failed hard-breach reason (status failed) */
@@ -606,6 +608,10 @@ function applyEvaluationTx(
         uid, details: { aid, balance: state.account.balance },
       });
     } else if (ruleState.status !== prevStatus && ruleState.status === "failed") {
+      // P248e (owner) — stamp WHEN the challenge finished (one-time). The
+      // Prop Firm page hides finished accounts from the Finished section 30
+      // days after this stamp (records are kept — display-only cleanup).
+      state.account.finishedAt = Date.now();
       void writeAdminAlert({
         type: "challenge_failed", severity: "critical",
         text: `Challenge FAILED — ${state.account.failedReason || "rule breached"}`,
@@ -733,6 +739,7 @@ function persistAccountTx(tx: any, uid: string, aid: string, state: AccountState
     status: state.account.status || "active",
     rules: state.account.rules ?? null,
     failedReason: state.account.failedReason ?? null,
+    finishedAt: state.account.finishedAt ?? null,
     peakEquity: state.account.peakEquity ?? state.account.balance,
     tradingDays: state.account.tradingDays || {},
     stats: state.account.stats || { totalTrades: 0, wins: 0, losses: 0 },

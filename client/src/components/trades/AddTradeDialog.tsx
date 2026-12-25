@@ -57,12 +57,6 @@ const formSchema = z.object({
 
 type FormValues = z.infer<typeof formSchema>;
 
-const EMOTIONS: { value: "happy" | "neutral" | "sad"; emoji: string; label: string; color: string }[] = [
-  { value: "happy", emoji: ":)", label: "Happy", color: "bg-success/20 border-success text-success" },
-  { value: "neutral", emoji: ":|", label: "Neutral", color: "bg-yellow-500/20 border-yellow-500 text-yellow-500" },
-  { value: "sad", emoji: ":(", label: "Sad", color: "bg-destructive/20 border-destructive text-destructive" },
-];
-
 interface AddTradeDialogProps {
   defaultDate?: Date;
   trigger?: ReactNode;
@@ -97,7 +91,6 @@ export function AddTradeDialog({ defaultDate, trigger }: AddTradeDialogProps) {
     },
   });
 
-  const selectedEmotion = form.watch("emotion");
   const selectedSource = form.watch("source");
   const selectedCategory = form.watch("category");
   const categoryInstruments = selectedCategory
@@ -377,26 +370,9 @@ export function AddTradeDialog({ defaultDate, trigger }: AddTradeDialogProps) {
               </div>
             </div>
 
-            <div className="space-y-2 col-span-2">
-              <Label>{t("howFeel")}</Label>
-              <div className="flex gap-2">
-                {EMOTIONS.map(e => (
-                  <button
-                    key={e.value}
-                    type="button"
-                    onClick={() => form.setValue("emotion", selectedEmotion === e.value ? undefined : e.value)}
-                    className={cn(
-                      "flex-1 py-2 rounded-xl border-2 font-mono text-lg font-bold transition-all",
-                      selectedEmotion === e.value
-                        ? e.color
-                        : "border-border/40 bg-background/50 text-muted-foreground hover:border-border"
-                    )}
-                  >
-                    {e.emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {/* P248c (owner) — the "How did you feel?" mood picker was removed
+                from the trade form/calendar on request. Existing saved trades
+                keep their stored emotion values; new trades simply skip it. */}
           </div>
 
           <div className="pt-2">

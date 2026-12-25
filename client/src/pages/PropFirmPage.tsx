@@ -296,6 +296,10 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
         ...g,
         accounts: challenges
           .filter((a) => g.statuses.includes(a.status))
+          // P248e (owner) — finished challenges leave the Finished section 30
+          // days after their finish stamp (server records are kept; legacy
+          // accounts without the stamp stay visible).
+          .filter((a) => g.id !== "finished" || !a.finishedAt || Date.now() - a.finishedAt < 30 * 86_400_000)
           .sort((a, b) => b.createdAt - a.createdAt),
       }))
       .filter((g) => g.accounts.length > 0),

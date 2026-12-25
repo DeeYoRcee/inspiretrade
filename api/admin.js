@@ -476,6 +476,1025 @@ var init_firebase = __esm({
   }
 });
 
+// api/_src/lib/notify.ts
+function notifRecord(p) {
+  return {
+    category: p.category,
+    title: String(p.title).slice(0, 200),
+    body: p.body ? String(p.body).slice(0, 400) : null,
+    url: p.url || null,
+    priority: p.priority || "normal",
+    at: p.at ?? Date.now(),
+    readAt: null
+  };
+}
+async function pushNotif(db3, uid, notifId, p) {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db3.ref(`notifications/${uid}/${key}`).update(notifRecord(p)).catch(() => {
+  });
+}
+async function pushTradeDigestNotif(db3, uid, notifId, addCount, addNetUsd, url = "/prop-firm") {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db3.ref(`notifications/${uid}/${key}`).transaction((cur) => {
+    const base = notifRecord({ category: "trading", title: "", body: "", url, priority: "normal" });
+    const count = Math.max(0, Math.round(Number(cur?.count) || 0)) + Math.max(0, Math.round(Number(addCount) || 0));
+    const net3 = r2(Number(cur?.netUsd) || 0) + r2(Number(addNetUsd) || 0);
+    const sign = net3 >= 0 ? "+" : "-";
+    return {
+      ...base,
+      count,
+      netUsd: r2(net3),
+      title: `${count} trade${count === 1 ? "" : "s"} closed today`,
+      body: `Net PnL ${sign}$${Math.abs(net3).toFixed(2)} across ${count} closed trade${count === 1 ? "" : "s"} today (realized, prop account).`,
+      at: Date.now()
+    };
+  }).catch(() => {
+  });
+}
+function utcDayKey(now) {
+  return new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
+}
+function r2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+var init_notify = __esm({
+  "api/_src/lib/notify.ts"() {
+    "use strict";
+  }
+});
+
+// api/_src/lib/platform.ts
+var platform_exports = {};
+__export(platform_exports, {
+  getAdminRole: () => getAdminRole,
+  getPlatformSettings: () => getPlatformSettings,
+  invalidateSettingsCache: () => invalidateSettingsCache,
+  writeAdminAlert: () => writeAdminAlert
+});
+async function getAdminRole(user) {
+  return resolveAdminRole(user);
+}
+async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
+  try {
+    if (throttleKey) {
+      const stateRef = rtdb().ref(`adminAlertsState/${throttleKey.replace(/[.#$/[\]]/g, "_")}`);
+      const last = (await stateRef.once("value")).val();
+      if (typeof last === "number" && Date.now() - last < cooldownMs) return false;
+      await stateRef.set(Date.now());
+    }
+    await rtdb().ref("adminAlerts").push({ ...alert, at: Date.now(), read: false });
+    return true;
+  } catch (e) {
+    console.error("[api] admin alert write failed", e);
+    return false;
+  }
+}
+async function getPlatformSettings(force = false) {
+  if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.settings;
+  let settings = PLATFORM_SETTINGS_DEFAULTS;
+  try {
+    const snap = await firestore().collection("platformSettings").doc("global").get();
+    if (snap.exists) {
+      const raw = snap.data() || {};
+      settings = sanitizePlatformSettings({ ...PLATFORM_SETTINGS_DEFAULTS, ...raw });
+    }
+  } catch (e) {
+    console.error("[api] platform settings read failed \u2014 using defaults", e);
+  }
+  cache = { at: Date.now(), settings };
+  return settings;
+}
+function invalidateSettingsCache() {
+  cache = null;
+}
+var cache, CACHE_MS;
+var init_platform = __esm({
+  "api/_src/lib/platform.ts"() {
+    "use strict";
+    init_firebase();
+    init_roles();
+    cache = null;
+    CACHE_MS = 6e4;
+  }
+});
+
+// shared/terminal.ts
+function getInstrument(symbol) {
+  return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
+}
+var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
+var init_terminal = __esm({
+  "shared/terminal.ts"() {
+    "use strict";
+    INSTRUMENTS = [
+      // ---- Metals — SPOT prices only. Yahoo has no spot gold/silver symbol
+      // (XAUUSD=X 404s), so history comes from stooq's spot CSV (primary) with
+      // Yahoo's COMEX contract as a LAST-RESORT fallback that the badge labels
+      // explicitly as futures. The live tail is gold-api's keyless spot feed.
+      // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
+      // deliberately NOT used — they are different financial instruments.
+      // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
+      // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
+      // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
+      // entries still resolve and price — restore by deleting the hidden flag.
+      { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
+      // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
+      // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
+      // XAUUSD spot (different underlier, different price convention: Binance
+      // LAST price; gold-api spot keeps powering XAUUSD untouched). Simulated
+      // trading only — no orders ever reach Binance. contractSize 100 mirrors the
+      // XAUUSD lot convention so sizing/P&L feel identical to gold traders.
+      { symbol: "XAUUSDT", name: "Gold Perpetual / TetherUS (Binance Futures)", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USDT", feed: "binance", binance: "XAUUSDT", underlier: "futures", session: "24/7", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "Binance XAUUSDT Perpetual \xB7 LAST price (chart + execution)" },
+      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
+      // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
+      // the chart paints BID to match Dukascopy's BID-side history, execution
+      // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
+      // spot market but delayed by Yahoo's distribution — they supply history
+      // and the execution fallback for pairs TrueFX does not carry (NZDUSD).
+      { symbol: "EURUSD", name: "Euro / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "EURUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.5, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "GBPUSD", name: "British Pound / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "GBPUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2.2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "USDJPY", name: "U.S. Dollar / Japanese Yen", assetClass: "forex", digits: 3, pipSize: 0.01, contractSize: 1e5, quote: "JPY", feed: "quotes", yahoo: "USDJPY=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [80, 250], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "AUDUSD", name: "Australian Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "AUDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.3], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "NZDUSD", name: "New Zealand Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "NZDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.2], feedLabel: "Yahoo FX spot (delayed)" },
+      { symbol: "USDCAD", name: "U.S. Dollar / Canadian Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CAD", feed: "quotes", yahoo: "USDCAD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      { symbol: "USDCHF", name: "U.S. Dollar / Swiss Franc", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CHF", feed: "quotes", yahoo: "USDCHF=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.6, 1.6], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
+      // ---- Crypto — Binance is the industry-standard price venue. Binance
+      // quotes USDT pairs (BTC/USDT), the badge discloses that basis (USDT ≈ USD).
+      { symbol: "BTCUSD", name: "Bitcoin / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "BTCUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5e3, 5e5], feedLabel: "Binance \xB7 BTC/USDT (USDT \u2248 USD)" },
+      { symbol: "ETHUSD", name: "Ethereum / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "ETHUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [100, 2e4], feedLabel: "Binance \xB7 ETH/USDT (USDT \u2248 USD)" },
+      { symbol: "SOLUSD", name: "Solana / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "SOLUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5, 2e3], feedLabel: "Binance \xB7 SOL/USDT (USDT \u2248 USD)" },
+      { symbol: "XRPUSD", name: "XRP / U.S. Dollar", assetClass: "crypto", digits: 4, pipSize: 1e-4, contractSize: 1, quote: "USD", feed: "binance", binance: "XRPUSDT", underlier: "spot", session: "24/7", tickSize: 1e-4, priceBand: [0.05, 20], feedLabel: "Binance \xB7 XRP/USDT (USDT \u2248 USD)" },
+      // ---- Indices — CFD reference levels tracked from the underlying index.
+      { symbol: "NAS100", name: "US Tech 100 (NDX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^NDX", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [3e3, 4e4], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "US30", name: "Wall Street 30 (DJI)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^DJI", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 1, priceBand: [1e4, 8e4], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "SPX500", name: "US 500 (S&P 500)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^GSPC", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [1500, 15e3], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
+      { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
+    ];
+    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
+    SPOT_PRICE_BANDS = {
+      XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
+      XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
+    };
+  }
+});
+
+// shared/sessions.ts
+function tzWallClock(tz, instant) {
+  const dtf = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    weekday: "short"
+  });
+  const parts = dtf.formatToParts(new Date(instant));
+  const get = (t) => parts.find((p) => p.type === t)?.value ?? "";
+  const h = Number(get("hour")) % 24;
+  return {
+    y: Number(get("year")),
+    mo: Number(get("month")),
+    d: Number(get("day")),
+    h,
+    mi: Number(get("minute")),
+    s: Number(get("second")),
+    weekday: Math.max(0, WEEKDAYS.indexOf(get("weekday")))
+  };
+}
+var SESSIONS, WEEKDAYS;
+var init_sessions = __esm({
+  "shared/sessions.ts"() {
+    "use strict";
+    SESSIONS = [
+      { id: "sydney", city: "Sydney", tz: "Australia/Sydney", flag: "\u{1F1E6}\u{1F1FA}", openMin: 7 * 60, closeMin: 16 * 60 },
+      { id: "tokyo", city: "Tokyo", tz: "Asia/Tokyo", flag: "\u{1F1EF}\u{1F1F5}", openMin: 9 * 60, closeMin: 18 * 60 },
+      { id: "london", city: "London", tz: "Europe/London", flag: "\u{1F1EC}\u{1F1E7}", openMin: 8 * 60, closeMin: 17 * 60 },
+      { id: "newyork", city: "New York", tz: "America/New_York", flag: "\u{1F1FA}\u{1F1F8}", openMin: 8 * 60, closeMin: 17 * 60 }
+    ];
+    WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  }
+});
+
+// shared/market-hours.ts
+function earlyCloseMin(symbol, w) {
+  const days = EARLY_CLOSES[symbol];
+  if (!days) return null;
+  const iso = `${String(w.y).padStart(4, "0")}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
+  return days[iso] ?? null;
+}
+function isHoliday(symbol, at) {
+  const days = HOLIDAYS[symbol];
+  if (!days || !days.length) return false;
+  const d = tzWallClock("UTC", at);
+  const iso = `${String(d.y).padStart(4, "0")}-${String(d.mo).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+  return days.includes(iso);
+}
+function fxWindow(symbol, inst, at) {
+  const w = tzWallClock(NY, at);
+  const mins = w.h * 60 + w.mi;
+  const metal = inst.assetClass === "metal";
+  if (w.weekday === 6) return { open: false, reason: "weekend" };
+  if (w.weekday === FX_CLOSE_DOW && mins >= FX_CLOSE_MIN) return { open: false, reason: "weekend" };
+  if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
+    return { open: false, reason: "weekend" };
+  }
+  if (metal) {
+    const ec = earlyCloseMin(symbol, w);
+    if (ec != null && mins >= ec) return { open: false, reason: "holiday" };
+  }
+  if (metal && w.weekday >= 1 && w.weekday <= 4 && mins >= METAL_BREAK_FROM && mins < METAL_BREAK_TO) {
+    return { open: false, reason: "daily-break" };
+  }
+  return { open: true, reason: "open" };
+}
+function windowAt(symbol, inst, at) {
+  if (!inst) return { open: false, reason: "unknown" };
+  if (inst.session === "24/7") return { open: true, reason: "open" };
+  if (inst.assetClass === "crypto") return { open: true, reason: "open" };
+  if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
+  if (inst.assetClass === "index") {
+    const s = INDEX_SESSIONS[symbol];
+    if (!s) return { open: true, reason: "open" };
+    const w = tzWallClock(s.tz, at);
+    const mins = w.h * 60 + w.mi;
+    const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
+    return { open, reason: open ? "open" : "weekend" };
+  }
+  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(symbol, inst, at);
+  return { open: true, reason: "open" };
+}
+function marketHours(symbol, at = Date.now()) {
+  const inst = getInstrument(symbol);
+  const w = windowAt(symbol, inst, at);
+  return { ...w, nextOpenMs: w.open ? null : nextOpen(symbol, at) };
+}
+function nextOpen(symbol, at = Date.now()) {
+  const inst = getInstrument(symbol);
+  if (windowAt(symbol, inst, at).open) return null;
+  const step = 15 * 6e4;
+  for (let t = Math.ceil(at / step) * step, n = 0; n < 9 * 96; n++, t += step) {
+    if (windowAt(symbol, inst, t).open) return t;
+  }
+  return null;
+}
+var HOLIDAYS, EARLY_CLOSES, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
+var init_market_hours = __esm({
+  "shared/market-hours.ts"() {
+    "use strict";
+    init_sessions();
+    init_terminal();
+    HOLIDAYS = {};
+    EARLY_CLOSES = {
+      XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
+      XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
+    };
+    NY = "America/New_York";
+    FX_OPEN_DOW = 0;
+    FX_OPEN_MIN = 17 * 60;
+    FX_CLOSE_DOW = 5;
+    FX_CLOSE_MIN = 17 * 60;
+    METAL_OPEN_MIN = 18 * 60;
+    METAL_BREAK_FROM = 17 * 60;
+    METAL_BREAK_TO = 18 * 60;
+    INDEX_SESSIONS = {
+      NAS100: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+      US30: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+      SPX500: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
+      GER40: { tz: "Europe/Berlin", fromMin: 9 * 60, toMin: 17 * 60 + 30 },
+      UK100: { tz: "Europe/London", fromMin: 8 * 60, toMin: 16 * 60 + 30 }
+    };
+  }
+});
+
+// shared/account-name.ts
+function sanitizeAccountName(raw) {
+  if (typeof raw !== "string") return { ok: false, reason: "EMPTY" };
+  const cleaned = raw.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) return { ok: false, reason: "EMPTY" };
+  if (cleaned.length > ACCOUNT_NAME_MAX) return { ok: false, reason: "TOO_LONG" };
+  if (/[<>`]/.test(cleaned)) return { ok: false, reason: "BAD_CHARS" };
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} .,'!?()&+:#/@_\-']*$/u.test(cleaned)) return { ok: false, reason: "BAD_CHARS" };
+  return { ok: true, name: cleaned };
+}
+var ACCOUNT_NAME_MAX;
+var init_account_name = __esm({
+  "shared/account-name.ts"() {
+    "use strict";
+    ACCOUNT_NAME_MAX = 30;
+  }
+});
+
+// shared/trading-engine.ts
+function quoteFromMid(mid, spec, source, live, time = Date.now()) {
+  const spread = (SPREAD_PIPS[spec.symbol] ?? 2) * spec.pipSize;
+  return { mid, bid: mid - spread / 2, ask: mid + spread / 2, time, source, live };
+}
+function quoteFromTwoSided(bid, ask, mult, source, live, time = Date.now()) {
+  const mid = (bid + ask) / 2;
+  const half = (ask - bid) / 2 * Math.max(1, mult);
+  return { mid, bid: mid - half, ask: mid + half, time, source, live };
+}
+function convQuoteToUsd(quoteCcy, prices) {
+  if (!quoteCcy || quoteCcy === "USD") return 1;
+  const px = (sym) => prices[sym] || 0;
+  switch (quoteCcy) {
+    // P101.3 FIX — the Binance-feed instruments quote in USDT (XAUUSDT Gold
+    // Perpetual, crypto pairs): a stablecoin is 1:1 USD. Missing here, every
+    // XAUUSDT position fell to `default: return 0` → floating P/L stuck at
+    // +$0.00 while the price moved, USED MARGIN $0.00 and every chart trade
+    // line label (BUY/SL/TP) showed +$0.00.
+    case "USDT":
+    case "USDC":
+      return 1;
+    case "JPY":
+      return px("USDJPY") ? 1 / px("USDJPY") : 0;
+    case "CHF":
+      return px("USDCHF") ? 1 / px("USDCHF") : 0;
+    case "CAD":
+      return px("USDCAD") ? 1 / px("USDCAD") : 0;
+    case "EUR":
+      return px("EURUSD");
+    case "GBP":
+      return px("GBPUSD");
+    default:
+      return 0;
+  }
+}
+function positionPnlUsd(spec, side, lots, entry, exit, prices) {
+  const diff = side === "buy" ? exit - entry : entry - exit;
+  const conv = convQuoteToUsd(spec.quote, prices);
+  const v = diff * lots * spec.contractSize * conv;
+  return Math.round(v * 100) / 100;
+}
+function marginUsdFor(spec, lots, price, prices, leverage = DEFAULT_LEVERAGE) {
+  const size = lots * spec.contractSize;
+  const notionalUsd = spec.assetClass === "forex" && spec.symbol.startsWith("USD") ? size : size * price * convQuoteToUsd(spec.quote, prices);
+  const v = notionalUsd / Math.max(1, leverage);
+  return Math.round(v * 100) / 100;
+}
+function exitPriceFor(side, q) {
+  return side === "buy" ? q.bid : q.ask;
+}
+function roundToTick(spec, price) {
+  if (!Number.isFinite(price)) return price;
+  const tick = spec.tickSize && spec.tickSize > 0 ? spec.tickSize : null;
+  if (tick) {
+    const snapped = Math.round(price / tick) * tick;
+    const digits2 = spec.digits ?? 8;
+    return Number(snapped.toFixed(Math.min(digits2, 8)));
+  }
+  const digits = Math.min(Math.max(spec.digits ?? 2, 0), 8);
+  return Number(price.toFixed(digits));
+}
+function floatingPnlUsd(pos, q, prices) {
+  const spec = getInstrument(pos.symbol);
+  if (!spec) return 0;
+  return positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exitPriceFor(pos.side, q), prices);
+}
+function metricsWriteSkippable(prev, next, now, minWriteIntervalMs = 6e4) {
+  const same = (x, y) => Number.isNaN(x) && Number.isNaN(y) || x === y;
+  if (!prev || typeof prev.updatedAt !== "number") return false;
+  if (!same(prev.balance, next.balance)) return false;
+  if (!same(prev.floatingPnl, next.floatingPnl)) return false;
+  if (!same(prev.equity, next.equity)) return false;
+  if (!same(prev.usedMargin, next.usedMargin)) return false;
+  if (!same(prev.freeMargin, next.freeMargin)) return false;
+  if (!same(prev.openCount, next.openCount)) return false;
+  const pml = prev.marginLevel ?? null, nml = next.marginLevel ?? null;
+  if (!(Number.isNaN(pml) && Number.isNaN(nml)) && pml !== nml) return false;
+  return now - prev.updatedAt < minWriteIntervalMs;
+}
+function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_LEVERAGE) {
+  let floating = 0;
+  let used = 0;
+  let openCount = 0;
+  for (const p of positions) {
+    const q = quotes[p.symbol];
+    const spec = getInstrument(p.symbol);
+    if (!spec) continue;
+    openCount++;
+    used += marginUsdFor(spec, p.lots, q ? q.mid : p.entry, prices, leverage);
+    if (q) floating += floatingPnlUsd(p, q, prices);
+  }
+  const equity = balance + floating;
+  const r24 = (x) => Math.round(x * 100) / 100;
+  return {
+    balance: r24(balance),
+    floatingPnl: r24(floating),
+    equity: r24(equity),
+    usedMargin: r24(used),
+    freeMargin: r24(equity - used),
+    marginLevel: used > 0 ? r24(equity / used * 100) : null,
+    openCount
+  };
+}
+function checkExitTrigger(pos, q) {
+  const closePx = exitPriceFor(pos.side, q);
+  if (pos.side === "buy") {
+    if (pos.sl != null && closePx <= pos.sl) return "sl";
+    if (pos.tp != null && closePx >= pos.tp) return "tp";
+  } else {
+    if (pos.sl != null && closePx >= pos.sl) return "sl";
+    if (pos.tp != null && closePx <= pos.tp) return "tp";
+  }
+  return null;
+}
+function checkPendingTrigger(order, q) {
+  return order.side === "buy" ? order.kind === "limit" ? q.ask <= order.price : q.ask >= order.price : order.kind === "limit" ? q.bid >= order.price : q.bid <= order.price;
+}
+function validateNewOrder(args) {
+  const { spec, side, kind, lots, price, sl, tp, quote, balance, floatingPnl, usedMargin, prices } = args;
+  const leverage = args.leverage ?? DEFAULT_LEVERAGE;
+  if (!Number.isFinite(lots) || lots < MIN_LOTS) return { ok: false, error: `Minimum size is ${MIN_LOTS} lots` };
+  if (lots > MAX_LOTS) return { ok: false, error: `Maximum size is ${MAX_LOTS} lots` };
+  if (kind !== "market" && (!price || !Number.isFinite(price) || price <= 0)) {
+    return { ok: false, error: "Pending order needs a valid trigger price" };
+  }
+  const entry = kind === "market" ? side === "buy" ? quote.ask : quote.bid : price;
+  if (sl != null) {
+    if (side === "buy" && sl >= entry) return { ok: false, error: "For a BUY, Stop Loss must be below the entry price" };
+    if (side === "sell" && sl <= entry) return { ok: false, error: "For a SELL, Stop Loss must be above the entry price" };
+  }
+  if (tp != null) {
+    if (side === "buy" && tp <= entry) return { ok: false, error: "For a BUY, Take Profit must be above the entry price" };
+    if (side === "sell" && tp >= entry) return { ok: false, error: "For a SELL, Take Profit must be below the entry price" };
+  }
+  if (kind === "limit") {
+    if (side === "buy" && entry >= quote.ask) return { ok: false, error: "Buy limit must be below the current price (use Buy stop above)" };
+    if (side === "sell" && entry <= quote.bid) return { ok: false, error: "Sell limit must be above the current price (use Sell stop below)" };
+  }
+  if (kind === "stop") {
+    if (side === "buy" && entry <= quote.ask) return { ok: false, error: "Buy stop must be above the current price (use Buy limit below)" };
+    if (side === "sell" && entry >= quote.bid) return { ok: false, error: "Sell stop must be below the current price (use Sell limit below)" };
+  }
+  const margin = marginUsdFor(spec, lots, entry, prices, leverage);
+  const equity = balance + floatingPnl;
+  if (usedMargin + margin > equity) {
+    return { ok: false, error: `Not enough free margin: need $${margin.toFixed(2)}, available $${(equity - usedMargin).toFixed(2)}` };
+  }
+  return { ok: true, entry, margin };
+}
+function evaluateAccount(args) {
+  const { balance, positions, orders, quotes } = args;
+  const prices = args.prices ?? {};
+  const leverage = args.leverage ?? DEFAULT_LEVERAGE;
+  const out = { fills: [], exits: [], stopOut: false, stopOutIds: [], slUpdates: [], expired: [] };
+  const metrics = computeMetrics(balance, positions, quotes, prices, leverage);
+  if (metrics.usedMargin > 0 && metrics.marginLevel != null && metrics.marginLevel <= STOP_OUT_LEVEL_PCT) {
+    out.stopOut = true;
+    out.stopOutIds = positions.map((p) => p.id);
+    return out;
+  }
+  out.expired = orders.filter((o) => o.expiryAt != null && o.expiryAt <= Date.now()).map((o) => o.id);
+  for (const o of orders) {
+    if (o.expiryAt != null && o.expiryAt <= Date.now()) continue;
+    const q = quotes[o.symbol];
+    if (q && checkPendingTrigger(o, q)) out.fills.push({ orderId: o.id, entry: o.side === "buy" ? q.ask : q.bid, quoteTime: q.time });
+  }
+  out.slUpdates = [];
+  for (const p of positions) {
+    const q = quotes[p.symbol];
+    if (!q) continue;
+    const ts = Number(p.tsPct) || 0;
+    if (ts > 0 && ts <= 10) {
+      const candidate = Math.round((p.side === "buy" ? q.bid * (1 - ts / 100) : q.ask * (1 + ts / 100)) * 100) / 100;
+      if (trailingSlCandidate(p, candidate)) out.slUpdates.push({ positionId: p.id, sl: candidate });
+    }
+    const reason = checkExitTrigger(p, q);
+    if (reason) out.exits.push({ positionId: p.id, exit: exitPriceFor(p.side, q), reason, quoteTime: q.time });
+  }
+  return out;
+}
+function trailingSlCandidate(pos, candidate) {
+  if (!Number.isFinite(candidate) || candidate <= 0) return false;
+  if (pos.sl == null) return true;
+  return pos.side === "buy" ? candidate > pos.sl : candidate < pos.sl;
+}
+function dayKey(ts = Date.now()) {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+function nightsHeld(openedAt, now) {
+  if (!(now > openedAt)) return 0;
+  const d1 = new Date(openedAt);
+  const d2 = new Date(now);
+  const u1 = Date.UTC(d1.getUTCFullYear(), d1.getUTCMonth(), d1.getUTCDate());
+  const u2 = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), d2.getUTCDate());
+  return Math.floor((u2 - u1) / 864e5);
+}
+function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
+  const rate = SWAP_USD_PER_LOT_NIGHT[spec.symbol];
+  if (!rate) return 0;
+  const nights = nightsHeld(openedAt, now);
+  if (nights <= 0) return 0;
+  const perNight = side === "buy" ? rate.long : rate.short;
+  return Math.round(perNight * lots * nights * 100) / 100;
+}
+function evaluatePropRules(args) {
+  const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
+  const r24 = (x) => Math.round(x * 100) / 100;
+  const peakEquity = Math.max(args.peakEquity, equity);
+  const out = {
+    status: args.status,
+    failedReason: null,
+    hardBreach: false,
+    dailyBreach: false,
+    overallBreach: false,
+    targetReached: false,
+    canPass: false,
+    dailyLossUsd: 0,
+    dailyLossLimitUsd: null,
+    drawdownUsd: 0,
+    maxDrawdownUsd: null,
+    targetUsd: null,
+    tradingDays,
+    peakEquity: r24(peakEquity),
+    dailyLossUsed: 0,
+    drawdownUsed: 0,
+    targetProgress: 0
+  };
+  if (!rules) return out;
+  if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
+    const limit = r24(dayStartBalance * (rules.dailyLossLimitPct / 100));
+    const loss = r24(dayStartBalance - equity);
+    out.dailyLossUsd = loss;
+    out.dailyLossLimitUsd = limit;
+    out.dailyLossUsed = limit > 0 ? Math.max(0, loss / limit) : 0;
+    if (loss >= limit && limit > 0) {
+      out.dailyBreach = true;
+      out.failedReason = `Daily loss limit breached: -$${loss.toFixed(2)} of -$${limit.toFixed(2)} allowed today`;
+    }
+  }
+  if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
+    const limit = r24(startingBalance * (rules.maxDrawdownPct / 100));
+    const dd = r24(startingBalance - equity);
+    out.drawdownUsd = dd;
+    out.maxDrawdownUsd = limit;
+    out.drawdownUsed = limit > 0 ? Math.max(0, dd / limit) : 0;
+    if (dd >= limit && limit > 0) {
+      out.overallBreach = true;
+      out.failedReason = `Maximum drawdown breached: -$${dd.toFixed(2)} of -$${limit.toFixed(2)} allowed overall`;
+    }
+  }
+  if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
+    const profitBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
+    const target = r24(startingBalance * (rules.profitTargetPct / 100));
+    out.targetUsd = target;
+    out.targetReached = equity >= profitBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
+    out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
+  }
+  if (args.periodExpired && !out.hardBreach) {
+    out.failedReason = `Trading period expired (${rules.maxTradingDays} days) without reaching the profit target`;
+    out.status = "failed";
+    out.hardBreach = true;
+    out.canPass = false;
+    return out;
+  }
+  out.hardBreach = out.dailyBreach || out.overallBreach;
+  if (out.hardBreach) {
+    out.status = "failed";
+    out.canPass = false;
+  } else if (out.canPass && args.status !== "failed") {
+    out.status = "passed";
+  } else if (args.status !== "failed") {
+    out.status = args.status === "passed" ? "passed" : "active";
+  }
+  return out;
+}
+function periodExpired(rules, startedAt, now = Date.now()) {
+  if (!rules || rules.maxTradingDays == null || rules.maxTradingDays <= 0) return false;
+  const start = Number(startedAt) || 0;
+  if (!start) return false;
+  return now >= start + rules.maxTradingDays * 864e5;
+}
+function tradeBlockReason(rules, status, failedReason) {
+  if (!rules) return null;
+  if (status === "failed") {
+    return `Challenge failed: ${failedReason || "rule breached"} \u2014 trading is disabled`;
+  }
+  if (status && status !== "active") {
+    return "Challenge passed \u2014 trading is disabled";
+  }
+  return null;
+}
+function bumpTradeStats(stats, pnl) {
+  const s = stats && typeof stats === "object" ? { ...stats } : { totalTrades: 0, wins: 0, losses: 0 };
+  s.totalTrades = (s.totalTrades || 0) + 1;
+  if (pnl > 0) s.wins = (s.wins || 0) + 1;
+  else if (pnl < 0) s.losses = (s.losses || 0) + 1;
+  return s;
+}
+function validatePositionModify(args) {
+  const { pos, quote } = args;
+  const closePx = exitPriceFor(pos.side, quote);
+  const sl = args.sl ?? null;
+  const tp = args.tp ?? null;
+  if (sl != null && (!Number.isFinite(sl) || sl <= 0)) return { ok: false, error: "Invalid Stop Loss" };
+  if (tp != null && (!Number.isFinite(tp) || tp <= 0)) return { ok: false, error: "Invalid Take Profit" };
+  if (pos.side === "buy") {
+    if (sl != null && sl >= closePx) return { ok: false, error: "For a BUY, Stop Loss must be below the current Bid price" };
+    if (tp != null && tp <= closePx) return { ok: false, error: "For a BUY, Take Profit must be above the current Bid price" };
+  } else {
+    if (sl != null && sl <= closePx) return { ok: false, error: "For a SELL, Stop Loss must be above the current Ask price" };
+    if (tp != null && tp >= closePx) return { ok: false, error: "For a SELL, Take Profit must be below the current Ask price" };
+  }
+  return { ok: true };
+}
+function validateOrderModify(args) {
+  const { order, quote } = args;
+  const price = args.price != null ? Number(args.price) : order.price;
+  if (!Number.isFinite(price) || price <= 0) return { ok: false, error: "Invalid trigger price" };
+  if (order.kind === "limit") {
+    if (order.side === "buy" && price >= quote.ask) return { ok: false, error: "Buy limit must stay below the current price" };
+    if (order.side === "sell" && price <= quote.bid) return { ok: false, error: "Sell limit must stay above the current price" };
+  } else {
+    if (order.side === "buy" && price <= quote.ask) return { ok: false, error: "Buy stop must stay above the current price" };
+    if (order.side === "sell" && price >= quote.bid) return { ok: false, error: "Sell stop must stay below the current price" };
+  }
+  const ref = { side: order.side, entry: price };
+  const v = validatePositionModify({ pos: ref, quote, sl: args.sl ?? null, tp: args.tp ?? null });
+  return v;
+}
+function validateAgainstRules(args) {
+  const { rules } = args;
+  if (!rules) return { ok: true };
+  if (rules.maxLotsPerOrder != null && args.lots > rules.maxLotsPerOrder) {
+    return { ok: false, error: `Max lot size per order is ${rules.maxLotsPerOrder}` };
+  }
+  if (rules.maxLotsTotal != null && args.openLots + args.lots > rules.maxLotsTotal + 1e-9) {
+    return { ok: false, error: `Max combined volume is ${rules.maxLotsTotal} lots (you have ${Math.round(args.openLots * 100) / 100})` };
+  }
+  if (rules.maxOpenPositions != null && args.openPositions + args.openOrders + 1 > rules.maxOpenPositions) {
+    return { ok: false, error: `Max ${rules.maxOpenPositions} open positions/orders allowed` };
+  }
+  return { ok: true };
+}
+var SPREAD_PIPS, DEFAULT_LEVERAGE, STOP_OUT_LEVEL_PCT, MIN_LOTS, MAX_LOTS, SWAP_USD_PER_LOT_NIGHT;
+var init_trading_engine = __esm({
+  "shared/trading-engine.ts"() {
+    "use strict";
+    init_terminal();
+    SPREAD_PIPS = {
+      XAUUSD: 2.5,
+      XAGUSD: 3,
+      EURUSD: 0.8,
+      GBPUSD: 1,
+      USDJPY: 1,
+      AUDUSD: 1.2,
+      NZDUSD: 1.5,
+      USDCAD: 1.5,
+      USDCHF: 1.5,
+      BTCUSD: 12,
+      ETHUSD: 2,
+      SOLUSD: 0.5,
+      XRPUSD: 0.3,
+      NAS100: 1.5,
+      US30: 2.5,
+      SPX500: 0.5,
+      GER40: 1.5,
+      UK100: 1.5
+    };
+    DEFAULT_LEVERAGE = 100;
+    STOP_OUT_LEVEL_PCT = 20;
+    MIN_LOTS = 0.01;
+    MAX_LOTS = 100;
+    SWAP_USD_PER_LOT_NIGHT = {
+      XAUUSD: { long: -8.4, short: 1.6 },
+      XAGUSD: { long: -7.5, short: -1 },
+      EURUSD: { long: -5.3, short: 3.1 },
+      GBPUSD: { long: -3.8, short: 1.4 },
+      USDJPY: { long: 8.9, short: -13 },
+      AUDUSD: { long: -6.6, short: 4 },
+      NZDUSD: { long: -5.9, short: 2.9 },
+      USDCAD: { long: -2.1, short: -7.9 },
+      USDCHF: { long: 6.4, short: -11.2 },
+      BTCUSD: { long: -32, short: -18 },
+      ETHUSD: { long: -21, short: -12 },
+      SOLUSD: { long: -8, short: -5 },
+      XRPUSD: { long: -5, short: -3 },
+      NAS100: { long: -2.9, short: 1.1 },
+      US30: { long: -3.7, short: 1.3 },
+      SPX500: { long: -1.9, short: 0.7 },
+      GER40: { long: -1.6, short: -0.7 },
+      UK100: { long: -8.3, short: -2.4 }
+    };
+  }
+});
+
+// api/_src/lib/truefx.ts
+function parseTrueFxRow(f, ctx) {
+  if (f.length < 8) return null;
+  const pair = f[0]?.trim();
+  if (!pair || !pair.includes("/")) return null;
+  const code = pair.replace("/", "");
+  if (!TRUEFX_BIG_FIGURE_RE.test(String(f[2])) || !TRUEFX_BIG_FIGURE_RE.test(String(f[4]))) return null;
+  const bid = Number.parseFloat(String(f[2]) + String(f[3]));
+  const ask = Number.parseFloat(String(f[4]) + String(f[5]));
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) return null;
+  const last = ctx?.lastGood?.[code];
+  if (last && last > 0 && Math.abs(bid / last - 1) > 0.015) {
+    const nowMs = ctx?.nowMs ?? Date.now();
+    const acceptedAt = ctx?.lastGoodAt?.[code] ?? 0;
+    if (nowMs - acceptedAt < 3e5) return null;
+  }
+  const ts = Number(f[1]);
+  const open = Number.isFinite(Number(f[8])) ? Number(f[8]) : null;
+  return { code, quote: { bid, ask, mid: (bid + ask) / 2, ts: Number.isFinite(ts) ? ts : 0, open } };
+}
+var TRUEFX_URL, UA, TRUEFX_BIG_FIGURE_RE, CACHE_TTL_MS, cache2, inflight, truefxQuotes;
+var init_truefx = __esm({
+  "api/_src/lib/truefx.ts"() {
+    "use strict";
+    TRUEFX_URL = "https://webrates.truefx.com/rates/connect.html?f=csv";
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    TRUEFX_BIG_FIGURE_RE = /^\d+\.(?:\d{2})?$/;
+    CACHE_TTL_MS = 2e3;
+    cache2 = null;
+    inflight = null;
+    truefxQuotes = async () => {
+      const now = Date.now();
+      if (cache2 && now - cache2.at < CACHE_TTL_MS) return cache2.quotes;
+      if (inflight) return inflight;
+      inflight = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8e3);
+        try {
+          const res = await fetch(TRUEFX_URL, { headers: { "User-Agent": UA, Accept: "text/csv" }, signal: controller.signal });
+          if (!res.ok) return cache2?.quotes ?? {};
+          const text = await res.text();
+          const out = {};
+          const lg = {};
+          const lga = {};
+          for (const [code, q] of Object.entries(cache2?.quotes ?? {})) {
+            lg[code] = q.bid;
+            lga[code] = cache2?.at ?? 0;
+          }
+          for (const line of text.split("\n")) {
+            const parsed = parseTrueFxRow(line.split(","), { lastGood: lg, lastGoodAt: lga, nowMs: Date.now() });
+            if (!parsed) continue;
+            out[parsed.code] = parsed.quote;
+            lg[parsed.code] = parsed.quote.bid;
+            lga[parsed.code] = Date.now();
+          }
+          if (Object.keys(out).length) cache2 = { at: Date.now(), quotes: out };
+          return out;
+        } catch {
+          return cache2?.quotes ?? {};
+        } finally {
+          clearTimeout(timer);
+          inflight = null;
+        }
+      })();
+      return inflight;
+    };
+  }
+});
+
+// api/_src/trading/price-crypto.ts
+function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
+  let circuitOpenUntil = 0;
+  let failStreak = 0;
+  return {
+    get circuitOpenUntil() {
+      return circuitOpenUntil;
+    },
+    async fetchMids(futSyms, spotSyms) {
+      if (now() < circuitOpenUntil) throw new Error("binance circuit-open");
+      const out = {};
+      let lastErr = null;
+      if (futSyms.length) {
+        try {
+          const settled = await Promise.allSettled(
+            futSyms.map((s) => fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(s)}`))
+          );
+          let fetched = 0;
+          for (let i = 0; i < futSyms.length; i++) {
+            const r = settled[i];
+            if (r.status !== "fulfilled") {
+              lastErr = lastErr ?? r.reason;
+              continue;
+            }
+            const j = r.value;
+            const rows = Array.isArray(j) ? j : [j];
+            for (const row of rows) {
+              const sym = String(row?.symbol || futSyms[i]);
+              const p = Number(row?.price);
+              if (futSyms.includes(sym) && Number.isFinite(p) && p > 0) {
+                out[sym] = p;
+                fetched++;
+              }
+            }
+          }
+          if (fetched < futSyms.length && !lastErr) lastErr = new Error("fapi partial batch");
+        } catch (e) {
+          lastErr = lastErr ?? e;
+        }
+      }
+      if (spotSyms.length) {
+        const q = encodeURIComponent(JSON.stringify(spotSyms));
+        for (const host of SPOT_HOSTS) {
+          try {
+            const arr = await fetchJson2(`https://${host}/api/v3/ticker/price?symbols=${q}`);
+            for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
+            lastErr = null;
+            break;
+          } catch (e) {
+            lastErr = lastErr ?? e;
+          }
+        }
+      }
+      if (!Object.keys(out).length) {
+        failStreak += 1;
+        circuitOpenUntil = now() + Math.min(6e4 * 2 ** (failStreak - 1), 6e5);
+        throw lastErr ?? new Error("binance unreachable");
+      }
+      failStreak = 0;
+      circuitOpenUntil = 0;
+      return out;
+    }
+  };
+}
+var SPOT_HOSTS;
+var init_price_crypto = __esm({
+  "api/_src/trading/price-crypto.ts"() {
+    "use strict";
+    SPOT_HOSTS = ["api.binance.com", "data-api.binance.vision"];
+  }
+});
+
+// api/_src/trading/prices.ts
+async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers });
+    if (!res.ok) throw new Error(`upstream ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function fetchSpot(code) {
+  const res = await fetchJson(`https://api.gold-api.com/price/${code}`);
+  const price = Number(res?.price);
+  if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
+  return price;
+}
+async function fetchYahooMid(yahooSym) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
+  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
+  const meta = json2?.chart?.result?.[0]?.meta;
+  const price = Number(meta?.regularMarketPrice);
+  if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
+  return price;
+}
+async function getMids(symbols) {
+  const out = {};
+  const now = Date.now();
+  const want = [];
+  for (const s of symbols) {
+    const cached = cache3.get(s);
+    if (cached && now - cached.time < (cached.live ? Math.min(CRYPTO_TTL, SPOT_TTL) : YAHOO_TTL)) out[s] = cached;
+    else want.push(s);
+  }
+  if (want.length) {
+    const crypto3 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const spot = want.filter((s) => GOLD_CODES[s]);
+    const yahoo = want.filter((s) => {
+      const inst = getInstrument(s);
+      return inst && inst.feed !== "binance" && !GOLD_CODES[s];
+    });
+    await Promise.all([
+      (async () => {
+        if (!crypto3.length) return;
+        const binanceSyms = crypto3.map((s) => getInstrument(s).binance);
+        const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
+        const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
+        try {
+          const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
+          for (const s of crypto3) {
+            const p = byBinance[getInstrument(s).binance];
+            if (Number.isFinite(p)) {
+              out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
+              cache3.set(s, out[s]);
+            }
+          }
+        } catch {
+          for (const s of crypto3) {
+            if (out[s]) continue;
+            const last = cache3.get(s);
+            if (last) out[s] = { ...last, live: false, stale: true };
+          }
+        }
+      })(),
+      (async () => {
+        for (const s of spot) {
+          try {
+            const p = await fetchSpot(GOLD_CODES[s]);
+            out[s] = { mid: p, source: "gold-api", live: true, time: Date.now() };
+            cache3.set(s, out[s]);
+          } catch {
+          }
+        }
+      })(),
+      (async () => {
+        const fxSyms = yahoo.filter((s) => getInstrument(s)?.assetClass === "forex");
+        const rest = yahoo.filter((s) => !fxSyms.includes(s));
+        let tfx = {};
+        if (fxSyms.length) {
+          try {
+            tfx = await truefxQuotes();
+          } catch {
+          }
+        }
+        for (const s of fxSyms) {
+          const bare = s.replace(/=X$/i, "");
+          const t = tfx[bare];
+          if (t && t.ts > 0 && Date.now() - t.ts < 9e4 && t.ask > t.bid && t.bid > 0) {
+            out[s] = { mid: t.mid, bid: t.bid, ask: t.ask, source: "truefx", live: true, time: Date.now() };
+            cache3.set(s, out[s]);
+            continue;
+          }
+          await fetchYahooFor(s, out, true);
+        }
+        for (const s of rest) await fetchYahooFor(s, out);
+      })()
+    ]);
+  }
+  return out;
+}
+async function fetchYahooFor(sym, out, stale = false) {
+  const inst = getInstrument(sym);
+  if (!inst?.yahoo) return;
+  try {
+    const p = await fetchYahooMid(inst.yahoo);
+    const info = { mid: p, source: "yahoo", live: false, stale, time: Date.now() };
+    out[sym] = info;
+    cache3.set(sym, info);
+  } catch {
+  }
+}
+function withConversionSymbols(symbols) {
+  const set = new Set(symbols);
+  for (const s of symbols) {
+    const inst = getInstrument(s);
+    if (!inst || inst.quote === "USD") continue;
+    if (inst.quote === "EUR") set.add("EURUSD");
+    else if (inst.quote === "GBP") set.add("GBPUSD");
+    else if (inst.quote === "JPY") set.add("USDJPY");
+    else if (inst.quote === "CHF") set.add("USDCHF");
+    else if (inst.quote === "CAD") set.add("USDCAD");
+  }
+  return [...set];
+}
+async function getQuotes(symbols) {
+  const mids = await getMids(withConversionSymbols(symbols));
+  const settings = await getPlatformSettings();
+  const mult = settings.spreadMultiplier || 1;
+  const out = {};
+  for (const [sym, info] of Object.entries(mids)) {
+    const inst = getInstrument(sym);
+    if (!inst) continue;
+    let q;
+    if (info.bid != null && info.ask != null && info.ask > info.bid) {
+      q = quoteFromTwoSided(info.bid, info.ask, mult, info.source, info.live, info.time);
+    } else {
+      q = quoteFromMid(info.mid, inst, info.source, info.live, info.time);
+      if (mult !== 1) {
+        const spread = (q.ask - q.bid) * mult;
+        q.bid = q.mid - spread / 2;
+        q.ask = q.mid + spread / 2;
+      }
+    }
+    out[sym] = q;
+  }
+  return out;
+}
+var UA2, CRYPTO_TTL, SPOT_TTL, YAHOO_TTL, cache3, cryptoPrices, GOLD_CODES, ALL_SYMBOLS;
+var init_prices = __esm({
+  "api/_src/trading/prices.ts"() {
+    "use strict";
+    init_terminal();
+    init_trading_engine();
+    init_platform();
+    init_truefx();
+    init_price_crypto();
+    UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    CRYPTO_TTL = 3e3;
+    SPOT_TTL = 5e3;
+    YAHOO_TTL = 45e3;
+    cache3 = /* @__PURE__ */ new Map();
+    cryptoPrices = createCryptoPriceService(fetchJson);
+    GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
+    ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
+  }
+});
+
 // shared/plan-benefits.ts
 var plan_benefits_exports = {};
 __export(plan_benefits_exports, {
@@ -8253,1022 +9272,164 @@ var init_webpush_server = __esm({
   }
 });
 
-// api/_src/lib/notify.ts
-function notifRecord(p) {
-  return {
-    category: p.category,
-    title: String(p.title).slice(0, 200),
-    body: p.body ? String(p.body).slice(0, 400) : null,
-    url: p.url || null,
-    priority: p.priority || "normal",
-    at: p.at ?? Date.now(),
-    readAt: null
-  };
-}
-async function pushNotif(db3, uid, notifId, p) {
-  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
-  await db3.ref(`notifications/${uid}/${key}`).update(notifRecord(p)).catch(() => {
-  });
-}
-async function pushTradeDigestNotif(db3, uid, notifId, addCount, addNetUsd, url = "/prop-firm") {
-  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
-  await db3.ref(`notifications/${uid}/${key}`).transaction((cur) => {
-    const base = notifRecord({ category: "trading", title: "", body: "", url, priority: "normal" });
-    const count = Math.max(0, Math.round(Number(cur?.count) || 0)) + Math.max(0, Math.round(Number(addCount) || 0));
-    const net3 = r2(Number(cur?.netUsd) || 0) + r2(Number(addNetUsd) || 0);
-    const sign = net3 >= 0 ? "+" : "-";
-    return {
-      ...base,
-      count,
-      netUsd: r2(net3),
-      title: `${count} trade${count === 1 ? "" : "s"} closed today`,
-      body: `Net PnL ${sign}$${Math.abs(net3).toFixed(2)} across ${count} closed trade${count === 1 ? "" : "s"} today (realized, prop account).`,
-      at: Date.now()
-    };
-  }).catch(() => {
-  });
-}
-function utcDayKey(now) {
-  return new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
-}
-function r2(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-var init_notify = __esm({
-  "api/_src/lib/notify.ts"() {
-    "use strict";
-  }
-});
-
-// api/_src/lib/platform.ts
-var platform_exports = {};
-__export(platform_exports, {
-  getAdminRole: () => getAdminRole,
-  getPlatformSettings: () => getPlatformSettings,
-  invalidateSettingsCache: () => invalidateSettingsCache,
-  writeAdminAlert: () => writeAdminAlert
-});
-async function getAdminRole(user) {
-  return resolveAdminRole(user);
-}
-async function writeAdminAlert(alert, throttleKey, cooldownMs = 10 * 6e4) {
+// api/_src/lib/xp-server.ts
+async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
+  let tier = null;
+  let mult = 1;
   try {
-    if (throttleKey) {
-      const stateRef = rtdb().ref(`adminAlertsState/${throttleKey.replace(/[.#$/[\]]/g, "_")}`);
-      const last = (await stateRef.once("value")).val();
-      if (typeof last === "number" && Date.now() - last < cooldownMs) return false;
-      await stateRef.set(Date.now());
-    }
-    await rtdb().ref("adminAlerts").push({ ...alert, at: Date.now(), read: false });
-    return true;
-  } catch (e) {
-    console.error("[api] admin alert write failed", e);
-    return false;
-  }
-}
-async function getPlatformSettings(force = false) {
-  if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.settings;
-  let settings = PLATFORM_SETTINGS_DEFAULTS;
-  try {
-    const snap = await firestore().collection("platformSettings").doc("global").get();
-    if (snap.exists) {
-      const raw = snap.data() || {};
-      settings = sanitizePlatformSettings({ ...PLATFORM_SETTINGS_DEFAULTS, ...raw });
-    }
-  } catch (e) {
-    console.error("[api] platform settings read failed \u2014 using defaults", e);
-  }
-  cache = { at: Date.now(), settings };
-  return settings;
-}
-function invalidateSettingsCache() {
-  cache = null;
-}
-var cache, CACHE_MS;
-var init_platform = __esm({
-  "api/_src/lib/platform.ts"() {
-    "use strict";
-    init_firebase();
-    init_roles();
-    cache = null;
-    CACHE_MS = 6e4;
-  }
-});
-
-// shared/terminal.ts
-function getInstrument(symbol) {
-  return INSTRUMENTS.find((i) => i.symbol === symbol.toUpperCase());
-}
-var INSTRUMENTS, VISIBLE_INSTRUMENTS, SPOT_PRICE_BANDS;
-var init_terminal = __esm({
-  "shared/terminal.ts"() {
-    "use strict";
-    INSTRUMENTS = [
-      // ---- Metals — SPOT prices only. Yahoo has no spot gold/silver symbol
-      // (XAUUSD=X 404s), so history comes from stooq's spot CSV (primary) with
-      // Yahoo's COMEX contract as a LAST-RESORT fallback that the badge labels
-      // explicitly as futures. The live tail is gold-api's keyless spot feed.
-      // PAXGUSDT / XAUTUSDT are tokenized assets (~0.4% below spot) and are
-      // deliberately NOT used — they are different financial instruments.
-      // P110 (owner) — TEMPORARILY DELISTED: hidden from every user-facing picker
-      // (the gold instrument users trade is the Binance XAUUSDT perp below, shown
-      // as "XAUUSD"). The config stays so existing XAUUSD positions/watchlist
-      // entries still resolve and price — restore by deleting the hidden flag.
-      { symbol: "XAUUSD", hidden: true, name: "Gold Spot / U.S. Dollar", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USD", feed: "quotes", yahoo: "GC=F", spotCode: "XAU", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-      // PHASE 99 — temporary gold market-data solution: Binance USDⓈ-M Futures
-      // XAUUSDT Perpetual (audited live: bookTicker/klines REST+WS, 24/7 candles,
-      // M1 history from 2025-12-11). A DISTINCT instrument — never merged with
-      // XAUUSD spot (different underlier, different price convention: Binance
-      // LAST price; gold-api spot keeps powering XAUUSD untouched). Simulated
-      // trading only — no orders ever reach Binance. contractSize 100 mirrors the
-      // XAUUSD lot convention so sizing/P&L feel identical to gold traders.
-      { symbol: "XAUUSDT", name: "Gold Perpetual / TetherUS (Binance Futures)", assetClass: "metal", digits: 2, pipSize: 0.1, contractSize: 100, quote: "USDT", feed: "binance", binance: "XAUUSDT", underlier: "futures", session: "24/7", tickSize: 0.01, priceBand: [1e3, 2e4], feedLabel: "Binance XAUUSDT Perpetual \xB7 LAST price (chart + execution)" },
-      { symbol: "XAGUSD", name: "Silver Spot / U.S. Dollar", hidden: true, assetClass: "metal", digits: 3, pipSize: 0.01, contractSize: 5e3, quote: "USD", feed: "quotes", yahoo: "SI=F", spotCode: "XAG", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [5, 200], feedLabel: "gold-api spot (chart + execution) \xB7 history stooq (spot)" },
-      // ---- Forex majors — TrueFX prices the 10 majors LIVE (genuine bid/ask:
-      // the chart paints BID to match Dukascopy's BID-side history, execution
-      // quotes take the mid). Yahoo's FX identifiers are the genuine interbank
-      // spot market but delayed by Yahoo's distribution — they supply history
-      // and the execution fallback for pairs TrueFX does not carry (NZDUSD).
-      { symbol: "EURUSD", name: "Euro / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "EURUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.5, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
-      { symbol: "GBPUSD", name: "British Pound / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "GBPUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2.2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
-      { symbol: "USDJPY", name: "U.S. Dollar / Japanese Yen", assetClass: "forex", digits: 3, pipSize: 0.01, contractSize: 1e5, quote: "JPY", feed: "quotes", yahoo: "USDJPY=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-3, priceBand: [80, 250], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
-      { symbol: "AUDUSD", name: "Australian Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "AUDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.3], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
-      { symbol: "NZDUSD", name: "New Zealand Dollar / U.S. Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "USD", feed: "quotes", yahoo: "NZDUSD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.4, 1.2], feedLabel: "Yahoo FX spot (delayed)" },
-      { symbol: "USDCAD", name: "U.S. Dollar / Canadian Dollar", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CAD", feed: "quotes", yahoo: "USDCAD=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.9, 2], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
-      { symbol: "USDCHF", name: "U.S. Dollar / Swiss Franc", assetClass: "forex", digits: 5, pipSize: 1e-4, contractSize: 1e5, quote: "CHF", feed: "quotes", yahoo: "USDCHF=X", underlier: "spot", session: "Sun 22:00 \u2013 Fri 21:00 UTC (24/5)", tickSize: 1e-5, priceBand: [0.6, 1.6], feedLabel: "TrueFX live \xB7 Yahoo history (delayed)" },
-      // ---- Crypto — Binance is the industry-standard price venue. Binance
-      // quotes USDT pairs (BTC/USDT), the badge discloses that basis (USDT ≈ USD).
-      { symbol: "BTCUSD", name: "Bitcoin / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "BTCUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5e3, 5e5], feedLabel: "Binance \xB7 BTC/USDT (USDT \u2248 USD)" },
-      { symbol: "ETHUSD", name: "Ethereum / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "ETHUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [100, 2e4], feedLabel: "Binance \xB7 ETH/USDT (USDT \u2248 USD)" },
-      { symbol: "SOLUSD", name: "Solana / U.S. Dollar", assetClass: "crypto", digits: 2, pipSize: 0.01, contractSize: 1, quote: "USD", feed: "binance", binance: "SOLUSDT", underlier: "spot", session: "24/7", tickSize: 0.01, priceBand: [5, 2e3], feedLabel: "Binance \xB7 SOL/USDT (USDT \u2248 USD)" },
-      { symbol: "XRPUSD", name: "XRP / U.S. Dollar", assetClass: "crypto", digits: 4, pipSize: 1e-4, contractSize: 1, quote: "USD", feed: "binance", binance: "XRPUSDT", underlier: "spot", session: "24/7", tickSize: 1e-4, priceBand: [0.05, 20], feedLabel: "Binance \xB7 XRP/USDT (USDT \u2248 USD)" },
-      // ---- Indices — CFD reference levels tracked from the underlying index.
-      { symbol: "NAS100", name: "US Tech 100 (NDX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^NDX", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [3e3, 4e4], feedLabel: "Yahoo index (delayed)" },
-      { symbol: "US30", name: "Wall Street 30 (DJI)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^DJI", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 1, priceBand: [1e4, 8e4], feedLabel: "Yahoo index (delayed)" },
-      { symbol: "SPX500", name: "US 500 (S&P 500)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "USD", feed: "quotes", yahoo: "^GSPC", underlier: "index", session: "Mon\u2013Fri 13:30\u201320:00 UTC (US cash)", tickSize: 0.25, priceBand: [1500, 15e3], feedLabel: "Yahoo index (delayed)" },
-      { symbol: "GER40", name: "Germany 40 (DAX)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "EUR", feed: "quotes", yahoo: "^GDAXI", underlier: "index", session: "Mon\u2013Fri 08:00\u201321:00 UTC (Xetra)", tickSize: 1, priceBand: [5e3, 5e4], feedLabel: "Yahoo index (delayed)" },
-      { symbol: "UK100", name: "UK 100 (FTSE 100)", assetClass: "index", digits: 1, pipSize: 1, contractSize: 1, quote: "GBP", feed: "quotes", yahoo: "^FTSE", underlier: "index", session: "Mon\u2013Fri 08:00\u201316:30 UTC (LSE)", tickSize: 0.5, priceBand: [3e3, 2e4], feedLabel: "Yahoo index (delayed)" }
-    ];
-    VISIBLE_INSTRUMENTS = INSTRUMENTS.filter((i) => !i.hidden);
-    SPOT_PRICE_BANDS = {
-      XAU: getInstrument("XAUUSD")?.priceBand ?? [1e3, 2e4],
-      XAG: getInstrument("XAGUSD")?.priceBand ?? [5, 200]
-    };
-  }
-});
-
-// shared/sessions.ts
-function tzWallClock(tz, instant) {
-  const dtf = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    weekday: "short"
-  });
-  const parts = dtf.formatToParts(new Date(instant));
-  const get = (t) => parts.find((p) => p.type === t)?.value ?? "";
-  const h = Number(get("hour")) % 24;
-  return {
-    y: Number(get("year")),
-    mo: Number(get("month")),
-    d: Number(get("day")),
-    h,
-    mi: Number(get("minute")),
-    s: Number(get("second")),
-    weekday: Math.max(0, WEEKDAYS.indexOf(get("weekday")))
-  };
-}
-var SESSIONS, WEEKDAYS;
-var init_sessions = __esm({
-  "shared/sessions.ts"() {
-    "use strict";
-    SESSIONS = [
-      { id: "sydney", city: "Sydney", tz: "Australia/Sydney", flag: "\u{1F1E6}\u{1F1FA}", openMin: 7 * 60, closeMin: 16 * 60 },
-      { id: "tokyo", city: "Tokyo", tz: "Asia/Tokyo", flag: "\u{1F1EF}\u{1F1F5}", openMin: 9 * 60, closeMin: 18 * 60 },
-      { id: "london", city: "London", tz: "Europe/London", flag: "\u{1F1EC}\u{1F1E7}", openMin: 8 * 60, closeMin: 17 * 60 },
-      { id: "newyork", city: "New York", tz: "America/New_York", flag: "\u{1F1FA}\u{1F1F8}", openMin: 8 * 60, closeMin: 17 * 60 }
-    ];
-    WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  }
-});
-
-// shared/market-hours.ts
-function earlyCloseMin(symbol, w) {
-  const days = EARLY_CLOSES[symbol];
-  if (!days) return null;
-  const iso = `${String(w.y).padStart(4, "0")}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
-  return days[iso] ?? null;
-}
-function isHoliday(symbol, at) {
-  const days = HOLIDAYS[symbol];
-  if (!days || !days.length) return false;
-  const d = tzWallClock("UTC", at);
-  const iso = `${String(d.y).padStart(4, "0")}-${String(d.mo).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
-  return days.includes(iso);
-}
-function fxWindow(symbol, inst, at) {
-  const w = tzWallClock(NY, at);
-  const mins = w.h * 60 + w.mi;
-  const metal = inst.assetClass === "metal";
-  if (w.weekday === 6) return { open: false, reason: "weekend" };
-  if (w.weekday === FX_CLOSE_DOW && mins >= FX_CLOSE_MIN) return { open: false, reason: "weekend" };
-  if (w.weekday === FX_OPEN_DOW && mins < (metal ? METAL_OPEN_MIN : FX_OPEN_MIN)) {
-    return { open: false, reason: "weekend" };
-  }
-  if (metal) {
-    const ec = earlyCloseMin(symbol, w);
-    if (ec != null && mins >= ec) return { open: false, reason: "holiday" };
-  }
-  if (metal && w.weekday >= 1 && w.weekday <= 4 && mins >= METAL_BREAK_FROM && mins < METAL_BREAK_TO) {
-    return { open: false, reason: "daily-break" };
-  }
-  return { open: true, reason: "open" };
-}
-function windowAt(symbol, inst, at) {
-  if (!inst) return { open: false, reason: "unknown" };
-  if (inst.session === "24/7") return { open: true, reason: "open" };
-  if (inst.assetClass === "crypto") return { open: true, reason: "open" };
-  if (isHoliday(symbol, at)) return { open: false, reason: "holiday" };
-  if (inst.assetClass === "index") {
-    const s = INDEX_SESSIONS[symbol];
-    if (!s) return { open: true, reason: "open" };
-    const w = tzWallClock(s.tz, at);
-    const mins = w.h * 60 + w.mi;
-    const open = w.weekday >= 1 && w.weekday <= 5 && mins >= s.fromMin && mins < s.toMin;
-    return { open, reason: open ? "open" : "weekend" };
-  }
-  if (inst.assetClass === "forex" || inst.assetClass === "metal") return fxWindow(symbol, inst, at);
-  return { open: true, reason: "open" };
-}
-function marketHours(symbol, at = Date.now()) {
-  const inst = getInstrument(symbol);
-  const w = windowAt(symbol, inst, at);
-  return { ...w, nextOpenMs: w.open ? null : nextOpen(symbol, at) };
-}
-function nextOpen(symbol, at = Date.now()) {
-  const inst = getInstrument(symbol);
-  if (windowAt(symbol, inst, at).open) return null;
-  const step = 15 * 6e4;
-  for (let t = Math.ceil(at / step) * step, n = 0; n < 9 * 96; n++, t += step) {
-    if (windowAt(symbol, inst, t).open) return t;
-  }
-  return null;
-}
-var HOLIDAYS, EARLY_CLOSES, NY, FX_OPEN_DOW, FX_OPEN_MIN, FX_CLOSE_DOW, FX_CLOSE_MIN, METAL_OPEN_MIN, METAL_BREAK_FROM, METAL_BREAK_TO, INDEX_SESSIONS;
-var init_market_hours = __esm({
-  "shared/market-hours.ts"() {
-    "use strict";
-    init_sessions();
-    init_terminal();
-    HOLIDAYS = {};
-    EARLY_CLOSES = {
-      XAUUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 },
-      XAGUSD: { "2026-11-26": 13 * 60 + 30, "2026-11-27": 13 * 60 + 30 }
-    };
-    NY = "America/New_York";
-    FX_OPEN_DOW = 0;
-    FX_OPEN_MIN = 17 * 60;
-    FX_CLOSE_DOW = 5;
-    FX_CLOSE_MIN = 17 * 60;
-    METAL_OPEN_MIN = 18 * 60;
-    METAL_BREAK_FROM = 17 * 60;
-    METAL_BREAK_TO = 18 * 60;
-    INDEX_SESSIONS = {
-      NAS100: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
-      US30: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
-      SPX500: { tz: "America/New_York", fromMin: 9 * 60 + 30, toMin: 16 * 60 },
-      GER40: { tz: "Europe/Berlin", fromMin: 9 * 60, toMin: 17 * 60 + 30 },
-      UK100: { tz: "Europe/London", fromMin: 8 * 60, toMin: 16 * 60 + 30 }
-    };
-  }
-});
-
-// shared/account-name.ts
-function sanitizeAccountName(raw) {
-  if (typeof raw !== "string") return { ok: false, reason: "EMPTY" };
-  const cleaned = raw.normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-  if (!cleaned) return { ok: false, reason: "EMPTY" };
-  if (cleaned.length > ACCOUNT_NAME_MAX) return { ok: false, reason: "TOO_LONG" };
-  if (/[<>`]/.test(cleaned)) return { ok: false, reason: "BAD_CHARS" };
-  if (!/^[\p{L}\p{N}][\p{L}\p{N} .,'!?()&+:#/@_\-']*$/u.test(cleaned)) return { ok: false, reason: "BAD_CHARS" };
-  return { ok: true, name: cleaned };
-}
-var ACCOUNT_NAME_MAX;
-var init_account_name = __esm({
-  "shared/account-name.ts"() {
-    "use strict";
-    ACCOUNT_NAME_MAX = 30;
-  }
-});
-
-// shared/trading-engine.ts
-function quoteFromMid(mid, spec, source, live, time = Date.now()) {
-  const spread = (SPREAD_PIPS[spec.symbol] ?? 2) * spec.pipSize;
-  return { mid, bid: mid - spread / 2, ask: mid + spread / 2, time, source, live };
-}
-function quoteFromTwoSided(bid, ask, mult, source, live, time = Date.now()) {
-  const mid = (bid + ask) / 2;
-  const half = (ask - bid) / 2 * Math.max(1, mult);
-  return { mid, bid: mid - half, ask: mid + half, time, source, live };
-}
-function convQuoteToUsd(quoteCcy, prices) {
-  if (!quoteCcy || quoteCcy === "USD") return 1;
-  const px = (sym) => prices[sym] || 0;
-  switch (quoteCcy) {
-    // P101.3 FIX — the Binance-feed instruments quote in USDT (XAUUSDT Gold
-    // Perpetual, crypto pairs): a stablecoin is 1:1 USD. Missing here, every
-    // XAUUSDT position fell to `default: return 0` → floating P/L stuck at
-    // +$0.00 while the price moved, USED MARGIN $0.00 and every chart trade
-    // line label (BUY/SL/TP) showed +$0.00.
-    case "USDT":
-    case "USDC":
-      return 1;
-    case "JPY":
-      return px("USDJPY") ? 1 / px("USDJPY") : 0;
-    case "CHF":
-      return px("USDCHF") ? 1 / px("USDCHF") : 0;
-    case "CAD":
-      return px("USDCAD") ? 1 / px("USDCAD") : 0;
-    case "EUR":
-      return px("EURUSD");
-    case "GBP":
-      return px("GBPUSD");
-    default:
-      return 0;
-  }
-}
-function positionPnlUsd(spec, side, lots, entry, exit, prices) {
-  const diff = side === "buy" ? exit - entry : entry - exit;
-  const conv = convQuoteToUsd(spec.quote, prices);
-  const v = diff * lots * spec.contractSize * conv;
-  return Math.round(v * 100) / 100;
-}
-function marginUsdFor(spec, lots, price, prices, leverage = DEFAULT_LEVERAGE) {
-  const size = lots * spec.contractSize;
-  const notionalUsd = spec.assetClass === "forex" && spec.symbol.startsWith("USD") ? size : size * price * convQuoteToUsd(spec.quote, prices);
-  const v = notionalUsd / Math.max(1, leverage);
-  return Math.round(v * 100) / 100;
-}
-function exitPriceFor(side, q) {
-  return side === "buy" ? q.bid : q.ask;
-}
-function roundToTick(spec, price) {
-  if (!Number.isFinite(price)) return price;
-  const tick = spec.tickSize && spec.tickSize > 0 ? spec.tickSize : null;
-  if (tick) {
-    const snapped = Math.round(price / tick) * tick;
-    const digits2 = spec.digits ?? 8;
-    return Number(snapped.toFixed(Math.min(digits2, 8)));
-  }
-  const digits = Math.min(Math.max(spec.digits ?? 2, 0), 8);
-  return Number(price.toFixed(digits));
-}
-function floatingPnlUsd(pos, q, prices) {
-  const spec = getInstrument(pos.symbol);
-  if (!spec) return 0;
-  return positionPnlUsd(spec, pos.side, pos.lots, pos.entry, exitPriceFor(pos.side, q), prices);
-}
-function metricsWriteSkippable(prev, next, now, minWriteIntervalMs = 6e4) {
-  const same = (x, y) => Number.isNaN(x) && Number.isNaN(y) || x === y;
-  if (!prev || typeof prev.updatedAt !== "number") return false;
-  if (!same(prev.balance, next.balance)) return false;
-  if (!same(prev.floatingPnl, next.floatingPnl)) return false;
-  if (!same(prev.equity, next.equity)) return false;
-  if (!same(prev.usedMargin, next.usedMargin)) return false;
-  if (!same(prev.freeMargin, next.freeMargin)) return false;
-  if (!same(prev.openCount, next.openCount)) return false;
-  const pml = prev.marginLevel ?? null, nml = next.marginLevel ?? null;
-  if (!(Number.isNaN(pml) && Number.isNaN(nml)) && pml !== nml) return false;
-  return now - prev.updatedAt < minWriteIntervalMs;
-}
-function computeMetrics(balance, positions, quotes, prices, leverage = DEFAULT_LEVERAGE) {
-  let floating = 0;
-  let used = 0;
-  let openCount = 0;
-  for (const p of positions) {
-    const q = quotes[p.symbol];
-    const spec = getInstrument(p.symbol);
-    if (!spec) continue;
-    openCount++;
-    used += marginUsdFor(spec, p.lots, q ? q.mid : p.entry, prices, leverage);
-    if (q) floating += floatingPnlUsd(p, q, prices);
-  }
-  const equity = balance + floating;
-  const r24 = (x) => Math.round(x * 100) / 100;
-  return {
-    balance: r24(balance),
-    floatingPnl: r24(floating),
-    equity: r24(equity),
-    usedMargin: r24(used),
-    freeMargin: r24(equity - used),
-    marginLevel: used > 0 ? r24(equity / used * 100) : null,
-    openCount
-  };
-}
-function checkExitTrigger(pos, q) {
-  const closePx = exitPriceFor(pos.side, q);
-  if (pos.side === "buy") {
-    if (pos.sl != null && closePx <= pos.sl) return "sl";
-    if (pos.tp != null && closePx >= pos.tp) return "tp";
-  } else {
-    if (pos.sl != null && closePx >= pos.sl) return "sl";
-    if (pos.tp != null && closePx <= pos.tp) return "tp";
-  }
-  return null;
-}
-function checkPendingTrigger(order, q) {
-  return order.side === "buy" ? order.kind === "limit" ? q.ask <= order.price : q.ask >= order.price : order.kind === "limit" ? q.bid >= order.price : q.bid <= order.price;
-}
-function validateNewOrder(args) {
-  const { spec, side, kind, lots, price, sl, tp, quote, balance, floatingPnl, usedMargin, prices } = args;
-  const leverage = args.leverage ?? DEFAULT_LEVERAGE;
-  if (!Number.isFinite(lots) || lots < MIN_LOTS) return { ok: false, error: `Minimum size is ${MIN_LOTS} lots` };
-  if (lots > MAX_LOTS) return { ok: false, error: `Maximum size is ${MAX_LOTS} lots` };
-  if (kind !== "market" && (!price || !Number.isFinite(price) || price <= 0)) {
-    return { ok: false, error: "Pending order needs a valid trigger price" };
-  }
-  const entry = kind === "market" ? side === "buy" ? quote.ask : quote.bid : price;
-  if (sl != null) {
-    if (side === "buy" && sl >= entry) return { ok: false, error: "For a BUY, Stop Loss must be below the entry price" };
-    if (side === "sell" && sl <= entry) return { ok: false, error: "For a SELL, Stop Loss must be above the entry price" };
-  }
-  if (tp != null) {
-    if (side === "buy" && tp <= entry) return { ok: false, error: "For a BUY, Take Profit must be above the entry price" };
-    if (side === "sell" && tp >= entry) return { ok: false, error: "For a SELL, Take Profit must be below the entry price" };
-  }
-  if (kind === "limit") {
-    if (side === "buy" && entry >= quote.ask) return { ok: false, error: "Buy limit must be below the current price (use Buy stop above)" };
-    if (side === "sell" && entry <= quote.bid) return { ok: false, error: "Sell limit must be above the current price (use Sell stop below)" };
-  }
-  if (kind === "stop") {
-    if (side === "buy" && entry <= quote.ask) return { ok: false, error: "Buy stop must be above the current price (use Buy limit below)" };
-    if (side === "sell" && entry >= quote.bid) return { ok: false, error: "Sell stop must be below the current price (use Sell limit below)" };
-  }
-  const margin = marginUsdFor(spec, lots, entry, prices, leverage);
-  const equity = balance + floatingPnl;
-  if (usedMargin + margin > equity) {
-    return { ok: false, error: `Not enough free margin: need $${margin.toFixed(2)}, available $${(equity - usedMargin).toFixed(2)}` };
-  }
-  return { ok: true, entry, margin };
-}
-function evaluateAccount(args) {
-  const { balance, positions, orders, quotes } = args;
-  const prices = args.prices ?? {};
-  const leverage = args.leverage ?? DEFAULT_LEVERAGE;
-  const out = { fills: [], exits: [], stopOut: false, stopOutIds: [], slUpdates: [], expired: [] };
-  const metrics = computeMetrics(balance, positions, quotes, prices, leverage);
-  if (metrics.usedMargin > 0 && metrics.marginLevel != null && metrics.marginLevel <= STOP_OUT_LEVEL_PCT) {
-    out.stopOut = true;
-    out.stopOutIds = positions.map((p) => p.id);
-    return out;
-  }
-  out.expired = orders.filter((o) => o.expiryAt != null && o.expiryAt <= Date.now()).map((o) => o.id);
-  for (const o of orders) {
-    if (o.expiryAt != null && o.expiryAt <= Date.now()) continue;
-    const q = quotes[o.symbol];
-    if (q && checkPendingTrigger(o, q)) out.fills.push({ orderId: o.id, entry: o.side === "buy" ? q.ask : q.bid, quoteTime: q.time });
-  }
-  out.slUpdates = [];
-  for (const p of positions) {
-    const q = quotes[p.symbol];
-    if (!q) continue;
-    const ts = Number(p.tsPct) || 0;
-    if (ts > 0 && ts <= 10) {
-      const candidate = Math.round((p.side === "buy" ? q.bid * (1 - ts / 100) : q.ask * (1 + ts / 100)) * 100) / 100;
-      if (trailingSlCandidate(p, candidate)) out.slUpdates.push({ positionId: p.id, sl: candidate });
-    }
-    const reason = checkExitTrigger(p, q);
-    if (reason) out.exits.push({ positionId: p.id, exit: exitPriceFor(p.side, q), reason, quoteTime: q.time });
-  }
-  return out;
-}
-function trailingSlCandidate(pos, candidate) {
-  if (!Number.isFinite(candidate) || candidate <= 0) return false;
-  if (pos.sl == null) return true;
-  return pos.side === "buy" ? candidate > pos.sl : candidate < pos.sl;
-}
-function dayKey(ts = Date.now()) {
-  return new Date(ts).toISOString().slice(0, 10);
-}
-function nightsHeld(openedAt, now) {
-  if (!(now > openedAt)) return 0;
-  const d1 = new Date(openedAt);
-  const d2 = new Date(now);
-  const u1 = Date.UTC(d1.getUTCFullYear(), d1.getUTCMonth(), d1.getUTCDate());
-  const u2 = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth(), d2.getUTCDate());
-  return Math.floor((u2 - u1) / 864e5);
-}
-function swapForPosition(spec, side, lots, openedAt, now = Date.now()) {
-  const rate = SWAP_USD_PER_LOT_NIGHT[spec.symbol];
-  if (!rate) return 0;
-  const nights = nightsHeld(openedAt, now);
-  if (nights <= 0) return 0;
-  const perNight = side === "buy" ? rate.long : rate.short;
-  return Math.round(perNight * lots * nights * 100) / 100;
-}
-function evaluatePropRules(args) {
-  const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
-  const r24 = (x) => Math.round(x * 100) / 100;
-  const peakEquity = Math.max(args.peakEquity, equity);
-  const out = {
-    status: args.status,
-    failedReason: null,
-    hardBreach: false,
-    dailyBreach: false,
-    overallBreach: false,
-    targetReached: false,
-    canPass: false,
-    dailyLossUsd: 0,
-    dailyLossLimitUsd: null,
-    drawdownUsd: 0,
-    maxDrawdownUsd: null,
-    targetUsd: null,
-    tradingDays,
-    peakEquity: r24(peakEquity),
-    dailyLossUsed: 0,
-    drawdownUsed: 0,
-    targetProgress: 0
-  };
-  if (!rules) return out;
-  if (rules.dailyLossLimitPct != null && rules.dailyLossLimitPct > 0) {
-    const limit = r24(dayStartBalance * (rules.dailyLossLimitPct / 100));
-    const loss = r24(dayStartBalance - equity);
-    out.dailyLossUsd = loss;
-    out.dailyLossLimitUsd = limit;
-    out.dailyLossUsed = limit > 0 ? Math.max(0, loss / limit) : 0;
-    if (loss >= limit && limit > 0) {
-      out.dailyBreach = true;
-      out.failedReason = `Daily loss limit breached: -$${loss.toFixed(2)} of -$${limit.toFixed(2)} allowed today`;
-    }
-  }
-  if (rules.maxDrawdownPct != null && rules.maxDrawdownPct > 0) {
-    const limit = r24(startingBalance * (rules.maxDrawdownPct / 100));
-    const dd = r24(startingBalance - equity);
-    out.drawdownUsd = dd;
-    out.maxDrawdownUsd = limit;
-    out.drawdownUsed = limit > 0 ? Math.max(0, dd / limit) : 0;
-    if (dd >= limit && limit > 0) {
-      out.overallBreach = true;
-      out.failedReason = `Maximum drawdown breached: -$${dd.toFixed(2)} of -$${limit.toFixed(2)} allowed overall`;
-    }
-  }
-  if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
-    const profitBase = Number.isFinite(args.targetBaseBalance) && args.targetBaseBalance > 0 ? args.targetBaseBalance : startingBalance;
-    const target = r24(startingBalance * (rules.profitTargetPct / 100));
-    out.targetUsd = target;
-    out.targetReached = equity >= profitBase + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
-    out.canPass = out.targetReached && tradingDays >= Math.max(0, rules.minTradingDays) && openPositions === 0;
-  }
-  if (args.periodExpired && !out.hardBreach) {
-    out.failedReason = `Trading period expired (${rules.maxTradingDays} days) without reaching the profit target`;
-    out.status = "failed";
-    out.hardBreach = true;
-    out.canPass = false;
-    return out;
-  }
-  out.hardBreach = out.dailyBreach || out.overallBreach;
-  if (out.hardBreach) {
-    out.status = "failed";
-    out.canPass = false;
-  } else if (out.canPass && args.status !== "failed") {
-    out.status = "passed";
-  } else if (args.status !== "failed") {
-    out.status = args.status === "passed" ? "passed" : "active";
-  }
-  return out;
-}
-function periodExpired(rules, startedAt, now = Date.now()) {
-  if (!rules || rules.maxTradingDays == null || rules.maxTradingDays <= 0) return false;
-  const start = Number(startedAt) || 0;
-  if (!start) return false;
-  return now >= start + rules.maxTradingDays * 864e5;
-}
-function tradeBlockReason(rules, status, failedReason) {
-  if (!rules) return null;
-  if (status === "failed") {
-    return `Challenge failed: ${failedReason || "rule breached"} \u2014 trading is disabled`;
-  }
-  if (status && status !== "active") {
-    return "Challenge passed \u2014 trading is disabled";
-  }
-  return null;
-}
-function bumpTradeStats(stats, pnl) {
-  const s = stats && typeof stats === "object" ? { ...stats } : { totalTrades: 0, wins: 0, losses: 0 };
-  s.totalTrades = (s.totalTrades || 0) + 1;
-  if (pnl > 0) s.wins = (s.wins || 0) + 1;
-  else if (pnl < 0) s.losses = (s.losses || 0) + 1;
-  return s;
-}
-function validatePositionModify(args) {
-  const { pos, quote } = args;
-  const closePx = exitPriceFor(pos.side, quote);
-  const sl = args.sl ?? null;
-  const tp = args.tp ?? null;
-  if (sl != null && (!Number.isFinite(sl) || sl <= 0)) return { ok: false, error: "Invalid Stop Loss" };
-  if (tp != null && (!Number.isFinite(tp) || tp <= 0)) return { ok: false, error: "Invalid Take Profit" };
-  if (pos.side === "buy") {
-    if (sl != null && sl >= closePx) return { ok: false, error: "For a BUY, Stop Loss must be below the current Bid price" };
-    if (tp != null && tp <= closePx) return { ok: false, error: "For a BUY, Take Profit must be above the current Bid price" };
-  } else {
-    if (sl != null && sl <= closePx) return { ok: false, error: "For a SELL, Stop Loss must be above the current Ask price" };
-    if (tp != null && tp >= closePx) return { ok: false, error: "For a SELL, Take Profit must be below the current Ask price" };
-  }
-  return { ok: true };
-}
-function validateOrderModify(args) {
-  const { order, quote } = args;
-  const price = args.price != null ? Number(args.price) : order.price;
-  if (!Number.isFinite(price) || price <= 0) return { ok: false, error: "Invalid trigger price" };
-  if (order.kind === "limit") {
-    if (order.side === "buy" && price >= quote.ask) return { ok: false, error: "Buy limit must stay below the current price" };
-    if (order.side === "sell" && price <= quote.bid) return { ok: false, error: "Sell limit must stay above the current price" };
-  } else {
-    if (order.side === "buy" && price <= quote.ask) return { ok: false, error: "Buy stop must stay above the current price" };
-    if (order.side === "sell" && price >= quote.bid) return { ok: false, error: "Sell stop must stay below the current price" };
-  }
-  const ref = { side: order.side, entry: price };
-  const v = validatePositionModify({ pos: ref, quote, sl: args.sl ?? null, tp: args.tp ?? null });
-  return v;
-}
-function validateAgainstRules(args) {
-  const { rules } = args;
-  if (!rules) return { ok: true };
-  if (rules.maxLotsPerOrder != null && args.lots > rules.maxLotsPerOrder) {
-    return { ok: false, error: `Max lot size per order is ${rules.maxLotsPerOrder}` };
-  }
-  if (rules.maxLotsTotal != null && args.openLots + args.lots > rules.maxLotsTotal + 1e-9) {
-    return { ok: false, error: `Max combined volume is ${rules.maxLotsTotal} lots (you have ${Math.round(args.openLots * 100) / 100})` };
-  }
-  if (rules.maxOpenPositions != null && args.openPositions + args.openOrders + 1 > rules.maxOpenPositions) {
-    return { ok: false, error: `Max ${rules.maxOpenPositions} open positions/orders allowed` };
-  }
-  return { ok: true };
-}
-var SPREAD_PIPS, DEFAULT_LEVERAGE, STOP_OUT_LEVEL_PCT, MIN_LOTS, MAX_LOTS, SWAP_USD_PER_LOT_NIGHT;
-var init_trading_engine = __esm({
-  "shared/trading-engine.ts"() {
-    "use strict";
-    init_terminal();
-    SPREAD_PIPS = {
-      XAUUSD: 2.5,
-      XAGUSD: 3,
-      EURUSD: 0.8,
-      GBPUSD: 1,
-      USDJPY: 1,
-      AUDUSD: 1.2,
-      NZDUSD: 1.5,
-      USDCAD: 1.5,
-      USDCHF: 1.5,
-      BTCUSD: 12,
-      ETHUSD: 2,
-      SOLUSD: 0.5,
-      XRPUSD: 0.3,
-      NAS100: 1.5,
-      US30: 2.5,
-      SPX500: 0.5,
-      GER40: 1.5,
-      UK100: 1.5
-    };
-    DEFAULT_LEVERAGE = 100;
-    STOP_OUT_LEVEL_PCT = 20;
-    MIN_LOTS = 0.01;
-    MAX_LOTS = 100;
-    SWAP_USD_PER_LOT_NIGHT = {
-      XAUUSD: { long: -8.4, short: 1.6 },
-      XAGUSD: { long: -7.5, short: -1 },
-      EURUSD: { long: -5.3, short: 3.1 },
-      GBPUSD: { long: -3.8, short: 1.4 },
-      USDJPY: { long: 8.9, short: -13 },
-      AUDUSD: { long: -6.6, short: 4 },
-      NZDUSD: { long: -5.9, short: 2.9 },
-      USDCAD: { long: -2.1, short: -7.9 },
-      USDCHF: { long: 6.4, short: -11.2 },
-      BTCUSD: { long: -32, short: -18 },
-      ETHUSD: { long: -21, short: -12 },
-      SOLUSD: { long: -8, short: -5 },
-      XRPUSD: { long: -5, short: -3 },
-      NAS100: { long: -2.9, short: 1.1 },
-      US30: { long: -3.7, short: 1.3 },
-      SPX500: { long: -1.9, short: 0.7 },
-      GER40: { long: -1.6, short: -0.7 },
-      UK100: { long: -8.3, short: -2.4 }
-    };
-  }
-});
-
-// api/_src/lib/truefx.ts
-function parseTrueFxRow(f, ctx) {
-  if (f.length < 8) return null;
-  const pair = f[0]?.trim();
-  if (!pair || !pair.includes("/")) return null;
-  const code = pair.replace("/", "");
-  if (!TRUEFX_BIG_FIGURE_RE.test(String(f[2])) || !TRUEFX_BIG_FIGURE_RE.test(String(f[4]))) return null;
-  const bid = Number.parseFloat(String(f[2]) + String(f[3]));
-  const ask = Number.parseFloat(String(f[4]) + String(f[5]));
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) return null;
-  const last = ctx?.lastGood?.[code];
-  if (last && last > 0 && Math.abs(bid / last - 1) > 0.015) {
-    const nowMs = ctx?.nowMs ?? Date.now();
-    const acceptedAt = ctx?.lastGoodAt?.[code] ?? 0;
-    if (nowMs - acceptedAt < 3e5) return null;
-  }
-  const ts = Number(f[1]);
-  const open = Number.isFinite(Number(f[8])) ? Number(f[8]) : null;
-  return { code, quote: { bid, ask, mid: (bid + ask) / 2, ts: Number.isFinite(ts) ? ts : 0, open } };
-}
-var TRUEFX_URL, UA, TRUEFX_BIG_FIGURE_RE, CACHE_TTL_MS, cache2, inflight, truefxQuotes;
-var init_truefx = __esm({
-  "api/_src/lib/truefx.ts"() {
-    "use strict";
-    TRUEFX_URL = "https://webrates.truefx.com/rates/connect.html?f=csv";
-    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-    TRUEFX_BIG_FIGURE_RE = /^\d+\.(?:\d{2})?$/;
-    CACHE_TTL_MS = 2e3;
-    cache2 = null;
-    inflight = null;
-    truefxQuotes = async () => {
-      const now = Date.now();
-      if (cache2 && now - cache2.at < CACHE_TTL_MS) return cache2.quotes;
-      if (inflight) return inflight;
-      inflight = (async () => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8e3);
-        try {
-          const res = await fetch(TRUEFX_URL, { headers: { "User-Agent": UA, Accept: "text/csv" }, signal: controller.signal });
-          if (!res.ok) return cache2?.quotes ?? {};
-          const text = await res.text();
-          const out = {};
-          const lg = {};
-          const lga = {};
-          for (const [code, q] of Object.entries(cache2?.quotes ?? {})) {
-            lg[code] = q.bid;
-            lga[code] = cache2?.at ?? 0;
-          }
-          for (const line of text.split("\n")) {
-            const parsed = parseTrueFxRow(line.split(","), { lastGood: lg, lastGoodAt: lga, nowMs: Date.now() });
-            if (!parsed) continue;
-            out[parsed.code] = parsed.quote;
-            lg[parsed.code] = parsed.quote.bid;
-            lga[parsed.code] = Date.now();
-          }
-          if (Object.keys(out).length) cache2 = { at: Date.now(), quotes: out };
-          return out;
-        } catch {
-          return cache2?.quotes ?? {};
-        } finally {
-          clearTimeout(timer);
-          inflight = null;
-        }
-      })();
-      return inflight;
-    };
-  }
-});
-
-// api/_src/trading/price-crypto.ts
-function createCryptoPriceService(fetchJson2, now = () => Date.now()) {
-  let circuitOpenUntil = 0;
-  let failStreak = 0;
-  return {
-    get circuitOpenUntil() {
-      return circuitOpenUntil;
-    },
-    async fetchMids(futSyms, spotSyms) {
-      if (now() < circuitOpenUntil) throw new Error("binance circuit-open");
-      const out = {};
-      let lastErr = null;
-      if (futSyms.length) {
-        try {
-          const settled = await Promise.allSettled(
-            futSyms.map((s) => fetchJson2(`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(s)}`))
-          );
-          let fetched = 0;
-          for (let i = 0; i < futSyms.length; i++) {
-            const r = settled[i];
-            if (r.status !== "fulfilled") {
-              lastErr = lastErr ?? r.reason;
-              continue;
-            }
-            const j = r.value;
-            const rows = Array.isArray(j) ? j : [j];
-            for (const row of rows) {
-              const sym = String(row?.symbol || futSyms[i]);
-              const p = Number(row?.price);
-              if (futSyms.includes(sym) && Number.isFinite(p) && p > 0) {
-                out[sym] = p;
-                fetched++;
-              }
-            }
-          }
-          if (fetched < futSyms.length && !lastErr) lastErr = new Error("fapi partial batch");
-        } catch (e) {
-          lastErr = lastErr ?? e;
-        }
-      }
-      if (spotSyms.length) {
-        const q = encodeURIComponent(JSON.stringify(spotSyms));
-        for (const host of SPOT_HOSTS) {
-          try {
-            const arr = await fetchJson2(`https://${host}/api/v3/ticker/price?symbols=${q}`);
-            for (const row of arr) if (Number.isFinite(+row.price)) out[row.symbol] = +row.price;
-            lastErr = null;
-            break;
-          } catch (e) {
-            lastErr = lastErr ?? e;
-          }
-        }
-      }
-      if (!Object.keys(out).length) {
-        failStreak += 1;
-        circuitOpenUntil = now() + Math.min(6e4 * 2 ** (failStreak - 1), 6e5);
-        throw lastErr ?? new Error("binance unreachable");
-      }
-      failStreak = 0;
-      circuitOpenUntil = 0;
-      return out;
-    }
-  };
-}
-var SPOT_HOSTS;
-var init_price_crypto = __esm({
-  "api/_src/trading/price-crypto.ts"() {
-    "use strict";
-    SPOT_HOSTS = ["api.binance.com", "data-api.binance.vision"];
-  }
-});
-
-// api/_src/trading/prices.ts
-async function fetchJson(url, timeoutMs = 6e3, headers = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { signal: controller.signal, headers });
-    if (!res.ok) throw new Error(`upstream ${res.status}`);
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function fetchSpot(code) {
-  const res = await fetchJson(`https://api.gold-api.com/price/${code}`);
-  const price = Number(res?.price);
-  if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_SPOT");
-  return price;
-}
-async function fetchYahooMid(yahooSym) {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?range=1d&interval=1d`;
-  const json2 = await fetchJson(url, 8e3, { "User-Agent": UA2 });
-  const meta = json2?.chart?.result?.[0]?.meta;
-  const price = Number(meta?.regularMarketPrice);
-  if (!Number.isFinite(price) || price <= 0) throw new Error("BAD_YAHOO");
-  return price;
-}
-async function getMids(symbols) {
-  const out = {};
-  const now = Date.now();
-  const want = [];
-  for (const s of symbols) {
-    const cached = cache3.get(s);
-    if (cached && now - cached.time < (cached.live ? Math.min(CRYPTO_TTL, SPOT_TTL) : YAHOO_TTL)) out[s] = cached;
-    else want.push(s);
-  }
-  if (want.length) {
-    const crypto3 = want.filter((s) => getInstrument(s)?.feed === "binance");
-    const spot = want.filter((s) => GOLD_CODES[s]);
-    const yahoo = want.filter((s) => {
-      const inst = getInstrument(s);
-      return inst && inst.feed !== "binance" && !GOLD_CODES[s];
-    });
-    await Promise.all([
-      (async () => {
-        if (!crypto3.length) return;
-        const binanceSyms = crypto3.map((s) => getInstrument(s).binance);
-        const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
-        const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
-        try {
-          const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
-          for (const s of crypto3) {
-            const p = byBinance[getInstrument(s).binance];
-            if (Number.isFinite(p)) {
-              out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
-              cache3.set(s, out[s]);
-            }
-          }
-        } catch {
-          for (const s of crypto3) {
-            if (out[s]) continue;
-            const last = cache3.get(s);
-            if (last) out[s] = { ...last, live: false, stale: true };
-          }
-        }
-      })(),
-      (async () => {
-        for (const s of spot) {
-          try {
-            const p = await fetchSpot(GOLD_CODES[s]);
-            out[s] = { mid: p, source: "gold-api", live: true, time: Date.now() };
-            cache3.set(s, out[s]);
-          } catch {
-          }
-        }
-      })(),
-      (async () => {
-        const fxSyms = yahoo.filter((s) => getInstrument(s)?.assetClass === "forex");
-        const rest = yahoo.filter((s) => !fxSyms.includes(s));
-        let tfx = {};
-        if (fxSyms.length) {
-          try {
-            tfx = await truefxQuotes();
-          } catch {
-          }
-        }
-        for (const s of fxSyms) {
-          const bare = s.replace(/=X$/i, "");
-          const t = tfx[bare];
-          if (t && t.ts > 0 && Date.now() - t.ts < 9e4 && t.ask > t.bid && t.bid > 0) {
-            out[s] = { mid: t.mid, bid: t.bid, ask: t.ask, source: "truefx", live: true, time: Date.now() };
-            cache3.set(s, out[s]);
-            continue;
-          }
-          await fetchYahooFor(s, out, true);
-        }
-        for (const s of rest) await fetchYahooFor(s, out);
-      })()
-    ]);
-  }
-  return out;
-}
-async function fetchYahooFor(sym, out, stale = false) {
-  const inst = getInstrument(sym);
-  if (!inst?.yahoo) return;
-  try {
-    const p = await fetchYahooMid(inst.yahoo);
-    const info = { mid: p, source: "yahoo", live: false, stale, time: Date.now() };
-    out[sym] = info;
-    cache3.set(sym, info);
+    const ent = await vipTierEntitlement(uid);
+    tier = ent.tier;
+    mult = ent.mult;
   } catch {
+    tier = null;
+    mult = 1;
   }
-}
-function withConversionSymbols(symbols) {
-  const set = new Set(symbols);
-  for (const s of symbols) {
-    const inst = getInstrument(s);
-    if (!inst || inst.quote === "USD") continue;
-    if (inst.quote === "EUR") set.add("EURUSD");
-    else if (inst.quote === "GBP") set.add("GBPUSD");
-    else if (inst.quote === "JPY") set.add("USDJPY");
-    else if (inst.quote === "CHF") set.add("USDCHF");
-    else if (inst.quote === "CAD") set.add("USDCAD");
+  const gained = boostedXpByTier(xp, tier);
+  const ref = db3.ref(`economy/${uid}`);
+  let grantedRewardRows = [];
+  const result = await ref.transaction((eco) => {
+    const e = eco || {};
+    const grants = e.xpGrants || {};
+    if (gained > 0 && grants[source]?.[refKey]) return e;
+    const prevLevel = levelForXp(Number(e.xp) || 0);
+    const newXp = (Number(e.xp) || 0) + gained;
+    const newLevel = levelForXp(newXp);
+    let cases = Number(e.cases) || 0;
+    let goldCases = Number(e.goldCases) || 0;
+    let tradingCases = Number(e.tradingCases) || 0;
+    const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
+    grantedRewardRows = bundles.levelRewards;
+    cases = bundles.cases;
+    goldCases = bundles.goldCases;
+    tradingCases = bundles.tradingCases;
+    const levelRewardMarkers = bundles.markers;
+    const levelRewards = bundles.levelRewards;
+    const nextGrants = { ...grants };
+    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult } };
+    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
+    return {
+      ...e,
+      coins: e.coins || 0,
+      cases,
+      goldCases,
+      tradingCases,
+      xp: newXp,
+      level: newLevel,
+      xpGrants: nextGrants,
+      updatedAt: now,
+      __xpGained: gained,
+      __levelUp: newLevel > prevLevel
+    };
+  });
+  if (!result?.committed) {
+    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
   }
-  return [...set];
-}
-async function getQuotes(symbols) {
-  const mids = await getMids(withConversionSymbols(symbols));
-  const settings = await getPlatformSettings();
-  const mult = settings.spreadMultiplier || 1;
-  const out = {};
-  for (const [sym, info] of Object.entries(mids)) {
-    const inst = getInstrument(sym);
-    if (!inst) continue;
-    let q;
-    if (info.bid != null && info.ask != null && info.ask > info.bid) {
-      q = quoteFromTwoSided(info.bid, info.ask, mult, info.source, info.live, info.time);
-    } else {
-      q = quoteFromMid(info.mid, inst, info.source, info.live, info.time);
-      if (mult !== 1) {
-        const spread = (q.ask - q.bid) * mult;
-        q.bid = q.mid - spread / 2;
-        q.ask = q.mid + spread / 2;
+  const raw = result.snapshot.val() || {};
+  const gainedActual = Number(raw.__xpGained) || 0;
+  const out = {
+    granted: gainedActual > 0,
+    gained: gainedActual,
+    xp: Number(raw.xp) || 0,
+    level: levelForXp(Number(raw.xp) || 0),
+    levelUp: raw.__levelUp === true,
+    levelRewards: [],
+    reason: gainedActual === 0 ? "already_granted" : void 0
+  };
+  if (out.granted && log) {
+    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
+    });
+  }
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
+    void db3.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
+      category: "rewards",
+      priority: "normal",
+      title: `+${out.gained} XP earned`,
+      body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : "Reward claim credited to your level progress.",
+      url: "/profile",
+      priorityFallback: void 0,
+      at: now,
+      readAt: null
+    }).catch(() => {
+    });
+  }
+  if (out.levelUp) {
+    const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
+    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
+    const luTitle = `Level up! You reached Level ${out.level}`;
+    const luBody = [
+      `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
+      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
+      rewardText
+    ].join("\n");
+    void db3.ref(`notifications/${uid}/levelup_${out.level}`).update({
+      category: "rewards",
+      priority: "important",
+      title: luTitle,
+      body: luBody,
+      url: "/rewards",
+      at: now,
+      readAt: null
+    }).catch(() => {
+    });
+    void (async () => {
+      try {
+        const { sendUserPush: sendUserPush2, pushEnabledFor: pushEnabledFor2 } = await Promise.resolve().then(() => (init_webpush_server(), webpush_server_exports));
+        if (await pushEnabledFor2(uid, "systemNotifs")) {
+          await sendUserPush2(uid, { title: luTitle, body: luBody, url: "/rewards", tag: `levelup_${out.level}` });
+        }
+      } catch {
       }
-    }
-    out[sym] = q;
+    })();
+  }
+  if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
+    await grantFreePropLevel(db3, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
   }
   return out;
 }
-var UA2, CRYPTO_TTL, SPOT_TTL, YAHOO_TTL, cache3, cryptoPrices, GOLD_CODES, ALL_SYMBOLS;
-var init_prices = __esm({
-  "api/_src/trading/prices.ts"() {
+async function grantFreePropLevel(db3, uid, now) {
+  const markerRef = db3.ref(`economy/${uid}/xpGrants/freeProp30`);
+  const claimTx = await markerRef.transaction((cur) => {
+    if (cur) return;
+    return { at: now, pending: true };
+  });
+  if (!claimTx.committed) return;
+  try {
+    const { createAccount: createAccount3 } = await Promise.resolve().then(() => (init_store(), store_exports));
+    const account = await createAccount3(uid, "Level 30 Reward", 1e4, {
+      rules: {
+        profitTargetPct: 10,
+        maxDrawdownPct: 6,
+        dailyLossLimitPct: 3,
+        minTradingDays: null,
+        maxLotsTotal: null,
+        maxLotsPerOrder: null,
+        maxOpenPositions: null,
+        maxTradingDays: null
+      },
+      challengeName: "Level 30 reward \u2014 free 2-Step $10K",
+      burnAfterPayout: true,
+      kind: "2step",
+      profitSplitPct: 80
+    });
+    await markerRef.set({ at: now, accountId: account.id });
+    await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 1e4 }).catch(() => {
+    });
+  } catch (e) {
+    await markerRef.set(null).catch(() => {
+    });
+    throw e;
+  }
+}
+var FREE_PROP_LEVEL;
+var init_xp_server = __esm({
+  "api/_src/lib/xp-server.ts"() {
     "use strict";
-    init_terminal();
-    init_trading_engine();
-    init_platform();
-    init_truefx();
-    init_price_crypto();
-    UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-    CRYPTO_TTL = 3e3;
-    SPOT_TTL = 5e3;
-    YAHOO_TTL = 45e3;
-    cache3 = /* @__PURE__ */ new Map();
-    cryptoPrices = createCryptoPriceService(fetchJson);
-    GOLD_CODES = { XAUUSD: "XAU", XAGUSD: "XAG" };
-    ALL_SYMBOLS = INSTRUMENTS.map((i) => i.symbol);
+    init_xp();
+    init_level_rewards();
+    init_firebase();
+    init_vip();
+    init_plan_benefits();
+    FREE_PROP_LEVEL = 30;
   }
 });
 
@@ -10172,6 +10333,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
         details: { aid, balance: state.account.balance }
       });
     } else if (ruleState.status !== prevStatus && ruleState.status === "failed") {
+      state.account.finishedAt = Date.now();
       void writeAdminAlert({
         type: "challenge_failed",
         severity: "critical",
@@ -10283,6 +10445,7 @@ function persistAccountTx(tx, uid, aid, state, quotes, prices, force = false) {
     status: state.account.status || "active",
     rules: state.account.rules ?? null,
     failedReason: state.account.failedReason ?? null,
+    finishedAt: state.account.finishedAt ?? null,
     peakEquity: state.account.peakEquity ?? state.account.balance,
     tradingDays: state.account.tradingDays || {},
     stats: state.account.stats || { totalTrades: 0, wins: 0, losses: 0 },
@@ -11231,169 +11394,10 @@ var init_store = __esm({
   }
 });
 
-// api/_src/lib/xp-server.ts
-async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
-  let tier = null;
-  let mult = 1;
-  try {
-    const ent = await vipTierEntitlement(uid);
-    tier = ent.tier;
-    mult = ent.mult;
-  } catch {
-    tier = null;
-    mult = 1;
-  }
-  const gained = boostedXpByTier(xp, tier);
-  const ref = db3.ref(`economy/${uid}`);
-  let grantedRewardRows = [];
-  const result = await ref.transaction((eco) => {
-    const e = eco || {};
-    const grants = e.xpGrants || {};
-    if (gained > 0 && grants[source]?.[refKey]) return e;
-    const prevLevel = levelForXp(Number(e.xp) || 0);
-    const newXp = (Number(e.xp) || 0) + gained;
-    const newLevel = levelForXp(newXp);
-    let cases = Number(e.cases) || 0;
-    let goldCases = Number(e.goldCases) || 0;
-    let tradingCases = Number(e.tradingCases) || 0;
-    const bundles = applyLevelBundles(prevLevel, newLevel, grants.levelRewards, cases, goldCases, tradingCases, now);
-    grantedRewardRows = bundles.levelRewards;
-    cases = bundles.cases;
-    goldCases = bundles.goldCases;
-    tradingCases = bundles.tradingCases;
-    const levelRewardMarkers = bundles.markers;
-    const levelRewards = bundles.levelRewards;
-    const nextGrants = { ...grants };
-    if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult } };
-    if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
-    return {
-      ...e,
-      coins: e.coins || 0,
-      cases,
-      goldCases,
-      tradingCases,
-      xp: newXp,
-      level: newLevel,
-      xpGrants: nextGrants,
-      updatedAt: now,
-      __xpGained: gained,
-      __levelUp: newLevel > prevLevel
-    };
-  });
-  if (!result?.committed) {
-    return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
-  }
-  const raw = result.snapshot.val() || {};
-  const gainedActual = Number(raw.__xpGained) || 0;
-  const out = {
-    granted: gainedActual > 0,
-    gained: gainedActual,
-    xp: Number(raw.xp) || 0,
-    level: levelForXp(Number(raw.xp) || 0),
-    levelUp: raw.__levelUp === true,
-    levelRewards: [],
-    reason: gainedActual === 0 ? "already_granted" : void 0
-  };
-  if (out.granted && log) {
-    await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
-    });
-  }
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
-    void db3.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
-      category: "rewards",
-      priority: "normal",
-      title: `+${out.gained} XP earned`,
-      body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : "Reward claim credited to your level progress.",
-      url: "/profile",
-      priorityFallback: void 0,
-      at: now,
-      readAt: null
-    }).catch(() => {
-    });
-  }
-  if (out.levelUp) {
-    const prevLevel = levelForXp(Math.max(0, (Number(raw.xp) || 0) - gainedActual));
-    const rewardText = grantedRewardRows.length ? `Rewards credited: ` + grantedRewardRows.map((r) => `L${r.level} (${[r.inspire ? `${r.inspire} INSP` : "", r.gold ? `${r.gold} gold` : "", r.trading ? `${r.trading} trading case${r.trading === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ") || "bundle"})`).join(", ") : "New level rewards have been added to your account. Check the Rewards page.";
-    const luTitle = `Level up! You reached Level ${out.level}`;
-    const luBody = [
-      `Previous Level: ${prevLevel} \xB7 New Level: ${out.level}`,
-      `XP: ${(Number(raw.xp) || 0).toLocaleString("en-US")}`,
-      rewardText
-    ].join("\n");
-    void db3.ref(`notifications/${uid}/levelup_${out.level}`).update({
-      category: "rewards",
-      priority: "important",
-      title: luTitle,
-      body: luBody,
-      url: "/rewards",
-      at: now,
-      readAt: null
-    }).catch(() => {
-    });
-    void (async () => {
-      try {
-        const { sendUserPush: sendUserPush2, pushEnabledFor: pushEnabledFor2 } = await Promise.resolve().then(() => (init_webpush_server(), webpush_server_exports));
-        if (await pushEnabledFor2(uid, "systemNotifs")) {
-          await sendUserPush2(uid, { title: luTitle, body: luBody, url: "/rewards", tag: `levelup_${out.level}` });
-        }
-      } catch {
-      }
-    })();
-  }
-  if (out.levelUp && out.level >= FREE_PROP_LEVEL) {
-    await grantFreePropLevel(db3, uid, now).catch((e) => console.error("[xp] free prop grant failed", e));
-  }
-  return out;
-}
-async function grantFreePropLevel(db3, uid, now) {
-  const markerRef = db3.ref(`economy/${uid}/xpGrants/freeProp30`);
-  const claimTx = await markerRef.transaction((cur) => {
-    if (cur) return;
-    return { at: now, pending: true };
-  });
-  if (!claimTx.committed) return;
-  try {
-    const { createAccount: createAccount3 } = await Promise.resolve().then(() => (init_store(), store_exports));
-    const account = await createAccount3(uid, "Level 30 Reward", 1e4, {
-      rules: {
-        profitTargetPct: 10,
-        maxDrawdownPct: 6,
-        dailyLossLimitPct: 3,
-        minTradingDays: null,
-        maxLotsTotal: null,
-        maxLotsPerOrder: null,
-        maxOpenPositions: null,
-        maxTradingDays: null
-      },
-      challengeName: "Level 30 reward \u2014 free 2-Step $10K",
-      burnAfterPayout: true,
-      kind: "2step",
-      profitSplitPct: 80
-    });
-    await markerRef.set({ at: now, accountId: account.id });
-    await logLedger({ type: "free_prop_level30", uid, accountId: account.id, level: FREE_PROP_LEVEL, size: 1e4 }).catch(() => {
-    });
-  } catch (e) {
-    await markerRef.set(null).catch(() => {
-    });
-    throw e;
-  }
-}
-var FREE_PROP_LEVEL;
-var init_xp_server = __esm({
-  "api/_src/lib/xp-server.ts"() {
-    "use strict";
-    init_xp();
-    init_level_rewards();
-    init_firebase();
-    init_vip();
-    init_plan_benefits();
-    FREE_PROP_LEVEL = 30;
-  }
-});
-
 // api/_src/admin/gift.ts
 init_firebase();
+init_store();
+init_notify();
 var gift_default = handle(async (req, res) => {
   assertPost(req);
   const admin3 = await requireAdmin(req);
@@ -11403,7 +11407,8 @@ var gift_default = handle(async (req, res) => {
   const goldCases = Math.floor(Number(body.goldCases) || 0);
   const tradingCases = Math.floor(Number(body.tradingCases) || 0);
   const note = String(body.note || "").slice(0, 200);
-  if (coins === 0 && cases <= 0 && goldCases <= 0 && tradingCases <= 0) {
+  const prop = body.prop && typeof body.prop === "object" ? body.prop : null;
+  if (!prop && coins === 0 && cases <= 0 && goldCases <= 0 && tradingCases <= 0) {
     throw new HttpError(400, "INVALID_AMOUNT", "Provide a positive coins and/or cases amount");
   }
   let targetUid = String(body.uid || "").trim();
@@ -11423,6 +11428,39 @@ var gift_default = handle(async (req, res) => {
   }
   if (cases > 1e3 || goldCases > 1e3 || tradingCases > 1e3) {
     throw new HttpError(400, "AMOUNT_TOO_LARGE", "Gift exceeds limits (cases<=1000, goldCases<=1000, tradingCases<=1000)");
+  }
+  if (prop) {
+    const size = Math.round(Number(prop.size) || 0);
+    if (size < 5e3 || size > 1e6) {
+      throw new HttpError(400, "PROP_SIZE_INVALID", "Prop account size must be between $5,000 and $1,000,000");
+    }
+    const kind = ["1step", "2step", "instant"].includes(prop.kind) ? prop.kind : null;
+    const rules = prop.rules && typeof prop.rules === "object" ? prop.rules : null;
+    const acc = await createAccount(targetUid, String(prop.label || `Gifted $${size.toLocaleString("en-US")}`).slice(0, 32), size, {
+      rules,
+      kind,
+      challengeName: String(prop.challengeName || `Gifted $${size.toLocaleString("en-US")} challenge`).slice(0, 60),
+      burnAfterPayout: prop.burnAfterPayout === true,
+      profitSplitPct: Number(prop.profitSplitPct) || null
+    });
+    await logLedger({
+      type: "admin_gift_prop",
+      target: targetUid,
+      accountId: acc.id,
+      size,
+      kind,
+      note,
+      by: admin3.email || admin3.uid
+    });
+    void pushNotif(rtdb(), targetUid, `gift_prop_${acc.id}`, {
+      category: "rewards",
+      priority: "important",
+      title: `Prop account gifted \u2014 $${size.toLocaleString("en-US")}`,
+      body: `${kind ? `${kind.toUpperCase()} challenge` : "Custom challenge"} \xB7 activate it on the Prop Firm page.`,
+      url: "/prop-firm",
+      at: Date.now()
+    });
+    return res.status(200).json({ ok: true, targetUid, prop: { accountId: acc.id, size, kind } });
   }
   const tx = await rtdb().ref(`economy/${targetUid}`).transaction((current) => {
     const eco = current || { coins: 0, cases: 0, streak: 0, totalClaimed: 0 };
@@ -12402,7 +12440,10 @@ var payouts_default = handle(async (req, res) => {
         if (!res3.ok) throw new HttpError(409, res3.error || "BAD_TRANSITION", "Payout cannot be paid");
         tx.set(payoutRef, res3.payout);
         const patch = { payoutReservation: null, ...res3.accountPatch || {} };
-        if (acc.burnAfterPayout) patch.status = "payout_burned";
+        if (acc.burnAfterPayout) {
+          patch.status = "payout_burned";
+          patch.finishedAt = Date.now();
+        }
         tx.update(accRef, patch);
         return { payout: payout2, account: acc, next: res3.payout };
       }

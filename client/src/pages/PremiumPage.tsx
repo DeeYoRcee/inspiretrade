@@ -99,31 +99,31 @@ const ROYAL_STYLE: Record<VipTier, {
   btn: string;
   label: string;
 }> = {
+  // P248d (owner) — MINIMALIST redesign: flat dark-glass cards, hairline
+  // borders, one solid accent per tier; the layered metallic gradients,
+  // drop shadows, animated frames and glows are gone.
   pro: {
     Emblem: SilverCrest,
     statusKey: "statusSilver",
-    // silver/platinum glass — cool metallic hairline, dark glass
-    card: "border-white/15 bg-gradient-to-b from-white/[0.07] to-white/[0.02] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)]",
-    emblemWrap: "bg-gradient-to-b from-white/[0.09] to-transparent border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]",
-    btn: "bg-gradient-to-b from-[#eef1f7] via-[#c9cfdb] to-[#9aa3b5] text-[#0e1116] shadow-[0_10px_26px_-12px_rgba(226,232,240,0.55)] hover:brightness-105",
+    card: "border-border/50 bg-card/50",
+    emblemWrap: "border-border/60 bg-white/[0.03]",
+    btn: "bg-slate-300 text-slate-950 hover:bg-slate-200",
     label: "PRO",
   },
   pro_plus: {
     Emblem: GoldCrest,
     statusKey: "statusGold",
-    // rich gold — warm metallic border and illuminated edge
-    card: "border-amber-400/35 bg-gradient-to-b from-amber-400/[0.09] to-white/[0.02] shadow-[0_24px_60px_-28px_rgba(202,138,4,0.4)]",
-    emblemWrap: "bg-gradient-to-b from-amber-300/[0.14] to-transparent border-amber-300/30 shadow-[inset_0_1px_0_rgba(253,230,138,0.28)]",
-    btn: "bg-gradient-to-b from-[#f7e08e] via-[#e3b74f] to-[#b98a24] text-[#191203] shadow-[0_10px_26px_-10px_rgba(234,179,8,0.5)] hover:brightness-105",
+    card: "border-amber-400/30 bg-card/50",
+    emblemWrap: "border-amber-400/30 bg-amber-400/[0.06]",
+    btn: "bg-amber-400 text-amber-950 hover:bg-amber-300",
     label: "PRO+",
   },
   premium: {
     Emblem: RoyalCrown,
     statusKey: "statusRoyal",
-    // obsidian + gold, illuminated animated border (wrapper adds the gradient frame)
-    card: "border-transparent bg-gradient-to-b from-[#171208] via-[#0d0a05] to-[#090705]",
-    emblemWrap: "bg-gradient-to-b from-amber-300/[0.16] to-transparent border-amber-300/40 shadow-[inset_0_1px_0_rgba(253,230,138,0.35)]",
-    btn: "bg-gradient-to-b from-[#fbe27a] via-[#d9a93c] to-[#8f6b1d] text-[#1a1002] shadow-[0_14px_34px_-10px_rgba(245,158,11,0.55)] hover:brightness-105",
+    card: "border-amber-300/40 bg-card/60",
+    emblemWrap: "border-amber-300/40 bg-amber-300/[0.08]",
+    btn: "bg-amber-300 text-amber-950 hover:bg-amber-200",
     label: "PREMIUM",
   },
 };
@@ -465,30 +465,19 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
         </p>
       )}
 
-      {/* P186 — exactly THREE royal cards for the selected billing interval.
-          Premium is the visual centerpiece: gradient frame, animated glow,
-          lifted on desktop. */}
+      {/* P186 — exactly THREE plan cards. P248d: minimalist — flat glass,
+          equal height, no centerpiece treatment. */}
       <div className="relative z-10 order-3 grid grid-cols-1 md:grid-cols-3 gap-5 w-full max-w-5xl mb-10 items-stretch">
         {plans.map((p, i) => {
           const royal = ROYAL_STYLE[p.tier];
           const isPremiumTier = p.tier === "premium";
+          // P248d (owner) — flat single-surface card: no glow wrapper, no
+          // hairlines, no underlight.
           const inner = (
             <div className={cn(
               "relative flex h-full flex-col overflow-hidden rounded-2xl",
               royal.card,
-              isPremiumTier && "it-royal-glow",
             )}>
-              {/* metallic top hairline */}
-              <div aria-hidden className={cn(
-                "absolute top-0 inset-x-0 h-px",
-                p.tier === "pro" && "bg-gradient-to-r from-transparent via-white/50 to-transparent",
-                p.tier === "pro_plus" && "bg-gradient-to-r from-transparent via-amber-300/70 to-transparent",
-                isPremiumTier && "bg-gradient-to-r from-transparent via-amber-200/90 to-transparent",
-              )} />
-              {/* P190 R7 (owner minimalism) — the underlight is subtler */}
-              {isPremiumTier && (
-                <div aria-hidden className="absolute inset-x-12 bottom-0 h-14 rounded-full bg-rose-700/10 blur-2xl" />
-              )}
               <CardContent className="relative flex flex-col flex-1 p-6">
                 {/* emblem + status identity */}
                 <div className="mb-4 flex items-center gap-3">
@@ -507,12 +496,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
                   {p.highlight && !isPremiumTier && <Crown className="ms-auto h-4 w-4 text-primary" />}
                 </div>
 
-                {/* price */}
+                {/* price — plain type (minimalist) */}
                 <div className="mb-5 flex items-baseline justify-center gap-1.5">
-                  <span className={cn(
-                    "font-number text-4xl font-bold",
-                    isPremiumTier ? "bg-gradient-to-b from-[#f9efc8] to-[#caa04c] bg-clip-text text-transparent" : "text-foreground",
-                  )}>{p.priceLabel}</span>
+                  <span className="font-number text-4xl font-bold text-foreground">{p.priceLabel}</span>
                   <span className="text-sm text-muted-foreground">{p.periodLabel}</span>
                 </div>
                 {/* ALL benefits live inside the card (brief §5) */}
@@ -538,21 +524,9 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.08 }}
-              className={cn(
-                "h-full",
-                // the centerpiece lifts ONLY where there is room (no mobile squeeze)
-                isPremiumTier && "md:-my-3 md:scale-[1.035] md:z-10",
-              )}
+              className="h-full"
             >
-              {isPremiumTier ? (
-                <div
-                  aria-hidden={false}
-                  className="h-full rounded-2xl p-[1.5px]"
-                  style={{ background: "linear-gradient(180deg, rgba(253,230,138,0.85), rgba(180,130,40,0.35) 45%, rgba(253,230,138,0.55))" }}
-                >
-                  {inner}
-                </div>
-              ) : inner}
+              {inner}
             </motion.div>
           );
         })}

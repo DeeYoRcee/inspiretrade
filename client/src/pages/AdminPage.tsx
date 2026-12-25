@@ -92,6 +92,10 @@ export default function AdminPage() {
   const [target, setTarget] = useState("");
   const [giftCoins, setGiftCoins] = useState("");
   const [giftCases, setGiftCases] = useState("");
+  // P248f (owner) — gift a prepared prop account to any username
+  const [propSize, setPropSize] = useState("10000");
+  const [propKind, setPropKind] = useState<"1step" | "2step" | "instant">("2step");
+  const [propLabel, setPropLabel] = useState("");
 
   // Owner panel — spawn cases for yourself + claim any username
   const [spawnCases, setSpawnCases] = useState("");
@@ -154,6 +158,27 @@ export default function AdminPage() {
       toast({ title: t("giftSent"), description: `@${target.replace("@", "")}` });
       setGiftCoins("");
       setGiftCases("");
+    },
+    onError: ownerErrorToast,
+  });
+
+  const propGiftMutation = useMutation({
+    mutationFn: async () => {
+      const payload: Record<string, unknown> = {
+        prop: {
+          size: Number(propSize) || 0,
+          kind: propKind,
+          label: propLabel.trim() || undefined,
+        },
+      };
+      const trimmed = target.trim();
+      if (trimmed.includes("@")) payload.username = trimmed.replace("@", "").toLowerCase();
+      else payload.uid = trimmed;
+      return authedFetch("/api/admin?action=gift", payload);
+    },
+    onSuccess: () => {
+      toast({ title: "Prop account sent", description: `$${Number(propSize).toLocaleString()} · @${target.replace("@", "")}` });
+      setPropLabel("");
     },
     onError: ownerErrorToast,
   });
@@ -1100,6 +1125,57 @@ export default function AdminPage() {
                 {giftMutation.isPending ? t("sending") : <><Send className="mr-2 h-5 w-5" />{t("giftSend")}</>}
               </Button>
               <p className="text-center text-[11px] text-muted-foreground">{t("giftNote")}</p>
+
+              {/* P248f (owner) — gift a prepared prop account to any username:
+                  the server creates the CHALLENGE account directly (the same
+                  path purchases and admin-gifts use) and notifies the user. */}
+              <div className="space-y-3 rounded-xl border border-border/50 bg-card/40 p-3">
+                <p className="text-xs font-semibold">Send a prop account</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">Account size ($)</label>
+                    <select
+                      value={propSize}
+                      onChange={(e) => setPropSize(e.target.value)}
+                      className="h-11 w-full rounded-xl border border-border/60 bg-background/50 px-3 text-sm"
+                    >
+                      {[5000, 10000, 25000, 50000, 100000, 200000, 500000, 1000000].map((v) => (
+                        <option key={v} value={v}>${v.toLocaleString()}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-muted-foreground">Challenge type</label>
+                    <select
+                      value={propKind}
+                      onChange={(e) => setPropKind(e.target.value as "1step" | "2step" | "instant")}
+                      className="h-11 w-full rounded-xl border border-border/60 bg-background/50 px-3 text-sm"
+                    >
+                      <option value="2step">2-Step</option>
+                      <option value="1step">1-Step</option>
+                      <option value="instant">Instant</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Label (optional)</label>
+                  <Input
+                    value={propLabel}
+                    onChange={(e) => setPropLabel(e.target.value)}
+                    placeholder="e.g. VIP bonus account"
+                    className="h-11 rounded-xl"
+                  />
+                </div>
+                <Button
+                  size="lg"
+                  className="w-full rounded-xl font-semibold"
+                  disabled={propGiftMutation.isPending || !Number(propSize) || !target.trim()}
+                  onClick={() => propGiftMutation.mutate()}
+                >
+                  {propGiftMutation.isPending ? t("sending") : <><Send className="mr-2 h-5 w-5" />Send prop account</>}
+                </Button>
+                <p className="text-[11px] text-muted-foreground">Creates an active CHALLENGE account for the target user with the standard ruleset; they are notified instantly.</p>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

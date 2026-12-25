@@ -10243,6 +10243,7 @@ function applyEvaluationTx(tx, uid, aid, state, quotes, prices) {
         details: { aid, balance: state.account.balance }
       });
     } else if (ruleState.status !== prevStatus && ruleState.status === "failed") {
+      state.account.finishedAt = Date.now();
       void writeAdminAlert({
         type: "challenge_failed",
         severity: "critical",
@@ -10354,6 +10355,7 @@ function persistAccountTx(tx, uid, aid, state, quotes, prices, force = false) {
     status: state.account.status || "active",
     rules: state.account.rules ?? null,
     failedReason: state.account.failedReason ?? null,
+    finishedAt: state.account.finishedAt ?? null,
     peakEquity: state.account.peakEquity ?? state.account.balance,
     tradingDays: state.account.tradingDays || {},
     stats: state.account.stats || { totalTrades: 0, wins: 0, losses: 0 },

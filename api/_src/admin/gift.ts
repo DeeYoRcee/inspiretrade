@@ -5,6 +5,8 @@
  * processed manually (Telegram payments), gifts and the owner panel spawn.
  */
 import { handle, requireAdmin, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
+import { createAccount } from "../trading/store";
+import { pushNotif } from "../lib/notify";
 
 export default handle(async (req, res) => {
   assertPost(req);
@@ -17,7 +19,13 @@ export default handle(async (req, res) => {
   // Phase 32: the Trading Case ($25,000 account puzzle) is grantable too.
   const tradingCases = Math.floor(Number(body.tradingCases) || 0);
   const note = String(body.note || "").slice(0, 200);
-  if (coins === 0 && cases <= 0 && goldCases <= 0 && tradingCases <= 0) {
+  // P248f (owner) — gift a PREPARED PROP ACCOUNT to any username: the owner
+  // builds the challenge (size + optional kind/label) and the server creates
+  // it directly (the client-facing challenge-creation path stays closed).
+  // rules, when sent, go through the store's own sanitizeRules — the backend
+  // independently validates every field.
+  const prop = body.prop && typeof body.prop === "object" ? body.prop : null;
+  if (!prop && coins === 0 && cases <= 0 && goldCases <= 0 && tradingCases <= 0) {
     throw new HttpError(400, "INVALID_AMOUNT", "Provide a positive coins and/or cases amount");
   }
 
@@ -43,6 +51,40 @@ export default handle(async (req, res) => {
   }
   if (cases > 1000 || goldCases > 1000 || tradingCases > 1000) {
     throw new HttpError(400, "AMOUNT_TOO_LARGE", "Gift exceeds limits (cases<=1000, goldCases<=1000, tradingCases<=1000)");
+  }
+
+  if (prop) {
+    const size = Math.round(Number(prop.size) || 0);
+    if (size < 5_000 || size > 1_000_000) {
+      throw new HttpError(400, "PROP_SIZE_INVALID", "Prop account size must be between $5,000 and $1,000,000");
+    }
+    const kind = ["1step", "2step", "instant"].includes(prop.kind) ? (prop.kind as "1step" | "2step" | "instant") : null;
+    const rules = prop.rules && typeof prop.rules === "object" ? (prop.rules as Record<string, unknown>) : null;
+    const acc = await createAccount(targetUid, String(prop.label || `Gifted $${size.toLocaleString("en-US")}`).slice(0, 32), size, {
+      rules: rules as any,
+      kind,
+      challengeName: String(prop.challengeName || `Gifted $${size.toLocaleString("en-US")} challenge`).slice(0, 60),
+      burnAfterPayout: prop.burnAfterPayout === true,
+      profitSplitPct: Number(prop.profitSplitPct) || null,
+    });
+    await logLedger({
+      type: "admin_gift_prop",
+      target: targetUid,
+      accountId: acc.id,
+      size,
+      kind,
+      note,
+      by: admin.email || admin.uid,
+    });
+    void pushNotif(rtdb(), targetUid, `gift_prop_${acc.id}`, {
+      category: "rewards",
+      priority: "important",
+      title: `Prop account gifted — $${size.toLocaleString("en-US")}`,
+      body: `${kind ? `${kind.toUpperCase()} challenge` : "Custom challenge"} · activate it on the Prop Firm page.`,
+      url: "/prop-firm",
+      at: Date.now(),
+    });
+    return res.status(200).json({ ok: true, targetUid, prop: { accountId: acc.id, size, kind } });
   }
 
   const tx = await rtdb()
