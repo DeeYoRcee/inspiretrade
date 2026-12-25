@@ -64,12 +64,19 @@ test("P238 §4 — the external scheduler is the free GHA workflow (honest caden
   assert.ok(wf.includes("secrets.CRON_SECRET"), "authenticates with the repo secret — same guard as Vercel cron");
   assert.ok(wf.includes("exit 0"), "skips GREEN while the owner has not added the secret (no fake runs)");
   assert.ok(wf.includes("OWNER SETUP"), "the one-time owner setup steps are in the file");
-  // Hobby-plan honesty: the vercel.json crons stay DAILY (the floor), never
-  // silently downgraded or faked to minute-level.
+  // Cron honesty (updated P239): the two floors stay daily; the SL/TP
+  // monitor runs at minute level — the plan ACCEPTED it (deploy verified)
+  // and its Firestore footprint is capped by the accounts-sweep stagger
+  // (p239 §8), the P111 quota failure mode being the proven constraint.
   const cfg = JSON.parse(read("../vercel.json"));
-  for (const c of cfg.crons as any[]) {
-    assert.ok(/^0 \d+ \* \* \*$/.test(c.schedule), `Vercel cron stays daily on Hobby: ${c.schedule}`);
+  const floors = (cfg.crons as any[]).filter((c) => c.path === "/api/alerts-cron");
+  assert.equal(floors.length, 2, "two daily floors remain");
+  for (const c of floors) {
+    assert.ok(/^0 \d+ \* \* \*$/.test(c.schedule), `floors stay daily: ${c.schedule}`);
   }
+  const minute = (cfg.crons as any[]).find((c) => c.path === "/api/cron-trading");
+  assert.ok(minute, "the SL/TP monitor cron exists");
+  assert.equal(minute.schedule, "*/2 * * * *", "2-minute cadence — the sustainable ceiling on the free Firestore quota (P239 quota incident: minute-level ground the daily quota into RESOURCE_EXHAUSTED overnight; kicks still drive full-speed chains while any user is online)");
 });
 
 test("P238 §5 — SL/TP trade docs record trigger LEVEL next to fill price", () => {

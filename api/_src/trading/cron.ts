@@ -184,6 +184,14 @@ interface MonDoc {
    *  (RESOURCE_EXHAUSTED) and starving every other Firestore consumer. */
   nextHopAt?: number;
   idleStreak?: number;
+  /** P239 — last time the ALL-ACCOUNTS page ran (10-min stagger gate). The
+   *  minute cron multiplied the prio-1 sweep (PAGE_ACCOUNTS=400) by 1440
+   *  passes/day and ground through the daily free Firestore quota overnight
+   *  (the exact P111 failure mode: monitoring + every other Firestore
+   *  consumer starved until the midnight-PT reset). SL/TP correctness only
+   *  needs the positions/orders sweep every pass; the all-accounts sweep
+   *  (challenge breaches, day-level checks) moves at risk granularity. */
+  lastAccountsSweepAt?: number;
 }
 
 export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<TradingCronResult> {
@@ -285,16 +293,26 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
     };
 
     // priority 0: accounts with real exposure (positions/orders pages —
-    // when a previous pass left a cursor mid-accounts, resume there instead)
+    // swept EVERY pass: SL/TP and risk-breach closes depend on them).
+    // P239 — the all-accounts page runs on a 10-MINUTE STAGGER (quota guard
+    // above); a mid-sweep cursor resumes immediately so a sweep always
+    // finishes before the rest starts.
+    const accountsDue = !!startCursors.accounts ||
+      (prev?.lastAccountsSweepAt || 0) <= Date.now() - 600_000;
+    let accountsSwept = false;
     if (!startCursors.accounts) {
       const p1 = await page("positions", PAGE_POSITIONS);
       const o1 = await page("orders", PAGE_ORDERS);
       const accountsReady = !nextCursors.positions && !nextCursors.orders;
-      if (accountsReady) accountsFilter(await page("accounts", PAGE_ACCOUNTS));
+      if (accountsReady && accountsDue) {
+        accountsFilter(await page("accounts", PAGE_ACCOUNTS));
+        accountsSwept = true;
+      }
       void p1; void o1;
-    } else {
+    } else if (accountsDue) {
       // mid-accounts: resume the accounts sweep (positions/orders were swept)
       accountsFilter(await page("accounts", PAGE_ACCOUNTS));
+      accountsSwept = true;
     }
 
     ordered.push(...[...targets.values()].sort((a, b) => a.prio - b.prio));
@@ -348,6 +366,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
       lagMaxMs: lagSamples.length ? Math.max(...lagSamples) : null,
       lagCount: lagSamples.length,
       cursors: finalCursors,
+      lastAccountsSweepAt: accountsSwept ? started : (prev?.lastAccountsSweepAt ?? 0),
       runningUntil: 0, // lease released — the next hop may start immediately
       idleStreak,
       nextHopAt,

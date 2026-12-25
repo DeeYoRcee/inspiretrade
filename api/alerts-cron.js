@@ -11519,15 +11519,21 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
         if (!targets.has(key)) targets.set(key, { uid, aid: accRef.id, prio: 1 });
       }
     };
+    const accountsDue = !!startCursors.accounts || (prev?.lastAccountsSweepAt || 0) <= Date.now() - 6e5;
+    let accountsSwept = false;
     if (!startCursors.accounts) {
       const p1 = await page("positions", PAGE_POSITIONS);
       const o1 = await page("orders", PAGE_ORDERS);
       const accountsReady = !nextCursors.positions && !nextCursors.orders;
-      if (accountsReady) accountsFilter(await page("accounts", PAGE_ACCOUNTS));
+      if (accountsReady && accountsDue) {
+        accountsFilter(await page("accounts", PAGE_ACCOUNTS));
+        accountsSwept = true;
+      }
       void p1;
       void o1;
-    } else {
+    } else if (accountsDue) {
       accountsFilter(await page("accounts", PAGE_ACCOUNTS));
+      accountsSwept = true;
     }
     ordered.push(...[...targets.values()].sort((a, b) => a.prio - b.prio));
     for (const t of ordered) {
@@ -11570,6 +11576,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
       lagMaxMs: lagSamples.length ? Math.max(...lagSamples) : null,
       lagCount: lagSamples.length,
       cursors: finalCursors,
+      lastAccountsSweepAt: accountsSwept ? started : prev?.lastAccountsSweepAt ?? 0,
       runningUntil: 0,
       // lease released — the next hop may start immediately
       idleStreak,

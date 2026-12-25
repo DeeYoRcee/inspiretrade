@@ -83,10 +83,10 @@ test("P229 — the floor still seeds the chain (P228) and the schedule is intact
   // minute), so the cron set is now the two daily floors + the SL/TP monitor.
   assert.deepEqual(
     v.crons?.map((c) => c.schedule),
-    ["0 6 * * *", "0 18 * * *", "* * * * *"],
-    "two daily floors + the minute-level SL/TP monitoring cron (P238, production-verified)",
+    ["0 6 * * *", "0 18 * * *", "*/2 * * * *"],
+    "two daily floors + the 2-minute SL/TP monitoring cron (P238 minute-level throttled to */2 by the P239 quota incident)",
   );
-  const cronEntry = v.crons?.find((c) => c.schedule === "* * * * *");
+  const cronEntry = v.crons?.find((c) => c.schedule === "*/2 * * * *");
   assert.equal(cronEntry?.path, "/api/cron-trading", "the minute cron targets the guarded SL/TP endpoint");
   assert.equal(v.functions?.["api/alerts-cron.js"]?.maxDuration, 60, "the floor invocation can host the full 55s runner");
 });

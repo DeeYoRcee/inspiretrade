@@ -116,3 +116,14 @@ test("P239 §7 — LONG/SHORT trigger suite still active (p204)", () => {
   assert.ok(p204.includes('"BUY TP on bid ≥ tp"'));
   assert.ok(p204.includes('"SELL TP on ask ≤ tp"'));
 });
+
+test("P239 §8 — the all-accounts sweep is staggered (P111 quota failure mode)", () => {
+  const cron = read("../api/_src/trading/cron.ts");
+  assert.ok(cron.includes("lastAccountsSweepAt"), "the sweep watermark lives on the monitor doc");
+  assert.ok(cron.includes("600_000"), "10-minute stagger gate");
+  // positions/orders pages are NOT gated — SL/TP scans every pass
+  const sweepChunk = cron.slice(cron.indexOf("const accountsDue"));
+  assert.ok(sweepChunk.includes('page("positions"'), "positions page every pass");
+  assert.ok(sweepChunk.includes('page("orders"'), "orders page every pass");
+  assert.ok(!cron.slice(cron.indexOf("lastAccountsSweepAt: accountsSwept")).includes("accountsDue ? started"), "watermark records only real sweeps");
+});
