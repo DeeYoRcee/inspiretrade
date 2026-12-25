@@ -94,7 +94,9 @@ test("P124 §4 — picker UX: category, live previews, active mark, persistence,
 
 test("P124 §4 — persistence rides the existing bgImage setting end-to-end", () => {
   const pc = read("../client/src/components/terminal/PriceChart.tsx");
-  assert.ok(pc.includes("mergedSettings.bgImage ? \"rgba(0,0,0,0)\""), "the chart canvas turns transparent when a background is set (anim ids reuse this)");
+  // P249 item 3 — the Snow theme joins the transparency path (its gradient
+  // lives on the chart host, so the canvas goes transparent the same way)
+  assert.ok(pc.includes("(mergedSettings.bgImage || mergedSettings.snowFx) ? \"rgba(0,0,0,0)\""), "the chart canvas turns transparent when a background is set (anim ids reuse this; snow joins the same path)");
   const dialogs = read("../client/src/components/terminal/chart/dialogs.tsx");
   assert.ok(dialogs.includes("bgImage?: string"), "bgImage is the shared persisted setting (localStorage + cloud)");
   assert.ok(dialogs.includes("bgOpacity?: number"), "user-settable transparency applies to the anim layer too");
