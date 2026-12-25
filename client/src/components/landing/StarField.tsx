@@ -13,6 +13,9 @@ export function StarField() {
       <div className="stars-a absolute inset-0" />
       <div className="stars-b absolute inset-0" />
       <div className="stars-c absolute inset-0" />
+      {/* P240 §3 — two faint drifting light trails (CSS only, no WebGL) */}
+      <div className="stars-trail-a absolute inset-0" />
+      <div className="stars-trail-b absolute inset-0" />
     </div>
   );
 }

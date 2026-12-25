@@ -420,10 +420,22 @@ export default function AuthPage() {
   const globeLift = useTransform(scrollY, [0, 700], [0, -36]);
   const heroHeadline = (
     <>
-      <h1 className="font-display text-4xl lg:text-5xl xl:text-6xl font-semibold leading-[1.08] tracking-tight text-foreground">
+      {/* P240 §3/§5 — refined cinematic entrance: two lines rise out of a
+          soft blur in sequence (reduced-motion renders instantly) */}
+      <motion.h1
+        className="font-display text-4xl lg:text-5xl xl:text-6xl font-semibold leading-[1.08] tracking-tight text-foreground"
+        initial={reduced ? undefined : { opacity: 0, y: 16, filter: "blur(7px)" }}
+        animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
+        transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+      >
         Everything About Trading.
-        <span className="block text-[#4d9fff] drop-shadow-[0_0_18px_rgba(77,141,255,0.55)]">All in One Place.</span>
-      </h1>
+        <motion.span
+          className="block text-[#4d9fff] drop-shadow-[0_0_18px_rgba(77,141,255,0.55)]"
+          initial={reduced ? undefined : { opacity: 0, y: 14, filter: "blur(7px)" }}
+          animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
+          transition={{ duration: 0.8, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        >All in One Place.</motion.span>
+      </motion.h1>
       <p className="mt-5 max-w-lg text-base lg:text-lg text-muted-foreground leading-relaxed">
         Free Trading Terminal. Prop Challenges.<br className="hidden sm:block" />
         Real Performance. Infinite Opportunities.
@@ -532,8 +544,10 @@ export default function AuthPage() {
           </Magnetic>
         </div>
       </header>
-      {/* P239 (owner §1) — the strip MOVED under the Total Payouts panel
-          (below); the old under-navbar copy is gone. */}
+      <HeroPriceStrip className="absolute inset-x-0 top-16 z-20 h-8 sm:top-[72px]" />
+      {/* P240 §1 / P241 §3 (owner) — the ticker is RESTORED to its original
+          position: a horizontal strip directly under the navbar. The copy
+          that P239 put under the Total Payouts panel is removed. */}
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
         className="relative hidden min-h-dvh flex-col justify-center px-6 py-16 pt-[104px] md:flex lg:px-10 xl:px-16"
@@ -557,11 +571,6 @@ export default function AuthPage() {
               desktop hero, real aggregate from /api/payout-stats */}
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
-          </div>
-          {/* P239 (owner §1) — the market ticker now lives under the Total
-              Payouts panel, matching its width; the garland is gone */}
-          <div className="mt-4 max-w-2xl overflow-hidden rounded-xl border border-border/40 bg-card/30 backdrop-blur-md">
-            <HeroPriceStrip className="h-9 w-full" />
           </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
@@ -881,10 +890,6 @@ export default function AuthPage() {
             <div className="mt-4 max-w-md">
               <PayoutCounter variant="compact" />
             </div>
-            {/* P239 (owner §1) — ticker under the mobile Total Payouts panel */}
-            <div className="mt-3 w-full overflow-hidden rounded-xl border border-border/40 bg-card/30 backdrop-blur-md">
-              <HeroPriceStrip className="h-8 w-full" />
-            </div>
             {ecosystemGrid}
             {/* P237 — mobile globe: the same 3D Earth, stacked under the
                 hero content (mobile-first fallback renders a CSS sphere
@@ -1000,7 +1005,16 @@ export default function AuthPage() {
                   </ul>
                 </div>
                 <div className="relative">
-                  <CandleSceneLegacy reduced={reduced} />
+                  <motion.div
+                    className="relative"
+                    style={{ transformPerspective: 900 }}
+                    initial={reduced ? undefined : { opacity: 0, y: 26, rotateX: 7 }}
+                    whileInView={reduced ? undefined : { opacity: 1, y: 0, rotateX: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.7, delay: 0.12, ease: "easeOut" }}
+                  >
+                    <CandleSceneLegacy reduced={reduced} />
+                  </motion.div>
                   <div className="mt-4 flex flex-wrap gap-2">
                     {SYMBOLS.map((s) => (
                       <span key={s.name} className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
@@ -1023,7 +1037,9 @@ export default function AuthPage() {
           <PlatformSections reduced={reduced} />
 
           {/* ---- 07 — FINAL CTA (P238 owner spec) ---- */}
-          <div id="final-cta" className="mt-16 rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-12 text-center sm:px-10">
+          <div id="final-cta" className="relative mt-16 overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-6 py-12 text-center shadow-[0_0_70px_-24px_rgba(22,119,255,0.45)] sm:px-10">
+            {/* P240 Scene 05 — soft atmospheric glow behind the final scene */}
+            <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(ellipse 55% 65% at 50% 115%, rgba(22,119,255,0.16), transparent)" }} />
             <motion.h3
               className="font-display text-2xl font-semibold tracking-tight sm:text-3xl"
               initial={reduced ? undefined : { opacity: 0, y: 18 }}

@@ -52,6 +52,48 @@ function Eyebrow({ n, label }: { n: string; label: string }) {
 /* ---------------------------------------------------------------- */
 /* 04 — TRADE JOURNAL                                                  */
 /* ---------------------------------------------------------------- */
+/* P240 Scene 03 — decorative challenge-phase panel: phases and progress
+   bars animate into place, purely visual (NO account sizes, percentages,
+   pricing or results — the real numbers live in the Prop Firm page). */
+function PropArt({ reduced }: Reduced) {
+  return (
+    <div className="relative rounded-3xl border border-border/50 bg-card/40 p-5 backdrop-blur-md">
+      <div className="pointer-events-none absolute inset-0 rounded-3xl bg-[radial-gradient(ellipse_at_top_left,rgba(77,141,255,0.10),transparent_60%)]" aria-hidden />
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span className="font-bold uppercase tracking-[0.18em] text-foreground/80">Challenge Phases</span>
+        <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> rules enforced in code</span>
+      </div>
+      <div className="mt-4 space-y-3">
+        {[
+          { label: "Phase 1", w: "78%", d: 0.1 },
+          { label: "Phase 2", w: "52%", d: 0.28 },
+        ].map((row) => (
+          <div key={row.label} className="flex items-center gap-3">
+            <span className="w-16 shrink-0 text-[11px] font-semibold text-muted-foreground">{row.label}</span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-border/60">
+              <motion.div
+                className="h-full rounded-full bg-gradient-to-r from-[#2f8bff] to-[#4d9fff]"
+                initial={reduced ? undefined : { scaleX: 0 }}
+                whileInView={reduced ? undefined : { scaleX: 1 }}
+                viewport={{ once: true, amount: 0.6 }}
+                transition={{ duration: 0.9, delay: row.d, ease: "easeOut" }}
+                style={{ width: row.w, transformOrigin: "left" }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {["Daily drawdown", "Profit target", "Payout splits", "Rules engine"].map((chip, i) => (
+          <span key={chip} className={`rounded-full border border-border/50 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground it-hero-float ${i % 2 ? "it-hero-float-slow" : ""}`}>
+            {chip}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function JournalArt({ reduced }: Reduced) {
   // decorative equity curve (SVG art, NO numbers) — the real statistics
   // are computed from the user's own trades inside the Journal page
@@ -184,6 +226,9 @@ export default function PlatformSections({ reduced }: Reduced) {
           </p>
         </Reveal>
         <CardRow cards={PROP_CARDS} reduced={reduced} />
+        <Reveal reduced={reduced} delay={0.1}>
+          <PropArt reduced={reduced} />
+        </Reveal>
         </div>
       </ParallaxBox>
 

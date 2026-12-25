@@ -1809,3 +1809,15 @@ html.ads-off iframe[src*="adfox.ru"] {
 @media (prefers-reduced-motion: reduce) {
   .stars-a, .stars-b, .stars-c, .it-hero-float-slow { animation: none; }
 }
+
+/* P240 (owner §3) — faint drifting light trails in the starfield layer */
+.stars-trail-a, .stars-trail-b { position: absolute; inset: 0; pointer-events: none; }
+.stars-trail-a::before, .stars-trail-b::before {
+  content: ""; position: absolute; width: 46vmax; height: 1px; opacity: 0.16;
+  background: linear-gradient(90deg, transparent, rgba(150,195,255,0.85), transparent);
+  transform: rotate(-24deg);
+}
+.stars-trail-a::before { top: 18%; left: -50vmax; animation: it-trail-drift 26s linear infinite; }
+.stars-trail-b::before { top: 64%; left: -50vmax; width: 30vmax; opacity: 0.12; animation: it-trail-drift 38s linear infinite reverse; }
+@keyframes it-trail-drift { to { transform: translateX(150vmax) rotate(-24deg); } }
+@media (prefers-reduced-motion: reduce) { .stars-trail-a::before, .stars-trail-b::before { animation: none; opacity: 0.08; } }

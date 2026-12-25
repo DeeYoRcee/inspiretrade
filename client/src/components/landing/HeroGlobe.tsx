@@ -51,15 +51,17 @@ function SparkLine({ samples, up }: { samples: number[]; up: boolean }) {
   );
 }
 
-function MarketCard({ className, label, price, samples, digits }: {
+function MarketCard({ className, label, price, samples, digits, floatClass = "it-hero-float" }: {
   className: string; label: string; price: string | null; samples: number[]; digits: number;
+  /** P240 §3 — float rhythm varies per card so the drift feels organic */
+  floatClass?: string;
 }) {
   const first = samples[0];
   const last = samples[samples.length - 1];
   const up = !(last < first);
   return (
     <div
-      className={`absolute z-20 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.045] px-3.5 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-md it-hero-float ${className}`}
+      className={`absolute z-20 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.045] px-3.5 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-md ${floatClass} ${className}`}
     >
       <div className="min-w-0">
         <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-200/70">{label}</div>
@@ -174,7 +176,7 @@ export default function HeroGlobe({ reduced }: { reduced: boolean }) {
           Payouts card; XAUUSD now has a working guest-safe source) */}
       {xau != null && <MarketCard className="left-0 top-[12%]" label="XAUUSD" price={fmtPrice(xau, 2)} samples={xauSamples} digits={2} />}
       {btc?.mid != null && <MarketCard className="right-0 top-[44%]" label="BTCUSDT" price={fmtPrice(btc.mid, 1)} samples={btcSamples} digits={1} />}
-      {nas != null && <MarketCard className="bottom-[6%] left-[4%]" label="NAS100" price={fmtPrice(nas, 1)} samples={nasSamples} digits={1} />}
+      {nas != null && <MarketCard className="bottom-[6%] left-[4%]" label="NAS100" price={fmtPrice(nas, 1)} samples={nasSamples} digits={1} floatClass="it-hero-float-slow" />}
     </div>
   );
 }
