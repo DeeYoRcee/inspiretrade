@@ -1,12 +1,19 @@
 /**
- * DrawingPropsBar — floating properties toolbar for the SELECTED drawing
- * (TradingView-style): color, width, dash, fill, attached text (color · size
- · position), line extension, endpoint labels, Fibonacci level toggles,
- * TIMEFRAME VISIBILITY grid, per-anchor coordinate editing, and object
- * actions (duplicate / lock / hide / delete).
+ * DrawingPropsBar — floating properties toolbar for the SELECTED drawing.
+ *
+ * P78 — TradingView-SIMPLE layout (owner request: the old bar crammed every
+ * control into one row and became unusable). Now it mirrors TradingView:
+ *   · the visible row carries ONLY the essentials: line color, thickness,
+ *     dash, fill (shape tools), the position-tool trade inputs, and the
+ *     object actions (⚙ / lock / hide / delete);
+ *   · EVERYTHING else — transparency, style reset & per-tool default,
+ *     extension, annotation + text styling, Fibonacci levels, timeframe
+ *     visibility, anchor coordinates, duplicate — lives in the ⚙ Settings
+ *     popover, organized into Style / Annotation / Levels / Visibility /
+ *     Coordinates sections like TradingView's object settings tabs.
  */
 import { useState } from "react";
-import { RotateCcw, Copy, Lock, LockOpen, Eye, EyeOff, Trash2, PenLine, Save } from "lucide-react";
+import { Settings2, RotateCcw, Copy, Lock, LockOpen, Eye, EyeOff, Trash2, PenLine, Save } from "lucide-react";
 import { ColorPicker } from "./ColorPicker";
 import { DEFAULT_STYLE,
   FIB_TOOLS, levelsFor, FIB_DEFAULT_LEVELS,
@@ -42,21 +49,24 @@ function ToggleBtn({ label, on, onClick }: { label: string; on: boolean; onClick
   );
 }
 
+/** P78 — a small section header inside the Settings popover */
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <p className="mb-1 mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 first:mt-0">{children}</p>;
+}
+
 export function DrawingPropsBar({
-  drawing, onChange, onDuplicate, onDelete, onEditText,
-  fibPresets, onSaveFibPreset, onDeleteFibPreset,
-  positionEnv, onSetDefault,
+  drawing, onChange, onDelete, onDuplicate, onEditText, fibPresets, onSaveFibPreset, onDeleteFibPreset, positionEnv, onSetDefault,
 }: {
   drawing: Drawing;
+  /** partial update, deep-merged by the parent */
   onChange: (patch: Partial<Drawing>) => void;
-  onDuplicate: () => void;
   onDelete: () => void;
+  onDuplicate: () => void;
+  /** open the annotation editor for text tools */
   onEditText: () => void;
-  /** Phase 37 §5 — the user's saved Fibonacci presets */
   fibPresets?: FibPreset[];
   onSaveFibPreset?: (name: string, levels: FibLevel[]) => void;
   onDeleteFibPreset?: (name: string) => void;
-  /** P41 — instrument metadata + live balance for the position panel */
   positionEnv?: DrawingRenderEnv;
   /** P44 §5 — persist the current style as this tool's default */
   onSetDefault?: () => void;
@@ -138,34 +148,6 @@ export function DrawingPropsBar({
             </button>
           ))}
         </div>
-        {/* P39 §1 — per-drawing transparency, honored by every renderer */}
-        <label className="flex items-center gap-1 text-slate-400" title="Transparency">
-          <span>Op</span>
-          <input
-            type="range" min={0.15} max={1} step={0.05}
-            value={style.opacity ?? 1}
-            onChange={(e) => setStyle({ opacity: Number(e.target.value) })}
-            className="h-3 w-14 accent-sky-500"
-          />
-        </label>
-        {/* P39 §9 — reset to defaults */}
-        <button
-          title="Reset style to defaults"
-          onClick={() => setStyle({ ...DEFAULT_STYLE })}
-          className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-        >
-          <RotateCcw className="h-4 w-4" />
-        </button>
-        {/* P44 §5 — save this style as the per-tool default (Firebase-backed) */}
-        {onSetDefault && (
-          <button
-            title={`Save this style as the default for new ${drawing.type} objects`}
-            onClick={onSetDefault}
-            className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-sky-500/15 hover:text-sky-300"
-          >
-            <Save className="h-4 w-4" />
-          </button>
-        )}
         {/* fill for shapes */}
         {SHAPE_TOOLS.has(drawing.type) && (
           <>
@@ -175,21 +157,10 @@ export function DrawingPropsBar({
               title="Fill color"
               onChange={(c) => setStyle({ fill: { color: c, opacity: style.fill?.opacity ?? 0.15 } })}
             />
-            <label className="flex items-center gap-1 text-slate-400" title="Fill opacity">
-              <span>Fill</span>
-              <input
-                type="range" min={0} max={0.4} step={0.02}
-                value={style.fill?.opacity ?? 0}
-                onChange={(e) => {
-                  const opacity = Number(e.target.value);
-                  setStyle({ fill: opacity > 0 ? { color: style.fill?.color ?? style.color, opacity } : undefined });
-                }}
-                className="h-3 w-14 accent-sky-500"
-              />
-            </label>
           </>
         )}
-        {/* P41 — position tools: level prices, risk %, calculations */}
+        {/* P41 — position tools: level prices + zone colors stay on the bar
+            (they ARE the trade controls); the math panel stays collapsed */}
         {isPosition && (
           <>
             <span className="h-4 w-px bg-slate-700" />
@@ -216,8 +187,6 @@ export function DrawingPropsBar({
                 />
               </label>
             ))}
-            {/* P77 user request — the Risk% input is GONE from the bar; the
-                position sizing math keeps a sensible internal default */}
             {/* P77 user request — Profit/Loss zone colors sit DIRECTLY on the
                 bar (both sides colorable), not buried in the R:R popup */}
             <label className="flex items-center gap-1" title="Profit-zone color">
@@ -238,7 +207,7 @@ export function DrawingPropsBar({
                   <span className="text-red-400">Stop</span><span>{fmtPositionPrice(posCalc.stop, posDigits)}</span>
                   <span className="text-emerald-400">Target</span><span>{fmtPositionPrice(posCalc.target, posDigits)}</span>
                   <span className="text-slate-500">Risk dist</span><span>{fmtPositionPrice(posCalc.riskDist, posDigits)} ({posCalc.riskPctOfPrice.toFixed(2)}%)</span>
-                  <span className="text-slate-500">Reward dist</span><span>{fmtPositionPrice(posCalc.rewardDist, posDigits)} ({posCalc.rewardPctOfPrice.toFixed(2)}%)</span>
+                  <span className="text-slate-500">Reward dist</span><span>{fmtPositionPrice(posCalc.rewardDist, posDigits)} ({posCalc.riskPctOfPrice.toFixed(2)}%)</span>
                   <span className="text-slate-500">R:R</span><span>1 : {posCalc.rr.toFixed(2)}</span>
                   <span className="text-slate-500">Balance</span>
                   <span>{positionEnv?.balance != null ? `$${positionEnv.balance.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "—"}</span>
@@ -270,112 +239,152 @@ export function DrawingPropsBar({
             </details>
           </>
         )}
-        {/* trend extension + endpoint labels */}
-        {isTrend && (
-          <>
-            <span className="h-4 w-px bg-slate-700" />
-            <select
-              title="Line extension"
-              value={style.extend || "none"}
-              onChange={(e) => setStyle({ extend: e.target.value as "none" | "right" | "left" | "both" })}
-              className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
-            >
-              <option value="none">Segment</option>
-              <option value="left">Extend left</option>
-              <option value="right">Extend right (ray)</option>
-              <option value="both">Extend both (infinite)</option>
-            </select>
-          </>
-        )}
-        {/* P44 §2 — text styling only for text-bearing tools (relevant
-            controls only; other drawings keep any previously-set label).
-            PHASE 65 §4 — the annotation INPUT itself is universal: every
-            drawing can carry a description from the properties bar. */}
-        <span className="h-4 w-px bg-slate-700" />
-        <input
-          value={drawing.text ?? ""}
-          onChange={(e) => onChange({ text: e.target.value.slice(0, 200) || undefined })}
-          placeholder="Label…"
-          title="Annotation — moves with the drawing"
-          className="h-5 w-24 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200 placeholder:text-slate-500"
-        />
-        {/* P66 §2 — the text-styling controls now cover the trend family as
-            well (label position left/center/right · above/below), so a
-            trendline's label can be placed like TradingView's */}
-        {(TEXT_LIKE.has(drawing.type) || isTrend) && (
-        <>
-        <input
-          type="color"
-          title="Text color"
-          value={style.textColor || style.color}
-          onChange={(e) => setStyle({ textColor: e.target.value })}
-          className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
-        />
-        <select
-          title="Text size"
-          value={style.fontSize}
-          onChange={(e) => setStyle({ fontSize: Number(e.target.value) })}
-          className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
-        >
-          {[10, 12, 14, 16, 20, 24].map((s) => <option key={s} value={s}>{s}px</option>)}
-        </select>
-        <select
-          title="Text position"
-          value={style.textPos || "start"}
-          onChange={(e) => setStyle({ textPos: e.target.value as "start" | "center" | "end" | "above" | "below" })}
-          className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
-        >
-          <option value="start">Left end</option>
-          <option value="center">Center</option>
-          <option value="end">Right end</option>
-          <option value="above">Above middle</option>
-          <option value="below">Below middle</option>
-        </select>
-        <select
-          title="Text weight"
-          value={style.fontWeight || "normal"}
-          onChange={(e) => setStyle({ fontWeight: e.target.value as "normal" | "bold" })}
-          className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
-        >
-          <option value="normal">Normal</option>
-          <option value="bold">Bold</option>
-        </select>
-        <select
-          title="Text alignment"
-          value={style.textAlign || "left"}
-          onChange={(e) => setStyle({ textAlign: e.target.value as "left" | "center" | "right" })}
-          className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
-        >
-          <option value="left">Left</option>
-          <option value="center">Center</option>
-          <option value="right">Right</option>
-        </select>
-        <input
-          type="color"
-          title="Text background"
-          value={style.textBg || "#0f172a"}
-          onChange={(e) => setStyle({ textBg: e.target.value })}
-          className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
-        />
-        <button title="Edit text" onClick={onEditText} className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-200">
-          <PenLine className="h-4 w-4" />
-        </button>
-        </>
-        )}
 
-        {/* Fibonacci level toggles */}
-        {isFib && (
-          <>
-            <span className="h-4 w-px bg-slate-700" />
-            <details className="relative">
-              <summary className="cursor-pointer list-none rounded px-1 text-slate-400 hover:bg-slate-800" title="Fibonacci levels">Levels ({levels.filter((l) => l.show).length})</summary>
-              <div className="absolute bottom-6 left-0 z-40 w-64 rounded-lg border border-slate-700 bg-slate-900/97 p-2 shadow-2xl">
+        <span className="h-4 w-px bg-slate-700" />
+
+        {/* P78 — ⚙ SETTINGS popover: every advanced control in one place */}
+        <details className="relative" data-chart-ui>
+          <summary
+            className="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-sky-300"
+            title="Settings — transparency, extension, annotation, levels, visibility, coordinates"
+          >
+            <Settings2 className="h-4 w-4" />
+          </summary>
+          <div className="absolute bottom-7 left-0 z-40 max-h-[min(26rem,60dvh)] w-80 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/97 p-2.5 text-slate-300 shadow-2xl">
+            {/* ---- Style ---- */}
+            <SectionTitle>Style</SectionTitle>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <label className="flex items-center gap-1 text-slate-400" title="Transparency">
+                <span>Op</span>
+                <input
+                  type="range" min={0.15} max={1} step={0.05}
+                  value={style.opacity ?? 1}
+                  onChange={(e) => setStyle({ opacity: Number(e.target.value) })}
+                  className="h-3 w-14 accent-sky-500"
+                />
+              </label>
+              <button
+                title="Reset style to defaults"
+                onClick={() => setStyle({ ...DEFAULT_STYLE })}
+                className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+              {onSetDefault && (
+                <button
+                  title={`Save this style as the default for new ${drawing.type} objects`}
+                  onClick={onSetDefault}
+                  className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-sky-500/15 hover:text-sky-300"
+                >
+                  <Save className="h-4 w-4" />
+                </button>
+              )}
+              {isTrend && (
+                <select
+                  title="Line extension"
+                  value={style.extend || "none"}
+                  onChange={(e) => setStyle({ extend: e.target.value as "none" | "right" | "left" | "both" })}
+                  className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
+                >
+                  <option value="none">Segment</option>
+                  <option value="left">Extend left</option>
+                  <option value="right">Extend right (ray)</option>
+                  <option value="both">Extend both (infinite)</option>
+                </select>
+              )}
+              {SHAPE_TOOLS.has(drawing.type) && (
+                <label className="flex items-center gap-1 text-slate-400" title="Fill opacity">
+                  <span>Fill</span>
+                  <input
+                    type="range" min={0} max={0.4} step={0.02}
+                    value={style.fill?.opacity ?? 0}
+                    onChange={(e) => {
+                      const opacity = Number(e.target.value);
+                      setStyle({ fill: opacity > 0 ? { color: style.fill?.color ?? style.color, opacity } : undefined });
+                    }}
+                    className="h-3 w-14 accent-sky-500"
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* ---- Annotation ---- */}
+            <SectionTitle>Annotation</SectionTitle>
+            <input
+              value={drawing.text ?? ""}
+              onChange={(e) => onChange({ text: e.target.value.slice(0, 200) || undefined })}
+              placeholder="Add a note — moves with the drawing…"
+              title="Annotation — moves with the drawing"
+              className="num-input h-6 w-full px-1 text-[11px]"
+            />
+            {(TEXT_LIKE.has(drawing.type) || isTrend) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <input
+                  type="color"
+                  title="Text color"
+                  value={style.textColor || style.color}
+                  onChange={(e) => setStyle({ textColor: e.target.value })}
+                  className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                />
+                <select
+                  title="Text size"
+                  value={style.fontSize}
+                  onChange={(e) => setStyle({ fontSize: Number(e.target.value) })}
+                  className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
+                >
+                  {[10, 12, 14, 16, 20, 24].map((s) => <option key={s} value={s}>{s}px</option>)}
+                </select>
+                <select
+                  title="Text position"
+                  value={style.textPos || "start"}
+                  onChange={(e) => setStyle({ textPos: e.target.value as "start" | "center" | "end" | "above" | "below" })}
+                  className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
+                >
+                  <option value="start">Left end</option>
+                  <option value="center">Center</option>
+                  <option value="end">Right end</option>
+                  <option value="above">Above middle</option>
+                  <option value="below">Below middle</option>
+                </select>
+                <select
+                  title="Text weight"
+                  value={style.fontWeight || "normal"}
+                  onChange={(e) => setStyle({ fontWeight: e.target.value as "normal" | "bold" })}
+                  className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
+                >
+                  <option value="normal">Normal</option>
+                  <option value="bold">Bold</option>
+                </select>
+                <select
+                  title="Text alignment"
+                  value={style.textAlign || "left"}
+                  onChange={(e) => setStyle({ textAlign: e.target.value as "left" | "center" | "right" })}
+                  className="h-5 rounded border border-slate-700 bg-slate-800 px-1 text-slate-200"
+                >
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                  <option value="right">Right</option>
+                </select>
+                <input
+                  type="color"
+                  title="Text background"
+                  value={style.textBg || "#0f172a"}
+                  onChange={(e) => setStyle({ textBg: e.target.value })}
+                  className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                />
+                <button title="Edit text" onClick={onEditText} className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-200">
+                  <PenLine className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {/* ---- Fibonacci levels ---- */}
+            {isFib && (
+              <>
+                <SectionTitle>Fibonacci levels ({levels.filter((l) => l.show).length} shown)</SectionTitle>
                 {/* Phase 37 §2 — display options */}
                 <div className="mb-1.5 flex flex-wrap gap-1">
-                  {/* P77 — position labels default OFF (numbers hidden) */}
                   <ToggleBtn label="Labels" on={style.showLabels === true} onClick={() => setStyle({ showLabels: style.showLabels === true ? undefined : true })} />
-                  {/* PHASE 65 §3 — verbose stats (%/pips/lots/$) are off the
-                      chart by default; this toggle brings them back */}
                   <ToggleBtn label="Stats" on={style.showStats === true} onClick={() => setStyle({ showStats: style.showStats === true ? undefined : true })} />
                   <ToggleBtn label="Prices" on={style.showPrices === true} onClick={() => setStyle({ showPrices: style.showPrices === true ? undefined : true })} />
                   <ToggleBtn label="Extend" on={style.extend === "right" || style.extend === "both"} onClick={() => setStyle({ extend: style.extend === "right" || style.extend === "both" ? undefined : "right" })} />
@@ -485,21 +494,11 @@ export function DrawingPropsBar({
                     </div>
                   </div>
                 )}
-              </div>
-            </details>
-          </>
-        )}
+              </>
+            )}
 
-        {/* timeframe visibility — empty selection = visible on EVERY timeframe */}
-        <span className="h-4 w-px bg-slate-700" />
-        <details className="relative">
-          <summary
-            className="cursor-pointer list-none rounded px-1 text-slate-400 hover:bg-slate-800"
-            title="Timeframe visibility — which timeframes show this object"
-          >
-            TF {tfs.length ? `(${tfs.length})` : "(all)"}
-          </summary>
-          <div className="absolute bottom-6 right-0 z-40 w-56 rounded-lg border border-slate-700 bg-slate-900/97 p-2 shadow-2xl">
+            {/* ---- Visibility ---- */}
+            <SectionTitle>Visibility</SectionTitle>
             <p className="mb-1 text-[10px] text-slate-500">Visible on timeframes — empty = all</p>
             <div className="grid grid-cols-4 gap-1">
               {TIMEFRAMES.map((tf) => (
@@ -522,57 +521,58 @@ export function DrawingPropsBar({
                 Show on all timeframes
               </button>
             ) : null}
+
+            {/* ---- Coordinates ---- */}
+            <SectionTitle>Coordinates</SectionTitle>
+            <div className="max-h-40 overflow-y-auto pr-1">
+              {drawing.points.map((pt, i) => {
+                const dt = new Date(pt.time * 1000);
+                const pad = (n: number) => String(n).padStart(2, "0");
+                const local = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+                return (
+                  <div key={i} className="mb-1 border-b border-slate-800 pb-1 text-[10px] text-slate-400">
+                    <span className="mr-1 font-semibold">P{i}</span>
+                    <input
+                      type="number"
+                      value={pt.price}
+                      step="any"
+                      title="Anchor price"
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (!raw) return; // Phase 59: "" must not become 0
+                        const price = Number(raw);
+                        if (!Number.isFinite(price)) return;
+                        onChange({ points: drawing.points.map((q, k) => (k === i ? { ...q, price } : q)) });
+                      }}
+                      className="ml-1 w-24 rounded border border-slate-700 bg-slate-800 px-1 py-0.5 text-slate-200"
+                    />
+                    <input
+                      type="datetime-local"
+                      value={local}
+                      title="Anchor time (local)"
+                      onChange={(e) => {
+                        const ms = new Date(e.target.value).getTime();
+                        if (!Number.isFinite(ms)) return;
+                        onChange({ points: drawing.points.map((q, k) => (k === i ? { ...q, time: Math.floor(ms / 1000) } : q)) });
+                      }}
+                      className="ml-1 w-40 rounded border border-slate-700 bg-slate-800 px-1 py-0.5 text-slate-200"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* ---- duplicate ---- */}
+            <div className="mt-2 flex items-center gap-1 border-t border-slate-800 pt-1.5">
+              <button onClick={onDuplicate} className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-slate-800 hover:text-slate-200">
+                <Copy className="h-3.5 w-3.5" />Duplicate
+              </button>
+            </div>
           </div>
         </details>
 
-        {/* per-anchor coordinate editor */}
-        <details className="relative">
-          <summary className="cursor-pointer list-none rounded px-1 text-slate-400 hover:bg-slate-800" title="Edit anchor coordinates">XY</summary>
-          <div className="absolute bottom-6 right-0 z-40 max-h-64 w-64 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/97 p-2 shadow-2xl">
-            {drawing.points.map((pt, i) => {
-              const dt = new Date(pt.time * 1000);
-              const pad = (n: number) => String(n).padStart(2, "0");
-              const local = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
-              return (
-                <div key={i} className="mb-1 border-b border-slate-800 pb-1 text-[10px] text-slate-400">
-                  <span className="mr-1 font-semibold">P{i}</span>
-                  <input
-                    type="number"
-                    value={pt.price}
-                    step="any"
-                    title="Anchor price"
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      if (!raw) return; // Phase 59: "" must not become 0
-                      const price = Number(raw);
-                      if (!Number.isFinite(price)) return;
-                      onChange({ points: drawing.points.map((q, k) => (k === i ? { ...q, price } : q)) });
-                    }}
-                    className="ml-1 w-24 rounded border border-slate-700 bg-slate-800 px-1 py-0.5 text-slate-200"
-                  />
-                  <input
-                    type="datetime-local"
-                    value={local}
-                    title="Anchor time (local)"
-                    onChange={(e) => {
-                      const ms = new Date(e.target.value).getTime();
-                      if (!Number.isFinite(ms)) return;
-                      onChange({ points: drawing.points.map((q, k) => (k === i ? { ...q, time: Math.floor(ms / 1000) } : q)) });
-                    }}
-                    className="ml-1 w-40 rounded border border-slate-700 bg-slate-800 px-1 py-0.5 text-slate-200"
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </details>
-
-        <span className="h-4 w-px bg-slate-700" />
         {/* object actions — P46: z-order buttons removed per user request;
             reorder lives in the object-tree context menu (front/back) */}
-        <button title="Duplicate" onClick={onDuplicate} className="flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-slate-200">
-          <Copy className="h-4 w-4" />
-        </button>
         <button
           title={drawing.locked ? "Unlock" : "Lock"}
           onClick={() => onChange({ locked: !drawing.locked })}

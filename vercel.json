@@ -3,8 +3,16 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/webhooks/dodo",
+      "destination": "/api/wallet?action=dodo-webhook"
+    },
+    {
       "source": "/api/push",
       "destination": "/api/alerts-cron"
+    },
+    {
+      "source": "/api/leaderboard",
+      "destination": "/api/trading?action=levels"
     },
     {
       "source": "/((?!api/).*)",
@@ -21,12 +29,24 @@
     {
       "source": "/api/cron-trading",
       "destination": "/api/trading?action=cron-evaluate"
+    },
+    {
+      "source": "/api/payout-stats",
+      "destination": "/api/wallet?action=payout-stats"
     }
   ],
   "crons": [
     {
       "path": "/api/alerts-cron",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/alerts-cron",
+      "schedule": "0 18 * * *"
+    },
+    {
+      "path": "/api/cron-trading",
+      "schedule": "*/2 * * * *"
     }
   ],
   "functions": {
@@ -35,6 +55,15 @@
     },
     "api/trading.js": {
       "maxDuration": 60
+    },
+    "api/referral.js": {
+      "maxDuration": 60
+    },
+    "api/alerts-cron.js": {
+      "maxDuration": 60
     }
-  }
+  },
+  "regions": [
+    "fra1"
+  ]
 }

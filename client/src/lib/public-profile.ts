@@ -55,10 +55,23 @@ export interface PublicProfileSnapshot {
   profileVideo?: string | null;
   /** uploaded avatar video (Telegram-style looping profile video) */
   avatarVideo?: string | null;
+  /** P78 — Telegram-style media gallery (photos + trimmed video clips) */
+  media?: import("@/lib/profile-media").ProfileMediaMap;
+  /** P74 — trader level (from the server-authoritative economy.xp at publish time) */
+  traderLevel?: number;
+  traderXp?: number;
+  /** P75 — the hero video's posted segment, derived from the media map at
+      publish time so the public page plays the trim even when the media map
+      itself is incomplete (legacy uploads) */
+  avatarVideoTrim?: { trimStart?: number; trimEnd?: number };
   /** social handles — rendered as Instagram / Telegram / X links */
   social?: { instagram?: string; telegram?: string; x?: string };
+  /** P99.10 — per-title visibility choices ride the snapshot */
+  titleHidden?: Record<string, true> | null;
   /** P75: equipped profile frame id — rules validate it against frames/<uid> */
   frame?: string;
+  /** P184 (owner): equipped avatar RING id — rules validate it against frames/<uid>/ring */
+  ring?: string;
   /** a moved profile leaves this at the old handle — the page follows it */
   redirect?: string;
   statistics?: PublicProfileStats;
@@ -173,7 +186,7 @@ export function createPublicProfileSnapshot({
   /** registration date (ms) — shown as "Member since" on the public page */
   memberSince?: number | null;
   /** full private profile — carries usernames/social/profileVideo */
-  profile?: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null } | null;
+  profile?: { ceo?: boolean; vip?: boolean; usernames?: Record<string, { username: string }>; social?: { instagram?: string; telegram?: string; x?: string }; profileVideo?: string | null; avatarVideo?: string | null; frame?: string | null; ring?: string | null; media?: Record<string, any>; titleHidden?: Record<string, true> | null } | null;
 }): PublicProfileSnapshot {
   const usernameKey = username.trim().toLowerCase();
   const snapshot: PublicProfileSnapshot = {
@@ -201,14 +214,22 @@ export function createPublicProfileSnapshot({
   snapshot.usernames = list;
   // the platform-owner badge must survive every republish (the old
   // set-username only stamped it server-side on an existing snapshot)
+  // P99.10 — the owner's title visibility choices must reach the public page
+  if (profile?.titleHidden && Object.keys(profile.titleHidden).length) snapshot.titleHidden = profile.titleHidden;
   if (profile?.ceo) snapshot.ceo = true;
   if (profile?.vip) snapshot.vip = true;
   if (profile?.profileVideo) snapshot.profileVideo = profile.profileVideo;
   if (profile?.avatarVideo) snapshot.avatarVideo = profile.avatarVideo;
+  // P78 — the media gallery rides the snapshot so the public page shows the
+  // same Telegram-style strip (publicProfiles rules validate the node shape)
+  if (profile?.media && typeof profile.media === "object") snapshot.media = profile.media;
   // P75: equipped frame rides the snapshot — the RTDB rule only accepts a
   // value equal to the server-owned frames/<uid>/frame, so a forged id
   // (e.g. "ceo") can never reach the public page
   if (profile?.frame) snapshot.frame = profile.frame;
+  // P184 (owner) — the avatar ring rides the snapshot under the SAME rule
+  // model (validated against the server-owned frames/<uid>/ring)
+  if (profile?.ring) snapshot.ring = profile.ring;
   if (profile?.social?.instagram || profile?.social?.telegram || profile?.social?.x) {
     snapshot.social = {
       instagram: profile.social.instagram || undefined,

@@ -77,6 +77,13 @@ export function convQuoteToUsd(quoteCcy: string, prices: Record<string, number>)
   if (!quoteCcy || quoteCcy === "USD") return 1;
   const px = (sym: string) => prices[sym] || 0;
   switch (quoteCcy) {
+    // P101.3 FIX — the Binance-feed instruments quote in USDT (XAUUSDT Gold
+    // Perpetual, crypto pairs): a stablecoin is 1:1 USD. Missing here, every
+    // XAUUSDT position fell to `default: return 0` → floating P/L stuck at
+    // +$0.00 while the price moved, USED MARGIN $0.00 and every chart trade
+    // line label (BUY/SL/TP) showed +$0.00.
+    case "USDT":
+    case "USDC": return 1;
     case "JPY": return px("USDJPY") ? 1 / px("USDJPY") : 0;
     case "CHF": return px("USDCHF") ? 1 / px("USDCHF") : 0;
     case "CAD": return px("USDCAD") ? 1 / px("USDCAD") : 0;
@@ -159,6 +166,28 @@ export function exitPriceFor(side: Side, q: Quote): number {
   return side === "buy" ? q.bid : q.ask;
 }
 
+/**
+ * P99.2 — snap a user-supplied price (typed or chart-dragged) to the
+ * instrument's tradable precision. A drag releases floats like
+ * 2357.8399999999997; persisting them raw pollutes the ledger, the blotter
+ * display and SL/TP comparisons. Snap to tickSize when the instrument
+ * declares one, else to `digits`. Pure + shared: the server rounds BEFORE
+ * validation/persistence and the client previews the exact same value.
+ */
+export function roundToTick(spec: { digits?: number; tickSize?: number | null }, price: number): number {
+  if (!Number.isFinite(price)) return price;
+  const tick = spec.tickSize && spec.tickSize > 0 ? spec.tickSize : null;
+  if (tick) {
+    const snapped = Math.round(price / tick) * tick;
+    // kill the binary float dust (0.30000000000000004 → 0.3) at the
+    // instrument's decimal precision
+    const digits = spec.digits ?? 8;
+    return Number(snapped.toFixed(Math.min(digits, 8)));
+  }
+  const digits = Math.min(Math.max(spec.digits ?? 2, 0), 8);
+  return Number(price.toFixed(digits));
+}
+
 /** Unrealized P/L of one position (USD). */
 export function floatingPnlUsd(pos: PositionLike, q: Quote, prices: Record<string, number>): number {
   const spec = getInstrument(pos.symbol);
@@ -167,6 +196,37 @@ export function floatingPnlUsd(pos: PositionLike, q: Quote, prices: Record<strin
 }
 
 /** Server-computed account metrics. Money values are rounded to cents. */
+/**
+ * P113 — true when the freshly computed metrics equal the persisted ones and
+ * the persisted stamp is young enough for the monitoring surface. Exact float
+ * equality is correct: computeMetrics is deterministic, so equal inputs yield
+ * identical floats. Used by the server to SKIP the per-heartbeat Firestore
+ * write for idle (flat equity) accounts — the write used to run on every
+ * evaluate (one per 10s heartbeat + every cron pass) even when nothing
+ * changed. `updatedAt` on the persisted metrics bounds the skip so
+ * lastEvaluatedAt-style freshness never goes staler than the interval.
+ */
+export function metricsWriteSkippable(
+  prev: (AccountMetrics & { updatedAt?: number }) | null | undefined,
+  next: AccountMetrics,
+  now: number,
+  minWriteIntervalMs = 60_000,
+): boolean {
+  // NaN-safe equality: two NaNs mean the SAME (broken/degenerate) state, so
+  // they must not keep forcing a write
+  const same = (x: number, y: number) => (Number.isNaN(x) && Number.isNaN(y)) || x === y;
+  if (!prev || typeof prev.updatedAt !== "number") return false;
+  if (!same(prev.balance, next.balance)) return false;
+  if (!same(prev.floatingPnl, next.floatingPnl)) return false;
+  if (!same(prev.equity, next.equity)) return false;
+  if (!same(prev.usedMargin, next.usedMargin)) return false;
+  if (!same(prev.freeMargin, next.freeMargin)) return false;
+  if (!same(prev.openCount, next.openCount)) return false;
+  const pml = prev.marginLevel ?? null, nml = next.marginLevel ?? null;
+  if (!(Number.isNaN(pml) && Number.isNaN(nml)) && pml !== nml) return false;
+  return now - prev.updatedAt < minWriteIntervalMs;
+}
+
 export function computeMetrics(
   balance: number,
   positions: PositionLike[],
@@ -422,7 +482,9 @@ export function swapForPosition(
 // trading-day count and a flat book (all positions closed) at the same time.
 // ---------------------------------------------------------------------------
 
-export type AccountStatus = "active" | "passed" | "failed";
+// P75 — "payout_burned": the burn-after-payout option was YES and the owner
+// settled the payout — the account is permanently terminated (records kept).
+export type AccountStatus = "active" | "passed" | "failed" | "payout_burned";
 
 export interface PropRules {
   /** Max equity loss in one UTC day, % of the day-start balance. null = off. */
@@ -496,6 +558,9 @@ export function evaluatePropRules(args: {
   openLots: number;
   /** precomputed: the challenge period (maxTradingDays) has elapsed */
   periodExpired?: boolean;
+  /** P92 — 2-Step phase 2: profit base for the TARGET only (the phase-2
+   *  start balance). Drawdowns stay anchored to `startingBalance` always. */
+  targetBaseBalance?: number;
 }): RuleEvaluation {
   const { rules, startingBalance, equity, dayStartBalance, tradingDays, openPositions } = args;
   const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -550,11 +615,21 @@ export function evaluatePropRules(args: {
   }
 
   // profit target (needs the book flat and the minimum trading days to pass)
+  // P98.7 — the target AMOUNT always bases on the ORIGINAL starting balance
+  // ($10,000: phase 1 = $1,000, phase 2 = $500) while the PROFIT of the
+  // current phase counts from the phase base (the phase-2 start balance).
+  // The pre-98.7 engine based the phase-2 AMOUNT on the phase-2 start balance
+  // as well, so a 2-Step phase 2 demanded +$552.50 where every UI surface
+  // (prop-target.ts) promised +$500.00 — a trader could sit at the displayed
+  // target forever and never pass. Drawdown rules stay anchored to the
+  // original starting balance either way.
   if (rules.profitTargetPct != null && rules.profitTargetPct > 0) {
+    const profitBase = Number.isFinite(args.targetBaseBalance) && (args.targetBaseBalance as number) > 0
+      ? (args.targetBaseBalance as number) : startingBalance;
     const target = r2(startingBalance * (rules.profitTargetPct / 100));
     out.targetUsd = target;
-    out.targetReached = equity >= startingBalance + target;
-    out.targetProgress = target > 0 ? Math.max(0, (equity - startingBalance) / target) : 0;
+    out.targetReached = equity >= profitBase + target;
+    out.targetProgress = target > 0 ? Math.max(0, (equity - profitBase) / target) : 0;
     out.canPass = out.targetReached
       && tradingDays >= Math.max(0, rules.minTradingDays)
       && openPositions === 0;
@@ -576,7 +651,10 @@ export function evaluatePropRules(args: {
   } else if (out.canPass && args.status !== "failed") {
     out.status = "passed";
   } else if (args.status !== "failed") {
-    out.status = "active";
+    // P92 — a FUNDED account is never demoted back to "active" by an
+    // evaluation (it was previously demoted when the book was not flat);
+    // funded stays funded — trading is disabled there by the product rule
+    out.status = args.status === "passed" ? "passed" : "active";
   }
   return out;
 }
@@ -594,6 +672,28 @@ export function periodExpired(rules: PropRules | null, startedAt: number, now: n
   const start = Number(startedAt) || 0;
   if (!start) return false;
   return now >= start + rules.maxTradingDays * 86_400_000;
+}
+
+/**
+ * PHASE 98.7 — the DURABLE trade-block predicate for challenge accounts.
+ * Server-authoritative: an account whose challenge is failed (breach) or
+ * passed (funded) may not open new trades — the store's order path calls
+ * this INSIDE the transaction, so a direct API request cannot bypass the UI.
+ * Accounts without rules (DEMO) are never blocked by this predicate.
+ */
+export function tradeBlockReason(
+  rules: unknown,
+  status: AccountStatus | null | undefined,
+  failedReason?: string | null,
+): string | null {
+  if (!rules) return null; // DEMO account — no challenge rules to enforce
+  if (status === "failed") {
+    return `Challenge failed: ${failedReason || "rule breached"} — trading is disabled`;
+  }
+  if (status && status !== "active") {
+    return "Challenge passed — trading is disabled";
+  }
+  return null;
 }
 
 /** Running win/loss stats kept on the account document (server-side only). */

@@ -23,7 +23,7 @@
   "users": {
    "$uid": {
     ".read": "auth !== null",
-    ".write": "$uid === auth.uid",
+    ".write": "auth !== null && auth.uid === $uid && newData.child('profile/ceo').val() === data.child('profile/ceo').val() && newData.child('profile/vip').val() === data.child('profile/vip').val() && newData.child('profile/premiumUntil').val() === data.child('profile/premiumUntil').val() && newData.child('profile/usernameCap').val() === data.child('profile/usernameCap').val() && newData.child('profile/premiumInterval').val() === data.child('profile/premiumInterval').val()",
     "profile": {
      "isPremium": {
       ".validate": "newData.isBoolean() && (newData.val() === false || newData.val() === data.val())"
@@ -39,6 +39,21 @@
      },
      "whopMembershipId": {
       ".validate": "newData.val() === data.val() || !newData.exists()"
+     },
+     "premiumInterval": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "premiumUntil": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "usernameCap": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "vip": {
+      ".validate": "newData.val() === data.val()"
+     },
+     "ceo": {
+      ".validate": "newData.val() === data.val()"
      }
     }
    }
@@ -166,6 +181,9 @@
     "frame": {
      ".validate": "newData.isString() && newData.val().length <= 40 && newData.val() === root.child('frames').child(auth.uid).child('frame').val()"
     },
+    "ring": {
+     ".validate": "newData.isString() && newData.val().length <= 40 && newData.val() === root.child('frames').child(auth.uid).child('ring').val()"
+    },
     "usernames": {
      "$i": {
       ".validate": "newData.hasChildren(['username', 'key'])",
@@ -185,6 +203,51 @@
     },
     "avatarVideo": {
      ".validate": "newData.isString() && newData.val().length <= 300"
+    },
+    "media": {
+     ".validate": "newData.hasChildren()",
+     "$id": {
+      ".validate": "newData.hasChildren(['kind', 'src', 'at'])",
+      "kind": {
+       ".validate": "newData.isString() && newData.val().length <= 10"
+      },
+      "src": {
+       ".validate": "newData.isString() && newData.val().length <= 210000"
+      },
+      "trimStart": {
+       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+      },
+      "trimEnd": {
+       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+      },
+      "duration": {
+       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7200"
+      },
+      "at": {
+       ".validate": "newData.isNumber()"
+      },
+      "$other": {
+       ".validate": false
+      }
+     }
+    },
+    "traderLevel": {
+     ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"
+    },
+    "traderXp": {
+     ".validate": "newData.isNumber() && newData.val() >= 0"
+    },
+    "avatarVideoTrim": {
+     ".validate": "newData.hasChildren(['trimStart', 'trimEnd'])",
+     "trimStart": {
+      ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+     },
+     "trimEnd": {
+      ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600"
+     },
+     "$other": {
+      ".validate": false
+     }
     },
     "social": {
      ".validate": "newData.hasChildren()",
@@ -284,7 +347,27 @@
     ".write": false
    }
   },
+  "depositReceipts": {
+   ".read": false,
+   ".write": false
+  },
+  "depositReceiptsIndex": {
+   ".read": false,
+   ".write": false
+  },
   "withdrawals": {
+   "$uid": {
+    ".read": "$uid === auth.uid",
+    ".write": false
+   }
+  },
+  "orders": {
+   "$uid": {
+    ".read": "$uid === auth.uid",
+    ".write": false
+   }
+  },
+  "payments": {
    "$uid": {
     ".read": "$uid === auth.uid",
     ".write": false

@@ -5,7 +5,8 @@
  * frames/{uid} directly and reflects an equip immediately; the published
  * public-profile snapshot picks the frame up on the next profile save.
  *
- * The CEO card only renders for accounts the SERVER reports as super_admin;
+ * The CEO card only renders for accounts the SERVER reports as super_admin
+ * (everyone else gets nothing — no preview band, no chips, no equip button);
  * the actual equip check happens server-side regardless.
  */
 import { useState } from "react";
@@ -32,12 +33,18 @@ export function FramesGallery() {
 
   const equippedFrame = equipped.frame;
 
+  // CEO exclusivity — render the card ONLY for super_admin (the server's
+  // frame-role answer); the role fetch starts false, so non-CEO accounts
+  // never see the card, not even an empty one
+  if (!isSuperAdmin) return null;
+
   const applyFrame = async (id: string | null) => {
     if (frameBusy) return;
     setFrameBusy(true);
     try {
       if (id) await authedFetch("/api/admin?action=frame-equip", { frame: id });
-      else await authedFetch("/api/admin?action=frame-clear", {});
+      // P184 — the CEO gallery shows card frames; clearing touches that slot only
+      else await authedFetch("/api/admin?action=frame-clear", { slot: "frame" });
       toast({ title: id ? t("frameEquipped") : t("frameRemoved") });
       setPreviewFrame(null);
     } catch (e: any) {

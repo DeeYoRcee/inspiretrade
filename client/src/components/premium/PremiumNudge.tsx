@@ -54,7 +54,7 @@ export function PremiumNudge() {
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      className="fixed bottom-4 start-4 z-[70] max-w-[320px]"
+      className="fixed bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px)+1rem)] start-4 z-[70] max-w-[320px] md:bottom-4"
       role="dialog"
       aria-label={t("getPremium")}
     >

@@ -1,28 +1,25 @@
-import { useState } from "react";
 import { useLocation } from "wouter";
+import { motion, useReducedMotion } from "framer-motion";
 import {
-  Home, ChartCandlestick, Store, Newspaper, Wallet, LayoutGrid,
-  Activity, Gift, Trophy, UserRound, Package, Award, Globe2, Crown,
-  Settings, ShieldCheck,
+  Home, ChartCandlestick, Store, Newspaper, Activity, Gift,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { usePremiumStatus } from "@/hooks/use-premium";
-import { useIsAdmin } from "@/hooks/use-admin";
 import { useLanguage } from "@/lib/language-context";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { preloadRoute } from "@/lib/preload-routes";
+import { LIQUID_SPRING, LIQUID_SPRING_SOFT, GLASS_SHEEN_CLASS } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
 
 /**
- * P43 — dedicated mobile navigation: a fixed bottom tab bar with the primary
- * destinations plus a "More" bottom sheet holding every secondary page.
- * Touch-sized (h-14 rows, 44px+ targets), safe-area aware, active indicators
- * via wouter location. Desktop keeps the header pill bar — this component
- * renders nothing at md and above.
- * P63 — per the mobile-first phase spec: SIX of the seven primary sections
- * now sit in the bar (Dashboard, Terminal, Market, News, Prop Firm, Rewards);
- * the seventh primary section, Wallet, moved to the upper utility pill
- * (compact Wallet icon beside Theme/Account in the Navbar) so the bar stays
- * uncluttered. Secondary pages stay in the "More" sheet.
+ * P43 — dedicated mobile navigation. P157 — LIQUID GLASS redesign: the six
+ * tabs now sit in a floating translucent-glass pill (iOS Liquid Glass
+ * direction) with a traveling active indicator (framer layoutId — a single
+ * GPU transform between items; no per-tab re-mount, no competing loops).
+ *
+ * Everything structural from P83/P94 is preserved: the bar is still a flex
+ * ROW of the app shell (never a fixed overlay — content cannot hide behind
+ * it and it cannot drift while scrolling), six primary destinations, safe
+ * area padding, hidden on /terminal (the terminal has its own action bar)
+ * and at md+.
  */
 
 const TABS: { href: string; icon: typeof Home; key: string | null; label: string | null }[] = [
@@ -36,91 +33,82 @@ const TABS: { href: string; icon: typeof Home; key: string | null; label: string
 
 export function MobileTabBar() {
   const { user } = useAuth();
-  const { data: isPremium = false } = usePremiumStatus();
-  const isAdmin = useIsAdmin();
   const { t } = useLanguage();
   const [location, navigate] = useLocation();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const reduced = useReducedMotion();
 
   if (!user) return null;
 
-  const isActive = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
+  // PHASE 94 — the terminal route hides the site tab bar on phones: the
+  // trading terminal has its OWN full-height bottom action bar.
+  if (location.startsWith("/terminal")) return null;
 
-  const moreItems: { href: string; icon: typeof Activity; label: string; hide?: boolean }[] = [
-    // P63 — prop-firm and rewards became primary tabs; secondaries remain here
-    { href: "/leaderboard", icon: Trophy, label: t("leaderboard") },
-    { href: "/profile", icon: UserRound, label: t("profile") },
-    { href: "/inventory", icon: Package, label: t("inventory") },
-    { href: "/titles", icon: Award, label: t("titles") },
-    { href: "/premium", icon: Crown, label: t("getPremium"), hide: isPremium },
-    ...(isAdmin ? [{ href: "/admin", icon: ShieldCheck, label: t("adminPanel") }] : []),
-  ];
+  const isActive = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
 
   return (
     <>
-      {/* bottom tab bar — phones only (md and above keep the header pill bar) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-[60] grid grid-cols-7 border-t border-border/60 bg-background/95 backdrop-blur-md md:hidden"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        /* P157 — the glass pill floats INSIDE the reserved shell row: the nav
+           keeps its slot (content never hides behind it), while the pill's
+           margins + rounded geometry give the floating iOS look. One static
+           backdrop-blur layer (never animated), a hairline border, an inner
+           top highlight and a soft shadow create the layered glass depth. */
+        className="z-[60] shrink-0 px-2.5 pb-2 md:hidden"
+        style={{
+          paddingTop: 6,
+          paddingBottom: "calc(env(safe-area-inset-bottom) + 8px)",
+        }}
       >
-        {TABS.map((item) => {
-          const { href, icon: Icon, key } = item;
-          const active = isActive(href);
-          return (
-            <button
-              key={href}
-              onClick={() => { if (!active) navigate(href); setMoreOpen(false); }}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "relative flex h-[52px] flex-col items-center justify-center gap-0.5 text-[9px] font-medium transition-colors active:bg-accent/40",
-                active ? "text-primary" : "text-muted-foreground",
-              )}
-            >
-              <Icon className={cn("h-[18px] w-[18px]", active && "drop-shadow-[0_0_8px_hsl(var(--primary)/0.6)]")} />
-              <span className="max-w-full truncate px-0.5">{item.key ? t(item.key) : item.label}</span>
-              {active && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-primary" />}
-            </button>
-          );
-        })}
-        <button
-          onClick={() => setMoreOpen(true)}
-          aria-label={t("more")}
-          className="flex h-[52px] flex-col items-center justify-center gap-0.5 text-[9px] font-medium text-muted-foreground transition-colors active:bg-accent/40"
+        <div
+          className="relative isolate grid grid-cols-6 overflow-hidden rounded-[26px] border border-white/[0.14] bg-white/[0.045] shadow-[inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(255,255,255,0.06),inset_0_0_0_1px_rgba(255,255,255,0.03),0_16px_40px_-16px_rgba(0,0,0,0.85),0_4px_16px_-8px_rgba(0,0,0,0.5)] backdrop-blur-[22px] backdrop-saturate-150"
         >
-          <LayoutGrid className="h-[18px] w-[18px]" />
-          <span>{t("more")}</span>
-        </button>
-      </nav>
-
-      {/* "More" — every secondary destination in one touch-sized sheet */}
-      <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-        <SheetContent side="bottom" className="max-h-[80dvh] overflow-y-auto rounded-t-2xl border-border/60 bg-card px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2">
-          <SheetHeader className="px-2 pb-1 text-left">
-            <SheetTitle className="text-sm font-semibold">{t("more")}</SheetTitle>
-            <SheetDescription className="text-xs text-muted-foreground">{user.email}</SheetDescription>
-          </SheetHeader>
-          <div className="grid grid-cols-3 gap-1.5 pb-1">
-            {moreItems.filter((it) => !it.hide).map(({ href, icon: Icon, label }) => {
-              const active = isActive(href);
-              return (
-                <button
-                  key={href}
-                  onClick={() => { navigate(href); setMoreOpen(false); }}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex h-20 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-center text-[11px] font-medium leading-tight transition-colors active:bg-accent/40",
-                    active ? "border-primary/50 bg-primary/10 text-primary" : "border-border/50 bg-background/40 text-foreground/80",
-                  )}
+          {/* P224 — the same liquid-glass sheen as the top bars (ONE material):
+              shading sweep + diagonal light streaks, painted UNDER the tabs */}
+          <span aria-hidden className={GLASS_SHEEN_CLASS} />
+          {/* inner highlights — the glass reflection */}
+          <span aria-hidden className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+          <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-white/[0.04] to-transparent" />
+          {TABS.map((item) => {
+            const { href, icon: Icon, key } = item;
+            const active = isActive(href);
+            return (
+              <motion.button
+                type="button"
+                key={href}
+                onClick={() => { if (!active) navigate(href); }}
+                onPointerDown={() => preloadRoute(href)}
+                whileTap={reduced ? undefined : { scale: 0.94 }}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "relative flex h-[52px] flex-col items-center justify-center gap-0.5 text-[9px] font-medium transition-colors duration-200",
+                  active ? "text-primary" : "text-muted-foreground active:text-foreground",
+                )}
+              >
+                {/* P157 — the liquid indicator: ONE shared element travels to
+                    the active tab (layout animation = pure transform). */}
+                {active && (
+                  <motion.span
+                    layoutId="it-tab-indicator"
+                    aria-hidden
+                    className="absolute inset-x-1.5 top-1 bottom-1 rounded-2xl border border-primary/30 bg-primary/12 shadow-[0_0_18px_-4px_hsl(var(--primary)/0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
+                    transition={reduced ? { duration: 0 } : LIQUID_SPRING}
+                  />
+                )}
+                <motion.span
+                  aria-hidden
+                  className="relative"
+                  animate={reduced ? undefined : { scale: active ? 1.08 : 1, y: active ? -0.5 : 0 }}
+                  transition={LIQUID_SPRING_SOFT}
                 >
-                  <Icon className="h-5 w-5 shrink-0" />
-                  <span className="line-clamp-2">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </SheetContent>
-      </Sheet>
+                  <Icon className={cn("relative h-[18px] w-[18px]", active && "drop-shadow-[0_0_8px_hsl(var(--primary)/0.6)]")} />
+                </motion.span>
+                <span className="relative max-w-full truncate px-0.5">{item.key ? t(item.key) : item.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+      </nav>
     </>
   );
 }

@@ -3,7 +3,7 @@
  * add-menu + active chips, symbol search, settings, layouts, reset, fullscreen.
  * Every button is wired; nothing decorative.
  */
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Camera, ChevronDown, Eye, EyeOff, Image as ImageIcon, LayoutTemplate, Lock, Maximize2, Palette, Plus, Redo2,
   RotateCcw, Rewind, Settings, Undo2, X, SlidersHorizontal, Waves,
@@ -11,18 +11,47 @@ import {
 import type { ChartType } from "@/lib/chart-types";
 import type { DrawingType } from "@/lib/drawings";
 import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/indicators-config";
+import { displaySymbol } from "@shared/terminal";
 import { cn } from "@/lib/utils";
-import { APPEARANCE_PRESETS, type ChartSettings } from "@/components/terminal/chart/dialogs";
+// P188 R1 (owner) — the toolbar popovers (chart type · background · theme)
+// used inline absolute panels: on phones the chart container's overflow-hidden
+// + stacking context clipped or buried them. Radix Popover portals the panel
+// to <body>, so it opens ABOVE the terminal on every device.
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { APPEARANCE_PRESETS, ChartThemeSwatch, type ChartSettings } from "@/components/terminal/chart/dialogs";
 import { updateInstrumentSettings } from "@/lib/instrument-settings";
 import { applyChartSettings } from "@/lib/chart-persistence";
 import { SYMBOLS } from "@/lib/news-api";
+import { useToolbarSlots } from "@/components/terminal/chart/ToolbarSlots";
 import { useAuth } from "@/hooks/use-auth";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { authedFetch } from "@/lib/api";
+import { useTheme } from "@/lib/theme-context";
+import { LEVEL_TERMINAL_BGS, VIP_TERMINAL_BGS, terminalBgAccess, sortCosmeticsUnlockedFirst } from "@shared/cosmetics";
 
 
+
+/**
+ * P188 R1 — phone pickers: Radix Popper could not resolve its placement for
+ * anchors inside the phone terminal's horizontally-scrolled toolbar (the
+ * content wrapper stayed on its hidden `translate(0, -200%)` seed position
+ * — the panel appeared off-screen or "behind the terminal"). Phones get a
+ * portal bottom-sheet instead; desktop keeps the anchored Popover.
+ */
+function PhoneSheet({ open, onOpenChange, children }: { open: boolean; onOpenChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="fixed inset-x-0 bottom-0 top-auto left-0 right-0 w-full max-w-full translate-x-0 translate-y-0 rounded-t-2xl border-x-0 border-b-0 border-t border-slate-700 bg-slate-900 p-3 max-h-[72dvh] overflow-y-auto">
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function ChartToolbar({
   symbol,
@@ -31,6 +60,11 @@ export function ChartToolbar({
   onOpenSettings, onOpenLayouts, onOpenSearch, onReset, onFullscreen,
   onOpenAlerts, onOpenReplay,
   chartType, onChartTypeChange,
+  /** P194 — while the chart is browser-fullscreen the fullscreened element is
+      the TOP layer; Radix portals default to <body>, which renders BEHIND it,
+      so the theme / background / type popovers were invisible in fullscreen.
+      When provided, the popovers portal into the fullscreen element itself. */
+  portalContainer,
   canUndo, canRedo, onUndo, onRedo, onScreenshot,
 }: {
   symbol: string;
@@ -52,6 +86,7 @@ export function ChartToolbar({
   onOpenReplay: () => void;
   chartType: ChartType;
   onChartTypeChange: (t: ChartType) => void;
+  portalContainer?: HTMLElement | null;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -60,15 +95,15 @@ export function ChartToolbar({
 }) {
 
 
+  const isPhone = useIsMobile();
   const [typeOpen, setTypeOpen] = useState(false);
-  const typeRef = useRef<HTMLDivElement | null>(null);
   // Phase 34b: chart theme dropdown (minimal preset collection)
   const [themeOpen, setThemeOpen] = useState(false);
-  const themeRef = useRef<HTMLDivElement | null>(null);
   // P64R4 user request: chart BACKGROUND dropdown to the LEFT of the theme icon
   const [bgOpen, setBgOpen] = useState(false);
-  const bgRef = useRef<HTMLDivElement | null>(null);
   const { user } = useAuth();
+  // PHASE 103 — optional shell-injected slots (mobile account chip)
+  const slots = useToolbarSlots();
   const { data: bgIsPremium = false } = usePremiumStatus();
   const bgProfileQ = useUserProfile();
   const bgIsAdmin = useIsAdmin();
@@ -76,19 +111,15 @@ export function ChartToolbar({
   const [, navigate] = useLocation();
   const bgIsVip = bgIsPremium || bgIsAdmin
     || !!(bgProfileQ.data?.isPremium || (bgProfileQ.data as unknown as { ceo?: boolean } | null)?.ceo);
-  useEffect(() => {
-    if (!typeOpen && !themeOpen && !bgOpen) return;
-    const close = (e: MouseEvent) => {
-      if (typeRef.current && !typeRef.current.contains(e.target as Node)) setTypeOpen(false);
-      if (themeRef.current && !themeRef.current.contains(e.target as Node)) setThemeOpen(false);
-      if (bgRef.current && !bgRef.current.contains(e.target as Node)) setBgOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [typeOpen, themeOpen, bgOpen]);
-
+  // P172 — the player level gates the level-reward terminal backgrounds
+  const { level } = useTheme();
+  // P125 — animated-scene intensity slider draft (null = follow the persisted value)
   const readBgImage = (): string => {
-    try { return String(JSON.parse(localStorage.getItem("it_chart_settings") || "{}").bgImage ?? ""); }
+    // P125 — retired anim ids normalize onto Cosmic Nebula so the active
+    // marker can never point at a removed scene
+    // P133 — the retired anim: canvas library maps onto Rain so a saved
+    // preference can never point at a removed scene (no blank background)
+    try { const id = String(JSON.parse(localStorage.getItem("it_chart_settings") || "{}").bgImage ?? ""); return id.startsWith("anim:") ? "video:rain" : id; }
     catch { return ""; }
   };
   // P78 — user-settable background transparency rides the same blob
@@ -107,6 +138,11 @@ export function ChartToolbar({
     applyChartSettings(user?.uid, next); // P64R4 — cloud-save included
   };
 
+  // P84 — VIP custom chart background image: resized to ≤1280px JPEG and
+  // stored through the content-addressed media store (`media:{hash}`), which
+  // is VIP-gated server-side and streams publicly to the chart layer.
+
+
   /** Apply an appearance preset globally and persist EVERYWHERE — local
    * mirror, broadcast AND the debounced cloud copy (P64R4: the missing cloud
    * write let SettingsSync resurrect the previous theme on the next visit —
@@ -123,6 +159,123 @@ export function ChartToolbar({
     }
   };
 
+  // P188 R1 — picker bodies shared by the desktop Popover and the phone bottom-sheet
+  const bgBody = (
+    <>
+      <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                      Background {!bgIsVip && <Lock className="h-3 w-3" />}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                    {[
+                      { id: "", label: "None", video: "" },
+                      // P172 (owner) — the terminal catalog now lives in
+                      // shared/cosmetics.ts: FREE terminal backgrounds: none; the
+                      // ten LEVEL gifts unlock at their level (Rain@2 … Blindfold@50);
+                      // the eight Premium clips stay VIP-only. Legacy saved ids
+                      // (video:snow/knight/storm) still apply via the PriceChart
+                      // normalizer but are no longer offered here.
+                      // P182 (owner) — unlocked backgrounds first, then the locked
+                      // level gifts (ascending), then the VIP clips (catalog order)
+                      ...sortCosmeticsUnlockedFirst(
+                        [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].map((o) => o.id),
+                        (id) => terminalBgAccess(id, { isVip: bgIsVip, level }),
+                      ).map((id) => [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].find((o) => o.id === id)!),
+                    ].map((o: { id: string; label: string; video?: string; img?: string }) => {
+                      const active = readBgImage() === o.id;
+                      // P184 (owner) — per-item OWNED/LOCKED state: locked options
+                      // dim to grayscale and carry an amber "Lv N" / "VIP" chip, so
+                      // a glance tells unlocked from locked
+                      const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
+                      const locked = !!o.id && !acc.allowed;
+                      return (
+                        <button
+                          key={o.label}
+                          onClick={() => {
+                            // P172 — per-item gate: VIP clips need Premium, the
+                            // level gifts need the level (VIP alone never opens them)
+                            const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
+                            if (o.id && !acc.allowed) {
+                              setBgOpen(false);
+                              if (acc.status === "vip") {
+                                toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
+                                navigate("/premium");
+                              } else {
+                                toast({ title: "Level reward", description: `${o.label.replace(" ✦", "")} unlocks as a Level ${acc.minLevel} reward.` });
+                                navigate("/levels");
+                              }
+                              return;
+                            }
+                            setBgOpen(false);
+                            applyBgImage(o.id);
+                          }}
+                          className={cn(
+                            "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
+                            active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
+                          )}
+                        >
+                          {o.video
+                            ? (
+                              <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
+                                <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
+                              </span>
+                            )
+                            : o.img
+                            ? (
+                              <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700", locked && "grayscale brightness-[0.45]")}>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={o.img} aria-hidden className="h-full w-full object-cover" />
+                              </span>
+                            )
+                            : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
+                          <span className={cn("truncate", locked && "opacity-80")}>{o.label}</span>
+                          {locked && (
+                            <span className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/15 px-1 py-[1px] text-[8px] font-bold text-amber-300">
+                              <Lock className="h-2 w-2" />
+                              {acc.status === "vip" ? "VIP" : `Lv ${acc.minLevel ?? "?"}`}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    </div>
+                    {readBgImage() && (
+                      <label className="mt-1 block px-2 pb-1 pt-0.5 text-[10px] text-slate-400">
+                        <span className="mb-0.5 flex items-center justify-between">
+                          <span>Transparency</span>
+                          <span className="text-slate-300">{Math.round((readBgOpacity() ?? 0.45) * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round((readBgOpacity() ?? 0.45) * 100)}
+                          onChange={(e) => {
+                            if (!bgIsVip) return;
+                            applyBgImage(readBgImage(), Number(e.target.value) / 100);
+                          }}
+                          className="w-full accent-amber-400"
+                        />
+                      </label>
+                    )}
+                    <p className="px-2 pb-1 pt-1 text-[9px] leading-snug text-slate-500">VIP only — animated layer behind the candles</p>
+                
+    </>
+  );
+  const themeBody = (
+    <>
+      {APPEARANCE_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => { applyPreset(p.s); setThemeOpen(false); }}
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-slate-800"
+                      >
+                        {/* P187 R3 — the same mini-chart preview the settings panel shows */}
+                        <ChartThemeSwatch s={p.s} className="h-5 w-9" />
+                        {p.label}
+                      </button>
+                    ))}
+    </>
+  );
   return (
     <div className="flex flex-nowrap items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-900/80 px-1.5 py-1 sm:flex-wrap sm:overflow-x-visible">
       {/* P78 — one scrollable strip on small screens instead of wrapping into
@@ -133,39 +286,72 @@ export function ChartToolbar({
         title="Symbol search (/)"
         className="flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-slate-700/70 px-2 text-[11px] font-bold text-slate-100 hover:bg-slate-800"
       >
-        {symbol}
+        {displaySymbol(symbol)}
         <ChevronDown className="h-3 w-3 text-slate-500" />
       </button>
 
       {/* chart type selector */}
-      <div ref={typeRef} className="relative">
-        <button
-          onClick={() => setTypeOpen((v) => !v)}
-          title="Chart type"
-          aria-label="Chart type"
-          aria-expanded={typeOpen}
-          className={`flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-700/70 px-2 text-[10px] font-semibold hover:bg-slate-800 ${typeOpen ? "bg-slate-800 text-slate-100" : "text-slate-300"}`}
-        >
-          {CHART_TYPES.find((c) => c.id === chartType)?.icon}
-          {CHART_TYPES.find((c) => c.id === chartType)?.label}
-        </button>
-        {typeOpen && (
-          <div className="absolute left-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+      {isPhone ? (
+        <>
+          <button
+            onClick={() => setTypeOpen(true)}
+            title="Chart type"
+            aria-label="Chart type"
+            aria-expanded={typeOpen}
+            className={`flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-700/70 px-2 text-[10px] font-semibold hover:bg-slate-800 ${typeOpen ? "bg-slate-800 text-slate-100" : "text-slate-300"}`}
+          >
+            {CHART_TYPES.find((c) => c.id === chartType)?.icon}
+            {CHART_TYPES.find((c) => c.id === chartType)?.label}
+          </button>
+          <PhoneSheet open={typeOpen} onOpenChange={setTypeOpen}>
             {CHART_TYPES.map((c) => (
               <button
                 key={c.id}
                 onClick={() => { onChartTypeChange(c.id); setTypeOpen(false); }}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                  "flex w-full items-center gap-2 rounded px-3 py-2.5 text-left text-sm hover:bg-slate-800",
                   chartType === c.id ? "text-sky-300" : "text-slate-300",
                 )}
               >
                 {c.icon} {c.label}
               </button>
             ))}
-          </div>
+          </PhoneSheet>
+        </>
+      ) : (
+        <Popover open={typeOpen} onOpenChange={setTypeOpen}>
+          <PopoverTrigger asChild>
+            <button
+              title="Chart type"
+              aria-label="Chart type"
+              aria-expanded={typeOpen}
+              className={`flex h-6 shrink-0 items-center gap-1 rounded-md border border-slate-700/70 px-2 text-[10px] font-semibold hover:bg-slate-800 ${typeOpen ? "bg-slate-800 text-slate-100" : "text-slate-300"}`}
+            >
+              {CHART_TYPES.find((c) => c.id === chartType)?.icon}
+              {CHART_TYPES.find((c) => c.id === chartType)?.label}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent container={portalContainer} align="start" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+          {CHART_TYPES.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => { onChartTypeChange(c.id); setTypeOpen(false); }}
+              className={cn(
+                "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
+                chartType === c.id ? "text-sky-300" : "text-slate-300",
+              )}
+            >
+              {c.icon} {c.label}
+            </button>
+          ))}
+          </PopoverContent>
+        </Popover>
         )}
-      </div>
+
+      {/* PHASE 103 — the mobile shell injects the ACCOUNT chip here (before
+          Indicators): the shell's own top strip is gone on phones, so this is
+          the account switcher's new home. Desktop provides no slots → no-op. */}
+      {slots?.accountSlot}
 
       {/* indicators dropdown + chips */}
       <div>
@@ -213,93 +399,33 @@ export function ChartToolbar({
       <div className="ml-auto flex items-center gap-0.5">
         {/* P64R4 user request — BACKGROUND sits to the LEFT of the theme
             (palette) icon: VIP-only image behind the candles. */}
-        <div ref={bgRef} className="relative">
-          <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen((v) => !v)}><ImageIcon className="h-4 w-4" /></ToolButton>
-          {bgOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
-              <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                Background {!bgIsVip && <Lock className="h-3 w-3" />}
-              </p>
-              {[
-                { id: "", label: "None", fx: "" },
-                // P78 user request — static skywalker/knight JPGs retired;
-                // two animated CSS backgrounds (always fit the chart area)
-                { id: "fx:forge", label: "Knight Forge ✦", fx: "it-bgfx-forge" },
-                { id: "fx:aurora", label: "Night Aurora ✦", fx: "it-bgfx-aurora" },
-              ].map((o) => {
-                const active = readBgImage() === o.id;
-                return (
-                  <button
-                    key={o.label}
-                    onClick={() => {
-                      setBgOpen(false);
-                      if (!bgIsVip) {
-                        toast({ title: "VIP background", description: "Chart backgrounds are part of Premium — unlock on the Premium page." });
-                        navigate("/premium");
-                        return;
-                      }
-                      applyBgImage(o.id);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-slate-800",
-                      active ? "bg-slate-800 text-primary" : "text-slate-300",
-                    )}
-                  >
-                    {o.fx
-                      ? (
-                        <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700">
-                          <span className={cn("it-bgfx", o.fx)} />
-                        </span>
-                      )
-                      : <span className="h-4 w-7 shrink-0 rounded-sm border border-slate-700 bg-slate-800" />}
-                    {o.label}
-                  </button>
-                );
-              })}
-              {readBgImage() && (
-                <label className="mt-1 block px-2 pb-1 pt-0.5 text-[10px] text-slate-400">
-                  <span className="mb-0.5 flex items-center justify-between">
-                    <span>Transparency</span>
-                    <span className="text-slate-300">{Math.round((readBgOpacity() ?? 0.45) * 100)}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={Math.round((readBgOpacity() ?? 0.45) * 100)}
-                    onChange={(e) => {
-                      if (!bgIsVip) return;
-                      applyBgImage(readBgImage(), Number(e.target.value) / 100);
-                    }}
-                    className="w-full accent-amber-400"
-                  />
-                </label>
-              )}
-              <p className="px-2 pb-1 pt-1 text-[9px] leading-snug text-slate-500">VIP only — animated layer behind the candles</p>
-            </div>
-          )}
-        </div>
-        <div ref={themeRef} className="relative">
-          <ToolButton title="Chart theme" active={themeOpen} onClick={() => setThemeOpen((v) => !v)}><Palette className="h-4 w-4" /></ToolButton>
-          {themeOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
-              {APPEARANCE_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => { applyPreset(p.s); setThemeOpen(false); }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-slate-300 hover:bg-slate-800"
-                >
-                  {/* the theme's BACKGROUND is part of the preset — show it */}
-                  <span className="relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700" style={{ background: p.s.bgColor }}>
-                    <span className="absolute left-1 top-0.5 h-3 w-1.5 rounded-[1px]" style={{ background: p.s.upColor }} />
-                    <span className="absolute right-1 top-1 h-2.5 w-1.5 rounded-[1px]" style={{ background: p.s.downColor }} />
-                  </span>
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {isPhone ? (
+          <>
+            <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen(true)}><ImageIcon className="h-4 w-4" /></ToolButton>
+            <ToolButton title="Chart theme" active={themeOpen} onClick={() => setThemeOpen(true)}><Palette className="h-4 w-4" /></ToolButton>
+            <PhoneSheet open={bgOpen} onOpenChange={setBgOpen}>{bgBody}</PhoneSheet>
+            <PhoneSheet open={themeOpen} onOpenChange={setThemeOpen}>{themeBody}</PhoneSheet>
+          </>
+        ) : (
+          <>
+            <Popover open={bgOpen} onOpenChange={setBgOpen}>
+              <PopoverTrigger asChild>
+                <ToolButton title="Chart background" active={bgOpen} onClick={() => {}}><ImageIcon className="h-4 w-4" /></ToolButton>
+              </PopoverTrigger>
+              <PopoverContent container={portalContainer} align="end" sideOffset={6} className="w-[21rem] max-w-[calc(100vw-2rem)] rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+                {bgBody}
+              </PopoverContent>
+            </Popover>
+            <Popover open={themeOpen} onOpenChange={setThemeOpen}>
+              <PopoverTrigger asChild>
+                <ToolButton title="Chart theme" active={themeOpen} onClick={() => {}}><Palette className="h-4 w-4" /></ToolButton>
+              </PopoverTrigger>
+              <PopoverContent container={portalContainer} align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900 p-1 shadow-xl">
+                {themeBody}
+              </PopoverContent>
+            </Popover>
+          </>
+        )}
         <ToolButton title="Screenshot (PNG)" onClick={onScreenshot}><Camera className="h-4 w-4" /></ToolButton>
         <ToolButton title="General settings" onClick={onOpenSettings}><Settings className="h-4 w-4" /></ToolButton>
         <ToolButton title="Chart layouts" onClick={onOpenLayouts}><LayoutTemplate className="h-4 w-4" /></ToolButton>
@@ -344,9 +470,15 @@ function AreaIcon() {
   );
 }
 
-function ToolButton({ title, onClick, disabled, children, active }: { title: string; onClick: () => void; disabled?: boolean; active?: boolean; children: React.ReactNode }) {
+/* P193 R2 — the toolbar buttons are now forwardRef components: the theme
+   and background buttons sit inside <PopoverTrigger asChild>, and Radix needs
+   the forwarded ref to find its ANCHOR — without it every chart popover
+   positioned itself off-screen (y ≈ -532) and the theme / background panels
+   were impossible to open on desktop. */
+const ToolButton = React.forwardRef<HTMLButtonElement, { title: string; onClick: () => void; disabled?: boolean; active?: boolean; children: React.ReactNode }>(function ToolButton({ title, onClick, disabled, children, active }, ref) {
   return (
     <button
+      ref={ref}
       title={title}
       aria-label={title}
       onClick={onClick}
@@ -356,7 +488,7 @@ function ToolButton({ title, onClick, disabled, children, active }: { title: str
       {children}
     </button>
   );
-}
+});
 
 // re-export for the params dialog in dialogs.tsx
 export { SlidersHorizontal };

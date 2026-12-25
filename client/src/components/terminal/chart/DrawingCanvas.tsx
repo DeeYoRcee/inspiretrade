@@ -8,11 +8,15 @@
  * The canvas NEVER blocks chart pan/zoom: pointer-events are none, all
  * handlers run in the CAPTURE phase on the parent and only stop propagation
  * when they actually consume a gesture (active tool, hit drawing, trade line).
+ * PHASE 94 touch: a touch gate additionally captures the chart library's
+ * touch events while a drawing gesture / armed tool / two-finger pinch-pan
+ * is live; empty-space touches stay native (pan, pinch, long-tap crosshair).
  * Anchors are market coordinates (time/price) via the parent-provided
  * converter, so drawings survive timeframe switches and prepended history.
  */
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, forwardRef } from "react";
 import { isVisibleTool, subscribeToolVisibility, getToolVisibilitySnapshot } from "@/lib/drawing-visibility";
+import { coarsePointer } from "@/hooks/use-coarse-pointer";
 import {
   hitTest, makeDrawing, renderDrawing, setupCanvas, regressionLine,
   rectHandlePoints, rectHandleApply,
@@ -37,8 +41,16 @@ export interface TradeLine {
   side?: "buy" | "sell";
   /** volume in lots */
   lots?: number;
-  /** live floating P/L in USD (entry lines only; null while unknown) */
+  /** live floating P/L in USD (entry lines; null while unknown) */
   pnl?: number | null;
+  // ---- P99.2: MT5-style SL/TP USD result -------------------------------------
+  /** position entry price — lets the SL/TP chip show its USD result */
+  entry?: number;
+  /** USD result at `price` for the SL/TP line (shared-engine computation,
+      recomputed at DRAW time so a drag updates the estimate continuously) */
+  pnlAt?: (price: number) => number | null;
+  /** drag-to-create line armed from the details panel (dashed badge style) */
+  pending?: boolean;
   /** the line is the active selection (brighter stroke + chip border) */
   selected?: boolean;
   /** the last modify attempt failed — draw the line/chip red until the sync restores */
@@ -56,6 +68,15 @@ export interface ChartConverter {
 
 export interface DrawingCanvasHandle { redraw: () => void }
 
+/** PHASE 94 — touch pinch / two-finger pan emitted by the touch gate while
+ *  two fingers are down on the pane. `scale` is the incremental finger-distance
+ *  ratio since the previous update (>1 = fingers spreading = zoom in), `midX`
+ *  the gesture midpoint in pane px (zoom anchor), `dx` the midpoint horizontal
+ *  travel in px (pan). The parent applies them to the chart time scale. */
+export type TwoFingerGesture =
+  | { type: "update"; scale: number; midX: number; dx: number }
+  | { type: "end" };
+
 interface DragState {
   mode: "draw" | "move" | "handle" | "trade";
   /** draw: committed preview points in market coords */
@@ -66,6 +87,8 @@ interface DragState {
   trade?: TradeLine;
   /** PHASE 63: pointerdown landed on the label chip — click-only, never drags */
   tradeClickOnly?: boolean;
+  /** P99.3 — pane-local Y of the release point (anchors the confirm bubble) */
+  endY?: number;
   /** move/handle baseline */
   original?: Drawing;
   startX?: number;
@@ -99,6 +122,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   /** P54 §3 — click (press+release without dragging) on a trade line opens
    *  the order/position details panel */
   onTradeLineClick?: (t: TradeLine) => void;
+  /** P99.3 — a trade-line drag RELEASED after real movement. SL/TP kinds arm
+   *  the chart's confirm bubble (price + USD + Confirm/Cancel); order-entry
+   *  keeps its direct-commit path. paneY anchors the bubble. */
+  onTradeLineDragEnd?: (t: TradeLine, paneY: number) => void;
   toolDefaults?: Partial<Drawing["style"]>;
   /** timeframe seconds — measure tool computes the bar count label */
   tfSeconds?: number;
@@ -120,11 +147,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   magnetMode?: 0 | 1 | 2;
   /** P41 — instrument metadata + live balance for position drawings */
   renderEnv?: DrawingRenderEnv;
+  /** PHASE 94 — two-finger pinch (candle spacing) + pan applied by the parent
+   *  on the chart time scale; the canvas only measures the gesture and gates
+   *  the library's own touch handlers while it runs. */
+  onTwoFingerGesture?: (g: TwoFingerGesture) => void;
 }>(({
   converterRef, attachRef, drawings, onChange, activeTool, onToolCommitted, selectedId,
-  onSelect, onDelete, onDeleteMany, onEdit, onContextMenu, tradeLines, onTradeLineMove, onTradeLineClick,
+  onSelect, onDelete, onDeleteMany, onEdit, onContextMenu, tradeLines, onTradeLineMove, onTradeLineClick, onTradeLineDragEnd,
   tfSeconds = 0, digits = 2, locked = false, hiddenAll = false, getBars, cursorFallback = "default",
-  selectedIds, onSelectIds, toolDefaults, magnet = false, magnetMode, renderEnv,
+  selectedIds, onSelectIds, toolDefaults, magnet = false, magnetMode, renderEnv, onTwoFingerGesture,
 }, ref) => {
   const renderEnvRef = useRef(renderEnv);
   renderEnvRef.current = renderEnv;
@@ -139,6 +170,19 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   const mouseRef = useRef<XY | null>(null);
   const toolRef = useRef<DrawingType | null>(activeTool);
   toolRef.current = activeTool;
+  // ---- PHASE 94 — touch gesture state ---------------------------------------
+  /** touch pointers down on the pane NOT consumed by a drawing gesture
+   *  (pointerId → last pane-space point) — single finger pan stays native
+   *  (lightweight-charts); a second finger turns the pair into pinch/pan. */
+  const panTouchesRef = useRef<Map<number, XY>>(new Map());
+  /** live two-finger gesture (ids + incremental measurement state) */
+  const twoFingerRef = useRef<{ ids: [number, number]; lastDist: number; lastMid: XY } | null>(null);
+  /** last touch activity — long-press on touch also fires `contextmenu`,
+   *  which must never open the drawing menu under an active finger */
+  const lastTouchAtRef = useRef(0);
+  /** hit radius scale: ×2 for fingers, desktop stays 1 (hit-testing only —
+   *  rendered handle size is unchanged) */
+  const hitScale = (): number => (coarsePointer() ? 2 : 1);
   // Phase 37 §7 — while a drawing tool is armed the browser must not steal
   // touch gestures (page scroll / pinch): disable native touch-action on the
   // capture wrapper. Cursor mode leaves chart pan/zoom fully native.
@@ -158,6 +202,19 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   magnetModeRef.current = (magnetMode ?? (magnet ? 1 : 0)) as 0 | 1 | 2;
   /** P46 §2.5 — last snap location for the visual feedback ring (post-clip) */
   const snapFlashRef = useRef<XY | null>(null);
+  // P216 (owner) — the snap flash used to linger FOREVER (nothing nulled it
+  // on a timer; the ~1s quote redraws kept repainting a stale ring that looked
+  // like a mysterious dot appearing "by itself" mid-chart). Blink it briefly.
+  const snapFlashTimerRef = useRef<number | null>(null);
+  const flashSnap = (x: number, y: number) => {
+    snapFlashRef.current = { x, y };
+    if (snapFlashTimerRef.current != null) window.clearTimeout(snapFlashTimerRef.current);
+    snapFlashTimerRef.current = window.setTimeout(() => {
+      snapFlashTimerRef.current = null;
+      snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
+      redraw();
+    }, 260);
+  };
   /** P66 §10 — THIS chart's clickable trade-line chips (per-instance) */
   const chipRectsRef = useRef<TradeChipRect[]>([]);
   const getBarsRef = useRef(getBars);
@@ -182,8 +239,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   // ONCE at mount and would otherwise freeze the FIRST render's closures —
   // the classic stale-callback bug (a uid resolving after mount kept every
   // pointer-driven commit uid-less, silently skipping persistence).
-  const cbRef = useRef({ onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick });
-  cbRef.current = { onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick };
+  const cbRef = useRef({ onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick, onTradeLineDragEnd, onTwoFingerGesture });
+  cbRef.current = { onChange, onSelect, onSelectIds, onToolCommitted, onDelete, onDeleteMany, onEdit, onContextMenu, onTradeLineMove, onTradeLineClick, onTradeLineDragEnd, onTwoFingerGesture };
   const multiIdsRef = useRef<string[]>(selectedIds ?? []);
   multiIdsRef.current = selectedIds?.length ? selectedIds : (selectedId ? [selectedId] : []);
   /** group-move snapshots (id → original points) captured at drag start */
@@ -198,7 +255,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   // ---- P38 §5 — Shift angle-snap (TradingView behavior) -------------------
   // Shift locks the line's final leg to 45° steps measured in SCREEN pixels,
   // so horizontal / vertical / diagonal lines are one gesture at any zoom.
-  const ANGLE_SNAP_TOOLS = new Set<DrawingType>(["trend", "ray", "extended", "info-line", "trend-angle"]);
+  // P114 (owner): the straight-line family grew — hray / arrow / channel /
+  // hchannel / dchannel / rect snap like trend too ("trendlina yoki shunga
+  // oxshagan linyalani tekkis chizish").
+  const ANGLE_SNAP_TOOLS = new Set<DrawingType>(["trend", "ray", "extended", "info-line", "trend-angle", "hray", "arrow", "channel", "hchannel", "dchannel", "rect"]);
+  // P114 (owner) — SHIFT RELEASE RACE: the commit handlers used to re-read
+  // e.shiftKey from the pointerup event alone, but users routinely release
+  // Shift a split-second BEFORE the mouse button — the preview showed a
+  // perfectly straight line (shiftRef, fed by pointermove) and then the
+  // COMMITTED line came out crooked ("hozir ishlamayapti"). Both commit
+  // sites now honor shiftRef || e.shiftKey, so the line commits exactly as
+  // the preview looked.
+  const shiftHeldNow = (e: PointerEvent) => !!(e.shiftKey || shiftRef.current);
   const shiftRef = useRef(false);
 
   const snapLegScreen = (anchor: XY, cur: XY, shift: boolean, tool: DrawingType): XY => {
@@ -248,7 +316,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     if ((snapped.price !== price || snapped.time !== time)) {
       const sx = converterRef.current?.x(snapped.time) ?? null;
       const sy = converterRef.current?.y(snapped.price) ?? null;
-      if (sx != null && sy != null) snapFlashRef.current = { x: sx, y: sy };
+      if (sx != null && sy != null) flashSnap(sx, sy);
     }
     return snapped;
   };
@@ -559,7 +627,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     if (toolRef.current) return lockedRef.current ? "not-allowed" : "crosshair";
     if (hiddenAllRef.current || lockedRef.current) return "default";
     const vis = visibleDrawings();
-    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH);
+    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH, hitScale());
     // Phase 59: feed the hover renderer — this ref was declared but never
     // written, so the hover glow/handle dots never appeared
     const hitId = hit != null ? vis[hit.index]?.id : undefined;
@@ -590,6 +658,20 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   /** pointer capture can throw (inactive/synthetic pointer ids) — never let it break the gesture */
   const captureSafe = (target: HTMLElement, pointerId: number) => {
     try { target.setPointerCapture(pointerId); } catch { /* synthetic or already-released pointer */ }
+  };
+
+  /** PHASE 94 — drop a finished/untracked touch finger; ends the pinch/pan
+   *  gesture when fewer than two of its fingers remain. */
+  const releaseTouch = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    lastTouchAtRef.current = Date.now();
+    const touches = panTouchesRef.current;
+    if (!touches.delete(e.pointerId)) return;
+    const tf = twoFingerRef.current;
+    if (tf && (!touches.has(tf.ids[0]) || !touches.has(tf.ids[1]) || touches.size < 2)) {
+      twoFingerRef.current = null;
+      cbRef.current.onTwoFingerGesture?.({ type: "end" });
+    }
   };
 
   /** Phase 27 §7 — commit the pending text annotation from the inline editor */
@@ -630,12 +712,46 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     const p = localXY(e);
     if (p.x < 0 || p.y < 0 || p.x > conv.paneW || p.y > conv.paneH) return; // price scale etc.
 
+    // 0) PHASE 94 — track unconsumed touch fingers for pinch / two-finger pan.
+    //    Runs BEFORE chip/drawing checks: while two fingers are down the pair
+    //    becomes a chart gesture (never a tap on whatever is under finger 2),
+    //    exactly like TradingView. A drawing drag (dragRef) or an armed tool
+    //    keeps the gesture — extra fingers are ignored.
+    if (e.pointerType === "touch") {
+      lastTouchAtRef.current = Date.now();
+      if (!toolRef.current && !dragRef.current) {
+        const touches = panTouchesRef.current;
+        touches.set(e.pointerId, p);
+        if (touches.size === 2) {
+          const [a, b] = [...touches.values()];
+          const ids = [...touches.keys()] as [number, number];
+          twoFingerRef.current = {
+            ids,
+            lastDist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+            lastMid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+          };
+        }
+        if (touches.size >= 2) {
+          // the second finger must not deselect / hit-test / open anything
+          e.stopPropagation();
+          e.preventDefault();
+          redraw();
+          return;
+        }
+      }
+    }
     // 1a) PHASE 63 — label chip hit: opening the panel must work even when
     //     the chip is stacked away from its line or the line is the fixed
     //     entry of a filled position.
+    //     P99.3 — an SL/TP chip no longer STEALS the drag: the chip sits on
+    //     the line (a ~200px × 20px block over its right end), so grabbing
+    //     near the label started a click-only gesture and the line could
+    //     never be moved from its most natural grab point. SL/TP chips now
+    //     start a REAL drag — release without movement still opens the panel.
     for (const r of chipRectsRef.current) {
       if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y - 2 && p.y <= r.y + r.h + 2) {
-        dragRef.current = { mode: "trade", trade: { ...r.t }, tradeClickOnly: true };
+        const draggableKind = r.t.kind !== "entry" && r.t.kind !== "order-entry";
+        dragRef.current = { mode: "trade", trade: { ...r.t }, tradeClickOnly: !draggableKind };
         e.stopPropagation();
         e.preventDefault();
         captureSafe(target, e.pointerId);
@@ -643,11 +759,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
         return;
       }
     }
-    // 1b) trade-line drag (SL/TP + pending-order entry) — wins over drawings
+    // 1b) trade-line drag (SL/TP + pending-order entry) — wins over drawings.
+    //     P99.3 — grab tolerance was 6px: fine for a mouse, hopeless for a
+    //     finger (±20px touch radius). Line-level hits now take the whole
+    //     gesture, with a wider band on touch pointers.
+    const grabPx = e.pointerType === "touch" ? 16 : 9;
     for (const t of tradeRef.current) {
       if (t.kind === "entry") continue; // a filled position's entry is fixed
       const y = conv.y(t.price);
-      if (y != null && Math.abs(p.y - y) <= 6) {
+      if (y != null && Math.abs(p.y - y) <= grabPx) {
         dragRef.current = { mode: "trade", trade: { ...t } };
         e.stopPropagation();
         e.preventDefault();
@@ -687,7 +807,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
           d2.points = createPositionFromGesture(tool as "long-position" | "short-position", d2.points[0], snapped, tick);
           cbRef.current.onChange([...drawingsRef.current, d2]);
           dragRef.current = null;
-          snapFlashRef.current = null;
+          snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
           cbRef.current.onToolCommitted();
           cbRef.current.onSelect(d2.id);
           redraw();
@@ -716,7 +836,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       const wanted = TOOL_POINT_COUNT[tool];
       const snapped = snapPoint(time, price);
       const legPt = wanted >= 2 && drawing.points.length === wanted - 1
-        ? snapLegMarket(drawing.points[drawing.points.length - 1], snapped, e.shiftKey, tool)
+        ? snapLegMarket(drawing.points[drawing.points.length - 1], snapped, shiftHeldNow(e), tool)
         : snapped;
       drawing.points = [...drawing.points, legPt];
       // click-collected tools (path/polyline) wait for double-click / Enter
@@ -741,7 +861,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
         }
         cbRef.current.onChange([...drawingsRef.current, drawing]);
         dragRef.current = null;
-        snapFlashRef.current = null;
+        snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
         cbRef.current.onToolCommitted();
         cbRef.current.onSelect(drawing.id);
       } else {
@@ -754,7 +874,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     // 3) hit-test drawings → select + begin move/handle
     if (lockedRef.current || hiddenAllRef.current) return; // LOCK/HIDE: objects are frozen
     const vis = visibleDrawings();
-    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH);
+    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH, hitScale());
     if (hit) {
       const d = vis[hit.index];
       // Ctrl/Shift-click edits the multi-selection — no drag, no chart pan
@@ -809,9 +929,40 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     const p = localXY(e);
     mouseRef.current = p;
     shiftRef.current = e.shiftKey;
+    // PHASE 94 — two-finger pinch/pan measurement; touch never hover-cursors.
+    // A tracked finger that STARTED a drawing drag falls through (dragRef owns
+    // it) — only idle pinch/pan fingers take this early-out.
+    if (e.pointerType === "touch" && !dragRef.current) {
+      lastTouchAtRef.current = Date.now();
+      const touches = panTouchesRef.current;
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, p);
+        const tf = twoFingerRef.current;
+        if (tf && (e.pointerId === tf.ids[0] || e.pointerId === tf.ids[1])) {
+          const a = touches.get(tf.ids[0]);
+          const b = touches.get(tf.ids[1]);
+          if (a && b) {
+            const dist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+            const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            const scale = dist / Math.max(1, tf.lastDist);
+            const dx = mid.x - tf.lastMid.x;
+            tf.lastDist = dist;
+            tf.lastMid = mid;
+            if (scale !== 1 || dx !== 0) cbRef.current.onTwoFingerGesture?.({ type: "update", scale, midX: mid.x, dx });
+          }
+        }
+        return; // pinch/pan fingers never hover-cursor
+      }
+    }
     const drag = dragRef.current;
     const target = attachEl();
     if (!drag) {
+      if (e.pointerType === "touch") {
+        // PHASE 94 — no hover cursor on touch; keep only the P66 §8 parity
+        // redraw (a touch drag on the price scale fires no range event)
+        if (e.buttons) scheduleHover();
+        return;
+      }
       // P66 §8 — dragging the PRICE SCALE (vertical zoom) fires no visible-
       // range event; a pressed pointer coalesces a redraw so drawings never
       // lag behind the scale. rAF-throttled by scheduleHover.
@@ -889,7 +1040,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       /** P46 §2.5 — flash ring at the snapped location (post-clip overlay) */
       const flashAt = (t2: number, pr2: number) => {
         const sx = conv.x(t2), sy = conv.y(pr2);
-        if (sx != null && sy != null) snapFlashRef.current = { x: sx, y: sy };
+        if (sx != null && sy != null) flashSnap(sx, sy);
       };
       // P46 §2.4/§2.6 — magnet applies ONLY to the anchor being dragged
       // (never to panning, the crosshair path, or the other anchors);
@@ -966,11 +1117,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     }
   };
 
-  const finishDrag = () => {
+  const finishDrag = (endY?: number) => {
     const drag = dragRef.current;
     const conv = converterRef.current;
-    snapFlashRef.current = null;
+    snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
     if (!drag || !conv) return;
+    if (endY != null) drag.endY = endY;
     if (drag.mode === "draw") return; // multi-point tool in progress — the NEXT click commits it
     if (drag.mode === "move" || drag.mode === "handle") {
       if (drag.drawing && drag.moved) {
@@ -1002,7 +1154,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       }
       groupOrigRef.current = null;
     } else if (drag.mode === "trade" && drag.trade) {
-      if (drag.moved) cbRef.current.onTradeLineMove(drag.trade.positionId, drag.trade.kind, drag.trade.price);
+      if (drag.moved) {
+        // P99.3 — SL/TP drags end in an explicit confirm step; the chart
+        // decides (per kind) whether to commit directly or arm the bubble.
+        // paneY anchors the bubble at the release point.
+        if (cbRef.current.onTradeLineDragEnd) cbRef.current.onTradeLineDragEnd({ ...drag.trade }, drag.endY ?? -1);
+        else cbRef.current.onTradeLineMove(drag.trade.positionId, drag.trade.kind, drag.trade.price);
+      }
       else cbRef.current.onTradeLineClick?.({ ...drag.trade });
     }
     dragRef.current = null;
@@ -1010,13 +1168,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   };
 
   const onPointerUpCapture = (e: PointerEvent) => {
+    releaseTouch(e);
     const drag = dragRef.current;
     if (drag?.mode === "draw" && drag.drawing && toolRef.current && TOOL_POINT_COUNT[toolRef.current] === -1) {
       // freehand stroke ends → commit (or discard a stray dot)
       e.stopPropagation();
       const d = drag.drawing;
       dragRef.current = null;
-      snapFlashRef.current = null;
+      snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
       if (d.points.length >= 2) {
         cbRef.current.onChange([...drawingsRef.current, d]);
         cbRef.current.onSelect(d.id);
@@ -1054,7 +1213,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
               d.points = createPositionFromGesture(tool as "long-position" | "short-position", d.points[0], s2, renderEnvRef.current?.tickSize);
               e.stopPropagation();
               dragRef.current = null;
-              snapFlashRef.current = null;
+              snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
               cbRef.current.onChange([...drawingsRef.current, d]);
               cbRef.current.onToolCommitted();
               cbRef.current.onSelect(d.id);
@@ -1078,7 +1237,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
               // click-committed anchor (the old path skipped magnet entirely,
               // so press-drag-release — the primary gesture — never snapped)
               const sFinal = snapPoint(time, price);
-              const finalPt = snapLegMarket(d.points[d.points.length - 1], sFinal, e.shiftKey, tool);
+              const finalPt = snapLegMarket(d.points[d.points.length - 1], sFinal, shiftHeldNow(e), tool);
               const drawing = { ...d, points: [...d.points, finalPt] };
               if (tool === "measure") {
                 drawing.text = measureLabel(drawing.points[0], drawing.points[1]);
@@ -1098,14 +1257,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       // one point per CLICK and commit when the tool's point count is reached
       // (the old code nulled the in-progress drawing here — multi-point tools
       // could never finish)
-      if (dragRef.current && dragRef.current.mode !== "draw") finishDrag();
+      if (dragRef.current && dragRef.current.mode !== "draw") {
+        const convUp = converterRef.current;
+        finishDrag(convUp ? localXY(e).y : undefined);
+      }
     }
   };
 
   // touch gestures / browser cancellations: never leave a stuck draw or drag
   const onPointerCancelCapture = (e: PointerEvent) => {
+    releaseTouch(e);
     const drag = dragRef.current;
-    snapFlashRef.current = null;
+    snapFlashRef.current = null; if (snapFlashTimerRef.current != null) { window.clearTimeout(snapFlashTimerRef.current); snapFlashTimerRef.current = null; }
     if (!drag) return;
     e.stopPropagation();
     if (drag.mode === "draw" && drag.drawing && toolRef.current && TOOL_POINT_COUNT[toolRef.current] === -1) {
@@ -1118,7 +1281,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       }
       cbRef.current.onToolCommitted();
     } else if (drag.mode !== "draw") {
-      finishDrag(); // move/handle/trade keep their committed result
+      // P99.3 — a browser-cancelled gesture (palm rejection, scroll steal)
+      // must never COMMIT a trade-line drag: discard the preview instead.
+      // The armed confirm flow stays available for a clean re-drag.
+      if (drag.mode === "trade") {
+        dragRef.current = null;
+        redraw();
+        return;
+      }
+      finishDrag();
     }
     // multi-point strokes in progress are discarded on cancel
     dragRef.current = null;
@@ -1149,7 +1320,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     if (lockedRef.current || hiddenAllRef.current) return;
     const p = localXY(e);
     const vis = visibleDrawings();
-    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH);
+    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH, hitScale());
     if (hit) {
       e.stopPropagation();
       cbRef.current.onSelect(vis[hit.index].id);
@@ -1168,6 +1339,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
   };
 
   const onContextMenuCapture = (e: MouseEvent) => {
+    // PHASE 94 — a long-press on touch also fires `contextmenu`; it must never
+    // open the desktop drawing menu under an active finger. Desktop
+    // right-click is unaffected (only recent touch activity suppresses).
+    if (Date.now() - lastTouchAtRef.current < 1200) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const conv = converterRef.current;
     if (!conv) return;
     const p = localXY(e);
@@ -1175,7 +1354,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
     e.stopPropagation();
     if (p.x > conv.paneW || p.y > conv.paneH) return;
     const vis = (lockedRef.current || hiddenAllRef.current) ? [] : visibleDrawings();
-    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH);
+    const hit = hitTest(p, vis, canvasPts, conv.paneW, conv.paneH, hitScale());
     cbRef.current.onContextMenu(e.clientX, e.clientY, hit ? vis[hit.index].id : null);
   };
 
@@ -1262,6 +1441,39 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, {
       host.removeEventListener("pointerleave", onPointerLeave as EventListener, true);
     };
     // handlers close over refs only — stable for the lifetime of the mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- PHASE 94 — touch gate -------------------------------------------------
+  // lightweight-charts pans / pinch-zooms / long-tap-crosshairs via TOUCH
+  // events, while this layer consumes drawing gestures via POINTER events.
+  // When a drawing gesture is live (drag, armed tool, two-finger pinch/pan)
+  // the chart must not ALSO pan: capture the touch events before they reach
+  // it. Empty-space touches stay native (single-finger pan, pinch, LC's
+  // long-tap crosshair). Popups inside the chart area ([data-chart-ui]) keep
+  // native touch so their lists can scroll.
+  useEffect(() => {
+    const host = attachEl();
+    if (!host) return;
+    const gated = (e: TouchEvent): boolean => {
+      if ((e.target as Element | null)?.closest?.("[data-chart-ui]")) return false;
+      return !!(toolRef.current || dragRef.current || twoFingerRef.current);
+    };
+    const consume = (e: TouchEvent) => {
+      if (!gated(e)) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    host.addEventListener("touchstart", consume, { capture: true, passive: false });
+    host.addEventListener("touchmove", consume, { capture: true, passive: false });
+    host.addEventListener("touchend", consume, { capture: true, passive: false });
+    host.addEventListener("touchcancel", consume, { capture: true, passive: false });
+    return () => {
+      host.removeEventListener("touchstart", consume, { capture: true });
+      host.removeEventListener("touchmove", consume, { capture: true });
+      host.removeEventListener("touchend", consume, { capture: true });
+      host.removeEventListener("touchcancel", consume, { capture: true });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1385,11 +1597,30 @@ function drawTradeLine(
     if (t.symbol) segs.push({ text: t.symbol, fg: "#cbd5e1", bold: true });
     if (t.lots != null) segs.push({ text: t.lots.toFixed(2), fg: "#94a3b8" });
     segs.push({ text: priceText, fg: "#e2e8f0" });
-    // P67 user request: the floating +/−$ profit label no longer renders on
-    // the entry chip — the chart carries no per-trade profit text anymore.
+    // P99.2 — the phase reinstates the MT5 floating P/L on the position line
+    // ("BUY 0.10 LOT — XAUUSD — +$24.50"): colored +/−$ recomputed every
+    // second from the chart's own last price (t.pnl comes from the caller).
+    if (t.pnl != null && Number.isFinite(t.pnl)) {
+      segs.push({
+        text: `${t.pnl >= 0 ? "+$" : "\u2212$"}${Math.abs(t.pnl).toFixed(2)}`,
+        fg: t.pnl >= 0 ? "#34d399" : "#f87171", bold: true,
+      });
+    }
   } else {
     segs.push({ text: t.label, fg: "#ffffff", bg: t.error ? "#dc2626" : t.color, bold: true });
     segs.push({ text: priceText, fg: "#e2e8f0" });
+    // P99.2 — MT5-style USD result beside the SL/TP price, computed at DRAW
+    // time via the shared engine (real entry/direction/lots/contract size/
+    // quote conversion) so a drag updates the estimate continuously.
+    // Symbol-specific: the caller supplies pnlAt built from the position's
+    // own instrument — never a hardcoded per-symbol formula.
+    const est = t.pnlAt?.(price);
+    if (est != null && Number.isFinite(est)) {
+      segs.push({
+        text: `${est >= 0 ? "+$" : "\u2212$"}${Math.abs(est).toFixed(2)}`,
+        fg: est >= 0 ? "#34d399" : "#f87171", bold: true,
+      });
+    }
   }
 
   const PAD = 6, GAP = 4;
@@ -1408,6 +1639,14 @@ function drawTradeLine(
   ctx.strokeStyle = t.error ? "#ef4444" : t.selected ? "rgba(56,189,248,0.85)" : "rgba(148,163,184,0.28)";
   ctx.lineWidth = 1;
   ctx.stroke();
+  // P99.2 — a drag-to-create line is NOT yet saved: dashed colored outline so
+  // the armed level can never be mistaken for a confirmed one
+  if (t.pending && !t.error) {
+    ctx.strokeStyle = t.color;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.globalAlpha = 1;
   // segments left→right
   let cx = chipX + PAD;
