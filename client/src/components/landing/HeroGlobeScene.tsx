@@ -366,7 +366,7 @@ export default function HeroGlobeScene({ reduced, paused }: { reduced: boolean; 
       dpr={[1, 1.75]}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       frameloop={paused ? "never" : "always"}
-      style={{ position: "absolute", inset: 0 }}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
     >
       <ambientLight intensity={0.3} />
       <directionalLight position={[4, 2.4, 3]} intensity={2.4} color="#fff2dd" />

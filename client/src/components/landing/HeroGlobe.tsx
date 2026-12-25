@@ -7,10 +7,11 @@
  *    lights, blue atmospheric fresnel glow, elegant orbital rings, gentle
  *    particle field, slow continuous axis rotation, mouse parallax;
  *  - REAL DATA ONLY: the floating glass cards read the platform's existing
- *    verified sources — the engine's own quote service (useServerQuote for
- *    XAUUSDT / BTCUSD) and the public payout aggregate (/api/payout-stats
- *    through PayoutCounter's shared module fetch). No fabricated prices,
- *    returns or payout totals — a card shows "—" until a real value lands.
+ *    verified sources — P239: XAUUSD / NAS100 use the PUBLIC /api/quotes
+ *    endpoint (the same source as the market ticker — works for guests; the
+ *    engine quote route needs a token and stayed "—" on the landing), and
+ *    BTCUSDT keeps the live Binance-WS display quote. No fabricated prices —
+ *    a card renders only once a real value exists (explicit fallback).
  *  - performance: React.lazy splits three/R3F out of the entry bundle; dpr
  *    capped; procedural canvas textures (zero network assets); prefers-
  *    reduced-motion renders a static globe; no WebGL → CSS-sphere fallback.
@@ -20,7 +21,6 @@
  */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useServerQuote } from "@/hooks/use-server-quote";
-import { fetchPayoutStats, type PayoutStats } from "@/components/PayoutCounter";
 
 const GlobeCanvas = lazy(() => import("./HeroGlobeScene"));
 
@@ -59,7 +59,7 @@ function MarketCard({ className, label, price, samples, digits }: {
   const up = !(last < first);
   return (
     <div
-      className={`absolute z-20 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.045] px-3.5 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-md hero-float ${className}`}
+      className={`absolute z-20 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.045] px-3.5 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-md it-hero-float ${className}`}
     >
       <div className="min-w-0">
         <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-200/70">{label}</div>
@@ -72,17 +72,34 @@ function MarketCard({ className, label, price, samples, digits }: {
   );
 }
 
-function PayoutsCard({ className, stats }: { className: string; stats: PayoutStats | null }) {
-  return (
-    <div className={`absolute z-20 rounded-2xl border border-amber-200/15 bg-amber-100/[0.05] px-3.5 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-md hero-float-slow ${className}`}>
-      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-200/70">Total Payouts</div>
-      <div className="font-number text-sm font-semibold tabular-nums text-amber-100 sm:text-base">
-        {stats && stats.totalPaidUsd > 0
-          ? `$${stats.totalPaidUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-          : stats ? <span className="text-amber-100/40">$0.00</span> : <span className="text-amber-100/40">—</span>}
-      </div>
-    </div>
-  );
+/* ------------------------------------------------------------------ */
+/* P239 — guest-safe public quotes for the hero cards                    */
+/* ------------------------------------------------------------------ */
+const publicQuoteCache = new Map<string, number>();
+
+/** Polls the PUBLIC /api/quotes endpoint (no auth, same source as the
+ *  market ticker) once per minute. Real values only: nothing is invented,
+ *  and the last known value survives remounts via the module cache. */
+function usePublicQuote(yahoo: string): number | null {
+  const [price, setPrice] = useState<number | null>(publicQuoteCache.get(yahoo) ?? null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const r = await fetch(`/api/quotes?symbols=${encodeURIComponent(yahoo)}`, { signal: AbortSignal.timeout(12000) });
+        const d = await r.json();
+        const v = d?.quotes?.[0]?.price;
+        if (alive && Number.isFinite(v) && v > 0) {
+          publicQuoteCache.set(yahoo, v as number);
+          setPrice(v as number);
+        }
+      } catch { /* keep the last known value — never fabricate prices */ }
+    };
+    void load();
+    const iv = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [yahoo]);
+  return price;
 }
 
 /* ------------------------------------------------------------------ */
@@ -105,15 +122,9 @@ function useRollingSamples(value: number | null) {
 }
 
 export default function HeroGlobe({ reduced }: { reduced: boolean }) {
-  const xau = useServerQuote("XAUUSDT");
-  const btc = useServerQuote("BTCUSD");
-  const [payouts, setPayouts] = useState<PayoutStats | null>(null);
-  useEffect(() => {
-    let alive = true;
-    fetchPayoutStats().then((s) => { if (alive) setPayouts(s); });
-    const t = setInterval(() => { fetchPayoutStats().then((s) => { if (alive) setPayouts(s); }); }, 60_000);
-    return () => { alive = false; clearInterval(t); };
-  }, []);
+  const btc = useServerQuote("BTCUSD"); // live Binance-WS display quote
+  const xau = usePublicQuote("GC=F"); // public gold quote (strip's source)
+  const nas = usePublicQuote("^NDX"); // public NAS100 quote (strip's source)
   // P238 — pause the WebGL loop entirely while the hero is offscreen:
   // scrolling into the platform sections must not keep burning GPU.
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -126,8 +137,9 @@ export default function HeroGlobe({ reduced }: { reduced: boolean }) {
     return () => io.disconnect();
   }, []);
 
-  const xauSamples = useRollingSamples(xau?.mid ?? null);
+  const xauSamples = useRollingSamples(xau);
   const btcSamples = useRollingSamples(btc?.mid ?? null);
+  const nasSamples = useRollingSamples(nas);
 
   // WebGL support probe (one-time) — no WebGL ⇒ CSS sphere fallback
   const webgl = useMemo(() => {
@@ -157,10 +169,12 @@ export default function HeroGlobe({ reduced }: { reduced: boolean }) {
       ) : (
         <div className="absolute inset-[10%] rounded-full" style={{ background: "radial-gradient(circle at 34% 30%, #2f5fae, #0b1530 58%, #05080f 100%)", boxShadow: "0 0 80px rgba(77,141,255,0.25)" }} />
       )}
-      {/* floating market cards — real engine quotes only */}
-      <MarketCard className="left-0 top-[12%]" label="XAUUSD" price={fmtPrice(xau?.mid ?? NaN, 2)} samples={xauSamples} digits={2} />
-      <MarketCard className="right-0 top-[44%]" label="BTCUSDT" price={fmtPrice(btc?.mid ?? NaN, 1)} samples={btcSamples} digits={1} />
-      <PayoutsCard className="bottom-[6%] left-[4%]" stats={payouts} />
+      {/* floating market cards — real data only; a card renders once its
+          value exists (P239 owner §2: NAS100 replaces the duplicate Total
+          Payouts card; XAUUSD now has a working guest-safe source) */}
+      {xau != null && <MarketCard className="left-0 top-[12%]" label="XAUUSD" price={fmtPrice(xau, 2)} samples={xauSamples} digits={2} />}
+      {btc?.mid != null && <MarketCard className="right-0 top-[44%]" label="BTCUSDT" price={fmtPrice(btc.mid, 1)} samples={btcSamples} digits={1} />}
+      {nas != null && <MarketCard className="bottom-[6%] left-[4%]" label="NAS100" price={fmtPrice(nas, 1)} samples={nasSamples} digits={1} />}
     </div>
   );
 }

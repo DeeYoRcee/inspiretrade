@@ -78,6 +78,15 @@ test("P229 — transport truth is still recorded when the response arrives insid
 
 test("P229 — the floor still seeds the chain (P228) and the schedule is intact", () => {
   const v = JSON.parse(read("../vercel.json")) as { crons?: { path: string; schedule: string }[]; functions?: Record<string, { maxDuration?: number }> };
-  assert.deepEqual(v.crons?.map((c) => c.schedule), ["0 6 * * *", "0 18 * * *"], "two daily floors, Hobby 2/2");
+  // P238/P239 — the plan accepted the minute-level cron (deployed 2026-12-24
+  // 19:31 GMT, production-verified: schedulerVia "vercel-cron/1.0" ticks every
+  // minute), so the cron set is now the two daily floors + the SL/TP monitor.
+  assert.deepEqual(
+    v.crons?.map((c) => c.schedule),
+    ["0 6 * * *", "0 18 * * *", "* * * * *"],
+    "two daily floors + the minute-level SL/TP monitoring cron (P238, production-verified)",
+  );
+  const cronEntry = v.crons?.find((c) => c.schedule === "* * * * *");
+  assert.equal(cronEntry?.path, "/api/cron-trading", "the minute cron targets the guarded SL/TP endpoint");
   assert.equal(v.functions?.["api/alerts-cron.js"]?.maxDuration, 60, "the floor invocation can host the full 55s runner");
 });

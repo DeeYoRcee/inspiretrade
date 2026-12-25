@@ -1770,3 +1770,42 @@ html.ads-off iframe[src*="adfox.ru"] {
 @media (prefers-reduced-motion: reduce) {
   .hero-float, .hero-float-slow { animation: none; }
 }
+
+/* P239 (owner §3) — full-page CSS starfield: three sparse repeating layers,
+   slow twinkle; reduced-motion renders a static field. Zero WebGL/JS. */
+.stars-a, .stars-b, .stars-c { background-repeat: repeat; }
+.stars-a {
+  background-image:
+    radial-gradient(1px 1px at 22px 34px, rgba(255,255,255,0.65) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 130px 90px, rgba(190,215,255,0.5) 50%, transparent 51%),
+    radial-gradient(1px 1px at 250px 160px, rgba(255,255,255,0.4) 50%, transparent 51%),
+    radial-gradient(1px 1px at 320px 60px, rgba(160,200,255,0.45) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 60px 220px, rgba(255,255,255,0.35) 50%, transparent 51%),
+    radial-gradient(1px 1px at 380px 260px, rgba(255,236,200,0.4) 50%, transparent 51%);
+  background-size: 420px 300px;
+  animation: it-stars-twinkle 7s ease-in-out infinite;
+}
+.stars-b {
+  background-image:
+    radial-gradient(1px 1px at 90px 40px, rgba(255,255,255,0.4) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 210px 140px, rgba(170,205,255,0.45) 50%, transparent 51%),
+    radial-gradient(1px 1px at 330px 220px, rgba(255,255,255,0.3) 50%, transparent 51%),
+    radial-gradient(1px 1px at 470px 90px, rgba(255,240,210,0.35) 50%, transparent 51%),
+    radial-gradient(1px 1px at 40px 300px, rgba(190,215,255,0.3) 50%, transparent 51%);
+  background-size: 520px 380px;
+  animation: it-stars-twinkle 11s ease-in-out infinite reverse;
+}
+.stars-c {
+  background-image:
+    radial-gradient(2px 2px at 150px 110px, rgba(255,255,255,0.22) 50%, transparent 51%),
+    radial-gradient(2.5px 2.5px at 420px 260px, rgba(150,195,255,0.2) 50%, transparent 51%),
+    radial-gradient(2px 2px at 280px 380px, rgba(255,240,210,0.18) 50%, transparent 51%);
+  background-size: 640px 460px;
+  animation: it-stars-twinkle 15s ease-in-out infinite;
+}
+@keyframes it-stars-twinkle { 0%, 100% { opacity: .9; } 50% { opacity: .4; } }
+/* P239 — slow floating variant for glass cards/reward icons */
+.it-hero-float-slow { animation: it-hero-float 14s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .stars-a, .stars-b, .stars-c, .it-hero-float-slow { animation: none; }
+}

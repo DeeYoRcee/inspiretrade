@@ -20,8 +20,7 @@
  */
 import { motion } from "framer-motion";
 import { BookOpen, ShieldCheck, Award, Layers, Gift, Sparkles, FileSpreadsheet, History, TrendingUp, ScrollText } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { useLocation } from "wouter";
+import { ParallaxBox } from "@/components/landing/ParallaxBox";
 
 type Reduced = { reduced: boolean };
 
@@ -30,8 +29,9 @@ function Reveal({ reduced, children, className, delay = 0 }: Reduced & { childre
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y: 26 }}
-      whileInView={{ opacity: 1, y: 0 }}
+      style={{ transformPerspective: 900 }}
+      initial={{ opacity: 0, y: 26, rotateX: 8 }}
+      whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
       viewport={{ once: true, amount: 0.25 }}
       transition={{ duration: 0.55, delay, ease: "easeOut" }}
     >
@@ -56,7 +56,7 @@ function JournalArt({ reduced }: Reduced) {
   // decorative equity curve (SVG art, NO numbers) — the real statistics
   // are computed from the user's own trades inside the Journal page
   return (
-    <div className="relative rounded-3xl border border-border/50 bg-card/40 p-5 backdrop-blur-md">
+    <div className="it-hero-float-slow relative rounded-3xl border border-border/50 bg-card/40 p-5 backdrop-blur-md">
       <div className="pointer-events-none absolute inset-0 rounded-3xl bg-[radial-gradient(ellipse_at_top_right,rgba(77,141,255,0.10),transparent_60%)]" aria-hidden />
       <svg viewBox="0 0 320 140" className="h-36 w-full" aria-hidden>
         <defs>
@@ -87,7 +87,7 @@ function JournalArt({ reduced }: Reduced) {
       </svg>
       <div className="mt-2 flex flex-wrap gap-2">
         {["Win rate", "Profit factor", "Avg R:R", "Streaks"].map((m, i) => (
-          <span key={m} className={`rounded-full border border-border/50 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground hero-float ${i % 2 ? "hero-float-slow" : ""}`}>
+          <span key={m} className={`rounded-full border border-border/50 bg-card/60 px-3 py-1 text-[11px] text-muted-foreground it-hero-float ${i % 2 ? "it-hero-float-slow" : ""}`}>
             {m}
           </span>
         ))}
@@ -122,13 +122,18 @@ function CardRow({ cards, reduced }: { cards: typeof PROP_CARDS; reduced: boolea
     <div className="mt-8 grid gap-3 sm:grid-cols-3">
       {cards.map(({ icon: Icon, title, desc }, i) => (
         <Reveal key={title} reduced={reduced} delay={i * 0.08}>
-          <div className="group h-full rounded-2xl border border-border/50 bg-card/40 p-4 backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/70 sm:p-5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60">
+          <motion.div
+            className="group h-full rounded-2xl border border-border/50 bg-card/40 p-4 backdrop-blur-md transition-colors duration-300 hover:border-primary/40 hover:bg-card/70 sm:p-5"
+            style={{ transformPerspective: 800 }}
+            whileHover={reduced ? undefined : { y: -4, rotateX: 2.5 }}
+            transition={{ type: "spring", stiffness: 260, damping: 20 }}
+          >
+            <span className="it-hero-float flex h-9 w-9 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60">
               <Icon className="h-4 w-4" />
             </span>
             <p className="mt-3 text-sm font-semibold">{title}</p>
             <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{desc}</p>
-          </div>
+          </motion.div>
         </Reveal>
       ))}
     </div>
@@ -136,11 +141,11 @@ function CardRow({ cards, reduced }: { cards: typeof PROP_CARDS; reduced: boolea
 }
 
 export default function PlatformSections({ reduced }: Reduced) {
-  const [, navigate] = useLocation();
   return (
     <>
       {/* ================= 04 — TRADE JOURNAL ============================ */}
-      <div id="journal" className="mt-16 scroll-mt-24">
+      <ParallaxBox reduced={reduced} id="journal" className="mt-16 scroll-mt-24" amount={18}>
+        <div>
         <div className="grid items-center gap-8 lg:grid-cols-[1fr_1.05fr]">
           <Reveal reduced={reduced}>
             <Eyebrow n="04" label="Trade Journal" />
@@ -158,18 +163,17 @@ export default function PlatformSections({ reduced }: Reduced) {
                 </li>
               ))}
             </ul>
-            <Button variant="ghost" className="mt-5 rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md" onClick={() => navigate("/terminal")}>
-              Open the Journal
-            </Button>
           </Reveal>
           <Reveal reduced={reduced} delay={0.1}>
             <JournalArt reduced={reduced} />
           </Reveal>
         </div>
-      </div>
+        </div>
+      </ParallaxBox>
 
       {/* ================= 05 — PROP FIRM TOOLS ========================== */}
-      <div id="prop" className="mt-16 scroll-mt-24">
+      <ParallaxBox reduced={reduced} id="prop" className="mt-16 scroll-mt-24" amount={-14}>
+        <div>
         <Reveal reduced={reduced}>
           <Eyebrow n="05" label="Prop Firm Tools" />
           <h3 className="mt-3 max-w-xl font-display text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -180,17 +184,12 @@ export default function PlatformSections({ reduced }: Reduced) {
           </p>
         </Reveal>
         <CardRow cards={PROP_CARDS} reduced={reduced} />
-        <Reveal reduced={reduced}>
-          <div className="mt-6">
-            <Button variant="ghost" className="rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md" onClick={() => navigate("/prop-firm")}>
-              Explore Prop Firm
-            </Button>
-          </div>
-        </Reveal>
-      </div>
+        </div>
+      </ParallaxBox>
 
       {/* ================= 06 — REWARDS & MARKETPLACE ==================== */}
-      <div id="rewards" className="mt-16 scroll-mt-24">
+      <ParallaxBox reduced={reduced} id="rewards" className="mt-16 scroll-mt-24" amount={16}>
+        <div>
         <Reveal reduced={reduced}>
           <Eyebrow n="06" label="Rewards & Marketplace" />
           <h3 className="mt-3 max-w-xl font-display text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -201,14 +200,8 @@ export default function PlatformSections({ reduced }: Reduced) {
           </p>
         </Reveal>
         <CardRow cards={REWARD_CARDS} reduced={reduced} />
-        <Reveal reduced={reduced}>
-          <div className="mt-6">
-            <Button variant="ghost" className="rounded-full border border-border/60 bg-background/40 px-5 backdrop-blur-md" onClick={() => navigate("/rewards")}>
-              See Rewards & Marketplace
-            </Button>
-          </div>
-        </Reveal>
-      </div>
+        </div>
+      </ParallaxBox>
     </>
   );
 }

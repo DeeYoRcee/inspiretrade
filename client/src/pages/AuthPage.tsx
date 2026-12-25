@@ -18,7 +18,9 @@ import PlatformSections from "@/components/landing/PlatformSections";
 import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
-import { NewYearGarland } from "@/components/landing/NewYearGarland";
+import { StarField } from "@/components/landing/StarField";
+import { Magnetic } from "@/components/landing/Magnetic";
+import { ParallaxBox } from "@/components/landing/ParallaxBox";
 import { HeroPriceStrip } from "@/components/landing/HeroPriceStrip";
 import { clearStoredRef, peekStoredRef, setStoredRef } from "@/lib/referral";
 import { checkPromoCode } from "@/lib/partner-api";
@@ -497,35 +499,44 @@ export default function AuthPage() {
             "radial-gradient(ellipse 60% 75% at 75% 80%, rgba(47,224,176,0.16), transparent), radial-gradient(ellipse 58% 70% at 45% 20%, rgba(77,141,255,0.14), transparent)",
         }}
       />
+      {/* P239 (owner §3) — the starfield now spans the WHOLE page (z-0, behind
+          content, pointer-events-none) and follows it on scroll */}
+      <StarField />
       {/* ================= TOP HEADER — logo left · Log In / Get Started right ============ */}
       <header className="absolute inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-4 py-3 sm:px-8 sm:py-4">
         {/* P186 R1 fix — cap the wordmark: its intrinsic width (~212px at h-7)
             pushed the Log In / Get Traded pair past narrow viewports */}
         <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-7 w-auto max-w-[120px] select-none object-contain sm:h-8 sm:max-w-[150px]" />
+        {/* P239 (owner §5) — premium magnetic hover: the buttons drift up to
+            ±3px toward the cursor and ease back (fine pointers only,
+            reduced-motion respected) */}
         <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="rounded-full border border-border/50 bg-background/40 px-4 backdrop-blur-md transition-colors hover:border-primary/40 hover:text-primary"
-            onClick={() => gotoMode("signin")}
-          >
-            Log In
-          </Button>
-          <Button
-            size="sm"
-            className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-4 font-semibold text-white shadow-[0_0_18px_rgba(22,119,255,0.45)] transition-transform hover:scale-[1.03]"
-            onClick={() => gotoMode("signup")}
-          >
-            Get Traded
-          </Button>
+          <Magnetic>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="rounded-full border border-border/50 bg-background/40 px-4 backdrop-blur-md transition-[color,border-color,transform,box-shadow] hover:scale-[1.02] hover:border-primary/40 hover:text-primary"
+              onClick={() => gotoMode("signin")}
+            >
+              Log In
+            </Button>
+          </Magnetic>
+          <Magnetic>
+            <Button
+              size="sm"
+              className="rounded-full bg-gradient-to-r from-[#3d8bff] to-[#0a54d0] px-4 font-semibold text-white shadow-[0_0_18px_rgba(22,119,255,0.45)] transition-[transform,box-shadow] hover:scale-[1.03] hover:shadow-[0_0_30px_rgba(22,119,255,0.7)]"
+              onClick={() => gotoMode("signup")}
+            >
+              Get Traded
+            </Button>
+          </Magnetic>
         </div>
       </header>
-      {/* P199 (owner) — the live price strip sits directly under the header
-          (absolute: the hero layout itself does not shift) */}
-      <HeroPriceStrip className="absolute inset-x-0 top-16 z-20 h-8 sm:top-[72px]" />
+      {/* P239 (owner §1) — the strip MOVED under the Total Payouts panel
+          (below); the old under-navbar copy is gone. */}
       {/* ================= HERO — trading universe (desktop left) ============ */}
       <div
-        className="relative hidden min-h-dvh flex-col justify-center overflow-hidden px-6 py-16 pt-[104px] md:flex lg:px-10 xl:px-16"
+        className="relative hidden min-h-dvh flex-col justify-center px-6 py-16 pt-[104px] md:flex lg:px-10 xl:px-16"
         onMouseMove={onHeroMove}
       >
         <Particles reduced={reduced} />
@@ -547,7 +558,11 @@ export default function AuthPage() {
           <div className="mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
           </div>
-          <NewYearGarland className="-mx-10 mt-4 xl:-mx-16" />
+          {/* P239 (owner §1) — the market ticker now lives under the Total
+              Payouts panel, matching its width; the garland is gone */}
+          <div className="mt-4 max-w-2xl overflow-hidden rounded-xl border border-border/40 bg-card/30 backdrop-blur-md">
+            <HeroPriceStrip className="h-9 w-full" />
+          </div>
           <div className="mt-10">{ecosystemGrid}</div>
           <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
             Real spot data · Professional charts · Prop-account rewards — one serious platform.
@@ -817,14 +832,14 @@ export default function AuthPage() {
            top-to-bottom instead of leaving awkward bands above and below. */
         /* P197 — no column border/wash: the page background flows
            continuously across BOTH hero columns */
-        <div className="relative flex min-h-dvh flex-col justify-center overflow-hidden p-4 pt-24 sm:p-8 sm:pt-[104px]">
+        <div className="relative flex min-h-dvh flex-col justify-center p-4 pt-24 sm:p-8 sm:pt-[104px]">
           {/* P237 (owner) — GLOBAL MARKETS: the right half is now a REAL
               animated 3D Earth (R3F, lazy chunk) with floating real-data
               market cards. The decorative candle art and mock panels are
               replaced entirely; nothing else shares the column. */}
-          <div className="absolute inset-x-0 bottom-4 top-[104px] hidden items-center justify-center md:flex" aria-hidden>
+          <div className="absolute inset-x-0 -bottom-12 top-[72px] hidden items-center justify-center md:flex" aria-hidden>
             <motion.div
-              className="flex h-full w-full items-center justify-center"
+              className="flex h-full w-full items-center justify-center md:translate-x-[5%] xl:translate-x-[7%]"
               style={reduced ? undefined : { scale: globeScale, y: globeLift }}
             >
               <HeroGlobe reduced={reduced} />
@@ -866,12 +881,15 @@ export default function AuthPage() {
             <div className="mt-4 max-w-md">
               <PayoutCounter variant="compact" />
             </div>
-            <NewYearGarland className="-mx-4 sm:-mx-8" />
+            {/* P239 (owner §1) — ticker under the mobile Total Payouts panel */}
+            <div className="mt-3 w-full overflow-hidden rounded-xl border border-border/40 bg-card/30 backdrop-blur-md">
+              <HeroPriceStrip className="h-8 w-full" />
+            </div>
             {ecosystemGrid}
             {/* P237 — mobile globe: the same 3D Earth, stacked under the
                 hero content (mobile-first fallback renders a CSS sphere
                 while the 3D chunk lazy-loads) */}
-            <div className="mx-auto w-full max-w-[340px]">
+            <div className="mx-auto w-full max-w-[360px]">
               <HeroGlobe reduced={reduced} />
             </div>
           </div>
@@ -958,6 +976,8 @@ export default function AuthPage() {
           </Dialog>
 
           {/* ---- 2. platform preview — the real terminal look, styled ---- */}
+          {/* P239 (owner §6A) — cinematic scroll parallax around the terminal preview */}
+          <ParallaxBox reduced={reduced} className="mt-16 scroll-mt-24">
           <div id="preview" className="mt-16 scroll-mt-24">
             <div className="relative overflow-hidden rounded-3xl border border-border/50 bg-card/40 p-6 sm:p-10">
               <Particles reduced={reduced} />
@@ -995,6 +1015,8 @@ export default function AuthPage() {
               </div>
             </div>
           </div>
+
+          </ParallaxBox>
 
           {/* P238 — sections 04-06: journal / prop firm / rewards, with the
               existing final CTA upgraded to the owner's Section 07 spec */}
