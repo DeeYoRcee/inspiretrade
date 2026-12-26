@@ -40,6 +40,10 @@ const IMG = {
   svc4: `${CD}/zPbOW46xOX0IqHUqx1WsHTkDEeo.png`,
   dome: `${CD}/oPQWgRocD3jqCH2gmrM6yfyrg0.svg`,
   dots: `${CD}/BpfOumvX8P7lsL2wQSQv5LuVKg.svg`,
+  /* the reference's animated background: a looping particle-wave terrain video
+     (framerusercontent asset, 1280x860, ~4MB, plays muted/looped, paused offscreen) */
+  waveVideo: "https://framerusercontent.com/assets/shkethPArotkZlMS0MbrQ6WEC78.mp4",
+  bgPattern: `${CD}/Mgx0Qq7ew3h1frg8a3PNel.svg`,
   cover1: `${CD}/2atPLR2IqGGvLEIP5GYe8EnOOeo.png`,
   cover2: `${CD}/NH3j2ImSbnpK9zkiaepQLR9qlY.png`,
   cover3: `${CD}/i1M8Jv2eLyenDXYjYmMXoV0by4.png`,
@@ -201,12 +205,59 @@ function Header({ reduced, onLogin, onSignup }: Props) {
 
 /* ---------------- hero ---------------- */
 
+/* The Agenciy hero's animated wave terrain — a looping video layer. Paused via
+   IntersectionObserver whenever the hero scrolls out of view (the reference
+   does the same); reduced-motion keeps a single static frame. */
+function WaveVideo({ reduced }: { reduced: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    if (reduced) { v.pause(); return; }
+    const io = new IntersectionObserver(
+      ([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause()),
+      { threshold: 0.05 },
+    );
+    io.observe(v);
+    return () => io.disconnect();
+  }, [reduced]);
+  return (
+    <video
+      ref={ref}
+      src={IMG.waveVideo}
+      autoPlay={!reduced}
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      aria-hidden
+      className="absolute inset-0 h-full w-full object-cover opacity-80"
+    />
+  );
+}
+
+/* Per-section decorative background layer with slow scroll-linked drift
+   (reference uses these "BG-Pattern" layers between sections). */
+function BgPattern({ reduced, src, className, drift = 34 }: { reduced: boolean; src: string; className: string; drift?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
+  const yRaw = useTransform(scrollYProgress, [0, 1], [drift, -drift]);
+  const y = useSpring(yRaw, { stiffness: 55, damping: 24, restDelta: 0.01 });
+  return (
+    <div ref={ref} aria-hidden className={`pointer-events-none absolute overflow-hidden ${className}`}>
+      <motion.img src={src} alt="" draggable={false} style={reduced ? undefined : { y }} className="h-[140%] w-full object-cover" />
+    </div>
+  );
+}
+
 function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollY } = useScroll();
   const ballYRaw = useTransform(scrollY, [0, 500], [-10, 0]);
   const ballY = useSpring(ballYRaw, { stiffness: 55, damping: 22, restDelta: 0.01 });
   /* mouse parallax on the chrome ball — reference-quality ambient response */
+  const vyRaw = useTransform(scrollY, [0, 600], [0, 46]);
+  const vy = useSpring(vyRaw, { stiffness: 55, damping: 24, restDelta: 0.01 });
   const mx = useMotionValue(0);
   const my = useMotionValue(0);
   const ballMX = useSpring(useTransform(mx, (v) => v * 18), { stiffness: 45, damping: 18 });
@@ -230,6 +281,12 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
       }
       className="relative overflow-hidden pt-28 sm:pt-32"
     >
+      {/* reference background: the animated particle-wave terrain video (the
+          flowing dunes behind the whole hero) + a readability gradient */}
+      <motion.div className="absolute inset-0 z-0 overflow-hidden" style={reduced ? undefined : { y: vy }}>
+        <WaveVideo reduced={reduced} />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/15 to-black/45" />
+      </motion.div>
       {/* reference: the chrome "3D Ball" backdrop (948x667, left ~14%). Layered
           motion — scroll parallax (-10→0px, springed) → mouse parallax →
           infinite float (mirror loop, no visible reset) — plus the dotted-wave
@@ -727,7 +784,9 @@ function Plan({ p, reduced, onSignup, delay }: { p: (typeof PLANS)[number]; redu
 
 function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
   return (
-    <section id="pricing" className="scroll-mt-24 py-20 sm:py-28">
+    <section id="pricing" className="relative overflow-hidden scroll-mt-24 py-20 sm:py-28">
+      {/* reference "Light": a soft ambient glow behind the pricing cards */}
+      <div aria-hidden className="pointer-events-none absolute left-1/2 top-[8%] h-[380px] w-[min(680px,90vw)] -translate-x-1/2 rounded-full bg-white/[0.05] blur-[130px]" />
       <div className="mx-auto max-w-[1200px] px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Pricing Plan</Eyebrow>
@@ -755,7 +814,8 @@ const QUOTES = [
 
 function Testimonials({ reduced }: { reduced: boolean }) {
   return (
-    <section id="testimonials" className="scroll-mt-24 py-20 sm:py-28">
+    <section id="testimonials" className="relative overflow-hidden scroll-mt-24 py-20 sm:py-28">
+      <BgPattern reduced={reduced} src={IMG.bgPattern} className="inset-x-0 bottom-0 h-[340px] opacity-[0.14]" />
       <div className="mx-auto max-w-[1200px] px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Testimonials</Eyebrow>
@@ -961,7 +1021,13 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
      elsewhere. Disabled for prefers-reduced-motion users. */
   useEffect(() => {
     if (reduced) return;
-    const lenis = new Lenis({ lerp: 0.1, smoothWheel: true });
+    const lenis = new Lenis({
+      lerp: 0.085,
+      smoothWheel: true,
+      syncTouch: false,
+      touchMultiplier: 1.6,
+      wheelMultiplier: 1,
+    });
     let raf = 0;
     const loop = (time: number) => { lenis.raf(time); raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
