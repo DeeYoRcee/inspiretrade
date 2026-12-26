@@ -14,7 +14,6 @@ import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap, ShieldCheck, GraduationCap, MoveUpRight } from "lucide-react";
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
-import PlatformSections from "@/components/landing/PlatformSections";
 import { Marquee, WhatWeDo, About, Ecosystem, Process, PlatformRows, PropPricing, MarketsStrip, FinalCta } from "@/components/landing/AgenciyHome";
 import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";

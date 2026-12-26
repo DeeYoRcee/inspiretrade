@@ -1998,3 +1998,12 @@ html.ads-off iframe[src*="adfox.ru"] {
 }
 .authc-neutral .authc-btn:hover { border-color: #ffffff; box-shadow: 0 0 24px -6px rgba(255,255,255,0.4); }
 .authc-neutral .authc-btn::before { background: radial-gradient(140px 44px at 50% 115%, rgba(255,255,255,0.3), transparent 70%); }
+
+/* ==== P252 — Agenciy-inspired homepage motion ==== */
+.p252-marquee { overflow: hidden; }
+.p252-marquee > div:first-child { animation: p252-scroll 36s linear infinite; }
+.p252-marquee:hover > div:first-child { animation-play-state: paused; }
+@keyframes p252-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .p252-marquee > div:first-child { animation: none; }
+}
