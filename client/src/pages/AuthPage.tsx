@@ -530,95 +530,60 @@ export default function AuthPage() {
     <>
       {/* P243 §2 — green atmospheric light behind the headline */}
       <div aria-hidden className="pointer-events-none absolute -top-16 left-1/2 -z-10 h-72 w-[130%] -translate-x-1/2" style={{ background: "radial-gradient(ellipse 60% 55% at 50% 40%, rgba(74,222,128,0.13), transparent 70%)" }} />
-      {/* P249b (owner, video reference) — top badge pill with the green dot */}
-      <motion.div
-        initial={reduced ? undefined : { opacity: 0, y: -8 }}
-        animate={reduced ? undefined : { opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-[11px] font-medium tracking-wide text-white/70 backdrop-blur-md"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] shadow-[0_0_8px_rgba(74,222,128,0.9)]" />
-        Our Capital, Your Success
-      </motion.div>
-      {/* P240 §3/§5 — refined cinematic entrance: two lines rise out of a
-          soft blur in sequence (reduced-motion renders instantly) */}
+      {/* P252 — Agenciy editorial hero (owner spec §1): oversized light-sans
+          first line + italic serif accent line, right-aligned muted supporting
+          paragraph, hairline rule, then the two CTAs. Reduced-motion renders
+          instantly (P240 rule). */}
       <motion.h1
-        className="font-display text-[2.6rem] leading-[1.06] font-light tracking-tight text-foreground lg:text-6xl xl:text-[4.4rem]"
-        initial={reduced ? undefined : { opacity: 0, y: 16, filter: "blur(7px)" }}
+        initial={reduced ? undefined : { opacity: 0, y: 22, filter: "blur(6px)" }}
         animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+        className="font-display text-[clamp(2.8rem,8.5vw,6rem)] font-light leading-[1.02] tracking-tight"
       >
-        Everything About Trading.
+        Trade Smarter.
         <motion.span
-          className="block bg-gradient-to-r from-white via-[#a7f3c6] to-[#4ade80] bg-clip-text pr-2 text-transparent drop-shadow-[0_0_22px_rgba(74,222,128,0.35)]"
-          initial={reduced ? undefined : { opacity: 0, y: 14, filter: "blur(7px)" }}
-          animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={{ duration: 0.8, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        >All in One Place.</motion.span>
+          initial={reduced ? undefined : { opacity: 0, y: 18 }}
+          animate={reduced ? undefined : { opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          className="block text-transparent"
+          style={{
+            fontFamily: "Georgia, 'Times New Roman', serif",
+            fontStyle: "italic",
+            backgroundImage: "linear-gradient(100deg, var(--foreground) 25%, var(--primary) 100%)",
+            WebkitBackgroundClip: "text",
+            backgroundClip: "text",
+          }}
+        >
+          Grow Stronger.
+        </motion.span>
       </motion.h1>
-      {/* P249b (owner, video reference) — the four-item icon feature strip */}
-      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-white/55">
-        {[
-          { Icon: Trophy, t: "No time limit prop firm" },
-          { Icon: Zap, t: "Fast payouts" },
-          { Icon: ShieldCheck, t: "Real performance" },
-          { Icon: GraduationCap, t: "Unique programs" },
-        ].map(({ Icon, t }, i) => (
-          <span key={i} className="inline-flex items-center gap-1.5">
-            <Icon className="h-3.5 w-3.5 text-[#4ade80]/80" aria-hidden />
-            {t}
-          </span>
-        ))}
-      </div>
-      {/* P243 §2 (video reference) — kinetic stacked tagline: the existing
-          brand line repeated with a blur/fade falloff (decorative, reduced-
-          motion renders it static, hidden on phones) */}
-      <div aria-hidden className="p243-kinetic relative mt-6 hidden select-none sm:block">
-        <span>All in One Place.</span>
-        <span>All in One Place.</span>
-        <span>All in One Place.</span>
-        <span>All in One Place.</span>
-        <span>All in One Place.</span>
-      </div>
-      <div className="mt-7 flex flex-wrap items-center gap-3">
-        <Button
-          size="lg"
-          className="authc-btn rounded-full px-6 font-semibold"
-          onClick={() => gotoMode("signup")}
-        >
-          Start Trading <ArrowRight className="ml-1.5 h-4 w-4" />
-        </Button>
-        <Button
-          size="lg"
-          variant="ghost"
-          className="rounded-full border border-border/60 bg-background/40 px-6 font-medium backdrop-blur-md transition-colors hover:border-primary/40 hover:text-primary"
-          onClick={scrollToPlatform}
-        >
-          Explore Platform
-        </Button>
-      </div>
+      {/* P252 §1 — supporting message, second half fades (Agenciy pattern) */}
+      <RevealText reduced={reduced}>
+        <p className="mt-6 max-w-xl text-sm leading-relaxed sm:text-base">
+          <span className="text-foreground/90">A complete trading ecosystem with professional tools, </span>
+          <span className="text-muted-foreground">prop challenges, analytics and rewards.</span>
+        </p>
+        <div className="mt-8 h-px w-full max-w-md bg-border/60" />
+        <div className="mt-6 flex flex-wrap items-center gap-6">
+          <Button
+            size="lg"
+            onClick={() => gotoMode("signup")}
+            className="h-12 rounded-full bg-foreground px-8 text-sm font-semibold text-background transition-transform duration-200 hover:scale-[1.02]"
+          >
+            Get Started
+          </Button>
+          <button
+            onClick={scrollToPlatform}
+            className="group inline-flex items-center gap-1.5 text-sm font-semibold text-foreground/90 transition-colors hover:text-primary"
+          >
+            Explore Platform
+            <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+          </button>
+        </div>
+      </RevealText>
       {/* P238 (owner) — the three feature chips were REMOVED: the same themes
           now live as real content in sections 05/06 below. */}
     </>
-  );
-
-  const ecosystemGrid = (
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-w-2xl">
-      {ECOSYSTEM.map(({ icon: Icon, label }, i) => (
-        <motion.div
-          key={label}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 + i * 0.06, duration: 0.4 }}
-          className="group flex items-center gap-2.5 rounded-xl border border-border/50 bg-card/40 backdrop-blur-md px-3.5 py-2.5 transition-all duration-300 hover:border-primary/40 hover:bg-card/70 hover:-translate-y-0.5"
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shadow-[0_0_14px_rgba(22,119,255,0.25)] transition-all duration-300 group-hover:border-primary/60 group-hover:shadow-[0_0_20px_rgba(22,119,255,0.45)]">
-            <Icon className="h-4 w-4" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">{label}</span>
-        </motion.div>
-      ))}
-    </div>
   );
 
   // P184 (owner) — the top-right actions: Log In focuses the sign-in form,
@@ -1124,104 +1089,28 @@ export default function AuthPage() {
         />
 
         <div className="mx-auto max-w-5xl">
-          {/* ---- 02 — ENTER THE PLATFORM (P238 Explore Platform target) ---- */}
+          {/* ================= P252 — AGenciy-INSPIRED HOMEPAGE (owner) ====
+              The below-hero scroll journey recreates the reference's design
+              language through InspireTrade's theme tokens: marquee → what-we-
+              do → about (REAL payout aggregate) → ecosystem → process →
+              platform rows → prop challenges (real formats, live pricing on
+              /prop-firm) → markets strip → final CTA. Explore Platform
+              smooth-scrolls to the marquee section. */}
           <div id="platform-overview" className="scroll-mt-24">
-            <motion.p
-              initial={reduced ? undefined : { opacity: 0, y: 10 }}
-              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              className="text-center text-[11px] font-bold uppercase tracking-[0.28em] text-primary"
-            >
-              Enter the Platform
-            </motion.p>
-            <h2 className="mt-3 text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">
-              Everything About Trading. <span className="text-primary">All in One Place.</span>
-            </h2>
-            <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
-              Free Trading Terminal. Prop Challenges. Real Performance. Infinite Opportunities.
-            </p>
-            {/* REAL FEATURES ONLY — every tile describes a shipped surface */}
-            <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                { icon: TerminalSquare, t: "Trading Terminal", d: "Live spot quotes, professional charts and one-click orders in one workspace." },
-                { icon: BookOpen, t: "Trade Journal", d: "Every trade auto-logged — CSV import and a bar-by-bar replay harness included." },
-                { icon: Briefcase, t: "Prop Firm Tools", d: "Server-enforced challenge rules, payout certificates and progress tracking." },
-                { icon: Newspaper, t: "Market News", d: "A curated news feed for the instruments you actually trade." },
-                { icon: CalendarDays, t: "Economic Calendar", d: "Upcoming events with impact levels, actual-vs-forecast and alerts." },
-                { icon: Gift, t: "Rewards", d: "XP levels, the fragments market and the 7-day case cycle." },
-              ].map(({ icon: Icon, t, d }, i) => (
-                <motion.div
-                  key={t}
-                  initial={reduced ? undefined : { opacity: 0, y: 14 }}
-                  whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.04, duration: 0.4 }}
-                  className="rounded-xl border border-border/50 bg-card/40 p-4 transition-colors hover:border-primary/40"
-                >
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <p className="mt-3 text-sm font-semibold">{t}</p>
-                  <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{d}</p>
-                </motion.div>
-              ))}
-            </div>
+            <Marquee reduced={reduced} />
+          </div>
+          <div className="mx-auto max-w-6xl">
+            <WhatWeDo reduced={reduced} />
+            <About reduced={reduced} onSignup={() => gotoMode("signup")} />
+            <Ecosystem reduced={reduced} />
+            <Process reduced={reduced} />
+            <PlatformRows reduced={reduced} />
+            <PropPricing reduced={reduced} onSignup={() => gotoMode("signup")} />
+            <MarketsStrip reduced={reduced} />
+            <FinalCta reduced={reduced} onSignup={() => gotoMode("signup")} />
           </div>
 
-          {/* ---- 03 — LIVE PREVIEW (P85: a lightweight mock of the real
-              terminal — pure CSS/SVG, nothing fetched or faked) ---- */}
-          <div id="preview" className="scroll-mt-24">
-            <div className="mt-14 overflow-hidden rounded-2xl border border-border/50 bg-card/50">
-              <div className="flex items-center gap-2 border-b border-border/40 px-4 py-2.5">
-                {["XAUUSD", "EURUSD", "BTCUSD"].map((t, i) => (
-                  <span key={t} className={cn("rounded-md px-2 py-1 text-[10px] font-semibold tracking-wide", i === 0 ? "bg-primary/15 text-primary" : "text-muted-foreground")}>{t}</span>
-                ))}
-                <span className="ml-auto font-number text-[10px] text-muted-foreground">M1 · LIVE</span>
-              </div>
-              <div className="relative p-4">
-                <svg viewBox="0 0 600 120" className="h-28 w-full" aria-hidden>
-                  {[[20, 52, 34], [50, 44, 62], [80, 58, 70], [110, 38, 50], [140, 62, 48], [170, 46, 66], [200, 54, 78], [230, 66, 58], [260, 48, 60], [290, 58, 82], [320, 44, 56], [350, 60, 74], [380, 52, 64], [410, 40, 52], [440, 56, 70], [470, 62, 50], [500, 46, 58], [530, 54, 76]].map(([x, o, c], i) => (
-                    <g key={i}>
-                      <line x1={x + 7} y1={Math.min(o, c) - 8} x2={x + 7} y2={Math.max(o, c) + 8} stroke={c > o ? "#34d97b" : "#ef4d4d"} strokeWidth="1" />
-                      <rect x={x} y={Math.min(o, c)} width="14" height={Math.abs(c - o) + 4} rx="1.5" fill={c > o ? "#34d97b" : "#ef4d4d"} opacity="0.85" />
-                    </g>
-                  ))}
-                </svg>
-                <div className="absolute right-4 top-4 rounded-lg border border-border/50 bg-background/70 p-2.5 text-right backdrop-blur-sm">
-                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground">Order ticket</p>
-                  <p className="mt-1 font-number text-sm font-bold text-primary">BUY · 0.10</p>
-                  <p className="font-number text-[10px] text-muted-foreground">SL −$120 · TP +$240</p>
-                </div>
-              </div>
-              <p className="border-t border-border/40 px-4 py-2.5 text-[11px] text-muted-foreground">
-                A quick look at this section — the full surface ships free with your account.
-              </p>
-            </div>
-          </div>
-
-          {/* ---- 04-06 — journal / prop firm / rewards (P238 Part B) ---- */}
-          <PlatformSections reduced={reduced} />
-
-          {/* ---- 07 — FINAL CTA (P238 owner spec) ---- */}
-          <div className="mt-16 text-center">
-            <h2 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
-              Ready when you are.
-            </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-              Open a free account and start on the terminal in minutes — keep the discipline, we keep the score.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <Button size="lg" className="authc-btn rounded-full px-6 font-semibold" onClick={() => gotoMode("signup")}>
-                Start Trading <ArrowRight className="ml-1.5 h-4 w-4" />
-              </Button>
-              <Button size="lg" variant="ghost" className="rounded-full border border-border/60 bg-background/40 px-6 font-medium backdrop-blur-md" onClick={() => gotoMode("signin")}>
-                Log In
-              </Button>
-            </div>
-          </div>
-
-          
-          {/* ---- 4. FAQ — compact accordion near the footer ---- */}
+                    {/* ---- 4. FAQ — compact accordion near the footer ---- */}
           <div id="faq" className="mt-14 scroll-mt-24">
             <h2 className="text-center font-display text-xl font-semibold tracking-tight">Frequently asked questions</h2>
             <div className="mx-auto mt-6 max-w-2xl space-y-2">
