@@ -193,7 +193,7 @@ export default function Dashboard() {
       {/* P185 R2 (owner) — the tracker stretches slightly MORE to the right
           and the level card shrinks to match (60/40 → 8/12 on phones,
           80/20 → 10/12 on desktop); both cards also lost a little height. */}
-      <div className="mb-6 grid grid-cols-12 gap-2 sm:gap-4 items-stretch">
+      <div className="p253-enter p253-d0 mb-6 grid grid-cols-12 gap-2 sm:gap-4 items-stretch">
         <div className="min-w-0 col-span-8 lg:col-span-10">
           <SessionTracker />
         </div>
@@ -207,11 +207,11 @@ export default function Dashboard() {
           P174 (owner) — the motivational quote now spans the FULL row width
           as one flat line under the title/pills row, instead of wrapping
           inside the narrow gap left of the pills. */}
-      <div className="mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
+      <div className="p253-enter p253-d1 mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
         <div className="flex flex-row items-center justify-between gap-3">
           <h2 className="text-2xl sm:text-3xl font-display font-bold text-gradient mb-0.5 leading-tight">{t("overview")}</h2>
           <Tabs defaultValue="ALL" onValueChange={setCategory} className="shrink-0 md:w-auto">
-            <TabsList className="glass-panel border-border/50 origin-right scale-[0.85] sm:scale-100">
+            <TabsList className="p253-press glass-panel border-border/50 origin-right scale-[0.85] sm:scale-100">
               <TabsTrigger value="ALL">ALL</TabsTrigger>
               <TabsTrigger value="FOREX">FOREX</TabsTrigger>
               <TabsTrigger value="CRYPTO">CRYPTO</TabsTrigger>
@@ -222,7 +222,7 @@ export default function Dashboard() {
         <RotatingQuote />
       </div>
 
-      <StatsCards category={category} />
+      <div className="p253-enter p253-d2"><StatsCards category={category} /></div>
 
       {/* Community stats — P101.3 user request: full width (Top Currencies
           was removed in P101, leaving an empty right half in the old 2-col row).
@@ -232,7 +232,7 @@ export default function Dashboard() {
           starts at `lg` (1024px) instead of `xl` (1280px), with a slightly
           narrower column and a panel font that steps down on those screens
           so the odometer always fits; the stats card is untouched. */}
-      <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] items-stretch">
+      <div className="p253-enter p253-d3 mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] items-stretch">
       <div className="min-w-0">
       {(() => {
         const PERIODS: { key: StatsPeriod; label: string }[] = [
@@ -364,7 +364,7 @@ export default function Dashboard() {
           Net PnL / Win Rate / Total Trades stat cards (bg-card/[0.08],
           border-border/25) instead of the heavier glass-panel. */}
       <div className="mt-8">
-        <Card className="w-full rounded-2xl border border-border/25 bg-card/[0.08] shadow-none">
+        <Card className="p253-enter p253-d4 w-full rounded-2xl border border-border/25 bg-card/[0.08] shadow-none">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
              <CardTitle className="text-2xl">{t("tradeCalendar")}</CardTitle>
             <div className="flex items-center gap-4 flex-wrap">
@@ -417,7 +417,7 @@ export default function Dashboard() {
                   <Button
                     variant="outline" size="sm"
                     onClick={() => setWeekOffset(o => o - 1)}
-                    className="gap-1 border-border/50"
+                    className="p253-press gap-1 border-border/50"
                   >
                      <ChevronLeft className="w-4 h-4" /> {t("previous")}
                   </Button>
@@ -438,7 +438,7 @@ export default function Dashboard() {
                     variant="outline" size="sm"
                     onClick={() => setWeekOffset(o => o + 1)}
                     disabled={weekOffset >= 0}
-                    className="gap-1 border-border/50"
+                    className="p253-press gap-1 border-border/50"
                   >
                      {t("next")} <ChevronRight className="w-4 h-4" />
                   </Button>
@@ -709,7 +709,7 @@ export default function Dashboard() {
       </div>
 
       {/* Daily PnL + Leaderboard */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+      <div className="p253-enter p253-d5 grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
         <div className="lg:col-span-2">
           {deferHeavy ? <DailyPnLChart category={category} /> : <DeferredSlot height={336} />}
         </div>
@@ -719,7 +719,7 @@ export default function Dashboard() {
       </div>
 
       {/* Trade History */}
-      <div className="w-full mt-8">
+      <div className="p253-enter p253-d6 w-full mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-2xl font-display font-bold text-foreground">{t("tradeHistory")}</h2>
           <div className="flex items-center gap-2">

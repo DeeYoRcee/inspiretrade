@@ -7,6 +7,7 @@
     --font-sans: 'Inter', sans-serif;
     --font-display: 'Outfit', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+    --font-serif: 'Playfair Display', Georgia, serif;
     --font-numeric: 'Orbitron', 'JetBrains Mono', monospace;
     --font-numeric: 'Orbitron', 'JetBrains Mono', monospace;
     color-scheme: dark;
@@ -2006,4 +2007,29 @@ html.ads-off iframe[src*="adfox.ru"] {
 @keyframes p252-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) {
   .p252-marquee > div:first-child { animation: none; }
+}
+
+
+/* ---- P253 — premium dashboard motion system ----
+   Entrance: sections fade + rise + deblur once on mount, staggered via the
+   d0..d6 delay utilities. GPU-friendly (opacity/transform/filter), runs
+   exactly once, and respects prefers-reduced-motion. Press: subtle scale
+   dip on dashboard controls (opt-in class, never global). */
+@keyframes p253In {
+  from { opacity: 0; transform: translateY(12px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+.p253-enter { animation: p253In 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.p253-d0 { animation-delay: 0s; }
+.p253-d1 { animation-delay: 0.07s; }
+.p253-d2 { animation-delay: 0.14s; }
+.p253-d3 { animation-delay: 0.21s; }
+.p253-d4 { animation-delay: 0.28s; }
+.p253-d5 { animation-delay: 0.34s; }
+.p253-d6 { animation-delay: 0.42s; }
+.p253-press { transition: transform 0.12s ease; }
+.p253-press:active:not(:disabled) { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) {
+  .p253-enter, .p253-d0, .p253-d1, .p253-d2, .p253-d3, .p253-d4, .p253-d5, .p253-d6 { animation: none !important; }
+  .p253-press, .p253-press:active { transition: none !important; transform: none !important; }
 }
