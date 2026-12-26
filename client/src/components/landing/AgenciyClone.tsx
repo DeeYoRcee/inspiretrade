@@ -154,7 +154,7 @@ function Header({ reduced, onLogin, onSignup }: Props) {
   const [open, setOpen] = useState(false);
   return (
     <header className="fixed inset-x-0 top-0 z-50">
-      <div className="relative mx-auto flex max-w-[1200px] items-center justify-between px-6 py-5">
+      <div className="relative mx-auto flex max-w-[1920px] items-center justify-between px-4 py-5 sm:px-6">
         <a href="#top" className="flex items-center" aria-label="InspireTrade home">
           <img src={IMG.logo} alt="InspireTrade" className="h-6 w-auto sm:h-7" draggable={false} />
         </a>
@@ -164,10 +164,15 @@ function Header({ reduced, onLogin, onSignup }: Props) {
             <a key={href} href={href} className="rounded-full px-4 py-1.5 text-sm text-white/85 transition-colors hover:bg-white/10 hover:text-white">{label}</a>
           ))}
         </nav>
-        <button onClick={onLogin} className="flex items-center gap-2.5 rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">
-          Let's Chat!
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-white"><ArrowUpRight className="h-3.5 w-3.5" /></span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={onLogin} className="hidden rounded-full border border-white/25 px-5 py-2.5 text-sm font-medium text-white transition-transform duration-200 hover:scale-[1.05] hover:bg-white/10 active:scale-95 sm:block">
+            Login
+          </button>
+          <button onClick={onSignup} className="flex items-center gap-2.5 rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.05] active:scale-95">
+            Get Traded
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-white"><ArrowUpRight className="h-3.5 w-3.5" /></span>
+          </button>
+        </div>
         <button
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
@@ -318,7 +323,7 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
           className="absolute right-[-4%] top-[10%] w-[min(460px,34vw)] opacity-80"
         />
       </div>
-      <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1200px] flex-col px-6 pb-28 sm:pb-40">
+      <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1920px] flex-col px-6 pb-28 sm:pb-40">
         <div className="flex flex-col justify-between gap-10 pt-4 lg:flex-row lg:items-start">
           <motion.div
             initial={reduced ? undefined : { opacity: 0, scale: 0.9 }}
@@ -377,7 +382,7 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
 
 function Featured({ reduced }: { reduced: boolean }) {
   return (
-    <Reveal reduced={reduced} className="relative z-10 mx-auto -mt-10 max-w-[1200px] px-6">
+    <Reveal reduced={reduced} className="relative z-10 mx-auto -mt-10 max-w-[1920px] px-4 sm:px-6">
       <div className="ml-auto flex w-fit items-center gap-4 rounded-2xl border border-white/10 bg-[#0a0a0a]/90 p-3 pr-5 backdrop-blur-md">
         <img src={IMG.featured} alt="featured project" className="h-14 w-[88px] rounded-xl object-cover" loading="lazy" draggable={false} />
         <div>
@@ -401,7 +406,7 @@ const SERVICES = [
 function Services({ reduced }: { reduced: boolean }) {
   return (
     <section id="services" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Services</Eyebrow>
           <Head l1="What" l2="We Do" className="mt-3" />
@@ -448,7 +453,7 @@ function About({ reduced }: { reduced: boolean }) {
   const wmY = useSpring(wmYRaw, { stiffness: 55, damping: 24, restDelta: 0.01 });
   return (
     <section id="about" ref={wmRef} className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} className="relative">
           {/* giant watermark word behind the about copy (reference) */}
           <span aria-hidden className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 select-none whitespace-nowrap font-serif italic leading-none text-white/[0.05]" style={{ fontWeight: 400, fontSize: "clamp(4.5rem,14vw,12rem)" }}>
@@ -534,7 +539,7 @@ function BadgeRow({ label, date }: { label: string; date: string }) {
 function Projects({ reduced }: { reduced: boolean }) {
   return (
     <section id="projects" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <div className="grid gap-5 md:grid-cols-2">
           {PROJECTS.map((p, i) => (
             <ScrollScale key={p.t} reduced={reduced} className={i === 0 ? "md:col-span-2" : ""}>
@@ -610,7 +615,7 @@ const PROCESS = [
 function Process({ reduced }: { reduced: boolean }) {
   return (
     <section id="process" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Process</Eyebrow>
           <Head l1="The Journey to a" l2="Successful Product" className="mt-3" />
@@ -653,7 +658,7 @@ const AWARDS = [
 function Awards({ reduced }: { reduced: boolean }) {
   return (
     <section id="awards" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Award</Eyebrow>
         </Reveal>
@@ -702,7 +707,7 @@ function Team({ reduced }: { reduced: boolean }) {
   );
   return (
     <section id="team" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Team Members</Eyebrow>
           <Head l1="Meet Our" l2="Team Members" className="mt-3" />
@@ -787,7 +792,7 @@ function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void
     <section id="pricing" className="relative overflow-hidden scroll-mt-24 py-20 sm:py-28">
       {/* reference "Light": a soft ambient glow behind the pricing cards */}
       <div aria-hidden className="pointer-events-none absolute left-1/2 top-[8%] h-[380px] w-[min(680px,90vw)] -translate-x-1/2 rounded-full bg-white/[0.05] blur-[130px]" />
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Pricing Plan</Eyebrow>
           <Head l1="Plans" l2="That Scale With You" className="mt-3" />
@@ -816,7 +821,7 @@ function Testimonials({ reduced }: { reduced: boolean }) {
   return (
     <section id="testimonials" className="relative overflow-hidden scroll-mt-24 py-20 sm:py-28">
       <BgPattern reduced={reduced} src={IMG.bgPattern} className="inset-x-0 bottom-0 h-[340px] opacity-[0.14]" />
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Testimonials</Eyebrow>
           <Head l1="Hear from" l2="the Clients" className="mt-3" />
@@ -854,7 +859,7 @@ function Partnered({ reduced }: { reduced: boolean }) {
   );
   return (
     <section className="py-14">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <p className="text-center text-sm text-[#999999]">We've Partnered With</p>
         </Reveal>
@@ -883,7 +888,7 @@ function Faq({ reduced }: { reduced: boolean }) {
   const [open, setOpen] = useState<number | null>(0);
   return (
     <section id="faq" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1200px] px-6">
+      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>FAQs</Eyebrow>
           <Head l1="FAQs" l2="" className="mt-3" />
@@ -927,7 +932,7 @@ function Contact({ reduced }: { reduced: boolean }) {
   const [sent, setSent] = useState(false);
   return (
     <section id="contact" className="scroll-mt-24 px-6 pb-20">
-      <Reveal reduced={reduced} className="mx-auto max-w-[1200px]">
+      <Reveal reduced={reduced} className="mx-auto max-w-[1920px]">
         <div className="relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-[#0a0a0a]">
           <img src={IMG.ctaBg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40" />
           <div className="relative px-8 pb-12 pt-16 sm:px-14 sm:pt-20">
@@ -974,7 +979,7 @@ function Footer({ reduced }: { reduced: boolean }) {
   return (
     <footer className="relative overflow-hidden border-t border-white/10">
       <img src={IMG.footerImg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25" />
-      <div className="relative mx-auto max-w-[1200px] px-6 py-14">
+      <div className="relative mx-auto max-w-[1920px] px-4 sm:px-6 py-14">
         <img src={IMG.logo} alt="InspireTrade" className="h-5 w-auto opacity-90" draggable={false} />
         <div className="mt-10 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -1014,6 +1019,55 @@ function Footer({ reduced }: { reduced: boolean }) {
 }
 
 /* ---------------- page ---------------- */
+
+/* P255 addendum — premium white cursor glow: a soft spotlight springing after
+   the mouse, brightening over interactive elements, fading in/out at the page
+   edges. Pointer-fine devices only, off for reduced motion, pointer-events:none
+   so it never blocks clicks, selection or scrolling; pure motion values, zero
+   React re-renders. */
+function CursorGlow({ reduced }: { reduced: boolean }) {
+  const [enabled] = useState(
+    () => !reduced && typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches,
+  );
+  const x = useMotionValue(-560);
+  const y = useMotionValue(-560);
+  const vis = useMotionValue(0);
+  const boost = useMotionValue(0);
+  const sx = useSpring(x, { stiffness: 150, damping: 24, mass: 0.55 });
+  const sy = useSpring(y, { stiffness: 150, damping: 24, mass: 0.55 });
+  const sVis = useSpring(vis, { stiffness: 80, damping: 22 });
+  const sBoost = useSpring(boost, { stiffness: 150, damping: 20 });
+  const opacity = useTransform([sVis, sBoost], ([v, b]: number[]) => v * (0.085 + 0.075 * b));
+  const scale = useTransform(sBoost, (b) => 1 + 0.16 * b);
+  useEffect(() => {
+    if (!enabled) return;
+    const move = (e: MouseEvent) => { x.set(e.clientX); y.set(e.clientY); vis.set(1); };
+    const over = (e: MouseEvent) => boost.set((e.target as HTMLElement).closest?.("a,button,input,select,textarea,[role='button']") ? 1 : 0);
+    const out = (e: MouseEvent) => { if (!e.relatedTarget) vis.set(0); };
+    const enter = () => vis.set(1);
+    window.addEventListener("mousemove", move, { passive: true });
+    window.addEventListener("mouseover", over, { passive: true });
+    document.addEventListener("mouseleave", out);
+    document.addEventListener("mouseenter", enter);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseover", over);
+      document.removeEventListener("mouseleave", out);
+      document.removeEventListener("mouseenter", enter);
+    };
+  }, [enabled, x, y, vis, boost]);
+  if (!enabled) return null;
+  return (
+    <motion.div aria-hidden className="pointer-events-none fixed left-0 top-0 z-[60] will-change-transform" style={{ x: sx, y: sy, opacity }}>
+      <motion.div style={{ scale }}>
+        <div
+          className="h-[460px] w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+          style={{ background: "radial-gradient(circle, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.055) 30%, rgba(255,255,255,0.02) 52%, transparent 70%)" }}
+        />
+      </motion.div>
+    </motion.div>
+  );
+}
 
 export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
   /* Lenis inertial scrolling — the premium glide the reference is known for.
@@ -1069,6 +1123,7 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
         <Contact reduced={reduced} />
       </main>
       <Footer reduced={reduced} />
+      <CursorGlow reduced={reduced} />
     </div>
   );
 }
