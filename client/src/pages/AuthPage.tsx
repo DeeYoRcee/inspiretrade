@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap, ShieldCheck, GraduationCap, MoveUpRight } from "lucide-react";
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
+import AgenciyClone from "@/components/landing/AgenciyClone";
 import { Marquee, WhatWeDo, About, Ecosystem, Process, PlatformRows, PropPricing, MarketsStrip, FinalCta } from "@/components/landing/AgenciyHome";
 import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
@@ -613,6 +614,20 @@ export default function AuthPage() {
       setTimeout(() => document.getElementById("auth-panel")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }), 60);
     }
   };
+
+  // P252 phase 1 (owner) — EXACT Agenciy reference recreation: while no
+  // auth panel is open, the public homepage IS the reference clone. The
+  // P242 two-column panel layout renders UNCHANGED the moment Log In /
+  // Get Started is activated (gotoMode sets authOpen).
+  if (!authOpen) {
+    return (
+      <AgenciyClone
+        reduced={reduced}
+        onLogin={() => gotoMode("signin")}
+        onSignup={() => gotoMode("signup")}
+      />
+    );
+  }
 
   return (
     /* P186 R3 (owner) — balanced two-column hero: the LEFT column keeps the
