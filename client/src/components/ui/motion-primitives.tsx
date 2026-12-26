@@ -33,8 +33,12 @@ interface AnimatedNumberProps {
 
 export function AnimatedNumber({ value, format, prefix = "", suffix = "", className, duration = 0.45 }: AnimatedNumberProps) {
   const reduced = useReducedMotion() ?? false;
-  const mv = useMotionValue(value);
-  const [display, setDisplay] = useState(() => fmt(value));
+  // P253 (owner) — MOUNT starts the roll-up from 0 (previously the motion
+  // value initialized AT the target, so the first tween had zero distance
+  // and the counters appeared without any count-up animation). Later value
+  // changes still retarget from the current position (P160 #12 preserved).
+  const mv = useMotionValue(reduced ? value : 0);
+  const [display, setDisplay] = useState(() => fmt(reduced ? value : 0));
   const fmtRef = useRef(format);
   fmtRef.current = format;
 
