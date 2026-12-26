@@ -81,18 +81,6 @@ function RotatingQuote() {
   );
 }
 
-const EMOTION_MAP: Record<string, string> = {
-  happy: ":)",
-  neutral: ":|",
-  sad: ":(",
-};
-
-const EMOTION_COLOR: Record<string, string> = {
-  happy: "text-success",
-  neutral: "text-yellow-500",
-  sad: "text-destructive",
-};
-
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function Dashboard() {

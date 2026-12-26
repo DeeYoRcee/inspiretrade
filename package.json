@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test tests/*.test.ts",
     "dev": "vite",
-    "build": "vite build && node scripts/p185-prerender-seo.mjs",
+    "build": "vite build && node scripts/build-api.mjs && node scripts/p185-prerender-seo.mjs",
     "build:api": "node scripts/build-api.mjs",
     "preview": "vite preview",
     "cf:dev": "npx wrangler dev --config cloudflare/wrangler.jsonc",
