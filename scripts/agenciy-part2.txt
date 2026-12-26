@@ -1,0 +1,437 @@
+
+/* ---------------- process ---------------- */
+
+const PROCESS = [
+  { n: "/01", t: "Discover", d: "Create visual identities that align with your voice and make lasting impressions.", icon: PenTool },
+  { n: "/02", t: "Design", d: "Shape powerful experiences with purpose-driven creativity and thoughtful execution.", icon: Layers },
+  { n: "/03", t: "Develop", d: "Build scalable solutions that bring your vision to life with precision and performance.", icon: Code2 },
+  { n: "/04", t: "Launch & Grow", d: "Introduce your brand with impact through strategic rollouts that captivate and convert.", icon: ArrowUp },
+];
+
+function Process({ reduced }: { reduced: boolean }) {
+  return (
+    <section id="process" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <Eyebrow>Our Process</Eyebrow>
+          <Head l1="The Journey to a" l2="Successful Product" className="mt-3" />
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
+            We keep things lean and collaborative — so ideas go from concept to launch without the chaos.
+          </p>
+        </Reveal>
+        <div className="mt-12 grid gap-5 md:grid-cols-2">
+          {PROCESS.map((p, i) => (
+            <Reveal key={p.n} reduced={reduced} delay={(i % 2) * 0.08}>
+              <div className="group relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] p-8 transition-colors duration-300 hover:border-white/25">
+                <p className="font-mono text-sm text-[#999999]">{p.n}</p>
+                <h3 className="mt-4 text-3xl font-medium text-white">{p.t}</h3>
+                <p className="mt-4 max-w-md text-sm leading-relaxed text-[#999999]">{p.d}</p>
+                {/* dome + white icon chip (reference card motif) */}
+                <div className="relative mt-10 h-36">
+                  <img src={IMG.dome} alt="" aria-hidden draggable={false} className="absolute inset-x-0 bottom-[-46%] mx-auto w-[120%] max-w-none opacity-90" />
+                  <span className="absolute bottom-6 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-white text-black shadow-[0_0_30px_rgba(255,255,255,0.25)] transition-transform duration-300 group-hover:scale-110">
+                    <p.icon className="h-5 w-5" />
+                  </span>
+                </div>
+              </div>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- awards ---------------- */
+
+const AWARDS = [
+  ["Awwwards", "SOTY 2025 - 1st Winner", "A.I Car Landing page"],
+  ["Css Awards", "Top 5 Best of eCommerce Websites 2024", "Theo Agency, Re-branding"],
+  ["Behance", "Winner - US Behance Portfolio Review 2024", "Virtual Reality, Encounter"],
+  ["Awwwards", "Honor SOTD November, 2024", "The News"],
+];
+
+function Awards({ reduced }: { reduced: boolean }) {
+  return (
+    <section id="awards" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <Eyebrow>Our Award</Eyebrow>
+        </Reveal>
+        <div className="mt-10">
+          {AWARDS.map(([platform, achievement, project], i) => (
+            <Reveal key={achievement} reduced={reduced} delay={i * 0.04}>
+              <div className="group grid grid-cols-[1fr] items-center gap-2 border-t border-white/10 px-2 py-6 transition-colors duration-200 last:border-b hover:bg-white/[0.03] sm:grid-cols-[220px_1fr_260px] sm:gap-6">
+                <p className="text-lg font-medium text-white">{platform}</p>
+                <p className="text-[#999999]">{achievement}</p>
+                <p className="text-right text-sm text-[#777777] transition-colors group-hover:text-white">{project}</p>
+              </div>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- team marquee ---------------- */
+
+const TEAM = [
+  { dept: "Development Team", name: "Jordan Miles", role: "Full Stack Engineer", img: IMG.m1 },
+  { dept: "Leadership", name: "Avery James", role: "Founder & Product Lead", img: IMG.m2 },
+  { dept: "Marketing Team", name: "Ryan Adams", role: "Growth & Marketing Lead", img: IMG.m3 },
+  { dept: "Frontend Team", name: "Ethan Chen", role: "Lead Frontend", img: IMG.m4 },
+  { dept: "Design Team", name: "Riley Thompson", role: "Design Director", img: IMG.m5 },
+];
+
+function TeamCard({ m }: { m: (typeof TEAM)[number] }) {
+  return (
+    <div className="w-60 shrink-0">
+      <img src={m.img} alt={m.name} loading="lazy" draggable={false} className="h-72 w-full rounded-2xl object-cover" />
+      <p className="mt-4 text-xs text-[#999999]">{m.dept}</p>
+      <p className="mt-1 text-lg font-medium text-white">{m.name}</p>
+      <p className="text-sm text-[#999999]">{m.role}</p>
+    </div>
+  );
+}
+
+function Team({ reduced }: { reduced: boolean }) {
+  const row = (hidden: boolean) => (
+    <div aria-hidden={hidden || undefined} className="flex shrink-0 gap-5 pr-5">
+      {TEAM.map((m) => <TeamCard key={m.name} m={m} />)}
+    </div>
+  );
+  return (
+    <section id="team" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <Eyebrow>Team Members</Eyebrow>
+          <Head l1="Meet Our" l2="Team Members" className="mt-3" />
+        </Reveal>
+      </div>
+      <div className="mt-12 overflow-hidden">
+        <div className={reduced ? "flex overflow-x-auto px-6" : "p252-marquee flex"}>
+          {row(false)}
+          {!reduced && row(true)}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- pricing ---------------- */
+
+const PLANS = [
+  {
+    n: "1", name: "Starter Plan", aud: "For early-stage ideas or small projects",
+    price: "$2,500+", per: "/ Project", popular: false,
+    feats: ["Discovery session & roadmap", "Basic frontend development", "2 rounds of revisions", "1-week turnaround"],
+  },
+  {
+    n: "2", name: "Growth Plan", aud: "For growing brands or MVP launches",
+    price: "$6,500+", per: "/ Project", popular: true,
+    feats: ["End-to-end design & dev", "Responsive frontend & CMS", "Light brand styling", "SEO-ready & launch support", "2-3 weeks delivery"],
+  },
+  {
+    n: "3", name: "Custom Plan", aud: "For complex products or long-term builds",
+    price: "Custom", per: "/ Project", popular: false,
+    feats: ["Full product design + development", "Feature-rich platforms or apps", "Advanced backend integrations", "Dedicated team & PM"],
+  },
+];
+
+function Plan({ p, reduced, onSignup, delay }: { p: (typeof PLANS)[number]; reduced: boolean; onSignup: () => void; delay: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Reveal reduced={reduced} delay={delay} className="h-full">
+      <div className={`relative flex h-full flex-col rounded-[1.75rem] border p-7 ${p.popular ? "border-white/30 bg-[#101010]" : "border-white/10 bg-[#0a0a0a]"}`}>
+        {p.popular && (
+          <span className="absolute right-6 top-6 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-black">Popular</span>
+        )}
+        <p className="font-mono text-sm text-[#999999]">{p.n}</p>
+        <h3 className="mt-3 text-2xl font-medium text-white">{p.name}</h3>
+        <p className="mt-1 text-sm text-[#999999]">{p.aud}</p>
+        <p className="mt-6 flex items-baseline gap-2">
+          <span className="text-4xl font-medium text-white">{p.price}</span>
+          <span className="text-sm text-[#999999]">{p.per}</span>
+        </p>
+        <button
+          onClick={onSignup}
+          className="mt-6 w-full rounded-full bg-white px-5 py-3 text-sm font-semibold text-black transition-transform hover:scale-[1.02]"
+        >
+          Get Started
+        </button>
+        {/* Plan Detail expander */}
+        <div className="mt-6 flex items-center gap-3">
+          <span className="h-px flex-1 bg-white/10" />
+          <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex items-center gap-1.5 text-sm text-[#999999] transition-colors hover:text-white">
+            Plan Detail {open ? <Minus className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+          </button>
+          <span className="h-px flex-1 bg-white/10" />
+        </div>
+        {open && (
+          <ul className="mt-4 space-y-2.5">
+            {p.feats.map((f) => (
+              <li key={f} className="flex items-start gap-2.5 text-sm text-[#cccccc]">
+                <span className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white/10"><Check className="h-2.5 w-2.5" /></span>
+                {f}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Reveal>
+  );
+}
+
+function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
+  return (
+    <section id="pricing" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <Eyebrow>Pricing Plan</Eyebrow>
+          <Head l1="Plans" l2="That Scale With You" className="mt-3" />
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
+            Whether you're launching a startup or growing a product, we've got a plan that fits your stage — no fluff, just what you need.
+          </p>
+        </Reveal>
+        <div className="mt-12 grid gap-5 md:grid-cols-3">
+          {PLANS.map((p, i) => <Plan key={p.n} p={p} reduced={reduced} onSignup={onSignup} delay={i * 0.07} />)}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- testimonials ---------------- */
+
+const QUOTES = [
+  { q: "Agenciy felt like an extension of our team. Their design instincts and speed were exactly what we needed to launch on time — and with style.", n: "Sarah Coleman", r: "CEO at NovaTech", img: IMG.t1 },
+  { q: "From the first call to the final handoff, everything was seamless. The UI/UX work was some of the best we've seen.", n: "Daniel Reyes", r: "Product Manager at Clarity CRM", img: IMG.t2 },
+  { q: "We came to Agenciy with a rough idea, and they turned it into a beautiful, functional MVP in weeks. Highly recommended.", n: "Rachel Lin", r: "Co-Founder at Driftly", img: IMG.t3 },
+  { q: "Their process is clear, communication is fast, and the results speak for themselves. We saw a 40% boost in engagement post-launch.", n: "Jason Ford", r: "Marketing Lead at BrightChain", img: IMG.t4 },
+];
+
+function Testimonials({ reduced }: { reduced: boolean }) {
+  return (
+    <section id="testimonials" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <Eyebrow>Testimonials</Eyebrow>
+          <Head l1="Hear from" l2="the Clients" className="mt-3" />
+        </Reveal>
+        <div className="mt-12 grid gap-5 md:grid-cols-2">
+          {QUOTES.map((t, i) => (
+            <Reveal key={t.n} reduced={reduced} delay={(i % 2) * 0.08}>
+              <div className="h-full rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] p-7 transition-colors duration-300 hover:border-white/25">
+                <p className="text-base leading-relaxed text-[#dddddd]">"{t.q}"</p>
+                <div className="mt-6 flex items-center gap-3">
+                  <img src={t.img} alt={t.n} loading="lazy" draggable={false} className="h-11 w-11 rounded-full object-cover" />
+                  <div>
+                    <p className="text-sm font-medium text-white">{t.n}</p>
+                    <p className="text-xs text-[#999999]">{t.r}</p>
+                  </div>
+                </div>
+              </div>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- partnered ticker ---------------- */
+
+function Partnered({ reduced }: { reduced: boolean }) {
+  const row = (hidden: boolean) => (
+    <div aria-hidden={hidden || undefined} className="flex shrink-0 items-center gap-16 pr-16">
+      {[IMG.ticker1, IMG.ticker2, IMG.ticker3, IMG.ticker4, IMG.ticker5].map((src, i) => (
+        <img key={i} src={src} alt="" aria-hidden loading="lazy" className="h-5 w-auto opacity-70 transition-opacity hover:opacity-100" />
+      ))}
+    </div>
+  );
+  return (
+    <section className="py-14">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <p className="text-center text-sm text-[#999999]">We've Partnered With</p>
+        </Reveal>
+      </div>
+      <div className="mt-8 overflow-hidden">
+        <div className={reduced ? "flex justify-center overflow-x-auto" : "p252-marquee flex"}>
+          {row(false)}
+          {!reduced && row(true)}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- FAQ ---------------- */
+
+const FAQS = [
+  ["How long does a typical project take?", "Project timelines vary based on scope, but most branding or website projects take between 2–4 weeks. Complex apps or platforms may take longer — we'll always give you a clear timeline upfront."],
+  ["Do you offer ongoing support after launch?", "Yes — every project ships with a support window, and we offer flexible retainers for teams that want us on call after launch."],
+  ["What if I only need design or development, not both?", "That's completely fine. Our plans are modular, so you can engage us for design, development, or both — whichever your stage needs."],
+  ["Can you work with my internal team?", "Absolutely. We regularly embed with in-house teams and adapt to your tools, rituals and review cycles."],
+  ["Do you work with startups or only established companies?", "Both. We love early-stage ideas that need a strong start as much as established brands that need to scale."],
+];
+
+function Faq({ reduced }: { reduced: boolean }) {
+  const [open, setOpen] = useState<number | null>(0);
+  return (
+    <section id="faq" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="mx-auto max-w-[1200px] px-6">
+        <Reveal reduced={reduced}>
+          <Eyebrow>FAQs</Eyebrow>
+          <Head l1="FAQs" l2="" className="mt-3" />
+        </Reveal>
+        <div className="mt-10">
+          {FAQS.map(([q, a], i) => (
+            <Reveal key={q} reduced={reduced} delay={i * 0.03}>
+              <div className="border-t border-white/10 last:border-b">
+                <button
+                  onClick={() => setOpen(open === i ? null : i)}
+                  aria-expanded={open === i}
+                  className="flex w-full items-center justify-between gap-6 px-2 py-6 text-left"
+                >
+                  <span className="text-lg font-medium text-white sm:text-xl">{q}</span>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 text-white transition-colors hover:bg-white/10">
+                    {open === i ? <Minus className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                  </span>
+                </button>
+                {open === i && (
+                  <motion.p
+                    initial={reduced ? undefined : { opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden px-2 pb-6 text-sm leading-relaxed text-[#999999]"
+                  >
+                    {a}
+                  </motion.p>
+                )}
+              </div>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- contact + footer ---------------- */
+
+function Contact({ reduced }: { reduced: boolean }) {
+  const [sent, setSent] = useState(false);
+  return (
+    <section id="contact" className="scroll-mt-24 px-6 pb-20">
+      <Reveal reduced={reduced} className="mx-auto max-w-[1200px]">
+        <div className="relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-[#0a0a0a]">
+          <img src={IMG.ctaBg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40" />
+          <div className="relative px-8 pb-12 pt-16 sm:px-14 sm:pt-20">
+            <h2 className="font-sans text-[clamp(2.4rem,6vw,4.5rem)] font-medium leading-[1.08] tracking-tight text-white">
+              Let's Talk
+              <span className="block bg-gradient-to-r from-white via-white to-[#8a8a8a] bg-clip-text font-serif italic text-transparent" style={{ fontWeight: 400 }}>
+                Your Next Big Idea
+              </span>
+            </h2>
+            <p className="mt-10 text-xl text-[#999999] sm:text-2xl">Fill This Form Below</p>
+            {sent ? (
+              <p className="mt-8 text-lg text-white">Message sent — we'll get back to you shortly.</p>
+            ) : (
+              <form
+                className="mt-8 max-w-xl space-y-7"
+                onSubmit={(e) => { e.preventDefault(); setSent(true); }}
+              >
+                {[
+                  ["Your Name", "Enter your full name", "text"],
+                  ["Your Email", "Enter the e-mail", "email"],
+                ].map(([label, ph, type]) => (
+                  <div key={label} className="border-b border-white/15 pb-2">
+                    <label className="text-sm font-semibold text-white">{label}</label>
+                    <input required type={type} placeholder={ph} className="mt-2 w-full bg-transparent text-white placeholder:text-[#666666] focus:outline-none" />
+                  </div>
+                ))}
+                <div className="border-b border-white/15 pb-2">
+                  <label className="text-sm font-semibold text-white">More About The Project</label>
+                  <textarea rows={3} placeholder="Tell us about your project" className="mt-2 w-full resize-none bg-transparent text-white placeholder:text-[#666666] focus:outline-none" />
+                </div>
+                <button type="submit" className="rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">
+                  Send Message
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+function Footer({ reduced }: { reduced: boolean }) {
+  return (
+    <footer className="relative overflow-hidden border-t border-white/10">
+      <img src={IMG.footerImg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25" />
+      <div className="relative mx-auto max-w-[1200px] px-6 py-14">
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <p className="text-sm font-semibold text-white">Location</p>
+            <p className="mt-3 text-sm leading-relaxed text-[#999999]">1234 Market Street, Suite 500<br />San Francisco, CA 94103, US</p>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-white">Contact</p>
+            <p className="mt-3 text-sm leading-relaxed text-[#999999]">info@agenciy.agency<br />+1 (415) 555-0132</p>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-white">Links</p>
+            <ul className="mt-3 space-y-2 text-sm text-[#999999]">
+              {NAV.slice(0, 4).map(([label, href]) => (
+                <li key={href}><a href={href} className="transition-colors hover:text-white">{label === "Projects" ? "Project" : label === "Contact" ? "Blogs" : label}</a></li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-white">Socials</p>
+            <ul className="mt-3 space-y-2 text-sm text-[#999999]">
+              {["Instagram", "X(Twitter)", "Behance", "Dribbble"].map((s) => (
+                <li key={s}><span className="cursor-pointer transition-colors hover:text-white">{s}</span></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="mt-12 flex items-center justify-between border-t border-white/10 pt-6">
+          <p className="text-xs text-[#777777]">© 2025 Agenciy. All Right Reserved</p>
+          <button onClick={() => window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" })} className="flex items-center gap-2 text-xs text-[#999999] transition-colors hover:text-white">
+            Back to Top <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/* ---------------- page ---------------- */
+
+export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
+  return (
+    <div className="bg-black font-sans text-white antialiased">
+      <Header reduced={reduced} onLogin={onLogin} onSignup={onSignup} />
+      <main>
+        <Hero reduced={reduced} onSignup={onSignup} />
+        <Featured reduced={reduced} />
+        <Services reduced={reduced} />
+        <About reduced={reduced} />
+        <Projects reduced={reduced} />
+        <Process reduced={reduced} />
+        <Awards reduced={reduced} />
+        <Team reduced={reduced} />
+        <Pricing reduced={reduced} onSignup={onSignup} />
+        <Testimonials reduced={reduced} />
+        <Partnered reduced={reduced} />
+        <Faq reduced={reduced} />
+        <Contact reduced={reduced} />
+      </main>
+      <Footer reduced={reduced} />
+    </div>
+  );
+}
