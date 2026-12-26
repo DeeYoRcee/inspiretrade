@@ -589,7 +589,11 @@ function Plan({ p, reduced, onSignup, delay }: { p: (typeof PLANS)[number]; redu
           <ul className="mt-4 space-y-2.5">
             {p.feats.map((f) => (
               <li key={f} className="flex items-start gap-2.5 text-sm text-[#cccccc]">
+<<<<<<< HEAD
                 <span className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white/10"><Check className="h-2.5 w-2.5" /></span>
+=======
+                <span className="mt-0.5 flex h-4.5 w-4.5 h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white/10"><Check className="h-2.5 w-2.5" /></span>
+>>>>>>> 4e453b0 (workspace snapshot (sync tool state before rebase))
                 {f}
               </li>
             ))}
