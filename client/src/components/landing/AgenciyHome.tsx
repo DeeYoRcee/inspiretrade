@@ -52,7 +52,7 @@ function EditorialHead({ line1, line2, className }: { line1: string; line2: stri
         className="block italic text-transparent"
         style={{
           fontFamily: "Georgia, 'Times New Roman', serif",
-          backgroundImage: "linear-gradient(100deg, var(--foreground) 30%, var(--primary) 100%)",
+          backgroundImage: "linear-gradient(100deg, hsl(var(--foreground)) 30%, hsl(var(--primary)) 100%)",
           WebkitBackgroundClip: "text",
           backgroundClip: "text",
         }}
