@@ -556,16 +556,22 @@ export default function AuthPage() {
           initial={reduced ? undefined : { opacity: 0, y: 18 }}
           animate={reduced ? undefined : { opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
-          className="block text-transparent"
-          style={{
-            fontFamily: "Georgia, 'Times New Roman', serif",
-            fontStyle: "italic",
-            backgroundImage: "linear-gradient(100deg, var(--foreground) 25%, var(--primary) 100%)",
-            WebkitBackgroundClip: "text",
-            backgroundClip: "text",
-          }}
+          className="block"
         >
-          Grow Stronger.
+          {/* P252 — the gradient lives on a STATIC inner span: framer strips
+              background styles off animated elements */}
+          <span
+            className="text-transparent"
+            style={{
+              fontFamily: "Georgia, 'Times New Roman', serif",
+              fontStyle: "italic",
+              backgroundImage: "linear-gradient(100deg, var(--foreground) 25%, var(--primary) 100%)",
+              WebkitBackgroundClip: "text",
+              backgroundClip: "text",
+            }}
+          >
+            Grow Stronger.
+          </span>
         </motion.span>
       </motion.h1>
       {/* P252 §1 — supporting message, second half fades (Agenciy pattern) */}
