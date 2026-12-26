@@ -565,7 +565,7 @@ export default function AuthPage() {
             style={{
               fontFamily: "Georgia, 'Times New Roman', serif",
               fontStyle: "italic",
-              backgroundImage: "linear-gradient(100deg, var(--foreground) 25%, var(--primary) 100%)",
+              backgroundImage: "linear-gradient(100deg, hsl(var(--foreground)) 25%, hsl(var(--primary)) 100%)",
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
             }}
