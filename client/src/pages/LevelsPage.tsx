@@ -283,14 +283,14 @@ export default function LevelsPage() {
     { icon: Gift, label: t("xpSourceCaseGold"), value: `+${XP_RULES.caseOpen.gold} XP` },
     { icon: Gift, label: t("xpSourceCaseTrading"), value: `+${XP_RULES.caseOpen.trading} XP` },
     // P190 R3 (owner) — the VIP and prop ranges show the BASE table values
-    // as a range (no VIP-multiplier dependence): +500–2,000 and +50–2,000.
+    // as a range (no VIP-multiplier dependence): +500–2,000 and +50–10,000.
     { icon: Crown, label: t("xpSourceVip"), value: "+500–2,000 XP" },
     { icon: Users, label: t("xpSourceReferral"), value: `+${XP_RULES.referral.xp} XP` },
     // P77 — journal/replay/backtest rows removed (activity XP retired);
     // the prop-purchase row shows the $5K–$200K range compactly.
     // P190 R3 (owner) — base range, no multiplier math, "+1 XP / $1" flipped
     // to the owner's "1$ = +1 XP" direction.
-    { icon: Trophy, label: t("xpSourceProp"), value: "+50–2,000 XP" },
+    { icon: Trophy, label: t("xpSourceProp"), value: "+50–10,000 XP" },
     { icon: TrendingUp, label: t("xpSourceTradeProfit"), value: "$1 = +1 XP" },
   ];
 

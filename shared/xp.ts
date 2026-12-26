@@ -273,6 +273,9 @@ export const PROP_PURCHASE_XP: Record<number, number> = {
   50000: 500,
   100000: 1000,
   200000: 2000,
+  250000: 2500,
+  500000: 5000,
+  1000000: 10000,
 };
 
 /**
@@ -299,7 +302,13 @@ export function propXpForSize(size: number): number {
 export const PROP_PURCHASE_XP_MULTIPLIER = 1.2;
 
 export function propXpForPurchase(size: number): number {
-  return Math.round(propXpForSize(size) * PROP_PURCHASE_XP_MULTIPLIER);
+  // P253 (owner) — prop-purchase XP is now the TABLE VALUE EXACTLY
+  // (+50–10,000 range: $500k → 5,000 XP, $1M → 10,000 XP). This supersedes
+  // the P162 1.2× purchase multiplier for prop purchases — the owner's
+  // stated amounts are final, no further multiplication. The VIP/Premium
+  // TIER boost (Pro 1.2× / Pro+ 1.5× / Premium 2×) still applies once,
+  // centrally in grantXpOnce, as for every other source.
+  return propXpForSize(size);
 }
 
 /**

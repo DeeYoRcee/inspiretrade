@@ -173,13 +173,16 @@ export async function grantXpOnce(
   // ACTUAL credited amount (boost included) and its id embeds the refKey
   // (trade:{tradeId}) — exactly one notification per credited grant, and
   // simultaneous awards land as separate ids so the queue never loses one.
-  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit")) {
+  // P253 (owner) — prop_purchase joins: EVERY prop-purchase XP grant now
+  // arrives as a bell notification with the exact credited amount.
+  if (out.granted && (source === "vip_first" || source === "daily" || source === "weekly" || source === "trade_profit" || source === "prop_purchase")) {
     void db.ref(`notifications/${uid}/xp_${source}_${refKey}`).update({
       category: "rewards",
       priority: "normal",
       title: `+${out.gained} XP earned`,
       body: source === "vip_first" ? "VIP activity credited to your level progress."
         : source === "trade_profit" ? "You earned this XP from your prop trading profit."
+        : source === "prop_purchase" ? "XP from your prop account purchase was credited to your level progress."
         : "Reward claim credited to your level progress.",
       url: "/profile",
       priorityFallback: undefined,
