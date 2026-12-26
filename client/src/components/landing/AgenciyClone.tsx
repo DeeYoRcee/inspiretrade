@@ -16,7 +16,9 @@
  * they will be re-hosted/replaced during the adaptation phase.
  */
 import { useEffect, useRef, useState } from "react";
-import { motion, useInView, useScroll, useTransform } from "framer-motion";
+import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue } from "framer-motion";
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
 import {
   Palette, Layers, Code2, Megaphone, PenTool, MonitorSmartphone,
   Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Facebook, Instagram, Dribbble,
@@ -24,7 +26,7 @@ import {
 
 const CD = "https://framerusercontent.com/images";
 const IMG = {
-  logo: `${CD}/2yGgv71rVd2JrxiQF4KRcEulU.png`,
+  logo: "/logo.png",
   heroWaves: `${CD}/1unviV3defPmI81PQUtSqRTQYY.svg`,
   ticker1: `${CD}/Os7ysPpNF81KXSwoiKe05fqaug.svg`,
   ticker2: `${CD}/IiHC7c0IrE5gCeVJ5uuD6MpFB4o.svg`,
@@ -66,15 +68,18 @@ type Props = {
 
 /* ---------------- primitives ---------------- */
 
-function Reveal({ reduced, children, className = "", delay = 0, y = 24 }: { reduced: boolean; children: React.ReactNode; className?: string; delay?: number; y?: number }) {
+/* Entrance reveal driven by spring physics (Framer's appear behaviour):
+   critically-damped settle ~1s, optional x/scale variants per the reference
+   catalog (headings rise 56-60px, card text rows y30+scale, hero right x-50). */
+function Reveal({ reduced, children, className = "", delay = 0, y = 24, x = 0, scale = 1 }: { reduced: boolean; children: React.ReactNode; className?: string; delay?: number; y?: number; x?: number; scale?: number }) {
   if (reduced) return <div className={className}>{children}</div>;
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y, x, scale }}
+      whileInView={{ opacity: 1, y: 0, x: 0, scale: 1 }}
       viewport={{ once: true, margin: "-70px" }}
-      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ type: "spring", stiffness: 60, damping: 17, mass: 1, delay }}
     >
       {children}
     </motion.div>
@@ -121,7 +126,8 @@ function Head({ l1, l2, className = "" }: { l1: string; l2: string; className?: 
 function ScrollScale({ reduced, children, className = "" }: { reduced: boolean; children: React.ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "start 0.5"] });
-  const scale = useTransform(scrollYProgress, [0, 1], [0.9, 1]);
+  const scaleRaw = useTransform(scrollYProgress, [0, 1], [0.9, 1]);
+  const scale = useSpring(scaleRaw, { stiffness: 90, damping: 26, restDelta: 0.001 });
   if (reduced) return <div ref={ref} className={className}>{children}</div>;
   return (
     <div ref={ref} className={className}>
@@ -145,8 +151,8 @@ function Header({ reduced, onLogin, onSignup }: Props) {
   return (
     <header className="fixed inset-x-0 top-0 z-50">
       <div className="relative mx-auto flex max-w-[1200px] items-center justify-between px-6 py-5">
-        <a href="#top" className="flex items-center" aria-label="agenciy home">
-          <img src={IMG.logo} alt="logo" className="h-8 w-auto" draggable={false} />
+        <a href="#top" className="flex items-center" aria-label="InspireTrade home">
+          <img src={IMG.logo} alt="InspireTrade" className="h-6 w-auto sm:h-7" draggable={false} />
         </a>
         {/* reference: centered glass pill nav */}
         <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1.5 backdrop-blur-md md:flex">
@@ -198,33 +204,69 @@ function Header({ reduced, onLogin, onSignup }: Props) {
 function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollY } = useScroll();
-  const ballY = useTransform(scrollY, [0, 500], [-10, 0]);
+  const ballYRaw = useTransform(scrollY, [0, 500], [-10, 0]);
+  const ballY = useSpring(ballYRaw, { stiffness: 55, damping: 22, restDelta: 0.01 });
+  /* mouse parallax on the chrome ball — reference-quality ambient response */
+  const mx = useMotionValue(0);
+  const my = useMotionValue(0);
+  const ballMX = useSpring(useTransform(mx, (v) => v * 18), { stiffness: 45, damping: 18 });
+  const ballMY = useSpring(useTransform(my, (v) => v * 10), { stiffness: 45, damping: 18 });
   const words = [
     ["© ", 1], ["We ", 1], ["Build ", 1], ["Brands,websites ", 1], ["and ", 1], ["digital ", 1], ["experience ", 1],
     ["with ", 0], ["intension, ", 0], ["clarity ", 0], ["and ", 0], ["care", 0],
   ] as const;
   return (
-    <section id="top" ref={ref} className="relative overflow-hidden pt-28 sm:pt-32">
-      {/* reference: the chrome "3D Ball" backdrop (948x667, left ~14%, subtle
-          -10px→0 parallax) with the dotted-wave pattern at the right edge */}
+    <section
+      id="top"
+      ref={ref}
+      onMouseMove={
+        reduced
+          ? undefined
+          : (e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              mx.set((e.clientX - r.left) / r.width - 0.5);
+              my.set((e.clientY - r.top) / r.height - 0.5);
+            }
+      }
+      className="relative overflow-hidden pt-28 sm:pt-32"
+    >
+      {/* reference: the chrome "3D Ball" backdrop (948x667, left ~14%). Layered
+          motion — scroll parallax (-10→0px, springed) → mouse parallax →
+          infinite float (mirror loop, no visible reset) — plus the dotted-wave
+          pattern drifting at the right edge */}
       <div className="pointer-events-none absolute inset-x-0 top-[clamp(110px,21vh,210px)] bottom-0 z-0 overflow-hidden">
+        <motion.div
+          className="absolute inset-x-0 top-0 mx-auto h-[667px] w-[948px] max-w-full md:inset-x-auto md:mx-0 md:left-[14%] md:h-[min(667px,60vh)] md:w-[min(948px,70vw)]"
+          style={reduced ? undefined : { y: ballY }}
+        >
+          <motion.div className="h-full w-full" style={reduced ? undefined : { x: ballMX, y: ballMY }}>
+            <motion.img
+              src={IMG.heroWaves}
+              alt=""
+              aria-hidden
+              draggable={false}
+              animate={reduced ? undefined : { y: [0, -9, 0] }}
+              transition={reduced ? undefined : { duration: 9.5, repeat: Infinity, ease: "easeInOut" }}
+              className="h-full w-full object-cover"
+            />
+          </motion.div>
+        </motion.div>
         <motion.img
-          src={IMG.heroWaves}
+          src={IMG.dots}
           alt=""
           aria-hidden
           draggable={false}
-          style={reduced ? undefined : { y: ballY }}
-          className="absolute left-1/2 top-0 h-[667px] w-[948px] max-w-none -translate-x-1/2 object-cover md:left-[14%] md:translate-x-0 md:w-[min(948px,70vw)] md:h-[min(667px,60vh)]"
+          animate={reduced ? undefined : { x: [0, -16, 0] }}
+          transition={reduced ? undefined : { duration: 13, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute right-[-4%] top-[10%] w-[min(460px,34vw)] opacity-80"
         />
-        <img src={IMG.dots} alt="" aria-hidden draggable={false}
-          className="absolute right-[-4%] top-[10%] w-[min(460px,34vw)] opacity-80" />
       </div>
       <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1200px] flex-col px-6 pb-28 sm:pb-40">
         <div className="flex flex-col justify-between gap-10 pt-4 lg:flex-row lg:items-start">
           <motion.div
             initial={reduced ? undefined : { opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ type: "spring", stiffness: 55, damping: 16, delay: 0.05 }}
           >
             <h1 className="font-sans text-[clamp(3.2rem,9vw,6.8rem)] font-medium leading-[1.04] tracking-tight text-white">
               Create,
@@ -233,7 +275,7 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
               </span>
             </h1>
           </motion.div>
-          <Reveal reduced={reduced} delay={0.15} className="lg:pt-8">
+          <Reveal reduced={reduced} delay={0.15} y={0} x={-50} className="lg:pt-8">
             <div className="max-w-md text-center lg:text-center">
               <p className="text-xl leading-snug text-[#999999] sm:text-2xl">
                 {words.map(([w, bright], i) => (
@@ -303,7 +345,7 @@ function Services({ reduced }: { reduced: boolean }) {
   return (
     <section id="services" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Services</Eyebrow>
           <Head l1="What" l2="We Do" className="mt-3" />
           <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
@@ -312,7 +354,7 @@ function Services({ reduced }: { reduced: boolean }) {
         </Reveal>
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {SERVICES.map((s, i) => (
-            <Reveal key={s.n} reduced={reduced} delay={(i % 2) * 0.08}>
+            <Reveal key={s.n} reduced={reduced} delay={(i % 4) * 0.07} y={30} scale={0.95}>
               <div className="group relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] transition-colors duration-300 hover:border-white/25">
                 <div className="relative h-72 overflow-hidden lg:h-52">
                   <img src={s.img} alt={s.t} loading="lazy" draggable={false}
@@ -343,13 +385,19 @@ const ABOUT_BRIGHT = ["help", "ambitious", "brands", "startups", "digital", "pro
 const ABOUT_DIM = ["We", "and", "build", "that", "We", "believe", "in", "working", "smart,", "building", "fast,", "and", "designing", "with", "purpose."];
 
 function About({ reduced }: { reduced: boolean }) {
+  const wmRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: wmProg } = useScroll({ target: wmRef, offset: ["start end", "end start"] });
+  const wmYRaw = useTransform(wmProg, [0, 1], [46, -46]);
+  const wmY = useSpring(wmYRaw, { stiffness: 55, damping: 24, restDelta: 0.01 });
   return (
-    <section id="about" className="scroll-mt-24 py-20 sm:py-28">
+    <section id="about" ref={wmRef} className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
         <Reveal reduced={reduced} className="relative">
           {/* giant watermark word behind the about copy (reference) */}
-          <span aria-hidden className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 select-none whitespace-nowrap font-serif italic leading-none text-white/[0.05]" style={{ fontWeight: 400, fontSize: "clamp(7rem,20vw,17rem)" }}>
-            agenciy
+          <span aria-hidden className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 select-none whitespace-nowrap font-serif italic leading-none text-white/[0.05]" style={{ fontWeight: 400, fontSize: "clamp(4.5rem,14vw,12rem)" }}>
+            <motion.span className="inline-block" style={reduced ? undefined : { y: wmY }}>
+              InspireTrade
+            </motion.span>
           </span>
           <div className="relative flex flex-col items-center text-center">
             <span className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-sm text-white/90">
@@ -368,9 +416,15 @@ function About({ reduced }: { reduced: boolean }) {
             { to: 10, suffix: "+", label: "Years Of Experience" },
             { to: 49, suffix: "+", label: "Happy Clients" },
           ].map((s, i) => (
-            <Reveal key={s.label} reduced={reduced} delay={i * 0.08}>
+            <Reveal key={s.label} reduced={reduced} delay={i * 0.08} y={40}>
               <p className="text-sm text-[#999999]">{s.label}</p>
-              <div className="mt-3 h-px w-full bg-white/10" />
+              <motion.div
+                className="mt-3 h-px w-full origin-left bg-white/10"
+                initial={reduced ? undefined : { scaleX: 0 }}
+                whileInView={{ scaleX: 1 }}
+                viewport={{ once: true }}
+                transition={{ type: "spring", stiffness: 60, damping: 20, delay: 0.15 }}
+              />
               <p className="mt-6 font-sans text-5xl font-medium tracking-tight text-white sm:text-7xl">
                 <CountUp to={s.to} suffix={s.suffix} reduced={reduced} />
               </p>
@@ -429,20 +483,49 @@ function Projects({ reduced }: { reduced: boolean }) {
             <ScrollScale key={p.t} reduced={reduced} className={i === 0 ? "md:col-span-2" : ""}>
               <div className="group overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] transition-colors duration-300 hover:border-white/25">
                 <div className={`overflow-hidden ${i === 0 ? "h-72 sm:h-96" : "h-64"}`}>
-                  <img src={p.img} alt={p.t} loading="lazy" draggable={false}
-                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]" />
+                  {/* reference "Cover Image": starts scale(1.15), settles to 1 */}
+                  <motion.div
+                    className="h-full w-full"
+                    initial={reduced ? undefined : { scale: 1.15 }}
+                    whileInView={{ scale: 1 }}
+                    viewport={{ once: true, margin: "-80px" }}
+                    transition={{ type: "spring", stiffness: 50, damping: 18 }}
+                  >
+                    <img src={p.img} alt={p.t} loading="lazy" draggable={false}
+                      className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]" />
+                  </motion.div>
                 </div>
                 <div className="p-7">
-                  <div className="flex flex-wrap gap-2">
+                  <motion.div
+                    className="flex flex-wrap gap-2"
+                    initial={reduced ? undefined : { opacity: 0, y: 30, scale: 0.95 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                    viewport={{ once: true, margin: "-60px" }}
+                    transition={{ type: "spring", stiffness: 70, damping: 16, delay: 0.08 }}
+                  >
                     {p.tags.map((t) => (
                       <span key={t} className="rounded-full border border-white/12 px-3 py-1 text-xs text-[#bbbbbb]">{t}</span>
                     ))}
-                  </div>
-                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                  </motion.div>
+                  <motion.div
+                    className="mt-4 grid gap-2 sm:grid-cols-2"
+                    initial={reduced ? undefined : { opacity: 0, y: 30, scale: 0.95 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                    viewport={{ once: true, margin: "-60px" }}
+                    transition={{ type: "spring", stiffness: 70, damping: 16, delay: 0.16 }}
+                  >
                     {p.badges.map(([l, d]) => <BadgeRow key={l + d} label={l} date={d} />)}
-                  </div>
-                  <p className="mt-4 text-sm text-[#999999]">{p.d}</p>
-                  <h3 className="mt-1 text-2xl font-medium text-white">{p.t}</h3>
+                  </motion.div>
+                  <motion.div
+                    className="mt-4"
+                    initial={reduced ? undefined : { opacity: 0, y: 30, scale: 0.95 }}
+                    whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                    viewport={{ once: true, margin: "-60px" }}
+                    transition={{ type: "spring", stiffness: 70, damping: 16, delay: 0.24 }}
+                  >
+                    <p className="text-sm text-[#999999]">{p.d}</p>
+                    <h3 className="mt-1 text-2xl font-medium text-white">{p.t}</h3>
+                  </motion.div>
                 </div>
               </div>
             </ScrollScale>
@@ -471,7 +554,7 @@ function Process({ reduced }: { reduced: boolean }) {
   return (
     <section id="process" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Process</Eyebrow>
           <Head l1="The Journey to a" l2="Successful Product" className="mt-3" />
           <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
@@ -480,7 +563,7 @@ function Process({ reduced }: { reduced: boolean }) {
         </Reveal>
         <div className="mt-12 grid gap-5 md:grid-cols-2">
           {PROCESS.map((p, i) => (
-            <Reveal key={p.n} reduced={reduced} delay={(i % 2) * 0.08}>
+            <Reveal key={p.n} reduced={reduced} delay={(i % 4) * 0.07} y={30} scale={0.95}>
               <div className="group relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] p-8 transition-colors duration-300 hover:border-white/25">
                 <p className="font-mono text-sm text-[#999999]">{p.n}</p>
                 <h3 className="mt-4 text-3xl font-medium text-white">{p.t}</h3>
@@ -514,7 +597,7 @@ function Awards({ reduced }: { reduced: boolean }) {
   return (
     <section id="awards" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Award</Eyebrow>
         </Reveal>
         <div className="mt-10">
@@ -563,7 +646,7 @@ function Team({ reduced }: { reduced: boolean }) {
   return (
     <section id="team" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>Team Members</Eyebrow>
           <Head l1="Meet Our" l2="Team Members" className="mt-3" />
         </Reveal>
@@ -646,7 +729,7 @@ function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void
   return (
     <section id="pricing" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>Pricing Plan</Eyebrow>
           <Head l1="Plans" l2="That Scale With You" className="mt-3" />
           <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
@@ -664,9 +747,9 @@ function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void
 /* ---------------- testimonials ---------------- */
 
 const QUOTES = [
-  { q: "Agenciy felt like an extension of our team. Their design instincts and speed were exactly what we needed to launch on time — and with style.", n: "Sarah Coleman", r: "CEO at NovaTech", img: IMG.t1 },
+  { q: "InspireTrade felt like an extension of our team. Their design instincts and speed were exactly what we needed to launch on time — and with style.", n: "Sarah Coleman", r: "CEO at NovaTech", img: IMG.t1 },
   { q: "From the first call to the final handoff, everything was seamless. The UI/UX work was some of the best we've seen.", n: "Daniel Reyes", r: "Product Manager at Clarity CRM", img: IMG.t2 },
-  { q: "We came to Agenciy with a rough idea, and they turned it into a beautiful, functional MVP in weeks. Highly recommended.", n: "Rachel Lin", r: "Co-Founder at Driftly", img: IMG.t3 },
+  { q: "We came to InspireTrade with a rough idea, and they turned it into a beautiful, functional MVP in weeks. Highly recommended.", n: "Rachel Lin", r: "Co-Founder at Driftly", img: IMG.t3 },
   { q: "Their process is clear, communication is fast, and the results speak for themselves. We saw a 40% boost in engagement post-launch.", n: "Jason Ford", r: "Marketing Lead at BrightChain", img: IMG.t4 },
 ];
 
@@ -674,13 +757,13 @@ function Testimonials({ reduced }: { reduced: boolean }) {
   return (
     <section id="testimonials" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>Testimonials</Eyebrow>
           <Head l1="Hear from" l2="the Clients" className="mt-3" />
         </Reveal>
         <div className="mt-12 grid gap-5 md:grid-cols-2">
           {QUOTES.map((t, i) => (
-            <Reveal key={t.n} reduced={reduced} delay={(i % 2) * 0.08}>
+            <Reveal key={t.n} reduced={reduced} delay={(i % 2) * 0.08} y={30} scale={0.95}>
               <div className="h-full rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] p-7 transition-colors duration-300 hover:border-white/25">
                 <p className="text-base leading-relaxed text-[#dddddd]">"{t.q}"</p>
                 <div className="mt-6 flex items-center gap-3">
@@ -712,7 +795,7 @@ function Partnered({ reduced }: { reduced: boolean }) {
   return (
     <section className="py-14">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <p className="text-center text-sm text-[#999999]">We've Partnered With</p>
         </Reveal>
       </div>
@@ -741,7 +824,7 @@ function Faq({ reduced }: { reduced: boolean }) {
   return (
     <section id="faq" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
+        <Reveal reduced={reduced} y={56}>
           <Eyebrow>FAQs</Eyebrow>
           <Head l1="FAQs" l2="" className="mt-3" />
         </Reveal>
@@ -832,14 +915,15 @@ function Footer({ reduced }: { reduced: boolean }) {
     <footer className="relative overflow-hidden border-t border-white/10">
       <img src={IMG.footerImg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25" />
       <div className="relative mx-auto max-w-[1200px] px-6 py-14">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+        <img src={IMG.logo} alt="InspireTrade" className="h-5 w-auto opacity-90" draggable={false} />
+        <div className="mt-10 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <p className="text-sm font-semibold text-white">Location</p>
             <p className="mt-3 text-sm leading-relaxed text-[#999999]">1234 Market Street, Suite 500<br />San Francisco, CA 94103, US</p>
           </div>
           <div>
             <p className="text-sm font-semibold text-white">Contact</p>
-            <p className="mt-3 text-sm leading-relaxed text-[#999999]">info@agenciy.agency<br />+1 (415) 555-0132</p>
+            <p className="mt-3 text-sm leading-relaxed text-[#999999]">info@inspiretrade.app<br />+1 (415) 555-0132</p>
           </div>
           <div>
             <p className="text-sm font-semibold text-white">Links</p>
@@ -859,7 +943,7 @@ function Footer({ reduced }: { reduced: boolean }) {
           </div>
         </div>
         <div className="mt-12 flex items-center justify-between border-t border-white/10 pt-6">
-          <p className="text-xs text-[#777777]">© 2025 Agenciy. All Right Reserved</p>
+          <p className="text-xs text-[#777777]">© 2025 InspireTrade. All Right Reserved</p>
           <button onClick={() => window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" })} className="flex items-center gap-2 text-xs text-[#999999] transition-colors hover:text-white">
             Back to Top <ArrowUp className="h-3.5 w-3.5" />
           </button>
@@ -872,6 +956,34 @@ function Footer({ reduced }: { reduced: boolean }) {
 /* ---------------- page ---------------- */
 
 export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
+  /* Lenis inertial scrolling — the premium glide the reference is known for.
+     Component-scoped: mounted only on the clone homepage, native scroll
+     elsewhere. Disabled for prefers-reduced-motion users. */
+  useEffect(() => {
+    if (reduced) return;
+    const lenis = new Lenis({ lerp: 0.1, smoothWheel: true });
+    let raf = 0;
+    const loop = (time: number) => { lenis.raf(time); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest?.('a[href^="#"]') as HTMLAnchorElement | null;
+      if (!a) return;
+      const id = a.getAttribute("href") || "";
+      if (id.length < 2) return;
+      const el = document.querySelector(id);
+      if (el) {
+        e.preventDefault();
+        lenis.scrollTo(el as HTMLElement, { offset: -80, duration: 1.4 });
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => {
+      cancelAnimationFrame(raf);
+      lenis.destroy();
+      document.removeEventListener("click", onClick);
+    };
+  }, [reduced]);
+
   return (
     <div className="bg-black font-sans text-white antialiased">
       <Header reduced={reduced} onLogin={onLogin} onSignup={onSignup} />
