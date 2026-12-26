@@ -549,7 +549,7 @@ export default function AuthPage() {
         initial={reduced ? undefined : { opacity: 0, y: 22, filter: "blur(6px)" }}
         animate={reduced ? undefined : { opacity: 1, y: 0, filter: "blur(0px)" }}
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-        className="font-display text-[clamp(2.8rem,8.5vw,6rem)] font-light leading-[1.02] tracking-tight"
+        className="font-display text-[clamp(2.4rem,5.6vw,4.3rem)] font-light leading-[1.02] tracking-tight"
       >
         Trade Smarter.
         <motion.span
