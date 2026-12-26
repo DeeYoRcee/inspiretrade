@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { ChallengeTypeInfo } from "@/lib/trading-api";
 import {
   ShieldCheck, Coins, PackageOpen, Send, Clock, CheckCircle2, XCircle, RefreshCw, Wallet, ArrowDownToLine, Crown, UserRoundPen, Box, Trash2, Briefcase, LayoutDashboard, History, Headset, Zap, Activity, Check, ImageUp, Headphones, Award } from "lucide-react";
 import { CertificateTemplate } from "@/components/certificate/CertificateTemplate"; // P192 R10 — payout certificate view
@@ -96,6 +97,18 @@ export default function AdminPage() {
   const [propSize, setPropSize] = useState("10000");
   const [propKind, setPropKind] = useState<"1step" | "2step" | "instant">("2step");
   const [propLabel, setPropLabel] = useState("");
+  // P253 (owner) — the prop-gift card carries its OWN recipient field plus
+  // OPTIONAL rule overrides: start from a real challenge template (or the
+  // platform standard ruleset) and override any individual rule.
+  const [propTarget, setPropTarget] = useState("");
+  const [propTemplateId, setPropTemplateId] = useState("");
+  const [propRulesOpen, setPropRulesOpen] = useState(false);
+  const [propRules, setPropRules] = useState({
+    profitTargetPct: "", dailyLossLimitPct: "", maxDrawdownPct: "",
+    minTradingDays: "", maxTradingDays: "", maxOpenPositions: "",
+    profitSplitPct: "",
+  });
+  const [propBurn, setPropBurn] = useState(false);
 
   // Owner panel — spawn cases for yourself + claim any username
   const [spawnCases, setSpawnCases] = useState("");
@@ -162,22 +175,68 @@ export default function AdminPage() {
     onError: ownerErrorToast,
   });
 
+  const { data: giftChallengeTypes } = useQuery({
+    queryKey: ["admin-gift-challenge-types"],
+    queryFn: () => authedFetch<{ types: ChallengeTypeInfo[] }>("/api/trading?action=challenge-types").then((r) => r.types ?? []),
+    staleTime: 60_000,
+  });
+
+  const applyPropTemplate = (id: string) => {
+    setPropTemplateId(id);
+    if (!id) return;
+    const tp = (giftChallengeTypes ?? []).find((x) => x.id === id);
+    if (!tp) return;
+    setPropSize(String(tp.size));
+    setPropLabel(tp.name || "");
+    if (propRulesOpen) {
+      setPropRules((r) => ({
+        ...r,
+        profitTargetPct: tp.profitTargetPct != null ? String(tp.profitTargetPct) : "",
+        dailyLossLimitPct: tp.dailyLossLimitPct != null ? String(tp.dailyLossLimitPct) : "",
+        maxDrawdownPct: tp.maxDrawdownPct != null ? String(tp.maxDrawdownPct) : "",
+        minTradingDays: tp.minTradingDays ? String(tp.minTradingDays) : "",
+        maxTradingDays: tp.maxTradingDays != null ? String(tp.maxTradingDays) : "",
+        maxOpenPositions: tp.maxOpenPositions != null ? String(tp.maxOpenPositions) : "",
+      }));
+    }
+  };
+
   const propGiftMutation = useMutation({
     mutationFn: async () => {
+      const num = (v: string) => {
+        const n = Number(v);
+        return v !== "" && Number.isFinite(n) ? n : null;
+      };
+      const rules = propRulesOpen
+        ? {
+            profitTargetPct: num(propRules.profitTargetPct),
+            dailyLossLimitPct: num(propRules.dailyLossLimitPct),
+            maxDrawdownPct: num(propRules.maxDrawdownPct),
+            minTradingDays: propRules.minTradingDays === "" ? null : Math.max(0, Math.floor(Number(propRules.minTradingDays))),
+            maxTradingDays: num(propRules.maxTradingDays),
+            maxOpenPositions: propRules.maxOpenPositions === "" ? null : Math.min(30, Math.max(1, Math.floor(Number(propRules.maxOpenPositions)))),
+          }
+        : undefined;
       const payload: Record<string, unknown> = {
         prop: {
           size: Number(propSize) || 0,
           kind: propKind,
           label: propLabel.trim() || undefined,
+          challengeTypeId: propTemplateId || undefined,
+          ...(rules ? { rules } : {}),
+          ...(num(propRules.profitSplitPct) != null ? { profitSplitPct: num(propRules.profitSplitPct) } : {}),
+          ...(propBurn ? { burnAfterPayout: true } : {}),
         },
       };
-      const trimmed = target.trim();
+      // P253 (owner) — the prop card has its OWN recipient field; fall back
+      // to the shared target input if it is empty.
+      const trimmed = (propTarget || target).trim();
       if (trimmed.includes("@")) payload.username = trimmed.replace("@", "").toLowerCase();
       else payload.uid = trimmed;
       return authedFetch("/api/admin?action=gift", payload);
     },
     onSuccess: () => {
-      toast({ title: "Prop account sent", description: `$${Number(propSize).toLocaleString()} · @${target.replace("@", "")}` });
+      toast({ title: "Prop account sent", description: `$${Number(propSize).toLocaleString()} · @${(propTarget || target).replace("@", "")}` });
       setPropLabel("");
     },
     onError: ownerErrorToast,
@@ -1166,15 +1225,86 @@ export default function AdminPage() {
                     className="h-11 rounded-xl"
                   />
                 </div>
+                {/* P253 (owner) — dedicated recipient field for the prop gift */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Recipient username (required)</label>
+                  <Input
+                    value={propTarget}
+                    onChange={(e) => setPropTarget(e.target.value)}
+                    placeholder="@username or uid"
+                    className="h-11 rounded-xl"
+                  />
+                </div>
+                {/* P253 (owner) — start from a real challenge template */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Challenge template (optional)</label>
+                  <select
+                    value={propTemplateId}
+                    onChange={(e) => applyPropTemplate(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-border/60 bg-background/50 px-3 text-sm"
+                  >
+                    <option value="">Platform standard ruleset</option>
+                    {(giftChallengeTypes ?? []).map((tp) => (
+                      <option key={tp.id} value={tp.id}>{tp.name} · ${tp.size.toLocaleString()}</option>
+                    ))}
+                  </select>
+                </div>
+                {/* P253 (owner) — optional per-rule overrides */}
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={propRulesOpen}
+                    onChange={(e) => {
+                      setPropRulesOpen(e.target.checked);
+                      if (e.target.checked && propTemplateId) applyPropTemplate(propTemplateId);
+                    }}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  Customize rules (optional overrides)
+                </label>
+                {propRulesOpen && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {([
+                      ["profitTargetPct", "Profit target %"],
+                      ["dailyLossLimitPct", "Daily loss limit %"],
+                      ["maxDrawdownPct", "Max drawdown %"],
+                      ["minTradingDays", "Min trading days"],
+                      ["maxTradingDays", "Max trading days"],
+                      ["maxOpenPositions", "Max open positions"],
+                      ["profitSplitPct", "Profit split %"],
+                    ] as const).map(([key, label]) => (
+                      <div key={key} className="space-y-1">
+                        <label className="text-[11px] text-muted-foreground">{label}</label>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          value={propRules[key]}
+                          onChange={(e) => setPropRules((r) => ({ ...r, [key]: e.target.value }))}
+                          placeholder="—"
+                          className="h-10 rounded-xl"
+                        />
+                      </div>
+                    ))}
+                    <label className="col-span-2 flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={propBurn}
+                        onChange={(e) => setPropBurn(e.target.checked)}
+                        className="h-4 w-4 accent-primary"
+                      />
+                      Burn the account after its first payout
+                    </label>
+                  </div>
+                )}
                 <Button
                   size="lg"
                   className="w-full rounded-xl font-semibold"
-                  disabled={propGiftMutation.isPending || !Number(propSize) || !target.trim()}
+                  disabled={propGiftMutation.isPending || !Number(propSize) || !(propTarget || target).trim()}
                   onClick={() => propGiftMutation.mutate()}
                 >
                   {propGiftMutation.isPending ? t("sending") : <><Send className="mr-2 h-5 w-5" />Send prop account</>}
                 </Button>
-                <p className="text-[11px] text-muted-foreground">Creates an active CHALLENGE account for the target user with the standard ruleset; they are notified instantly.</p>
+                <p className="text-[11px] text-muted-foreground">{propRulesOpen ? "Creates an active CHALLENGE account with YOUR rule overrides (blank fields inherit the standard ruleset); they are notified instantly." : "Creates an active CHALLENGE account for the recipient with the standard ruleset; they are notified instantly."}</p>
               </div>
             </CardContent>
           </Card>

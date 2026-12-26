@@ -6,6 +6,7 @@
  */
 import { handle, requireAdmin, assertPost, rtdb, HttpError, logLedger } from "../lib/firebase";
 import { createAccount } from "../trading/store";
+import { getPlatformSettings } from "../lib/platform";
 import { pushNotif } from "../lib/notify";
 
 export default handle(async (req, res) => {
@@ -59,10 +60,24 @@ export default handle(async (req, res) => {
       throw new HttpError(400, "PROP_SIZE_INVALID", "Prop account size must be between $5,000 and $1,000,000");
     }
     const kind = ["1step", "2step", "instant"].includes(prop.kind) ? (prop.kind as "1step" | "2step" | "instant") : null;
-    const rules = prop.rules && typeof prop.rules === "object" ? (prop.rules as Record<string, unknown>) : null;
+    // P253 (owner) — optional rules: explicit overrides win; otherwise the
+    // gifted account carries the platform's standard challenge ruleset
+    // (defaultChallenge) so it is born a CHALLENGE, never a bare DEMO.
+    const settings = await getPlatformSettings();
+    const dc = settings.defaultChallenge;
+    const explicit = prop.rules && typeof prop.rules === "object" ? (prop.rules as Record<string, unknown>) : null;
+    const rules = explicit ?? {
+      profitTargetPct: dc.profitTargetPct,
+      dailyLossLimitPct: dc.dailyLossLimitPct,
+      maxDrawdownPct: dc.maxDrawdownPct,
+      minTradingDays: dc.minTradingDays,
+      maxTradingDays: dc.maxTradingDays,
+      maxOpenPositions: dc.maxOpenPositions,
+    };
     const acc = await createAccount(targetUid, String(prop.label || `Gifted $${size.toLocaleString("en-US")}`).slice(0, 32), size, {
       rules: rules as any,
       kind,
+      challengeTypeId: typeof prop.challengeTypeId === "string" && prop.challengeTypeId.trim() ? prop.challengeTypeId.trim() : null,
       challengeName: String(prop.challengeName || `Gifted $${size.toLocaleString("en-US")} challenge`).slice(0, 60),
       burnAfterPayout: prop.burnAfterPayout === true,
       profitSplitPct: Number(prop.profitSplitPct) || null,

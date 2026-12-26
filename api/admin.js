@@ -11399,6 +11399,7 @@ var init_store = __esm({
 // api/_src/admin/gift.ts
 init_firebase();
 init_store();
+init_platform();
 init_notify();
 var gift_default = handle(async (req, res) => {
   assertPost(req);
@@ -11437,10 +11438,21 @@ var gift_default = handle(async (req, res) => {
       throw new HttpError(400, "PROP_SIZE_INVALID", "Prop account size must be between $5,000 and $1,000,000");
     }
     const kind = ["1step", "2step", "instant"].includes(prop.kind) ? prop.kind : null;
-    const rules = prop.rules && typeof prop.rules === "object" ? prop.rules : null;
+    const settings = await getPlatformSettings();
+    const dc = settings.defaultChallenge;
+    const explicit = prop.rules && typeof prop.rules === "object" ? prop.rules : null;
+    const rules = explicit ?? {
+      profitTargetPct: dc.profitTargetPct,
+      dailyLossLimitPct: dc.dailyLossLimitPct,
+      maxDrawdownPct: dc.maxDrawdownPct,
+      minTradingDays: dc.minTradingDays,
+      maxTradingDays: dc.maxTradingDays,
+      maxOpenPositions: dc.maxOpenPositions
+    };
     const acc = await createAccount(targetUid, String(prop.label || `Gifted $${size.toLocaleString("en-US")}`).slice(0, 32), size, {
       rules,
       kind,
+      challengeTypeId: typeof prop.challengeTypeId === "string" && prop.challengeTypeId.trim() ? prop.challengeTypeId.trim() : null,
       challengeName: String(prop.challengeName || `Gifted $${size.toLocaleString("en-US")} challenge`).slice(0, 60),
       burnAfterPayout: prop.burnAfterPayout === true,
       profitSplitPct: Number(prop.profitSplitPct) || null
