@@ -14,8 +14,9 @@
  * respected through the `reduced` prop (P238 rule).
  */
 import { motion } from "framer-motion";
-import { TerminalSquare, BookOpen, Briefcase, Newspaper, ArrowRight, ArrowUpRight, Check } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
 import { ParallaxBox } from "@/components/landing/ParallaxBox";
+import PayoutCounter from "@/components/PayoutCounter";
 
 type Reduced = { reduced: boolean };
 
@@ -142,7 +143,7 @@ export function About({ reduced, onSignup }: Reduced & { onSignup: () => void })
             <div className="mt-3">
               {/* REAL aggregate from /api/payout-stats — the only numeric stat
                   on this page (P252 §4: never invent numbers) */}
-              <PayoutCounterInline />
+              <PayoutCounter variant="compact" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -164,16 +165,6 @@ export function About({ reduced, onSignup }: Reduced & { onSignup: () => void })
   );
 }
 
-/** thin wrapper — PayoutCounter is the REAL aggregate (P148) */
-function PayoutCounterInline() {
-  const PayoutCounter = require0();
-  return <PayoutCounter variant="compact" />;
-}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function require0(): any {
-  // placeholder replaced at build by the real import below
-  return null as any;
-}
 
 /* ---------- 5. Ecosystem (featured work) ---------- */
 
@@ -415,6 +406,3 @@ export function FinalCta({ reduced, onSignup }: Reduced & { onSignup: () => void
     </section>
   );
 }
-
-/* unused imports guard */
-void TerminalSquare; void BookOpen; void Briefcase; void Newspaper;
