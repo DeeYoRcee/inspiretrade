@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useScroll, useTransform } from "framer-motion";
 import {
   Palette, Layers, Code2, Megaphone, PenTool, MonitorSmartphone,
-  Plus, Minus, ArrowUp, Check, Facebook, Instagram, Dribbble,
+  Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Facebook, Instagram, Dribbble,
 } from "lucide-react";
 
 const CD = "https://framerusercontent.com/images";
@@ -114,6 +114,22 @@ function Head({ l1, l2, className = "" }: { l1: string; l2: string; className?: 
   );
 }
 
+/** Reference scroll behavior: the big "page" cards sit at scale(0.9) in the
+ *  initial SSR state and interpolate to scale(1) as they scroll into view —
+ *  the incoming section visibly grows. Scroll-linked (continuous), like the
+ *  Framer original; reduced-motion renders it static. */
+function ScrollScale({ reduced, children, className = "" }: { reduced: boolean; children: React.ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "start 0.5"] });
+  const scale = useTransform(scrollYProgress, [0, 1], [0.9, 1]);
+  if (reduced) return <div ref={ref} className={className}>{children}</div>;
+  return (
+    <div ref={ref} className={className}>
+      <motion.div style={{ scale, willChange: "transform" }}>{children}</motion.div>
+    </div>
+  );
+}
+
 /* ---------------- header ---------------- */
 
 const NAV = [
@@ -128,15 +144,25 @@ function Header({ reduced, onLogin, onSignup }: Props) {
   const [open, setOpen] = useState(false);
   return (
     <header className="fixed inset-x-0 top-0 z-50">
-      <div className="mx-auto flex max-w-[1200px] items-center justify-between px-6 py-5">
+      <div className="relative mx-auto flex max-w-[1200px] items-center justify-between px-6 py-5">
         <a href="#top" className="flex items-center" aria-label="agenciy home">
           <img src={IMG.logo} alt="logo" className="h-8 w-auto" draggable={false} />
         </a>
+        {/* reference: centered glass pill nav */}
+        <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1.5 backdrop-blur-md md:flex">
+          {NAV.map(([label, href]) => (
+            <a key={href} href={href} className="rounded-full px-4 py-1.5 text-sm text-white/85 transition-colors hover:bg-white/10 hover:text-white">{label}</a>
+          ))}
+        </nav>
+        <button onClick={onLogin} className="flex items-center gap-2.5 rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">
+          Let's Chat!
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-white"><ArrowUpRight className="h-3.5 w-3.5" /></span>
+        </button>
         <button
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="relative flex h-10 w-10 flex-col items-center justify-center gap-[7px]"
+          className="relative flex h-10 w-10 flex-col items-center justify-center gap-[7px] md:hidden"
         >
           <span className={`h-[1.5px] w-7 bg-white transition-transform duration-200 ${open ? "translate-y-[4.2px] rotate-45" : ""}`} />
           <span className={`h-[1.5px] w-7 bg-white transition-transform duration-200 ${open ? "-translate-y-[4.2px] -rotate-45" : ""}`} />
@@ -172,34 +198,43 @@ function Header({ reduced, onLogin, onSignup }: Props) {
 function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollY } = useScroll();
-  const wavesY = useTransform(scrollY, [0, 700], [0, 90]);
+  const ballY = useTransform(scrollY, [0, 500], [-10, 0]);
   const words = [
     ["© ", 1], ["We ", 1], ["Build ", 1], ["Brands,websites ", 1], ["and ", 1], ["digital ", 1], ["experience ", 1],
     ["with ", 0], ["intension, ", 0], ["clarity ", 0], ["and ", 0], ["care", 0],
   ] as const;
   return (
     <section id="top" ref={ref} className="relative overflow-hidden pt-28 sm:pt-32">
-      {/* wavy hero artwork pinned to the bottom of the hero */}
-      <motion.img
-        src={IMG.heroWaves}
-        alt=""
-        aria-hidden
-        draggable={false}
-        style={reduced ? undefined : { y: wavesY }}
-        className="pointer-events-none absolute inset-x-0 bottom-0 w-full min-w-[900px] opacity-90"
-      />
-      <div className="relative mx-auto max-w-[1200px] px-6">
-        <div className="flex flex-col justify-between gap-10 lg:flex-row lg:items-start">
-          <Reveal reduced={reduced}>
+      {/* reference: the chrome "3D Ball" backdrop (948x667, left ~14%, subtle
+          -10px→0 parallax) with the dotted-wave pattern at the right edge */}
+      <div className="pointer-events-none absolute inset-x-0 top-[clamp(110px,21vh,210px)] bottom-0 z-0 overflow-hidden">
+        <motion.img
+          src={IMG.heroWaves}
+          alt=""
+          aria-hidden
+          draggable={false}
+          style={reduced ? undefined : { y: ballY }}
+          className="absolute left-1/2 top-0 h-[667px] w-[948px] max-w-none -translate-x-1/2 object-cover md:left-[14%] md:translate-x-0 md:w-[min(948px,70vw)] md:h-[min(667px,60vh)]"
+        />
+        <img src={IMG.dots} alt="" aria-hidden draggable={false}
+          className="absolute right-[-4%] top-[10%] w-[min(460px,34vw)] opacity-80" />
+      </div>
+      <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1200px] flex-col px-6 pb-28 sm:pb-40">
+        <div className="flex flex-col justify-between gap-10 pt-4 lg:flex-row lg:items-start">
+          <motion.div
+            initial={reduced ? undefined : { opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+          >
             <h1 className="font-sans text-[clamp(3.2rem,9vw,6.8rem)] font-medium leading-[1.04] tracking-tight text-white">
               Create,
               <span className="block bg-gradient-to-r from-white via-white to-[#8a8a8a] bg-clip-text font-serif italic text-transparent" style={{ fontWeight: 400 }}>
                 Impactful
               </span>
             </h1>
-          </Reveal>
+          </motion.div>
           <Reveal reduced={reduced} delay={0.15} className="lg:pt-8">
-            <div className="max-w-md lg:text-right">
+            <div className="max-w-md text-center lg:text-center">
               <p className="text-xl leading-snug text-[#999999] sm:text-2xl">
                 {words.map(([w, bright], i) => (
                   <span key={i} className={bright ? "text-white" : ""}>{w}</span>
@@ -220,20 +255,18 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
           </Reveal>
         </div>
         {/* We do — service list bottom-left of the hero */}
-        <Reveal reduced={reduced} delay={0.25} className="relative z-10 mt-16 pb-40 sm:pb-56">
+        <Reveal reduced={reduced} delay={0.25} className="relative z-10 mt-auto pt-16">
+          {/* scroll-down cue pinned to the hero bottom */}
+          <a href="#services" aria-label="Scroll down"
+            className="absolute -bottom-16 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/80 backdrop-blur transition-colors hover:text-white">
+            <ChevronDown className="h-4 w-4" />
+          </a>
           <div className="flex items-end justify-between">
-            <div className="grid grid-cols-2 gap-x-10 gap-y-3 text-white/90">
-              <p className="col-span-2 mb-1 text-sm text-[#999999]">We do</p>
-              {["Brand Identity", "UI/UX Design", "Development", "Marketing"].map((s) => (
-                <p key={s} className="text-base font-medium sm:text-lg">{s}</p>
-              ))}
+            <div className="text-white/90">
+              <p className="mb-3 text-sm text-[#999999]">We do</p>
+              <p className="text-base font-medium sm:text-lg">Brand Identity&ensp;/&ensp;UI/UX Design</p>
+              <p className="mt-2 text-base font-medium sm:text-lg">Development&ensp;/&ensp;Marketing</p>
             </div>
-            <button
-              onClick={onSignup}
-              className="hidden rounded-full bg-white px-6 py-3 text-sm font-semibold text-black transition-transform hover:scale-[1.02] sm:block"
-            >
-              Get Started
-            </button>
           </div>
         </Reveal>
       </div>
@@ -277,11 +310,11 @@ function Services({ reduced }: { reduced: boolean }) {
             We craft digital experiences from idea to launch — blending strategy, design, and engineering to build products that performs.
           </p>
         </Reveal>
-        <div className="mt-12 grid gap-5 md:grid-cols-2">
+        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {SERVICES.map((s, i) => (
             <Reveal key={s.n} reduced={reduced} delay={(i % 2) * 0.08}>
               <div className="group relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] transition-colors duration-300 hover:border-white/25">
-                <div className="relative h-72 overflow-hidden">
+                <div className="relative h-72 overflow-hidden lg:h-52">
                   <img src={s.img} alt={s.t} loading="lazy" draggable={false}
                     className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-[1.04]" />
                   {/* dome + dotted texture overlay with the white icon chip */}
@@ -313,23 +346,32 @@ function About({ reduced }: { reduced: boolean }) {
   return (
     <section id="about" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1200px] px-6">
-        <Reveal reduced={reduced}>
-          <Eyebrow>About Us</Eyebrow>
-          <p className="mt-6 max-w-4xl font-sans text-[clamp(1.7rem,3.6vw,2.8rem)] font-medium leading-snug tracking-tight">
-            We <span className="text-white">help ambitious brands</span> and startups build <span className="text-white">digital products that stand out and scale.</span>{" "}
-            <span className="text-[#6f6f6f]">We believe in working smart, building fast, and designing with purpose.</span>
-          </p>
+        <Reveal reduced={reduced} className="relative">
+          {/* giant watermark word behind the about copy (reference) */}
+          <span aria-hidden className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 select-none whitespace-nowrap font-serif italic leading-none text-white/[0.05]" style={{ fontWeight: 400, fontSize: "clamp(7rem,20vw,17rem)" }}>
+            agenciy
+          </span>
+          <div className="relative flex flex-col items-center text-center">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-sm text-white/90">
+              <Star className="h-3.5 w-3.5" /> About Us
+            </span>
+            <p className="mx-auto mt-8 max-w-2xl font-sans text-[clamp(1.35rem,2.6vw,1.9rem)] font-medium leading-snug tracking-tight">
+              <span className="text-white">We help ambitious brands and startups build digital products that stand out and scale.</span>{" "}
+              <span className="text-[#8a8a8a]">We believe in working smart, building fast, and designing with purpose.</span>
+            </p>
+          </div>
           <span className="hidden">{ABOUT_BRIGHT.join("")}{ABOUT_DIM.join("")}</span>
         </Reveal>
-        <div className="mt-14 grid grid-cols-3 gap-6 border-t border-white/10 pt-10">
+        <div className="mt-16 grid grid-cols-3 gap-6 sm:gap-10">
           {[
-            { to: 100, suffix: "+", label: "Projects Launced" },
-            { to: 5, suffix: "+", label: "Years Of Experience" },
-            { to: 25, suffix: "+", label: "Happy Clients" },
+            { to: 139, suffix: "+", label: "Projects Launced" },
+            { to: 10, suffix: "+", label: "Years Of Experience" },
+            { to: 49, suffix: "+", label: "Happy Clients" },
           ].map((s, i) => (
             <Reveal key={s.label} reduced={reduced} delay={i * 0.08}>
               <p className="text-sm text-[#999999]">{s.label}</p>
-              <p className="mt-2 font-sans text-5xl font-medium text-white sm:text-6xl">
+              <div className="mt-3 h-px w-full bg-white/10" />
+              <p className="mt-6 font-sans text-5xl font-medium tracking-tight text-white sm:text-7xl">
                 <CountUp to={s.to} suffix={s.suffix} reduced={reduced} />
               </p>
             </Reveal>
@@ -384,7 +426,7 @@ function Projects({ reduced }: { reduced: boolean }) {
       <div className="mx-auto max-w-[1200px] px-6">
         <div className="grid gap-5 md:grid-cols-2">
           {PROJECTS.map((p, i) => (
-            <Reveal key={p.t} reduced={reduced} delay={(i % 2) * 0.08} className={i === 0 ? "md:col-span-2" : ""}>
+            <ScrollScale key={p.t} reduced={reduced} className={i === 0 ? "md:col-span-2" : ""}>
               <div className="group overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] transition-colors duration-300 hover:border-white/25">
                 <div className={`overflow-hidden ${i === 0 ? "h-72 sm:h-96" : "h-64"}`}>
                   <img src={p.img} alt={p.t} loading="lazy" draggable={false}
@@ -403,7 +445,7 @@ function Projects({ reduced }: { reduced: boolean }) {
                   <h3 className="mt-1 text-2xl font-medium text-white">{p.t}</h3>
                 </div>
               </div>
-            </Reveal>
+            </ScrollScale>
           ))}
         </div>
         <Reveal reduced={reduced} className="mt-10 text-center">
