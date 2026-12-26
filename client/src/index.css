@@ -2010,6 +2010,7 @@ html.ads-off iframe[src*="adfox.ru"] {
 }
 
 
+
 /* ---- P253 — premium dashboard motion system ----
    Entrance: sections fade + rise + deblur once on mount, staggered via the
    d0..d6 delay utilities. GPU-friendly (opacity/transform/filter), runs
