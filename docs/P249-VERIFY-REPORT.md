@@ -1,6 +1,7 @@
 
 ---
 
+<<<<<<< HEAD
 # P253 — Prod-error investigation + Owner gifting + Agenciy homepage (2026-12-26, deploy 09:23:28 GMT, commit `7dfdbc9`)
 
 ## 1) "Vercel errors / fragments gone / can't add trades" — investigation result
@@ -46,3 +47,19 @@ Verified healthy (evidence, not assumptions):
 - Framer's own "Made in Framer" / "NEW TEMPLATES" overlay ads are not part of the design and are not reproduced.
 - tsc 0 errors; production build ok; local screenshots verified (hero ≈ reference, projects card with phone mockup + badges, team marquee with real portraits).
 - NOTE: reference assets are hotlinked from framerusercontent.com (public CDN) for this phase; the adaptation phase should replace them with InspireTrade's own assets.
+=======
+# P253 round 2 — prop XP upgrade + dashboard motion (2026-12-26, evening)
+
+## #1 Prop-purchase XP (owner)
+- Table (shared/xp.ts) extended: 250k=2500, **500k=5000**, **1M=10000** → displayed range on Levels page now **+50–10,000 XP**. The P162 1.2× purchase multiplier is superseded for prop purchases (owner's amounts are FINAL: $500k→5,000 XP, $1M→10,000 XP exactly); the VIP/Premium TIER boost still applies once centrally as for every source.
+- **Every prop-purchase XP grant now arrives as a bell notification** ("+N XP earned · XP from your prop account purchase was credited to your level progress") — added `prop_purchase` to the notification branch inside grantXpOnce (id embeds the order/payment refKey → exactly one per credited grant). Level-up notifications unchanged.
+- Note: purchasable 500k/1M challenge formats are admin-configured (challenge types) — the XP table is ready; the admin gift card already offers 500k/1M size chips.
+
+## #4 P253 dashboard motion (owner)
+- New CSS motion primitives (index.css): staggered **blur(6px)→sharp + fade + 12px rise** entrances (`.p253-enter` + delay steps d0..d6, 0.07s cadence, runs ONCE on mount, GPU-friendly opacity/transform/filter) and `.p253-press` (subtle 0.96 scale dip on press).
+- Applied to the dashboard's 7 top-level blocks in DOM order (SessionTracker → Overview header → StatsCards → charts row → community/calendar block → leaderboard row → trade history) = sections enter first, smaller components follow; existing per-card framer staggers (StatsCards) still run inside.
+- Press feedback on Tabs, calendar view toggles, week nav arrows, back-to-this-week.
+- `prefers-reduced-motion`: all P253 animation/press disabled explicitly. P153 route transitions (already existing wait-mode page fades) unchanged; no layout, data, API, theme or trading logic touched.
+- **Honest note on versions**: the sandbox worktree's Dashboard.tsx got replaced by a mixed snapshot during editing; the motion system was applied to and verified against the newest git-available Dashboard (commit 731d35b-era layout) — tsc 0 errors, production build clean. If the local workspace carries a newer Dashboard.tsx, re-adding the seven `p253-enter p253-dN` classes + `p253-press` on controls is a 2-minute task (documented here). The attached "Dashboard V63" reference video was not identifiable among the upload files (checked = a knight wallpaper); the build follows the written motion spec.
+- Verification limits: the dashboard sits behind login, so no before/after recordings were possible from the sandbox (no credentials); verification is code-level (classes in the bundle, tsc, build) plus the live checks below once deployed.
+>>>>>>> 33da5e4 (P253: XP upgrade + dashboard motion report)
