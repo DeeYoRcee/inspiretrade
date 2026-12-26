@@ -526,6 +526,17 @@ export default function AuthPage() {
   const { scrollY } = useScroll();
   const globeScale = useTransform(scrollY, [0, 700], [1, 1.24]);
   const globeLift = useTransform(scrollY, [0, 700], [0, -36]);
+  /* P252 — a tiny stagger wrapper for the hero supporting block */
+  const RevealText = ({ reduced: r2, children }: { reduced: boolean; children: React.ReactNode }) =>
+    r2 ? <div>{children}</div> : (
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.7, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      >
+        {children}
+      </motion.div>
+    );
   const heroHeadline = (
     <>
       {/* P243 §2 — green atmospheric light behind the headline */}
@@ -716,10 +727,6 @@ export default function AuthPage() {
           <div className="p243-dotgrid relative mt-8 max-w-2xl">
             <PayoutCounter variant="compact" />
           </div>
-          <div className="mt-10">{ecosystemGrid}</div>
-          <p className="mt-8 text-xs text-muted-foreground/60 max-w-md">
-            Real spot data · Professional charts · Prop-account rewards — one serious platform.
-          </p>
         </motion.div>
       </div>
 
@@ -1053,7 +1060,6 @@ export default function AuthPage() {
             <div className="mt-4 max-w-md">
               <PayoutCounter variant="compact" />
             </div>
-            {ecosystemGrid}
             {/* P237 — mobile globe: the same 3D Earth, stacked under the
                 hero content (mobile-first fallback renders a CSS sphere
                 while the 3D chunk lazy-loads) */}
