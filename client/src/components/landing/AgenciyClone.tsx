@@ -21,8 +21,7 @@ import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 import {
   Palette, Layers, Code2, Megaphone, PenTool, MonitorSmartphone,
-  Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Facebook, Instagram, Dribbble,
-} from "lucide-react";
+  Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Facebook, Instagram, Dribbble, Trophy, TerminalSquare, BookOpen, Gift } from "lucide-react";
 
 const CD = "https://framerusercontent.com/images";
 const IMG = {
@@ -161,17 +160,12 @@ function Header({ reduced, onLogin, onSignup }: Props) {
         {/* reference: centered glass pill nav */}
         <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1.5 backdrop-blur-md md:flex">
           {NAV.map(([label, href]) => (
-            <a key={href} href={href} className="rounded-full px-4 py-1.5 text-sm text-white/85 transition-colors hover:bg-white/10 hover:text-white">{label}</a>
+            <FlipLink key={href} label={label} href={href} />
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <button onClick={onLogin} className="hidden rounded-full border border-white/25 px-5 py-2.5 text-sm font-medium text-white transition-transform duration-200 hover:scale-[1.05] hover:bg-white/10 active:scale-95 sm:block">
-            Login
-          </button>
-          <button onClick={onSignup} className="flex items-center gap-2.5 rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.05] active:scale-95">
-            Get Traded
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-white"><ArrowUpRight className="h-3.5 w-3.5" /></span>
-          </button>
+          <InvertGhost onClick={onLogin} className="hidden sm:block">Login</InvertGhost>
+          <InvertPill onClick={onSignup}>Get Traded</InvertPill>
         </div>
         <button
           aria-label={open ? "Close menu" : "Open menu"}
@@ -205,6 +199,63 @@ function Header({ reduced, onLogin, onSignup }: Props) {
         </motion.nav>
       )}
     </header>
+  );
+}
+
+/* ---------------- P257 flip hover + P256 invert buttons ---------------- */
+
+/* Reference nav hover: the label slides out upward while a duplicate slides
+   in from below (double-layer text flip). No color hacks, no underline. */
+function FlipLink({ label, href, className = "" }: { label: string; href?: string; className?: string }) {
+  const inner = (
+    <span className="relative block overflow-hidden">
+      <span className="block transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-[120%]">{label}</span>
+      <span aria-hidden className="absolute inset-0 block translate-y-[120%] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0">{label}</span>
+    </span>
+  );
+  const cls = `group relative overflow-hidden text-[#999999] transition-colors duration-300 hover:text-white ${className}`;
+  return href ? (
+    <a href={href} className={cls}>{inner}</a>
+  ) : (
+    <span className={`cursor-pointer ${cls}`}>{inner}</span>
+  );
+}
+
+/* Same flip interaction for single glyphs (social icons). */
+function FlipIcon({ icon: I }: { icon: (props: { className?: string }) => React.ReactNode }) {
+  return (
+    <span className="group flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-white/80 transition-colors hover:border-white/40 hover:text-white">
+      <span className="relative block h-4 w-4 overflow-hidden">
+        <I className="h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-[130%]" />
+        <I aria-hidden className="absolute inset-0 h-4 w-4 translate-y-[130%] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0" />
+      </span>
+    </span>
+  );
+}
+
+/* P256 — Agenciy "Let's Chat" inversion: a color layer slides up inside the
+   overflow-hidden pill while text/icon colors crossfade to the inverted
+   scheme. ~450ms, smooth decel ease. Keyboard focus mirrors hover. */
+function InvertGhost({ children, onClick, className = "" }: { children: React.ReactNode; onClick: () => void; className?: string }) {
+  return (
+    <button onClick={onClick} className={`group relative overflow-hidden rounded-full border border-white/25 px-5 py-2.5 text-sm font-medium text-white transition-transform duration-200 active:scale-95 ${className}`}>
+      <span aria-hidden className="absolute inset-0 translate-y-[102%] rounded-full bg-white transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0 group-focus-visible:translate-y-0" />
+      <span className="relative z-10 transition-colors duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:text-black group-focus-visible:text-black">{children}</span>
+    </button>
+  );
+}
+
+function InvertPill({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="group relative overflow-hidden rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform duration-200 active:scale-95">
+      <span aria-hidden className="absolute inset-0 translate-y-[102%] rounded-full bg-black transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0 group-focus-visible:translate-y-0" />
+      <span className="relative z-10 flex items-center gap-2.5 transition-colors duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:text-white group-focus-visible:text-white">
+        {children}
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-white transition-colors duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:bg-white group-hover:text-black group-focus-visible:bg-white group-focus-visible:text-black">
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -330,10 +381,10 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
             animate={{ opacity: 1, scale: 1 }}
             transition={{ type: "spring", stiffness: 55, damping: 16, delay: 0.05 }}
           >
-            <h1 className="font-sans text-[clamp(3.2rem,9vw,6.8rem)] font-medium leading-[1.04] tracking-tight text-white">
-              Create,
+            <h1 className="font-sans text-[clamp(2.6rem,6.4vw,5.4rem)] font-medium leading-[1.05] tracking-tight text-white">
+              Everything about trading
               <span className="block bg-gradient-to-r from-white via-white to-[#8a8a8a] bg-clip-text font-serif italic text-transparent" style={{ fontWeight: 400 }}>
-                Impactful
+                all in one place
               </span>
             </h1>
           </motion.div>
@@ -348,11 +399,7 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
                 <a href="#contact" className="text-lg font-medium text-white underline-offset-8 hover:underline">Contact Us</a>
               </div>
               <div className="mt-6 flex justify-start gap-2.5 lg:justify-end">
-                {[Facebook, Instagram, Dribbble].map((I, i) => (
-                  <span key={i} className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-white/80 transition-colors hover:border-white/40 hover:text-white">
-                    <I className="h-4 w-4" />
-                  </span>
-                ))}
+                {[Facebook, Instagram, Dribbble].map((I, i) => <FlipIcon key={i} icon={I} />)}
                 <span className="flex h-9 items-center justify-center rounded-full border border-white/15 px-2.5 text-[11px] font-bold text-white/80 transition-colors hover:border-white/40 hover:text-white">Be</span>
               </div>
             </div>
@@ -365,13 +412,6 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
             className="absolute -bottom-16 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/80 backdrop-blur transition-colors hover:text-white">
             <ChevronDown className="h-4 w-4" />
           </a>
-          <div className="flex items-end justify-between">
-            <div className="text-white/90">
-              <p className="mb-3 text-sm text-[#999999]">We do</p>
-              <p className="text-base font-medium sm:text-lg">Brand Identity&ensp;/&ensp;UI/UX Design</p>
-              <p className="mt-2 text-base font-medium sm:text-lg">Development&ensp;/&ensp;Marketing</p>
-            </div>
-          </div>
         </Reveal>
       </div>
     </section>
@@ -397,10 +437,10 @@ function Featured({ reduced }: { reduced: boolean }) {
 /* ---------------- services ---------------- */
 
 const SERVICES = [
-  { n: "/01", t: "Brand Identity", d: "Create visual identities that align with your voice and make lasting impressions.", img: IMG.svc1, icon: Palette },
-  { n: "/02", t: "UI/UX Design", d: "Focus on user-first interfaces that are both beautiful, intiative, and purposes.", img: IMG.svc2, icon: MonitorSmartphone },
-  { n: "/03", t: "Web Development", d: "Develop high-performance websites and apps built to grow with you.", img: IMG.svc3, icon: Code2 },
-  { n: "/04", t: "Digital Marketing", d: "Craft data-driven campaigns that attract, engage, and convert — across channels.", img: IMG.svc4, icon: Megaphone },
+  { n: "/01", t: "Prop Firm", d: "Server-enforced challenge rules, real payouts up to $1,000,000, and certificates that mean something.", img: IMG.svc1, icon: Trophy },
+  { n: "/02", t: "Terminal", d: "Live spot data, professional charting, alerts and a focused workspace — included free.", img: IMG.svc2, icon: TerminalSquare },
+  { n: "/03", t: "Trade Journal", d: "Every trade auto-logged with analytics and CSV export — zero manual input.", img: IMG.svc3, icon: BookOpen },
+  { n: "/04", t: "Rewards", d: "Streaks, badges and seasonal programs that reward consistent traders.", img: IMG.svc4, icon: Gift },
 ];
 
 function Services({ reduced }: { reduced: boolean }) {
@@ -420,7 +460,7 @@ function Services({ reduced }: { reduced: boolean }) {
               <div className="group relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] transition-colors duration-300 hover:border-white/25">
                 <div className="relative h-72 overflow-hidden lg:h-52">
                   <img src={s.img} alt={s.t} loading="lazy" draggable={false}
-                    className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-[1.04]" />
+                    className="absolute inset-0 h-full w-full object-cover opacity-80 brightness-[0.45] transition-[filter,transform] duration-500 group-hover:brightness-110 group-hover:scale-[1.04]" />
                   {/* dome + dotted texture overlay with the white icon chip */}
                   <img src={IMG.dome} alt="" aria-hidden draggable={false} className="absolute inset-x-0 bottom-0 mx-auto h-[86%] w-auto max-w-none" />
                   <span className="absolute bottom-14 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-white text-black shadow-[0_0_30px_rgba(255,255,255,0.25)] transition-transform duration-300 group-hover:scale-110">
@@ -466,8 +506,8 @@ function About({ reduced }: { reduced: boolean }) {
               <Star className="h-3.5 w-3.5" /> About Us
             </span>
             <p className="mx-auto mt-8 max-w-2xl font-sans text-[clamp(1.35rem,2.6vw,1.9rem)] font-medium leading-snug tracking-tight">
-              <span className="text-white">We help ambitious brands and startups build digital products that stand out and scale.</span>{" "}
-              <span className="text-[#8a8a8a]">We believe in working smart, building fast, and designing with purpose.</span>
+              <span className="text-white">A complete trading ecosystem — terminal, prop firm and journal — built with intention, clarity and care.</span>{" "}
+              <span className="text-[#8a8a8a]">One account opens the whole platform: live data, server-enforced challenges and a journal that logs every trade for you.</span>
             </p>
           </div>
           <span className="hidden">{ABOUT_BRIGHT.join("")}{ABOUT_DIM.join("")}</span>
@@ -502,24 +542,24 @@ function About({ reduced }: { reduced: boolean }) {
 
 const PROJECTS = [
   {
-    tags: ["Web & App Design", "Responsive Frontends"],
-    badges: [["Honor Mentions", "June 2024"], ["UI/UX Featured", "August 2024"]],
-    d: "Landing page design for news platform",
-    t: "The News",
+    tags: ["Live Spot Data", "Professional Charting"],
+    badges: [["Server-enforced", "Live now"], ["Real-time", "Free included"]],
+    d: "Live spot terminal with alerts and a focused workspace",
+    t: "Trading Terminal",
     img: IMG.cover1,
   },
   {
-    tags: ["Brand Identity", "Web Development"],
-    badges: [["Honor Mentions", "May 2024"], ["UI/UX Featured", "July 2024"]],
-    d: "Futuristic scene with a sleek VR headset",
-    t: "Virtual Reality Encounter",
+    tags: ["Server-enforced Rules", "Real Payouts"],
+    badges: [["Up to $1,000,000", "Funding"], ["Certificates", "2025"]],
+    d: "Challenge rules evaluated server-side with verifiable payouts",
+    t: "Prop Challenge Engine",
     img: IMG.cover2,
   },
   {
-    tags: ["Brand Identity", "SEO"],
-    badges: [["Honor Mentions", "March 2024"], ["UI/UX Featured", "August 2024"]],
-    d: "New brand identity theo UK Theo Agency",
-    t: "Theo Agency  Re-branding",
+    tags: ["Auto-logged", "CSV Export"],
+    badges: [["Analytics", "Built-in"], ["Replay", "Low-key"]],
+    d: "Every trade auto-logged with stats, calendar and export",
+    t: "Trade Journal",
     img: IMG.cover3,
   },
 ];
@@ -606,10 +646,10 @@ function Projects({ reduced }: { reduced: boolean }) {
 /* ---------------- process ---------------- */
 
 const PROCESS = [
-  { n: "/01", t: "Discover", d: "Create visual identities that align with your voice and make lasting impressions.", icon: PenTool },
-  { n: "/02", t: "Design", d: "Shape powerful experiences with purpose-driven creativity and thoughtful execution.", icon: Layers },
-  { n: "/03", t: "Develop", d: "Build scalable solutions that bring your vision to life with precision and performance.", icon: Code2 },
-  { n: "/04", t: "Launch & Grow", d: "Introduce your brand with impact through strategic rollouts that captivate and convert.", icon: ArrowUp },
+  { n: "/01", t: "Create Account", d: "One free account unlocks the terminal, journal and the challenge system.", icon: Trophy },
+  { n: "/02", t: "Trade Live", d: "Trade real spot markets with live data and professional tools from day one.", icon: TerminalSquare },
+  { n: "/03", t: "Auto-Track", d: "Every position is auto-logged and scored against server-enforced challenge rules.", icon: BookOpen },
+  { n: "/04", t: "Get Funded", d: "Pass the challenge, earn real payouts up to $1,000,000 and claim rewards.", icon: Gift },
 ];
 
 function Process({ reduced }: { reduced: boolean }) {
@@ -618,9 +658,9 @@ function Process({ reduced }: { reduced: boolean }) {
       <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
           <Eyebrow>Our Process</Eyebrow>
-          <Head l1="The Journey to a" l2="Successful Product" className="mt-3" />
+          <Head l1="The Road to" l2="Your First Payout" className="mt-3" />
           <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
-            We keep things lean and collaborative — so ideas go from concept to launch without the chaos.
+            We keep things lean and transparent — so you go from signup to payouts without the chaos.
           </p>
         </Reveal>
         <div className="mt-12 grid gap-5 md:grid-cols-2">
@@ -648,173 +688,67 @@ function Process({ reduced }: { reduced: boolean }) {
 
 /* ---------------- awards ---------------- */
 
-const AWARDS = [
-  ["Awwwards", "SOTY 2025 - 1st Winner", "A.I Car Landing page"],
-  ["Css Awards", "Top 5 Best of eCommerce Websites 2024", "Theo Agency, Re-branding"],
-  ["Behance", "Winner - US Behance Portfolio Review 2024", "Virtual Reality, Encounter"],
-  ["Awwwards", "Honor SOTD November, 2024", "The News"],
-];
-
-function Awards({ reduced }: { reduced: boolean }) {
-  return (
-    <section id="awards" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
-        <Reveal reduced={reduced} y={56}>
-          <Eyebrow>Our Award</Eyebrow>
-        </Reveal>
-        <div className="mt-10">
-          {AWARDS.map(([platform, achievement, project], i) => (
-            <Reveal key={achievement} reduced={reduced} delay={i * 0.04}>
-              <div className="group grid grid-cols-[1fr] items-center gap-2 border-t border-white/10 px-2 py-6 transition-colors duration-200 last:border-b hover:bg-white/[0.03] sm:grid-cols-[220px_1fr_260px] sm:gap-6">
-                <p className="text-lg font-medium text-white">{platform}</p>
-                <p className="text-[#999999]">{achievement}</p>
-                <p className="text-right text-sm text-[#777777] transition-colors group-hover:text-white">{project}</p>
-              </div>
-            </Reveal>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------- team marquee ---------------- */
-
-const TEAM = [
-  { dept: "Development Team", name: "Jordan Miles", role: "Full Stack Engineer", img: IMG.m1 },
-  { dept: "Leadership", name: "Avery James", role: "Founder & Product Lead", img: IMG.m2 },
-  { dept: "Marketing Team", name: "Ryan Adams", role: "Growth & Marketing Lead", img: IMG.m3 },
-  { dept: "Frontend Team", name: "Ethan Chen", role: "Lead Frontend", img: IMG.m4 },
-  { dept: "Design Team", name: "Riley Thompson", role: "Design Director", img: IMG.m5 },
-];
-
-function TeamCard({ m }: { m: (typeof TEAM)[number] }) {
-  return (
-    <div className="w-60 shrink-0">
-      <img src={m.img} alt={m.name} loading="lazy" draggable={false} className="h-72 w-full rounded-2xl object-cover" />
-      <p className="mt-4 text-xs text-[#999999]">{m.dept}</p>
-      <p className="mt-1 text-lg font-medium text-white">{m.name}</p>
-      <p className="text-sm text-[#999999]">{m.role}</p>
-    </div>
-  );
-}
-
-function Team({ reduced }: { reduced: boolean }) {
-  const row = (hidden: boolean) => (
-    <div aria-hidden={hidden || undefined} className="flex shrink-0 gap-5 pr-5">
-      {TEAM.map((m) => <TeamCard key={m.name} m={m} />)}
-    </div>
-  );
-  return (
-    <section id="team" className="scroll-mt-24 py-20 sm:py-28">
-      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
-        <Reveal reduced={reduced} y={56}>
-          <Eyebrow>Team Members</Eyebrow>
-          <Head l1="Meet Our" l2="Team Members" className="mt-3" />
-        </Reveal>
-      </div>
-      <div className="mt-12 overflow-hidden">
-        <div className={reduced ? "flex overflow-x-auto px-6" : "p252-marquee flex"}>
-          {row(false)}
-          {!reduced && row(true)}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------- pricing ---------------- */
-
-const PLANS = [
-  {
-    n: "1", name: "Starter Plan", aud: "For early-stage ideas or small projects",
-    price: "$2,500+", per: "/ Project", popular: false,
-    feats: ["Discovery session & roadmap", "Basic frontend development", "2 rounds of revisions", "1-week turnaround"],
-  },
-  {
-    n: "2", name: "Growth Plan", aud: "For growing brands or MVP launches",
-    price: "$6,500+", per: "/ Project", popular: true,
-    feats: ["End-to-end design & dev", "Responsive frontend & CMS", "Light brand styling", "SEO-ready & launch support", "2-3 weeks delivery"],
-  },
-  {
-    n: "3", name: "Custom Plan", aud: "For complex products or long-term builds",
-    price: "Custom", per: "/ Project", popular: false,
-    feats: ["Full product design + development", "Feature-rich platforms or apps", "Advanced backend integrations", "Dedicated team & PM"],
-  },
-];
-
-function Plan({ p, reduced, onSignup, delay }: { p: (typeof PLANS)[number]; reduced: boolean; onSignup: () => void; delay: number }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Reveal reduced={reduced} delay={delay} className="h-full">
-      <div className={`relative flex h-full flex-col rounded-[1.75rem] border p-7 ${p.popular ? "border-white/30 bg-[#101010]" : "border-white/10 bg-[#0a0a0a]"}`}>
-        {p.popular && (
-          <span className="absolute right-6 top-6 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-black">Popular</span>
-        )}
-        <p className="font-mono text-sm text-[#999999]">{p.n}</p>
-        <h3 className="mt-3 text-2xl font-medium text-white">{p.name}</h3>
-        <p className="mt-1 text-sm text-[#999999]">{p.aud}</p>
-        <p className="mt-6 flex items-baseline gap-2">
-          <span className="text-4xl font-medium text-white">{p.price}</span>
-          <span className="text-sm text-[#999999]">{p.per}</span>
-        </p>
-        <button
-          onClick={onSignup}
-          className="mt-6 w-full rounded-full bg-white px-5 py-3 text-sm font-semibold text-black transition-transform hover:scale-[1.02]"
-        >
-          Get Started
-        </button>
-        {/* Plan Detail expander */}
-        <div className="mt-6 flex items-center gap-3">
-          <span className="h-px flex-1 bg-white/10" />
-          <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex items-center gap-1.5 text-sm text-[#999999] transition-colors hover:text-white">
-            Plan Detail {open ? <Minus className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          </button>
-          <span className="h-px flex-1 bg-white/10" />
-        </div>
-        {open && (
-          <ul className="mt-4 space-y-2.5">
-            {p.feats.map((f) => (
-              <li key={f} className="flex items-start gap-2.5 text-sm text-[#cccccc]">
-                <span className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-white/10"><Check className="h-2.5 w-2.5" /></span>
-                {f}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </Reveal>
-  );
-}
+/* ---------------- pricing: $1M prop showcase ---------------- */
 
 function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
   return (
     <section id="pricing" className="relative overflow-hidden scroll-mt-24 py-20 sm:py-28">
-      {/* reference "Light": a soft ambient glow behind the pricing cards */}
-      <div aria-hidden className="pointer-events-none absolute left-1/2 top-[8%] h-[380px] w-[min(680px,90vw)] -translate-x-1/2 rounded-full bg-white/[0.05] blur-[130px]" />
+      <div aria-hidden className="pointer-events-none absolute left-1/2 top-[16%] h-[420px] w-[min(760px,92vw)] -translate-x-1/2 rounded-full bg-white/[0.05] blur-[130px]" />
       <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
-        <Reveal reduced={reduced} y={56}>
-          <Eyebrow>Pricing Plan</Eyebrow>
-          <Head l1="Plans" l2="That Scale With You" className="mt-3" />
-          <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
-            Whether you're launching a startup or growing a product, we've got a plan that fits your stage — no fluff, just what you need.
+        <Reveal reduced={reduced} y={56} className="text-center">
+          <Eyebrow>Prop Challenge</Eyebrow>
+          <Head l1="Trade up to" l2="$1,000,000" className="mt-3" />
+          <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
+            One challenge, real capital. Server-enforced rules, verifiable payouts — and the terminal is included free.
           </p>
         </Reveal>
-        <div className="mt-12 grid gap-5 md:grid-cols-3">
-          {PLANS.map((p, i) => <Plan key={p.n} p={p} reduced={reduced} onSignup={onSignup} delay={i * 0.07} />)}
-        </div>
+        <Reveal reduced={reduced} className="mt-14 flex justify-center" y={40} scale={0.95}>
+          <div className="w-full max-w-2xl [perspective:1400px]">
+            <motion.div
+              animate={reduced ? undefined : { rotateY: [-8, 8, -8], rotateX: [7, 2, 7] }}
+              transition={reduced ? undefined : { duration: 11, repeat: Infinity, ease: "easeInOut" }}
+              className="relative overflow-hidden rounded-[2rem] border border-white/12 bg-gradient-to-b from-[#101112] to-[#0a0a0a] p-8 shadow-[0_40px_120px_rgba(0,0,0,0.6)] sm:p-12"
+              style={{ transformStyle: "preserve-3d" }}
+            >
+              {/* animated shine sweep */}
+              <motion.div
+                aria-hidden
+                animate={reduced ? undefined : { x: ["-140%", "140%"] }}
+                transition={reduced ? undefined : { duration: 4.5, repeat: Infinity, ease: "easeInOut", repeatDelay: 2.5 }}
+                className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/[0.07] to-transparent"
+              />
+              <p className="font-mono text-xs uppercase tracking-[0.3em] text-[#999999]">Max funding</p>
+              <p className="mt-4 font-sans text-[clamp(3rem,9vw,5.5rem)] font-medium leading-none tracking-tight text-white">
+                $1,000,000
+              </p>
+              <div className="mt-8 grid gap-3 sm:grid-cols-3">
+                {[
+                  ["Rules", "Server-enforced"],
+                  ["Payouts", "Verifiable"],
+                  ["Terminal", "Free included"],
+                ].map(([l, v]) => (
+                  <div key={l} className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+                    <p className="text-xs text-[#999999]">{l}</p>
+                    <p className="mt-1 text-sm font-medium text-white">{v}</p>
+                  </div>
+                ))}
+              </div>
+              <button onClick={onSignup} className="group relative mt-9 overflow-hidden rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
+                Take the Challenge
+              </button>
+            </motion.div>
+          </div>
+        </Reveal>
       </div>
     </section>
   );
 }
 
-/* ---------------- testimonials ---------------- */
-
 const QUOTES = [
-  { q: "InspireTrade felt like an extension of our team. Their design instincts and speed were exactly what we needed to launch on time — and with style.", n: "Sarah Coleman", r: "CEO at NovaTech", img: IMG.t1 },
-  { q: "From the first call to the final handoff, everything was seamless. The UI/UX work was some of the best we've seen.", n: "Daniel Reyes", r: "Product Manager at Clarity CRM", img: IMG.t2 },
-  { q: "We came to InspireTrade with a rough idea, and they turned it into a beautiful, functional MVP in weeks. Highly recommended.", n: "Rachel Lin", r: "Co-Founder at Driftly", img: IMG.t3 },
-  { q: "Their process is clear, communication is fast, and the results speak for themselves. We saw a 40% boost in engagement post-launch.", n: "Jason Ford", r: "Marketing Lead at BrightChain", img: IMG.t4 },
+  { q: "InspireTrade is the first platform where the terminal, the prop challenge and the journal actually live in one place. My whole workflow finally makes sense.", n: "Sarah Coleman", r: "Funded Trader", img: IMG.t1 },
+  { q: "The challenge rules are enforced server-side and every check shows up in my journal. It is the most transparent prop program I have traded.", n: "Marcus Reed", r: "Prop Trader", img: IMG.t2 },
+  { q: "We came to InspireTrade for the terminal and stayed for the journal — every trade auto-logged, CSV export in one click. Zero friction.", n: "Rachel Lin", r: "Quant Desk Lead", img: IMG.t3 },
+  { q: "From signup to my first payout in weeks. Real payouts, verifiable rules, and the rewards program keeps me trading every day.", n: "Aiden Park", r: "Full-time Trader", img: IMG.t4 },
 ];
 
 function Testimonials({ reduced }: { reduced: boolean }) {
@@ -877,11 +811,11 @@ function Partnered({ reduced }: { reduced: boolean }) {
 /* ---------------- FAQ ---------------- */
 
 const FAQS = [
-  ["How long does a typical project take?", "Project timelines vary based on scope, but most branding or website projects take between 2–4 weeks. Complex apps or platforms may take longer — we'll always give you a clear timeline upfront."],
-  ["Do you offer ongoing support after launch?", "Yes — every project ships with a support window, and we offer flexible retainers for teams that want us on call after launch."],
-  ["What if I only need design or development, not both?", "That's completely fine. Our plans are modular, so you can engage us for design, development, or both — whichever your stage needs."],
-  ["Can you work with my internal team?", "Absolutely. We regularly embed with in-house teams and adapt to your tools, rituals and review cycles."],
-  ["Do you work with startups or only established companies?", "Both. We love early-stage ideas that need a strong start as much as established brands that need to scale."],
+  ["What is InspireTrade?", "InspireTrade is a complete trading ecosystem — a live terminal, server-enforced prop challenges and an automatic trade journal, all in one free account."],
+  ["How does the prop challenge work?", "Pick a challenge size up to $1,000,000, trade within server-enforced rules and earn real payouts when you pass — every rule check is verifiable in your journal."],
+  ["Is the terminal really free?", "Yes. Live spot data, professional charting, alerts and the journal are included free — no hidden subscriptions."],
+  ["How do payouts work?", "Payouts are calculated server-side and credited to your account whenever you hit the profit target — the journal records every step."],
+  ["Can I use it on mobile?", "Yes — the platform is fully responsive, so you can trade, track and claim rewards from any device."],
 ];
 
 function Faq({ reduced }: { reduced: boolean }) {
@@ -889,11 +823,11 @@ function Faq({ reduced }: { reduced: boolean }) {
   return (
     <section id="faq" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
-        <Reveal reduced={reduced} y={56}>
+        <Reveal reduced={reduced} y={56} className="text-center">
           <Eyebrow>FAQs</Eyebrow>
-          <Head l1="FAQs" l2="" className="mt-3" />
+          <Head l1="Frequently Asked" l2="Questions" className="mt-3" />
         </Reveal>
-        <div className="mt-10">
+        <div className="mx-auto mt-10 max-w-3xl">
           {FAQS.map(([q, a], i) => (
             <Reveal key={q} reduced={reduced} delay={i * 0.03}>
               <div className="border-t border-white/10 last:border-b">
@@ -928,68 +862,17 @@ function Faq({ reduced }: { reduced: boolean }) {
 
 /* ---------------- contact + footer ---------------- */
 
-function Contact({ reduced }: { reduced: boolean }) {
-  const [sent, setSent] = useState(false);
-  return (
-    <section id="contact" className="scroll-mt-24 px-6 pb-20">
-      <Reveal reduced={reduced} className="mx-auto max-w-[1920px]">
-        <div className="relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-[#0a0a0a]">
-          <img src={IMG.ctaBg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40" />
-          <div className="relative px-8 pb-12 pt-16 sm:px-14 sm:pt-20">
-            <h2 className="font-sans text-[clamp(2.4rem,6vw,4.5rem)] font-medium leading-[1.08] tracking-tight text-white">
-              Let's Talk
-              <span className="block bg-gradient-to-r from-white via-white to-[#8a8a8a] bg-clip-text font-serif italic text-transparent" style={{ fontWeight: 400 }}>
-                Your Next Big Idea
-              </span>
-            </h2>
-            <p className="mt-10 text-xl text-[#999999] sm:text-2xl">Fill This Form Below</p>
-            {sent ? (
-              <p className="mt-8 text-lg text-white">Message sent — we'll get back to you shortly.</p>
-            ) : (
-              <form
-                className="mt-8 max-w-xl space-y-7"
-                onSubmit={(e) => { e.preventDefault(); setSent(true); }}
-              >
-                {[
-                  ["Your Name", "Enter your full name", "text"],
-                  ["Your Email", "Enter the e-mail", "email"],
-                ].map(([label, ph, type]) => (
-                  <div key={label} className="border-b border-white/15 pb-2">
-                    <label className="text-sm font-semibold text-white">{label}</label>
-                    <input required type={type} placeholder={ph} className="mt-2 w-full bg-transparent text-white placeholder:text-[#666666] focus:outline-none" />
-                  </div>
-                ))}
-                <div className="border-b border-white/15 pb-2">
-                  <label className="text-sm font-semibold text-white">More About The Project</label>
-                  <textarea rows={3} placeholder="Tell us about your project" className="mt-2 w-full resize-none bg-transparent text-white placeholder:text-[#666666] focus:outline-none" />
-                </div>
-                <button type="submit" className="rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">
-                  Send Message
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      </Reveal>
-    </section>
-  );
-}
-
 function Footer({ reduced }: { reduced: boolean }) {
   return (
-    <footer className="relative overflow-hidden border-t border-white/10">
-      <img src={IMG.footerImg} alt="" aria-hidden draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25" />
+    <footer id="contact" className="relative overflow-hidden border-t border-white/10">
+      {/* P256: the old footer render carried an "agenCy" watermark — replaced
+          by the InspireTrade logo, scaled to fit without overflow */}
+      <img src={IMG.logo} alt="" aria-hidden draggable={false} className="pointer-events-none absolute left-1/2 top-1/2 w-[min(1100px,92vw)] max-w-none -translate-x-1/2 -translate-y-1/2 opacity-[0.07]" />
       <div className="relative mx-auto max-w-[1920px] px-4 sm:px-6 py-14">
         <img src={IMG.logo} alt="InspireTrade" className="h-5 w-auto opacity-90" draggable={false} />
         <div className="mt-10 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <p className="text-sm font-semibold text-white">Location</p>
-            <p className="mt-3 text-sm leading-relaxed text-[#999999]">1234 Market Street, Suite 500<br />San Francisco, CA 94103, US</p>
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-white">Contact</p>
-            <p className="mt-3 text-sm leading-relaxed text-[#999999]">info@inspiretrade.app<br />+1 (415) 555-0132</p>
-          </div>
+          <div aria-hidden className="hidden lg:block" />
+          <div aria-hidden className="hidden lg:block" />
           <div>
             <p className="text-sm font-semibold text-white">Links</p>
             <ul className="mt-3 space-y-2 text-sm text-[#999999]">
@@ -1001,8 +884,8 @@ function Footer({ reduced }: { reduced: boolean }) {
           <div>
             <p className="text-sm font-semibold text-white">Socials</p>
             <ul className="mt-3 space-y-2 text-sm text-[#999999]">
-              {["Instagram", "X(Twitter)", "Behance", "Dribbble"].map((s) => (
-                <li key={s}><span className="cursor-pointer transition-colors hover:text-white">{s}</span></li>
+              {["Instagram", "X(Twitter)", "Telegram", "Dribbble"].map((s) => (
+                <li key={s}><FlipLink label={s} /></li>
               ))}
             </ul>
           </div>
@@ -1114,13 +997,10 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
         <About reduced={reduced} />
         <Projects reduced={reduced} />
         <Process reduced={reduced} />
-        <Awards reduced={reduced} />
-        <Team reduced={reduced} />
         <Pricing reduced={reduced} onSignup={onSignup} />
         <Testimonials reduced={reduced} />
         <Partnered reduced={reduced} />
         <Faq reduced={reduced} />
-        <Contact reduced={reduced} />
       </main>
       <Footer reduced={reduced} />
       <CursorGlow reduced={reduced} />

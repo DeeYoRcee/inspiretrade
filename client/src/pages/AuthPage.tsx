@@ -369,6 +369,10 @@ export default function AuthPage() {
   // shown by default. null = the interactive 3D playground fills the right
   // side; "signin"/"signup"/"forgot" = the existing panel slides in.
   const [authOpen, setAuthOpen] = useState<null | Mode>(null);
+  // P256 (owner) — when the auth card is opened from the public homepage
+  // (Login / Get Traded), it renders as a floating overlay ON TOP of the
+  // homepage instead of replacing it with the two-column layout.
+  const [overlayAuth, setOverlayAuth] = useState(false);
   // P150 — the small feature preview dialog (owner request: clicking one of
   // the eight "One platform, every tool" cards shows that part of the site)
   const [preview, setPreview] = useState<(typeof FEATURES)[number] | null>(null);
@@ -617,14 +621,229 @@ export default function AuthPage() {
 
   // P252 phase 1 (owner) — EXACT Agenciy reference recreation: while no
   // auth panel is open, the public homepage IS the reference clone. The
+  // P256 — auth panel rebuilt as a standalone node (the same handlers and
+  // state as before — handleSubmit / handleGoogleSignIn / mode — reused).
+  const authPanelNode = (
+    <motion.div
+      id="auth-panel"
+      initial={{ opacity: 0, x: 44 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      className={overlayAuth ? "authc-neutral relative flex items-center justify-center overflow-hidden rounded-[2rem] bg-[#101112] p-5 shadow-2xl sm:p-8" : "authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"}
+    >
+      {!overlayAuth && <AuthCineBackdrop reduced={reduced} />}
+      {!overlayAuth && <Particles reduced={reduced} />}
+      <button
+        type="button"
+        onClick={() => { setAuthOpen(null); setOverlayAuth(false); }}
+        aria-label="Close"
+        className={`absolute ${overlayAuth ? "right-3 top-3" : "right-4 top-16"} z-20 flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-background/60 text-muted-foreground backdrop-blur transition-colors hover:border-primary/50 hover:text-primary ${overlayAuth ? "" : "sm:right-8"}`}
+      >
+        <X className="h-4 w-4" />
+      </button>
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: "easeOut" }}
+        className="relative z-10 w-full max-w-md"
+      >
+        <div className="mb-6 flex flex-col items-center lg:hidden">
+          <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="mb-3 h-12 w-auto select-none object-contain" />
+          <h2 className="font-display text-xl font-semibold leading-snug text-center">
+            Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span>
+          </h2>
+        </div>
+        <AuthTiltCard reduced={reduced}>
+          <div className="authc-frame shadow-2xl">
+            <div className="authc-inner">
+              <div className="relative p-6 sm:p-8">
+                <div className="hidden lg:flex items-center gap-2.5 mb-6">
+                  <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-8 w-auto select-none object-contain" />
+                </div>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={mode}
+                    initial={reduced ? undefined : { opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduced ? undefined : { opacity: 0, y: -12 }}
+                    transition={{ duration: 0.22, ease: "easeOut" }}
+                  >
+                    <h3 className="font-display text-2xl font-semibold text-foreground">
+                      {mode === "signin" ? "Welcome Back" : mode === "signup" ? "Create Your Account" : "Reset Password"}
+                    </h3>
+                    <p className="mt-1.5 text-sm text-muted-foreground">
+                      {mode === "signin"
+                        ? "Sign in to continue your trading journey."
+                        : mode === "signup"
+                          ? "One account — terminal, prop challenges, journal and rewards."
+                          : "Enter your email and we will send a reset link."}
+                    </p>
+                    {resetSent && (
+                      <p className="mt-4 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
+                        Reset email sent — check your inbox.
+                      </p>
+                    )}
+                    <form
+                      className="mt-6 space-y-4"
+                      onSubmit={(e) => { e.preventDefault(); void handleSubmit(e); }}
+                    >
+                      <div className="space-y-1.5">
+                        <Label htmlFor="auth-email">Email</Label>
+                        <div className="relative">
+                          <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                          <Input
+                            id="auth-email"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            placeholder="trader@example.com"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            className="pl-9"
+                          />
+                        </div>
+                      </div>
+                      {mode !== "forgot" && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <Label htmlFor="auth-password">Password</Label>
+                            <button
+                              type="button"
+                              onClick={() => { setMode("forgot"); setResetSent(false); }}
+                              className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                              Forgot password?
+                            </button>
+                          </div>
+                          <div className="relative">
+                            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                              id="auth-password"
+                              type={showPassword ? "text" : "password"}
+                              required
+                              autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                              placeholder="••••••••"
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              className="pl-9 pr-10"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((v) => !v)}
+                              aria-label={showPassword ? "Hide password" : "Show password"}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {mode === "signup" && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="auth-promo">Partner / Promo Code <span className="text-muted-foreground">(optional)</span></Label>
+                          <div className="relative">
+                            <Ticket className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                              id="auth-promo"
+                              type="text"
+                              placeholder="Enter code"
+                              value={promoCode}
+                              onChange={(e) => setPromoCode(e.target.value)}
+                              className="pl-9"
+                            />
+                          </div>
+                          {promoState.kind === "valid" && promoState.name && (
+                            <p className="text-xs text-primary">Code applied — {promoState.name}</p>
+                          )}
+                          {promoState.kind === "invalid" && (
+                            <p className="text-xs text-destructive">{promoState.msg || "Invalid code"}</p>
+                          )}
+                        </div>
+                      )}
+                      <Button type="submit" disabled={loading} className="w-full gap-2">
+                        {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+                        {mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send Reset Link"}
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </form>
+                    <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+                      <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
+                    </div>
+                    <Button type="button" variant="outline" disabled={googleLoading} onClick={handleGoogleSignIn} className="w-full gap-2.5">
+                      {googleLoading ? (
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                      ) : (
+                        <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.08-1.92 3.27-4.74 3.27-8.09z" />
+                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z" />
+                          <path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9l3.66-2.84z" />
+                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.05l3.66 2.84c.87-2.6 3.3-4.51 6.16-4.51z" />
+                        </svg>
+                      )}
+                      Continue with Google
+                    </Button>
+                    <div className="mt-6 text-center text-sm">
+                      <span className="text-muted-foreground">
+                        {mode === "signin" ? "New to InspireTrade? " : "Already have an account? "}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setResetSent(false); }}
+                        className="font-medium text-[#dbe2ea] transition-colors hover:underline focus:outline-none"
+                      >
+                        {mode === "signin" ? "Create an account" : "Sign in"}
+                      </button>
+                    </div>
+                    <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
+                      By continuing you agree to the InspireTrade terms of service and privacy policy.
+                    </p>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </div>
+          </div>
+        </AuthTiltCard>
+      </motion.div>
+    </motion.div>
+  );
+
+  // P256 (owner) — Login / Get Traded from the homepage: the auth card floats
+  // OVER the homepage (dimmed + blurred backdrop). No navigation, no grids.
+  if (overlayAuth) {
+    return (
+      <div className="relative">
+        <AgenciyClone
+          reduced={reduced}
+          onLogin={() => { setOverlayAuth(true); gotoMode("signin"); }}
+          onSignup={() => { setOverlayAuth(true); gotoMode("signup"); }}
+        />
+        <div
+          className="fixed inset-0 z-[90] overflow-y-auto bg-black/70 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAuthOpen(null);
+              setOverlayAuth(false);
+            }
+          }}
+        >
+          <div className="flex min-h-dvh items-center justify-center p-4 pt-20">
+            <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+              {authPanelNode}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // P242 two-column panel layout renders UNCHANGED the moment Log In /
   // Get Started is activated (gotoMode sets authOpen).
   if (!authOpen) {
     return (
       <AgenciyClone
         reduced={reduced}
-        onLogin={() => gotoMode("signin")}
-        onSignup={() => gotoMode("signup")}
+        onLogin={() => { setOverlayAuth(true); gotoMode("signin"); }}
+        onSignup={() => { setOverlayAuth(true); gotoMode("signup"); }}
       />
     );
   }
@@ -753,275 +972,7 @@ export default function AuthPage() {
 
       {/* ================= AUTH PANEL (right) ================================ */}
       {authOpen ? (
-      <motion.div
-        id="auth-panel"
-        initial={{ opacity: 0, x: 44 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"
-      >
-        {/* P242 §2 — cinematic green stage: cursor-lit grid + atmosphere */}
-        <AuthCineBackdrop reduced={reduced} />
-        <Particles reduced={reduced} />
-        {/* P184 R2 (owner) — close returns to the 3D playground */}
-        <button
-          type="button"
-          onClick={() => setAuthOpen(null)}
-          aria-label="Close"
-          className="absolute right-4 top-16 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-background/60 text-muted-foreground backdrop-blur transition-colors hover:border-primary/50 hover:text-primary sm:right-8"
-        >
-          <X className="h-4 w-4" />
-        </button>
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-          className="w-full max-w-md relative z-10"
-        >
-          {/* mobile compact branding */}
-          <div className="flex flex-col items-center mb-6 lg:hidden">
-            <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="select-none h-12 w-auto object-contain mb-3" />
-            {/* P73 SEO: the page has ONE h1 (the desktop hero) — this mobile
-                branding line is a heading of the auth panel, not of the page */}
-            <h2 className="font-display text-xl font-semibold text-center leading-snug">Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span></h2>
-          </div>
-
-          {/* P242 §3 — floating glass card: 3D tilt + cursor-tracked border */}
-          <AuthTiltCard reduced={reduced}>
-          <div className="authc-frame shadow-2xl">
-          <div className="authc-inner">
-            <div className="relative p-6 sm:p-8">
-              <div className="hidden lg:flex items-center gap-2.5 mb-6">
-                <img src="/logo.png" alt="InspireTrade" draggable={false} className="select-none h-8 w-auto object-contain" />
-              </div>
-
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={mode}
-                  initial={{ opacity: 0, x: 14 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -14 }}
-                  transition={{ duration: 0.22, ease: "easeOut" }}
-                >
-                  {/* P242 §4 — word-by-word blur-rise reveal per mode */}
-                  <RevealWords
-                    reduced={reduced}
-                    className="font-display text-2xl font-semibold tracking-tight"
-                    text={mode === "signin" ? "Welcome Back" : mode === "signup" ? "Create Your Account" : "Reset Password"}
-                  />
-                  <motion.p
-                    className="mt-1.5 text-sm text-[#9aa0a6]"
-                    initial={reduced ? undefined : { opacity: 0.35 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.6, delay: 0.3 }}
-                  >
-                    {mode === "signin"
-                      ? "Sign in to continue your trading journey."
-                      : mode === "signup"
-                        ? "Start tracking your performance — it takes a minute."
-                        : "Enter your email and we'll send you a reset link."}
-                  </motion.p>
-                </motion.div>
-              </AnimatePresence>
-
-              {resetSent && (
-                <div className="mt-4 rounded-lg border border-success/40 bg-success/10 px-3.5 py-2.5 text-sm text-success">
-                  Reset link sent — check your inbox (and spam folder).
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="authc-form space-y-4 mt-6">
-                <div className="space-y-1.5">
-                  <Label htmlFor="email">Email</Label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      id="email"
-                      type="email"
-                      name="email"
-                      autoComplete="email"
-                      placeholder="trader@example.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white transition-all focus:border-[#dbe2ea] focus:ring-2 focus:ring-[#dbe2ea]/20 focus:shadow-[0_0_0_1px_rgba(219,226,234,0.3),0_0_18px_-4px_rgba(219,226,234,0.45)] h-10"
-                      required
-                    />
-                  </div>
-                </div>
-
-                {mode !== "forgot" && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <Label htmlFor="password">Password</Label>
-                      {mode === "signin" && (
-                        <button
-                          type="button"
-                          onClick={() => { setMode("forgot"); setResetSent(false); }}
-                          className="text-xs text-muted-foreground hover:text-primary transition-colors"
-                        >
-                          Forgot password?
-                        </button>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="password"
-                        type={showPassword ? "text" : "password"}
-                        name="password"
-                        autoComplete={mode === "signin" ? "current-password" : "new-password"}
-                        placeholder="••••••••"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="pl-9 pr-10 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#dbe2ea] focus:shadow-[0_0_0_1px_rgba(219,226,234,0.3),0_0_18px_-4px_rgba(219,226,234,0.45)] transition-all h-10"
-                        minLength={6}
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                        className="absolute right-2.5 top-2 text-muted-foreground hover:text-foreground transition-colors"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* P175 — optional Partner / Promo Code field (signup only).
-                    Confirmed codes show the partner's public name; invalid
-                    ones show a helpful hint; the field never blocks signup. */}
-                {mode === "signup" && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="promo">Partner / Promo Code <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                    <div className="relative">
-                      <Ticket className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        id="promo"
-                        type="text"
-                        name="promotion"
-                        autoComplete="off"
-                        placeholder="Enter partner promo code"
-                        value={promoCode}
-                        onChange={(e) => setPromoCode(e.target.value)}
-                        maxLength={12}
-                        className="pl-9 bg-[#0b0c0d]/60 border-[#26282b] text-white focus:border-[#dbe2ea] focus:shadow-[0_0_0_1px_rgba(219,226,234,0.3),0_0_18px_-4px_rgba(219,226,234,0.45)] transition-all h-10 uppercase"
-                      />
-                    </div>
-                    {promoState.kind === "checking" && (
-                      <p className="text-[11px] text-muted-foreground">Checking code…</p>
-                    )}
-                    {promoState.kind === "valid" && (
-                      <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-300/90">
-                        <BadgeCheck className="h-3.5 w-3.5 shrink-0" />
-                        {promoState.name
-                          ? `Partner code confirmed — ${promoState.name}'s code will be applied.`
-                          : "Partner code confirmed — it will be applied to your registration."}
-                      </p>
-                    )}
-                    {promoState.kind === "invalid" && (
-                      <p className="text-[11px] text-amber-400">{promoState.msg}</p>
-                    )}
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      Have a partner code? Enter it here to support your favorite trading partner.
-                    </p>
-                  </div>
-                )}
-
-                <Button type="submit" className="authc-btn w-full h-11 font-semibold" disabled={loading}>
-                  <span className="authc-specks" aria-hidden><span style={{ left: "18%" }} /><span /><span /></span>
-                  {loading ? (
-                    <span className="flex items-center gap-2">
-                      <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                      Please wait…
-                    </span>
-                  ) : mode === "signin" ? (
-                    <span className="flex items-center gap-2">Sign In <ArrowRight className="h-4 w-4" /></span>
-                  ) : mode === "signup" ? (
-                    "Create Account"
-                  ) : (
-                    "Send Reset Link"
-                  )}
-                </Button>
-              </form>
-
-              {mode === "forgot" ? (
-                <div className="text-center text-sm mt-5">
-                  <button type="button" onClick={() => setMode("signin")} className="text-[#dbe2ea] hover:underline font-medium">
-                    Back to sign in
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {/* Google */}
-                  <div className="relative mt-6">
-                    <div className="absolute inset-0 flex items-center">
-                      <span className="w-full border-t border-border/40" />
-                    </div>
-                    <div className="relative flex justify-center text-xs">
-                      <span className="px-3 bg-card text-muted-foreground">or</span>
-                    </div>
-                  </div>
-                  {/* Phase 32b: premium trading-grade Google button */}
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignIn}
-                    disabled={googleLoading}
-                    className="group relative mt-4 flex h-12 w-full items-center justify-center gap-3 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] font-medium text-foreground transition-all duration-300 hover:border-[#dbe2ea]/50 hover:from-white/[0.1] hover:shadow-[0_0_28px_-8px_rgba(219,226,234,0.5)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-60"
-                  >
-                    <span className="absolute inset-x-10 -top-px h-px bg-gradient-to-r from-transparent via-white/25 to-transparent transition-all duration-300 group-hover:via-[#dbe2ea]/70" aria-hidden />
-                    {googleLoading ? (
-                      <span className="h-5 w-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 group-hover:scale-105">
-                        <GoogleG />
-                      </span>
-                    )}
-                    <span>{googleLoading ? "Signing in…" : "Continue with Google"}</span>
-                    <ArrowRight className="h-4 w-4 -translate-x-1 text-muted-foreground opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden />
-                  </button>
-
-                  <div className="text-center text-sm mt-6">
-                    <span className="text-muted-foreground">
-                      {mode === "signin" ? "New to InspireTrade? " : "Already have an account? "}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-                      className="text-[#dbe2ea] hover:underline font-medium focus:outline-none"
-                    >
-                      {mode === "signin" ? "Create an account" : "Sign in"}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-          </div>
-          </AuthTiltCard>
-
-          <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
-            By continuing you agree to the InspireTrade{" "}
-            <button
-              type="button"
-              onClick={() => setLegal("terms")}
-              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none"
-            >
-              terms of service
-            </button>{" "}
-            and{" "}
-            <button
-              type="button"
-              onClick={() => setLegal("privacy")}
-              className="underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground focus:outline-none"
-            >
-              privacy policy
-            </button>
-            .
-          </p>
-        </motion.div>
-      </motion.div>
+        authPanelNode
       ) : (
         /* P190 R5b (owner) — the cramped 3D candle stack is replaced by a
            FULL-HEIGHT live terminal: big animated candles, instrument tabs,
