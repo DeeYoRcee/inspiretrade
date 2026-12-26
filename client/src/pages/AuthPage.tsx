@@ -15,6 +15,7 @@ import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, Cal
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
 import PlatformSections from "@/components/landing/PlatformSections";
+import { Marquee, WhatWeDo, About, Ecosystem, Process, PlatformRows, PropPricing, MarketsStrip, FinalCta } from "@/components/landing/AgenciyHome";
 import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
 import { HeroPlayground } from "@/components/landing/HeroPlayground";
