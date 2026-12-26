@@ -2,6 +2,7 @@
 ---
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 # P253 — Prod-error investigation + Owner gifting + Agenciy homepage (2026-12-26, deploy 09:23:28 GMT, commit `7dfdbc9`)
 
 ## 1) "Vercel errors / fragments gone / can't add trades" — investigation result
@@ -48,6 +49,8 @@ Verified healthy (evidence, not assumptions):
 - tsc 0 errors; production build ok; local screenshots verified (hero ≈ reference, projects card with phone mockup + badges, team marquee with real portraits).
 - NOTE: reference assets are hotlinked from framerusercontent.com (public CDN) for this phase; the adaptation phase should replace them with InspireTrade's own assets.
 =======
+=======
+>>>>>>> 33da5e4 (P253: XP upgrade + dashboard motion report)
 # P253 round 2 — prop XP upgrade + dashboard motion (2026-12-26, evening)
 
 ## #1 Prop-purchase XP (owner)
@@ -62,4 +65,7 @@ Verified healthy (evidence, not assumptions):
 - `prefers-reduced-motion`: all P253 animation/press disabled explicitly. P153 route transitions (already existing wait-mode page fades) unchanged; no layout, data, API, theme or trading logic touched.
 - **Honest note on versions**: the sandbox worktree's Dashboard.tsx got replaced by a mixed snapshot during editing; the motion system was applied to and verified against the newest git-available Dashboard (commit 731d35b-era layout) — tsc 0 errors, production build clean. If the local workspace carries a newer Dashboard.tsx, re-adding the seven `p253-enter p253-dN` classes + `p253-press` on controls is a 2-minute task (documented here). The attached "Dashboard V63" reference video was not identifiable among the upload files (checked = a knight wallpaper); the build follows the written motion spec.
 - Verification limits: the dashboard sits behind login, so no before/after recordings were possible from the sandbox (no credentials); verification is code-level (classes in the bundle, tsc, build) plus the live checks below once deployed.
+<<<<<<< HEAD
+>>>>>>> 33da5e4 (P253: XP upgrade + dashboard motion report)
+=======
 >>>>>>> 33da5e4 (P253: XP upgrade + dashboard motion report)
