@@ -17,6 +17,8 @@ export interface GiveawayStatus {
   ended: boolean;
   entrantCount: number;
   entered: boolean | null;
+  username?: string | null;
+  usernameRequired?: boolean;
 }
 
 export const GIVEAWAY_SEEN_KEY = "xmas-giveaway-2026-seen";
@@ -49,15 +51,13 @@ export async function enterGiveaway(): Promise<{ ok: boolean; firstTime?: boolea
   }
 }
 
+/* P260 (owner) — the event shows on EVERY visit while it is active (entered
+   users see their "you are in" state + countdown); it stops only when the
+   event ends or entries are closed. */
 export function shouldShowGiveaway(status: GiveawayStatus | null): boolean {
   if (!status?.ok) return false;
   if (status.ended || status.closed) return false;
-  if (status.entered) return false;
-  try {
-    return localStorage.getItem(GIVEAWAY_SEEN_KEY) !== "1";
-  } catch {
-    return true;
-  }
+  return true;
 }
 
 export function markGiveawaySeen() {

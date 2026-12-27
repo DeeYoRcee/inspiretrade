@@ -87,9 +87,11 @@ export default function HeroCanvas({ reduced }: { reduced: boolean }) {
 
       // candle cluster — center, grows in one by one, last candle ticks live
       // P260 — the chart starts BELOW the headline and stretches right
-      const cw = Math.min(w * 0.5, 760);
-      const cx = w >= 640 ? w * 0.05 : w * 0.06;
-      const top = h * (w >= 640 ? 0.26 : 0.34), bot = h * (w >= 640 ? 0.74 : 0.8);
+      /* P260 — the candles live in the GAP between the headline column and
+         the room scene (never over the text) */
+      const cw = Math.min(w * 0.3, 460);
+      const cx = w >= 1024 ? w * 0.315 : w * 0.06;
+      const top = h * (w >= 1024 ? 0.4 : 0.3), bot = h * (w >= 1024 ? 0.86 : 0.76);
       const range = 110;
       const yOf = (v: number) => bot - ((v + range / 2) / range) * (bot - top);
       const bw = Math.max(2.5, (cw / CANDLES) * 0.52);

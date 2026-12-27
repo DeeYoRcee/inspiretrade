@@ -28,7 +28,7 @@ export function GiveawayGate() {
 
   return (
     <>
-      {status && !status.ended && !status.entered && (
+      {status && !status.ended && !status.closed && !status.entered && (
         <button
           onClick={() => setOpen(true)}
           className="tr-badge inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-emerald-200 transition-colors hover:text-emerald-100"

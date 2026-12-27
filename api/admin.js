@@ -9367,6 +9367,8 @@ async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
       category: "levels",
       priority: "important",
       title: luTitle,
+      prevLevel,
+      newLevel: out.level,
       body: luBody,
       url: "/rewards",
       at: now,
@@ -10508,7 +10510,19 @@ async function mirrorPayout(payout, extra = {}) {
   }).catch(() => {
   });
 }
-async function payoutSummaryRead(uid, aid) {
+function cachedPayout(key, run) {
+  const hit = payoutCache.get(key);
+  if (hit && Date.now() - hit.at < PAYOUT_CACHE_TTL) return Promise.resolve(hit.val);
+  return run().then((val) => {
+    payoutCache.set(key, { at: Date.now(), val });
+    if (payoutCache.size > 400) {
+      const cutoff = Date.now() - PAYOUT_CACHE_TTL;
+      for (const [k, v] of payoutCache) if (v.at < cutoff) payoutCache.delete(k);
+    }
+    return val;
+  });
+}
+async function payoutSummaryReadInner(uid, aid) {
   const [accSnap, settings] = await Promise.all([
     accountsCol(uid).doc(aid).get(),
     getPlatformSettings()
@@ -10539,7 +10553,10 @@ async function payoutSummaryRead(uid, aid) {
   const summary = payoutSummary(acc, ledger, payoutSettingsOf(settings));
   return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
-async function payoutCertificatesRead(uid) {
+function payoutSummaryRead(uid, aid) {
+  return cachedPayout(`sum:${uid}:${aid}`, () => payoutSummaryReadInner(uid, aid));
+}
+async function payoutCertificatesReadInner(uid) {
   const accs = await accountsCol(uid).get();
   let siteName = "";
   try {
@@ -10549,45 +10566,49 @@ async function payoutCertificatesRead(uid) {
     if (!siteName && typeof v.username === "string") siteName = v.username.trim();
   } catch {
   }
-  const out = [];
-  for (const d of accs.docs) {
+  const rows = await Promise.all(accs.docs.map(async (d) => {
     const acc = d.data() || {};
     const ledger = await payoutLedger(uid, d.id);
     const name = String(acc.displayName || acc.challengeName || siteName || "Trader");
-    for (const p of ledger) {
-      if (p.status !== "approved" && p.status !== "paid") continue;
+    return ledger.filter((p) => p.status === "approved" || p.status === "paid").map((p) => {
       const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
-      out.push({
+      return {
         ...payoutCertRecord(p, name, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0),
         accountName: name
-      });
-    }
-  }
+      };
+    });
+  }));
+  const out = rows.flat();
   out.sort((a, b) => b.createdAt - a.createdAt);
   return { certificates: out };
 }
-async function payoutHistoryRead(uid) {
+function payoutCertificatesRead(uid) {
+  return cachedPayout(`certs:${uid}`, () => payoutCertificatesReadInner(uid));
+}
+async function payoutHistoryReadInner(uid) {
   const accs = await accountsCol(uid).get();
   const rows = [];
-  for (const d of accs.docs) {
+  const batches = await Promise.all(accs.docs.map(async (d) => {
     const acc = d.data() || {};
     const ledger = await payoutLedger(uid, d.id);
-    for (const p of ledger) {
-      rows.push({
-        id: String(p.id),
-        aid: d.id,
-        accountName: String(acc.displayName || acc.challengeName || "Account"),
-        kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
-        status: String(p.status || "pending"),
-        amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
-        createdAt: Number(p.createdAt) || 0,
-        paidAt: p.paidAt ?? null
-      });
-    }
-  }
+    return ledger.map((p) => ({
+      id: String(p.id),
+      aid: d.id,
+      accountName: String(acc.displayName || acc.challengeName || "Account"),
+      kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
+      status: String(p.status || "pending"),
+      amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
+      createdAt: Number(p.createdAt) || 0,
+      paidAt: p.paidAt ?? null
+    }));
+  }));
+  for (const b of batches) rows.push(...b);
   rows.sort((a, b) => b.createdAt - a.createdAt);
   const certs = await payoutCertificatesRead(uid);
   return { ok: true, rows: rows.slice(0, 100), certificates: certs.certificates };
+}
+function payoutHistoryRead(uid) {
+  return cachedPayout(`hist:${uid}`, () => payoutHistoryReadInner(uid));
 }
 async function payoutRequest(uid, aid, amountUsd, requestId) {
   const settings = await getPlatformSettings();
@@ -11349,7 +11370,7 @@ async function cancelOrder(uid, accountId, orderId) {
     return { ok: true };
   });
 }
-var admin2, MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT;
+var admin2, MAX_ACCOUNTS, MAX_OPEN_POSITIONS, MAX_PENDING_ORDERS, TRADE_HISTORY_KEEP, ALLOWED_LEVERAGES, db, accountsCol, posCol, ordCol, tradeCol, eventCol, EXEC_STALE_MS, payoutCol, payoutMirror, PAYOUT_ERROR_TEXT, payoutCache, PAYOUT_CACHE_TTL;
 var init_store = __esm({
   "api/_src/trading/store.ts"() {
     "use strict";
@@ -11395,6 +11416,8 @@ var init_store = __esm({
       BAD_AMOUNT: "Enter a valid payout amount.",
       NOT_ELIGIBLE: "The account is not eligible for a payout yet."
     };
+    payoutCache = /* @__PURE__ */ new Map();
+    PAYOUT_CACHE_TTL = 6e4;
   }
 });
 
@@ -15006,12 +15029,14 @@ async function giveawayStatus(req, res) {
     const now = Date.now();
     const ended = now >= Number(cfg.deadlineMs);
     let entered = null;
+    let username = null;
     const header = req.headers?.authorization || "";
     if (header.startsWith("Bearer ")) {
       try {
         const u = await requireUser(req);
         const e = await entriesCol().doc(u.uid).get();
         entered = e.exists === true;
+        username = await profileUsername(u.uid) || null;
       } catch {
         entered = null;
       }
@@ -15028,10 +15053,23 @@ async function giveawayStatus(req, res) {
       drawn: cfg.drawn === true,
       ended,
       entrantCount: Number(cfg.entries) || 0,
-      entered
+      entered,
+      username,
+      usernameRequired: entered === false && !username
     });
   } catch (e) {
     return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+  }
+}
+var USERNAME_RE4 = /^[a-zA-Z0-9_]{3,20}$/;
+async function profileUsername(uid) {
+  try {
+    const snap = await rtdb().ref(`users/${uid}/profile`).get();
+    const v = snap?.val?.() || {};
+    const u = typeof v.username === "string" ? v.username.trim() : "";
+    return u;
+  } catch {
+    return "";
   }
 }
 async function giveawayEnter(req, res, user) {
@@ -15040,13 +15078,17 @@ async function giveawayEnter(req, res, user) {
     const now = Date.now();
     if (now >= Number(cfg.deadlineMs)) return json(res, 409, { ok: false, error: "EVENT_ENDED", message: "The giveaway has ended." });
     if (cfg.closed === true) return json(res, 409, { ok: false, error: "ENTRIES_CLOSED", message: "Entries are closed." });
+    const uname = await profileUsername(user.uid);
+    if (!uname || !USERNAME_RE4.test(uname)) {
+      return json(res, 403, { ok: false, error: "USERNAME_REQUIRED", message: "Set your InspireTrade username to participate in the Christmas Giveaway." });
+    }
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx) => {
       const cur = await tx.get(entryRef);
       if (cur.exists) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
       tx.set(entryRef, {
         uid: user.uid,
-        username: String(user.name || "").slice(0, 40) || null,
+        username: uname,
         emailVerified: true,
         // Firebase ID tokens only verify after email verification on this app's flows
         enteredAt: now,

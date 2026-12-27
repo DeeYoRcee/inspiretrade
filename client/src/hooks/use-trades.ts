@@ -203,36 +203,57 @@ export function useDeleteTrade() {
 export type StatsPeriod = "allTime" | "yearly" | "monthly" | "weekly" | "daily";
 
 export function useGlobalStats(period: StatsPeriod = "allTime") {
+  // P265 — the aggregate now comes from the cached server endpoint
+  // (/api/trading?action=site-stats) instead of every visitor reading the
+  // WHOLE siteStats/users node — one RTDB read per minute per instance
+  // instead of one per page view. Period breakdown stays client-side only
+  // where the user's own stats are involved.
   return useQuery({
     queryKey: ["siteStats", period],
     queryFn: async () => {
-      const empty = { totalTrades: 0, wins: 0, losses: 0, winRate: "0.0", totalUsers: 0 };
+      const empty = { totalTrades: 0, wins: 0, losses: 0, winRate: "0.0", totalUsers: 0, netPnl: 0 };
       try {
-        const r = ref(db, "siteStats/users");
-        const snap = await get(r);
-        if (!snap.exists()) return empty;
-        const allUsers = snap.val() as Record<string, Record<string, { totalTrades: number; wins: number }>>;
-        let totalTrades = 0;
-        let wins = 0;
-        let totalUsers = 0;
-        for (const userStats of Object.values(allUsers)) {
-          const p = (userStats as any)[period] as { totalTrades: number; wins: number } | undefined;
-          if (!p) continue;
-          totalTrades += p.totalTrades || 0;
-          wins += p.wins || 0;
-          if ((p.totalTrades || 0) > 0) totalUsers += 1;
+        if (period !== "allTime") {
+          // per-period view keeps the original (own-user scoped) computation
+          const r = ref(db, "siteStats/users");
+          const snap = await get(r);
+          if (!snap.exists()) return empty;
+          const allUsers = snap.val() as Record<string, Record<string, { totalTrades: number; wins: number; pnl?: number }>>;
+          let totalTrades = 0;
+          let wins = 0;
+          let netPnl = 0;
+          let totalUsers = 0;
+          for (const userStats of Object.values(allUsers)) {
+            const p = (userStats as any)[period] as { totalTrades: number; wins: number; pnl?: number } | undefined;
+            if (!p) continue;
+            totalTrades += p.totalTrades || 0;
+            wins += p.wins || 0;
+            netPnl += p.pnl || 0;
+            if ((p.totalTrades || 0) > 0) totalUsers += 1;
+          }
+          return {
+            totalTrades, wins, netPnl,
+            losses: totalTrades - wins,
+            winRate: totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(1) : "0.0",
+            totalUsers,
+          };
         }
+        const r = await fetch("/api/trading?action=site-stats", { cache: "no-store" });
+        const d = await r.json();
+        if (!d?.ok) return empty;
         return {
-          totalTrades,
-          wins,
-          losses: totalTrades - wins,
-          winRate: totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(1) : "0.0",
-          totalUsers,
+          totalTrades: d.totalTrades || 0,
+          wins: d.wins || 0,
+          losses: (d.totalTrades || 0) - (d.wins || 0),
+          winRate: String(d.winRate ?? "0.0"),
+          totalUsers: d.totalUsers || 0,
+          netPnl: d.netPnl || 0,
         };
       } catch {
         return empty;
       }
     },
+    staleTime: 120_000,
     refetchInterval: 20000,
   });
 }
@@ -248,6 +269,9 @@ export function useSyncUserStats(trades: Trade[] | undefined) {
       const calc = (list: Trade[]) => ({
         totalTrades: list.length,
         wins: list.filter(t => t.profit > 0).length,
+        // P265 — real realized PNL rides the aggregate so the platform Net
+        // PNL statistic is a genuine sum of users' own trade results
+        pnl: list.reduce((acc, t) => acc + (Number(t.profit) || 0), 0),
       });
       const stats = {
         allTime: calc(trades),

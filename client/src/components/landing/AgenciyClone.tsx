@@ -34,10 +34,10 @@ const IMG = {
   ticker3: `${CD}/xQD7ksKN1zo25trsYz1zfhQF3s.svg`,
   ticker4: `${CD}/PwEx7CMnmSjZlq05ledcnMg0nA.svg`,
   ticker5: `${CD}/gkkSyTiBsQ6NpzUiFeoxGL3mVwc.svg`,
-  svc1: `${CD}/kSNWwZnlXmObrxxkf8A0ATWAqUM.png`,
-  svc2: `${CD}/9I7Qx7g7CBfFZ73OXVEkVFSQ.png`,
-  svc3: `${CD}/8k6Berw12UVQksnDsQX0hgMEs.png`,
-  svc4: `${CD}/zPbOW46xOX0IqHUqx1WsHTkDEeo.png`,
+  svc1: "/img/svc-propfirm.png",
+  svc2: "/img/svc-terminal.png",
+  svc3: "/img/svc-journal.png",
+  svc4: "/img/svc-rewards.png",
   dome: `${CD}/oPQWgRocD3jqCH2gmrM6yfyrg0.svg`,
   /* the reference's animated background: a looping particle-wave terrain video
      (framerusercontent asset, 1280x860, ~4MB, plays muted/looped, paused offscreen) */
@@ -328,13 +328,15 @@ function HeroStats({ reduced }: { reduced: boolean }) {
   }, []);
   const winRate = Number(data?.winRate ?? 0);
   const totalTrades = Number(data?.totalTrades ?? 0);
-  // P259 — show only REAL values: the firebase-derived blocks hide while the
-  // public read returns nothing (zeros), so the strip never shows fake $0/0%
+  const netPnl = Number(data?.netPnl ?? 0);
+  /* P260 — the approved four-stat layout, ALL REAL: Total Paid Out (payout
+     aggregate), Total Net PNL (cached server aggregate of users' own trade
+     results), Win Rate and Total Trades (site stats aggregate). */
   const items = [
     { icon: Trophy, label: "Total Paid Out", value: <AnimatedNumber nearTarget value={paid} prefix="$" format={{ maximumFractionDigits: 0 }} /> },
-    ...(winRate > 0 ? [{ icon: BarChart3, label: "Win Rate", value: <AnimatedNumber nearTarget value={winRate} format={{ maximumFractionDigits: 1 }} suffix="%" /> }] : []),
-    ...(totalTrades > 0 ? [{ icon: ActivitySquare, label: "Total Trades", value: <AnimatedNumber nearTarget value={totalTrades} format={{ maximumFractionDigits: 0 }} /> }] : []),
-    { icon: Gift, label: "Giveaway Pool", value: "$725,000" },
+    { icon: BarChart3, label: "Total Net PNL", value: <AnimatedNumber nearTarget value={netPnl} prefix="$" format={{ maximumFractionDigits: 2 }} /> },
+    { icon: ActivitySquare, label: "Win Rate", value: <AnimatedNumber nearTarget value={winRate} format={{ maximumFractionDigits: 1 }} suffix="%" /> },
+    { icon: Gift, label: "Total Trades", value: <AnimatedNumber nearTarget value={totalTrades} format={{ maximumFractionDigits: 0 }} /> },
   ];
   return (
     <div className="mt-10 flex flex-wrap gap-x-8 gap-y-4">
@@ -360,12 +362,18 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
           Christmas tree with twinkling lights + rising emerald candles */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <TradingRoom reduced={reduced} />
-        <HeroCanvas reduced={reduced} />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/60" />
-        <div className="absolute inset-y-0 left-0 hidden w-[55%] bg-gradient-to-r from-black/80 via-black/35 to-transparent lg:block" />
+        {/* P260 — the ambient candle canvas only runs on SMALL screens where
+           the room asset is simplified; on desktop the room's own monitors
+           carry the chart motion (a huge canvas candle column over the scene
+           read as visual interference) */}
+        <div className="lg:hidden">
+          <HeroCanvas reduced={reduced} />
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/15 to-black/65" />
+        <div className="absolute inset-y-0 left-0 hidden w-[44%] bg-gradient-to-r from-black/85 via-black/40 to-transparent lg:block" />
       </div>
       <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1920px] flex-col px-6 pb-28 sm:pb-40">
-        <div className="max-w-2xl pt-4">
+        <div className="w-full max-w-xl pt-4 lg:max-w-[46%]">
           {/* Christmas Giveaway badge */}
           <motion.a
             href="#giveaway"
@@ -382,9 +390,9 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
             initial={reduced ? undefined : { opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ type: "spring", stiffness: 55, damping: 16, delay: 0.08 }}
-            className="mt-6 font-sans text-[clamp(2.4rem,5.6vw,4.9rem)] font-medium leading-[1.06] tracking-tight text-white"
+            className="mt-6 whitespace-nowrap font-sans text-[clamp(2.1rem,4.2vw,4.2rem)] font-medium leading-[1.08] tracking-tight text-white sm:whitespace-normal"
           >
-            Everything about trading
+            <span className="block">Everything about trading</span>
             <span className="block font-serif italic" style={{ fontWeight: 400 }}>
               <span className="bg-gradient-to-r from-emerald-300 via-emerald-400 to-emerald-500 bg-clip-text text-transparent">all in one</span>
               <span className="text-white"> place</span>

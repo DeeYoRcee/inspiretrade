@@ -157,6 +157,12 @@ export function useInventory() {
     },
     enabled: !!user,
     initialData: cachedInventory ?? EMPTY_INVENTORY,
+    // P265 — the inventory is a low-churn surface: a 60s staleTime keeps
+    // refresh storms from burning Firebase reads (a failed read now shows
+    // the last-known cache instead of blanking the fragments out).
+    staleTime: 60_000,
+    retry: 1,
+    refetchOnWindowFocus: false,
   });
 }
 

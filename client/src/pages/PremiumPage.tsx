@@ -18,7 +18,7 @@
  * - the separate "Premium Features" section is REMOVED — every plan's
  *   benefits now live inside its own card (brief §5)
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, X, ExternalLink, RefreshCw, Loader2, Clock, Zap, Gift, Package, AtSign, Crown, Wallet, CalendarDays, BadgeCheck, Frame as FrameIcon, Palette as PaletteIcon, LayoutGrid as LayoutGridIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -206,6 +206,14 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
   const profile = useUserProfile();
   const sub = useWhopSubscription();
   const [billing, setBilling] = useState<BillingInterval>("monthly");
+  /* P260 — sliding golden droplet for the billing toggle */
+  const billBarRef = useRef<HTMLDivElement>(null);
+  const billRefs = useRef<Record<string, HTMLButtonElement | null>>({ monthly: null, yearly: null });
+  const [billDrop, setBillDrop] = useState({ x: 0, w: 0 });
+  useLayoutEffect(() => {
+    const el = billRefs.current[billing];
+    if (el) setBillDrop({ x: el.offsetLeft, w: el.offsetWidth });
+  }, [billing]);
   const pending = whopPendingMs(user?.uid ?? "") != null;
   const isPremiumNow = sub.data?.isPremium === true || profile.data?.isPremium === true;
   const plan = (sub.data?.plan as string | null | undefined) ?? (profile.data?.premiumPlan as string | null | undefined) ?? null;
@@ -347,17 +355,21 @@ export default function PremiumPage({ onClose }: { onClose?: () => void }) {
         <p className="mt-3 max-w-md mx-auto text-sm text-muted-foreground sm:text-base">{t("membershipHeroSub")}</p>
       </motion.div>
 
-      {/* P183 — the Monthly | Yearly selector, prominent above the plans */}
-      <div className="relative z-10 mb-8 inline-flex items-center rounded-full border border-white/12 bg-white/[0.04] p-1 backdrop-blur">
+      {/* P183 — the Monthly | Yearly selector, prominent above the plans.
+          P260 (owner) — the golden DROPLET now slides between Monthly and
+          Yearly (transform-only, 0.4s) like the Marketplace tabs. */}
+      <div ref={billBarRef} className="market-water relative z-10 mb-8 inline-flex items-center rounded-full border border-white/25 p-1 backdrop-blur">
+        <span aria-hidden className="premium-droplet" style={{ transform: `translateX(${billDrop.x}px)`, width: billDrop.w }} />
         {(["monthly", "yearly"] as BillingInterval[]).map((iv) => (
           <button
             key={iv}
             type="button"
+            ref={(el) => { billRefs.current[iv] = el; }}
             onClick={() => setBilling(iv)}
             className={cn(
-              "rounded-full px-6 py-2 text-sm font-bold transition-all",
+              "relative z-[1] rounded-full px-6 py-2 text-sm font-bold transition-colors",
               billing === iv
-                ? "bg-gradient-to-b from-[#f2df9d] via-[#dfb757] to-[#b98d2a] text-[#1a1002] shadow-[0_6px_20px_-6px_rgba(234,179,8,0.5)]"
+                ? "text-[#1a1002]"
                 : "text-muted-foreground hover:text-foreground",
             )}
             aria-pressed={billing === iv}

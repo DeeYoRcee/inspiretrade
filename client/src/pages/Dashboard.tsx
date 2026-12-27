@@ -187,6 +187,10 @@ export default function Dashboard() {
       {/* P184 (owner) — the lifetime-profit prestige unlock reveal (fires
           once per page load; silent unless a new tier unlocked) */}
       <PrestigeUnlockWatcher />
+      {/* P258/P260 — the giveaway fires BEFORE any Daily Reward interaction:
+          the modal opens on mount (every visit while the event is active)
+          and the entry pill lives at the very top of the dashboard */}
+      <div className="p253-enter p253-d0 mb-4 flex justify-end"><GiveawayGate /></div>
       {/* P185 R2 (owner) — the tracker stretches slightly MORE to the right
           and the level card shrinks to match (60/40 → 8/12 on phones,
           80/20 → 10/12 on desktop); both cards also lost a little height. */}
@@ -207,8 +211,6 @@ export default function Dashboard() {
       <div className="p253-enter p253-d1 mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
         <div className="flex flex-row items-center justify-between gap-3">
           <h2 className="text-2xl sm:text-3xl font-display font-bold text-gradient mb-0.5 leading-tight">{t("overview")}</h2>
-          {/* P258 — persistent giveaway entry point + the once-per-user modal gate */}
-          <GiveawayGate />
           {/* P260 — flowing droplet group */}
           <FlowGroup
             className="origin-right scale-[0.85] sm:scale-100"

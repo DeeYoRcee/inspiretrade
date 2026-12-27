@@ -213,13 +213,14 @@ export async function grantXpOnce(
       category: "levels",
       priority: "important",
       title: luTitle,
+      prevLevel,
+      newLevel: out.level,
       body: luBody,
       url: "/rewards",
       at: now,
       readAt: null,
     }).catch(() => {});
-    // P226 — push delivery for the level-up (gated by the existing
-    // systemNotifs preference; push failure keeps the in-app record above)
+    // push rides the same event (best-effort)
     void (async () => {
       try {
         const { sendUserPush, pushEnabledFor } = await import("./webpush-server");

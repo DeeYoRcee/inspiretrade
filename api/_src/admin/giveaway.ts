@@ -21,7 +21,7 @@
  * timestamp — no hardcoded countdown, no refresh reset.
  */
 import crypto from "crypto";
-import { requireUser, requireAdmin, firestore, json, type AuthedUser } from "../lib/firebase";
+import { requireUser, requireAdmin, firestore, rtdb, json, type AuthedUser } from "../lib/firebase";
 import { createAccount } from "../trading/store";
 
 export const GIVEAWAY_POOL_USD = 725_000;
@@ -66,12 +66,14 @@ export async function giveawayStatus(req: any, res: any) {
     // the entered flag rides the OPTIONAL bearer token (signed-out visitors
     // still get the countdown for the Instagram landing)
     let entered: boolean | null = null;
+    let username: string | null = null;
     const header: string = req.headers?.authorization || "";
     if (header.startsWith("Bearer ")) {
       try {
         const u = await requireUser(req);
         const e = await entriesCol().doc(u.uid).get();
         entered = e.exists === true;
+        username = await profileUsername(u.uid) || null;
       } catch {
         entered = null;
       }
@@ -89,6 +91,8 @@ export async function giveawayStatus(req: any, res: any) {
       ended,
       entrantCount: Number(cfg.entries) || 0,
       entered,
+      username,
+      usernameRequired: entered === false && !username,
     });
   } catch (e: any) {
     return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
@@ -96,12 +100,34 @@ export async function giveawayStatus(req: any, res: any) {
 }
 
 /* ────────────────────────── user entry (POST) ──────────────────────────── */
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+
+/** P263 — the profile's ACTUAL username (never client-supplied) decides
+ *  eligibility: registered + logged in + a valid username set. */
+async function profileUsername(uid: string): Promise<string> {
+  try {
+    const snap = await rtdb().ref(`users/${uid}/profile`).get();
+    const v = snap?.val?.() || {};
+    const u = typeof v.username === "string" ? v.username.trim() : "";
+    return u;
+  } catch {
+    return "";
+  }
+}
+
 export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
   try {
     const cfg = await readConfig();
     const now = Date.now();
     if (now >= Number(cfg.deadlineMs)) return json(res, 409, { ok: false, error: "EVENT_ENDED", message: "The giveaway has ended." });
     if (cfg.closed === true) return json(res, 409, { ok: false, error: "ENTRIES_CLOSED", message: "Entries are closed." });
+    // P263 — registration alone is NOT enough: a valid username is mandatory.
+    // Read straight from the authenticated user's profile (client values are
+    // never trusted, so direct API requests cannot bypass this).
+    const uname = await profileUsername(user.uid);
+    if (!uname || !USERNAME_RE.test(uname)) {
+      return json(res, 403, { ok: false, error: "USERNAME_REQUIRED", message: "Set your InspireTrade username to participate in the Christmas Giveaway." });
+    }
 
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx: any) => {
@@ -109,7 +135,7 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
       if (cur.exists) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || undefined };
       tx.set(entryRef, {
         uid: user.uid,
-        username: String(user.name || "").slice(0, 40) || null,
+        username: uname,
         emailVerified: true, // Firebase ID tokens only verify after email verification on this app's flows
         enteredAt: now,
         source: "app",

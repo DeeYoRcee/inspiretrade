@@ -59,7 +59,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
       className="grid grid-cols-3 md:grid-cols-3 gap-2 md:gap-6"
     >
       <motion.div variants={item}>
-        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" {...(fine ? spotlightHandlers() : {})}>
+        <Card className="p253-enter p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" style={{ animationDelay: "0.14s" }} {...(fine ? spotlightHandlers() : {})}>
           <span aria-hidden className={SPOTLIGHT_CLASS} />
           <div className={`absolute top-0 right-0 p-1.5 md:p-4 opacity-10 transition-transform duration-500 group-hover:scale-110 ${isProfitable ? "text-success" : "text-destructive"}`} aria-hidden>
             {isProfitable ? <TrendingUp className="w-10 h-10 md:w-24 md:h-24" /> : <TrendingDown className="w-10 h-10 md:w-24 md:h-24" />}
@@ -78,7 +78,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
       </motion.div>
 
       <motion.div variants={item}>
-        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" {...(fine ? spotlightHandlers() : {})}>
+        <Card className="p253-enter p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" style={{ animationDelay: "0.19s" }} {...(fine ? spotlightHandlers() : {})}>
           <span aria-hidden className={SPOTLIGHT_CLASS} />
           <div className="absolute top-0 right-0 p-1.5 md:p-4 opacity-10 transition-transform duration-500 group-hover:scale-110 text-primary" aria-hidden>
             <Target className="w-10 h-10 md:w-24 md:h-24" />
@@ -99,7 +99,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
       </motion.div>
 
       <motion.div variants={item}>
-        <Card className="p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" {...(fine ? spotlightHandlers() : {})}>
+        <Card className="p253-enter p-3 md:p-6 relative overflow-hidden group rounded-2xl border border-border/25 bg-card/[0.08]" style={{ animationDelay: "0.24s" }} {...(fine ? spotlightHandlers() : {})}>
           <span aria-hidden className={SPOTLIGHT_CLASS} />
           <div className="absolute top-0 right-0 p-1.5 md:p-4 opacity-10 transition-transform duration-500 group-hover:scale-110 text-primary" aria-hidden>
             <ActivitySquare className="w-10 h-10 md:w-24 md:h-24" />

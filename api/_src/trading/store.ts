@@ -838,7 +838,29 @@ async function mirrorPayout(payout: PayoutDoc, extra: Record<string, unknown> = 
 }
 
 /** the full payout surface for one account (summary + immutable history) */
-export async function payoutSummaryRead(uid: string, aid: string) {
+/* P265 — Firestore read-quota audit: the payout surfaces were UNCACHED and
+   payoutCertificatesRead/payoutHistoryRead did 1 accounts read + 1 ledger
+   query PER ACCOUNT on every call. With react-query refetches and retries
+   that multiplied into the quota-exceeded errors on the Payouts panel.
+   These are display-only reads → a small per-uid TTL cache (60s) is safe:
+   payout STATE changes only through payout-request/cancel/admin actions,
+   and those flows keep reading through to Firestore (cache-free). */
+const payoutCache = new Map<string, { at: number; val: unknown }>();
+const PAYOUT_CACHE_TTL = 60_000;
+function cachedPayout<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const hit = payoutCache.get(key);
+  if (hit && Date.now() - hit.at < PAYOUT_CACHE_TTL) return Promise.resolve(hit.val as T);
+  return run().then((val) => {
+    payoutCache.set(key, { at: Date.now(), val });
+    if (payoutCache.size > 400) {
+      const cutoff = Date.now() - PAYOUT_CACHE_TTL;
+      for (const [k, v] of payoutCache) if (v.at < cutoff) payoutCache.delete(k);
+    }
+    return val;
+  });
+}
+
+async function payoutSummaryReadInner(uid: string, aid: string) {
   const [accSnap, settings] = await Promise.all([
     accountsCol(uid).doc(aid).get(), getPlatformSettings(),
   ]);
@@ -877,13 +899,17 @@ export async function payoutSummaryRead(uid: string, aid: string) {
   const summary = payoutSummary(acc as PayoutAccount, ledger, payoutSettingsOf(settings));
   return { summary, history: ledger.sort((a, b) => b.createdAt - a.createdAt), certificates };
 }
+/** P265 — cached public entry (mutations bypass the cache). */
+export function payoutSummaryRead(uid: string, aid: string) {
+  return cachedPayout(`sum:${uid}:${aid}`, () => payoutSummaryReadInner(uid, aid));
+}
 
 /** P112.4 — the user's payout CERTIFICATE HISTORY across ALL their accounts
  *  (newest first): one accounts-list read + one tiny ledger read per account,
  *  deriving the exact same certificate records the per-account payout surface
  *  serves (approved|paid only — rejections never mint one). Own-subtree only:
  *  every path is under users/{uid}/…. */
-export async function payoutCertificatesRead(uid: string) {
+async function payoutCertificatesReadInner(uid: string) {
   const accs = await accountsCol(uid).get();
   // P113.4 — the trader's SITE NAME once per call (profile.displayName, then
   // the @username handle) so every certificate row carries the real name
@@ -895,22 +921,29 @@ export async function payoutCertificatesRead(uid: string) {
     siteName = typeof v.displayName === "string" ? v.displayName.trim() : "";
     if (!siteName && typeof v.username === "string") siteName = v.username.trim();
   } catch { /* profile unavailable — keep the per-account fallback */ }
-  const out: Array<PayoutCertificate & { accountName: string }> = [];
-  for (const d of accs.docs) {
+  // P265 — ledgers fetched in PARALLEL (N sequential Firestore reads became
+  // one concurrent batch; same rows, same derivation, just not serialized)
+  const rows = await Promise.all(accs.docs.map(async (d: any) => {
     const acc = (d.data() || {}) as Record<string, any>;
     const ledger = await payoutLedger(uid, d.id);
     const name = String(acc.displayName || acc.challengeName || siteName || "Trader");
-    for (const p of ledger) {
-      if (p.status !== "approved" && p.status !== "paid") continue;
-      const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
-      out.push({
-        ...payoutCertRecord(p, name, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0),
-        accountName: name,
+    return ledger
+      .filter((p) => p.status === "approved" || p.status === "paid")
+      .map((p) => {
+        const kl = p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom";
+        return {
+          ...payoutCertRecord(p, name, kl, Number(p.snapshot?.startingBalance ?? acc.startingBalance) || 0),
+          accountName: name,
+        } as PayoutCertificate & { accountName: string };
       });
-    }
-  }
+  }));
+  const out = rows.flat();
   out.sort((a, b) => b.createdAt - a.createdAt);
   return { certificates: out };
+}
+/** P265 — cached public entry (mutations bypass the cache). */
+export function payoutCertificatesRead(uid: string) {
+  return cachedPayout(`certs:${uid}`, () => payoutCertificatesReadInner(uid));
 }
 
 /**
@@ -919,30 +952,34 @@ export async function payoutCertificatesRead(uid: string) {
  * plus the derived certificates, newest first. Read-only, own-subtree only —
  * every path is under users/{uid}/….
  */
-export async function payoutHistoryRead(uid: string) {
+async function payoutHistoryReadInner(uid: string) {
   const accs = await accountsCol(uid).get();
   const rows: Array<{
     id: string; aid: string; accountName: string; kindLabel: string;
     status: string; amountUsd: number; createdAt: number; paidAt: number | null;
   }> = [];
-  for (const d of accs.docs) {
+  // P265 — parallel ledger batch (same rows; not serialized one-by-one)
+  const batches = await Promise.all(accs.docs.map(async (d: any) => {
     const acc = (d.data() || {}) as Record<string, any>;
     const ledger = await payoutLedger(uid, d.id);
-    for (const p of ledger) {
-      rows.push({
-        id: String(p.id), aid: d.id,
-        accountName: String(acc.displayName || acc.challengeName || "Account"),
-        kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
-        status: String(p.status || "pending"),
-        amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
-        createdAt: Number(p.createdAt) || 0,
-        paidAt: (p as any).paidAt ?? null,
-      });
-    }
-  }
+    return ledger.map((p) => ({
+      id: String(p.id), aid: d.id,
+      accountName: String(acc.displayName || acc.challengeName || "Account"),
+      kindLabel: p.kind === "instant" ? "Instant" : p.kind === "1step" ? "1-Step" : p.kind === "2step" ? "2-Step" : "Custom",
+      status: String(p.status || "pending"),
+      amountUsd: Math.round((Number(p.amountUsd) || 0) * 100) / 100,
+      createdAt: Number(p.createdAt) || 0,
+      paidAt: (p as any).paidAt ?? null,
+    }));
+  }));
+  for (const b of batches) rows.push(...b);
   rows.sort((a, b) => b.createdAt - a.createdAt);
   const certs = await payoutCertificatesRead(uid);
   return { ok: true, rows: rows.slice(0, 100), certificates: certs.certificates };
+}
+/** P265 — cached public entry (mutations bypass the cache). */
+export function payoutHistoryRead(uid: string) {
+  return cachedPayout(`hist:${uid}`, () => payoutHistoryReadInner(uid));
 }
 
 /**

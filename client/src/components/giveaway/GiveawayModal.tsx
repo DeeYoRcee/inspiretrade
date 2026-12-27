@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { BadgeCheck, Gift, TreePine, X } from "lucide-react";
-import { enterGiveaway, markGiveawaySeen, type GiveawayStatus } from "@/lib/giveaway";
+import { BadgeCheck, Gift, TreePine, UserRound, X } from "lucide-react";
+import { enterGiveaway, fetchGiveawayStatusAuthed, markGiveawaySeen, type GiveawayStatus } from "@/lib/giveaway";
 import { cn } from "@/lib/utils";
 
 /* P258 — CHRISTMAS GIVEAWAY modal: cinematic, premium, dark emerald + gold.
@@ -56,6 +56,19 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
   const [entered, setEntered] = useState(status.entered === true);
   const [err, setErr] = useState<string | null>(null);
   const ended = status.ended || status.closed || cd.ended;
+  /* P263 — username eligibility: the server validates it for every entry
+     request; the modal mirrors it and rechecks every 6s while open so
+     returning from the profile flow unlocks entry WITHOUT a logout. */
+  const [uname, setUname] = useState<string | null>(status.username ?? null);
+  useEffect(() => {
+    if (ended || status.username) return;
+    const id = window.setInterval(async () => {
+      const fresh = await fetchGiveawayStatusAuthed();
+      if (fresh?.username) setUname(fresh.username);
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [ended, status.username]);
+  const needsUsername = !ended && !entered && !uname;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -65,6 +78,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
 
   const enter = async () => {
     if (entered || entering) return;
+    if (!uname) { setErr("Set your InspireTrade username first."); return; }
     setEntering(true);
     setErr(null);
     const r = await enterGiveaway();
@@ -158,7 +172,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
           ) : (
             <button
               onClick={() => void enter()}
-              disabled={entering}
+              disabled={entering || needsUsername}
               className={cn(
                 "mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 py-3.5 font-sans text-base font-bold text-black shadow-[0_0_30px_rgba(245,200,106,0.35)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]",
                 entering && "opacity-70",
@@ -166,6 +180,22 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
             >
               {entering ? "Entering…" : "ENTER GIVEAWAY"}
             </button>
+          )}
+          {/* P263 — mandatory username notice */}
+          {needsUsername && (
+            <div className="mt-4 rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 text-center">
+              <UserRound className="mx-auto h-6 w-6 text-amber-300" />
+              <p className="mt-2 text-sm font-semibold text-amber-200">Almost there!</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/70">
+                To participate in the Christmas Giveaway, you must first set your InspireTrade username.
+              </p>
+              <a href="/profile" className="mt-3 inline-flex items-center justify-center rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-bold text-black transition-transform hover:scale-[1.03]">
+                Set Username
+              </a>
+            </div>
+          )}
+          {entered && uname && (
+            <p className="mt-2 text-center text-[11px] text-emerald-300/80">Participating as <span className="font-mono font-semibold">@{uname}</span></p>
           )}
           {err && <p className="mt-3 text-center text-xs font-semibold text-red-400">{err}</p>}
 

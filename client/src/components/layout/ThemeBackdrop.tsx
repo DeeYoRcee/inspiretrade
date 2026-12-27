@@ -218,6 +218,9 @@ function MoneyRainCanvas() {
  * wind so the fall reads natural instead of a straight ticker. Same
  * battery discipline as Money Rain: rAF pauses when the document is hidden.
  */
+import { useReducedMotion } from "framer-motion";
+import NewYearScene from "@/components/layout/NewYearScene";
+
 const SNOW_VEIL = "linear-gradient(180deg, rgba(6,11,20,0.26), rgba(20,40,70,0.09) 45%, rgba(6,11,20,0.29))";
 
 interface Flake {
@@ -229,6 +232,8 @@ interface Flake {
   phase: number; // sway phase
   bright: number; // per-flake alpha 0.5..1
   glow: boolean; // near flakes glow
+  rot: number; // P261 — spin for the 6-arm crystal flakes
+  spin: number; // deg/s
 }
 
 function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
@@ -257,6 +262,8 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
         phase: Math.random() * Math.PI * 2,
         bright: (layer === 2 ? 0.85 : 0.5) + Math.random() * 0.15,
         glow: layer === 2 && Math.random() < 0.5,
+        rot: Math.random() * 360,
+        spin: layer > 0 ? (Math.random() - 0.5) * 40 : 0,
       };
     };
     const resize = () => {
@@ -285,17 +292,54 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
         const w = canvas.clientWidth;
         const h = canvas.clientHeight;
         ctx.clearRect(0, 0, w, h);
+        // P261 — a slow global wind gust (period ~9s) bends every flake the
+        // same direction at the same moment — reads as weather, not dots
+        const wind = Math.sin(performance.now() / 9000) * 26;
         for (const f of flakes) {
           f.y += f.vy * dt;
           f.phase += dt * (0.6 + f.r * 0.12);
-          const x = f.x + Math.sin(f.phase) * f.sway;
+          f.rot += f.spin * dt;
+          const x = f.x + Math.sin(f.phase) * f.sway + wind * (f.r / 4.2) * (f.r > 2 ? 1 : 0.45);
           if (f.y - f.r > h) Object.assign(f, spawn(w, h, false, f.r > 3 ? 2 : f.r > 1.7 ? 1 : 0));
           ctx.globalAlpha = f.bright;
           if (f.glow) {
             ctx.shadowColor = "rgba(190, 225, 255, 0.9)";
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = f.r > 3.6 ? 16 : 10; // P261 — foreground depth-of-field
           }
           ctx.fillStyle = "#eaf4ff";
+          if (f.r > 2.4) {
+            // P261 — larger flakes are six-arm crystals that gently spin
+            ctx.save();
+            ctx.translate(x, f.y);
+            ctx.rotate((f.rot * Math.PI) / 180);
+            ctx.strokeStyle = f.glow ? "rgba(223, 240, 255, 0.95)" : "rgba(223, 240, 255, 0.75)";
+            ctx.lineWidth = Math.max(0.7, f.r * 0.28);
+            for (let a = 0; a < 6; a++) {
+              const ang = (a * Math.PI) / 3;
+              const tipX = Math.cos(ang) * f.r * 1.9;
+              const tipY = Math.sin(ang) * f.r * 1.9;
+              ctx.beginPath();
+              ctx.moveTo(0, 0);
+              ctx.lineTo(tipX, tipY);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(tipX, tipY);
+              ctx.lineTo(tipX - Math.cos(ang - 0.7) * f.r * 0.8, tipY - Math.sin(ang - 0.7) * f.r * 0.8);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.moveTo(tipX, tipY);
+              ctx.lineTo(tipX - Math.cos(ang + 0.7) * f.r * 0.8, tipY - Math.sin(ang + 0.7) * f.r * 0.8);
+              ctx.stroke();
+            }
+            ctx.fillStyle = "rgba(240, 248, 255, 0.9)";
+            ctx.beginPath();
+            ctx.arc(0, 0, f.r * 0.55, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            ctx.globalAlpha = 1;
+            if (f.glow) ctx.shadowBlur = 0;
+            continue;
+          }
           ctx.beginPath();
           ctx.arc(x, f.y, f.r, 0, Math.PI * 2);
           ctx.fill();
@@ -332,6 +376,8 @@ function SnowCanvas({ veil = SNOW_VEIL }: { veil?: string | null }) {
 }
 
 export function ThemeBackdrop() {
+  const reducedMotion = useReducedMotion();
+
   const { theme } = useTheme();
   const { themeBackdrop } = useTerminalSettings().appearance;
   // P172 (owner, item 5) — a theme change APPEARS with a smooth fade instead
@@ -346,6 +392,9 @@ export function ThemeBackdrop() {
         {/* P202 (owner) — the Snow theme gets its New Year decorations: a
             strand of twinkling garland lights across the top edge */}
         <NewYearGarland className="fixed inset-x-0 top-0 z-40" />
+        {/* P261 — full Christmas scenery: trees, Santa, snowman, gifts,
+            bokeh — all BEHIND app content, snow-theme only */}
+        <NewYearScene reduced={reducedMotion === true} />
       </>
     );
   }

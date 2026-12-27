@@ -385,16 +385,23 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
   const [amount, setAmount] = useState("");
   const [reviewOpen, setReviewOpen] = useState(false);
 
+  /* P265 — quota-aware payout reads: bounded retries (no retry storms against
+     an exhausted quota), longer stale times and a clear "quota exceeded"
+     message with a Retry that stays honest. */
   const q = useQuery({
     queryKey: ["pf-payout", account.id],
     queryFn: () => propApi.payoutSummary(account.id),
-    staleTime: 15_000,
+    staleTime: 45_000,
+    retry: 1,
+    refetchOnWindowFocus: false,
   });
   // P112.4 — the user's payout certificate HISTORY across ALL accounts
   const certs = useQuery({
     queryKey: ["pf-certs"],
     queryFn: () => propApi.payoutCertificates(),
-    staleTime: 30_000,
+    staleTime: 120_000,
+    retry: 1,
+    refetchOnWindowFocus: false,
   });
   const sm = q.data?.summary;
   const history = q.data?.history || [];
@@ -511,7 +518,13 @@ function PayoutPanel({ account, t }: { account: ServerAccount; t: (k: string) =>
           /* P95 — a failed load is no longer a dead end: the real message is
              shown and the query can be retried from the UI itself */
           <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm">
-            <p className="text-red-300">{q.isError ? t("serverError") : t("pfPayoutNoData")}</p>
+            <p className="text-red-300">
+              {q.isError
+                ? /quota/i.test(String((q.error as any)?.message || ""))
+                  ? "Firebase quota exceeded — operations will work again after the quota resets (or upgrade the Firebase plan)."
+                  : t("serverError")
+                : t("pfPayoutNoData")}
+            </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {String((q.error as any)?.message || "").slice(0, 140) || t("pfPayoutNoDataHint")}
             </p>

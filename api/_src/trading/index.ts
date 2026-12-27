@@ -409,6 +409,8 @@ export const TRADING_GET_ACTIONS = new Set([
   "payout-history", // P116 — all-account payout rows + certificates (read-only)
 ]);
 
+const siteStatsCache = new Map<string, { at: number; val: any }>();
+
 export default handle(async (req, res) => {
   const action = getAction(req);
   if (!action) return health(res);
@@ -442,6 +444,41 @@ export default handle(async (req, res) => {
       probe("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT"),
     ]);
     return json(res, 200, { ok: true, at: now, egress: { fapi, spot } });
+  }
+
+  // P265 — PUBLIC site stats aggregate (no auth): the landing page used to
+  // read the FULL siteStats/users node PER VISITOR; this cached (60s)
+  // server-side aggregate reads it ONCE per minute per instance instead.
+  if (action === "site-stats") {
+    try {
+      const rows = siteStatsCache.get("agg");
+      if (rows && Date.now() - rows.at < 60_000) {
+        res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+        return json(res, 200, { ok: true, ...rows.val });
+      }
+      const db = rtdb();
+      const snap = await db.ref("siteStats/users").get();
+      const all = (snap?.val?.() || {}) as Record<string, Record<string, { totalTrades?: number; wins?: number; pnl?: number }>>;
+      let totalTrades = 0, wins = 0, totalUsers = 0, netPnl = 0;
+      for (const per of Object.values(all)) {
+        const a = per?.allTime;
+        if (!a) continue;
+        totalTrades += a.totalTrades || 0;
+        wins += a.wins || 0;
+        netPnl += a.pnl || 0;
+        if ((a.totalTrades || 0) > 0) totalUsers += 1;
+      }
+      const val = {
+        totalTrades, wins, totalUsers,
+        winRate: totalTrades > 0 ? +((wins / totalTrades) * 100).toFixed(1) : 0,
+        netPnl: Math.round(netPnl * 100) / 100,
+      };
+      siteStatsCache.set("agg", { at: Date.now(), val });
+      res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
+      return json(res, 200, { ok: true, ...val });
+    } catch (e: any) {
+      return json(res, 200, { ok: false, error: "STATS_UNAVAILABLE", message: String(e?.message || e) });
+    }
   }
 
   // public platform-status probe (no auth) — maintenance/registration flags
