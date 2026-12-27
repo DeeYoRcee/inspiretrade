@@ -86,12 +86,16 @@ export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
     return () => { on = false; };
   }, []);
 
-  /* auto-open ONCE per page load while the event is active */
+  /* auto-open ONCE per page load while the event is active. openedThisLoad
+     only limits the OPEN SIDE-EFFECT across mounts; a StrictMode remount (or
+     the guest homepage re-branch after the auth card closes) RESTORES the
+     open state instead of silently losing it. */
   useEffect(() => {
-    if (!statusReady || !status || openedThisLoad) return;
+    if (!statusReady || !status) return;
     if (!giveawayActive(status)) return;
     if (SKIP_PREFIXES.some((p) => window.location.pathname.startsWith(p))) return;
     if (window.location.hash === "#giveaway") return; // already on the giveaway view
+    if (openedThisLoad) { setOpen(true); return; }
     openedThisLoad = true;
     setOpen(true);
   }, [statusReady, status]);
