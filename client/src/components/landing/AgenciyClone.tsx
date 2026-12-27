@@ -20,8 +20,12 @@ import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue }
 import Lenis from "lenis";
 import HeroCanvas from "@/components/landing/HeroCanvas";
 import TradingRoom from "@/components/landing/TradingRoom";
+import { SnowCanvas } from "@/components/layout/ThemeBackdrop";
 import { fetchPayoutStats } from "@/components/PayoutCounter";
 import { useGlobalStats } from "@/hooks/use-trades";
+import { useAuth } from "@/hooks/use-auth";
+import { GiveawayModal } from "@/components/giveaway/GiveawayModal";
+import { fetchGiveawayStatusAuthed } from "@/lib/giveaway";
 import { AnimatedNumber } from "@/components/ui/motion-primitives";
 import "lenis/dist/lenis.css";
 import { ActivitySquare, ArrowRight, ArrowUp, ArrowUpRight, BarChart3, BookOpen, Check, ChevronDown, Code2, Gift, Layers, Megaphone, Minus, MonitorSmartphone, Palette, PenTool, Plus, Star, TerminalSquare, Trophy } from "lucide-react";
@@ -238,10 +242,10 @@ function Header({ reduced, onLogin, onSignup }: Props) {
         <div className="flex items-center gap-1.5 sm:gap-2">
           {/* P260 — mobile: both buttons compact in the top-right, no hamburger */}
           <Magnetic>
-            <InvertGhost onClick={onLogin} className="px-3.5 text-xs sm:px-5 sm:text-sm">Login</InvertGhost>
+            <InvertGhost onClick={onLogin} className="px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:text-xs">Login</InvertGhost>
           </Magnetic>
           <Magnetic>
-            <InvertPill onClick={onSignup} className="px-3.5 text-xs sm:px-5 sm:text-sm">Get Started</InvertPill>
+            <InvertPill onClick={onSignup} className="px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:text-xs">Get Started</InvertPill>
           </Magnetic>
         </div>
       </div>
@@ -341,15 +345,14 @@ function HeroStats({ reduced }: { reduced: boolean }) {
   return (
     <div className="mt-10 flex flex-wrap gap-x-8 gap-y-4">
       {items.map((it) => (
-        <Reveal key={it.label} reduced={reduced} y={16}>
-          <div className="flex items-center gap-2.5">
+        <div key={it.label} className="flex items-center gap-2.5">
             <it.icon className="h-4 w-4 text-emerald-400" />
             <div>
               <p className="font-mono text-lg font-semibold tracking-tight text-white">{it.value}</p>
               <p className="text-[11px] text-white/55">{it.label}</p>
             </div>
           </div>
-        </Reveal>
+        
       ))}
     </div>
   );
@@ -405,18 +408,25 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
           </Reveal>
           <Reveal reduced={reduced} delay={0.26} y={18}>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <button onClick={onSignup} className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
-                Get Started <ArrowRight className="h-4 w-4" />
-              </button>
-              <a href="#services" className="tr-btn-ghost inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-emerald-100 transition-colors hover:text-white">
-                Explore Platform <ChevronDown className="h-3.5 w-3.5 opacity-70" />
-              </a>
+              <Magnetic>
+                <button onClick={onSignup} className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
+                  Get Started <ArrowRight className="h-4 w-4" />
+                </button>
+              </Magnetic>
+              <Magnetic>
+                <a href="#services" className="tr-btn-ghost inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-emerald-100 transition-colors hover:text-white">
+                  Explore Platform <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                </a>
+              </Magnetic>
             </div>
           </Reveal>
+        </div>
+        {/* P267 (owner) — the four real statistics sit at the hero BOTTOM-LEFT */}
+        <div className="relative z-10 mt-auto w-full max-w-xl lg:max-w-[46%]">
           <HeroStats reduced={reduced} />
         </div>
         {/* We do — service list bottom-left of the hero */}
-        <Reveal reduced={reduced} delay={0.25} className="relative z-10 mt-auto pt-16">
+        <Reveal reduced={reduced} delay={0.25} className="relative z-10 pt-10">
           {/* scroll-down cue pinned to the hero bottom */}
           <a href="#services" aria-label="Scroll down"
             className="absolute -bottom-16 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/80 backdrop-blur transition-colors hover:text-white">
@@ -975,6 +985,17 @@ function Faq({ reduced }: { reduced: boolean }) {
    clear headline, pool, 50 winners, live countdown (server deadline),
    shareable URL and a registration CTA. Mobile-first. */
 function GiveawaySection({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
+  /* P268 — the landing CTA opens the actual Giveaway modal for signed-in
+     visitors (guests are routed to signup first, as before) */
+  const { user } = useAuth();
+  const [gwOpen, setGwOpen] = useState(false);
+  const [gwStatus, setGwStatus] = useState<any>(null);
+  useEffect(() => {
+    if (!gwOpen) return;
+    let on = true;
+    void fetchGiveawayStatusAuthed().then((st) => { if (on) setGwStatus(st); });
+    return () => { on = false; };
+  }, [gwOpen]);
   const [status, setStatus] = useState<any>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -1024,12 +1045,29 @@ function GiveawaySection({ reduced, onSignup }: { reduced: boolean; onSignup: ()
           </Reveal>
         )}
         <Reveal reduced={reduced} y={26} className="mt-8 flex flex-col items-center gap-3">
-          <button onClick={onSignup} className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
-            <Gift className="h-4 w-4" /> Enter the Giveaway
+          <button
+            onClick={() => (user ? setGwOpen(true) : onSignup())}
+            className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95"
+          >
+            <Gift className="h-4 w-4" /> {user ? "Participate" : "Enter the Giveaway"}
           </button>
           <p className="font-mono text-[11px] text-white/40">share: {typeof window !== "undefined" ? `${window.location.origin}/ — Christmas Giveaway` : "inspiretrade.app"}</p>
         </Reveal>
       </div>
+      {gwOpen && (
+        <GiveawayModal
+          status={{
+            ok: true, event: "Christmas Giveaway 2026", poolUsd: 725000, winners: 50,
+            distribution: (gwStatus?.distribution ?? status?.distribution ?? []) as { size: number; count: number; label: string }[],
+            deadlineMs: Number(gwStatus?.deadlineMs ?? status?.deadlineMs) || 0,
+            tzLabel: "UTC", closed: false, drawn: false, ended: false,
+            entrantCount: Number(gwStatus?.entrantCount ?? status?.entrantCount) || 0,
+            entered: gwStatus ? gwStatus.entered : null,
+            username: gwStatus?.username ?? null,
+          }}
+          onClose={() => setGwOpen(false)}
+        />
+      )}
     </section>
   );
 }
@@ -1142,14 +1180,17 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
 
   return (
     <div className="bg-black font-sans text-white antialiased">
+      {/* P267 — the public homepage gets the same ambient snowfall */}
+      {!reduced && <div className="pointer-events-none fixed inset-0 z-[5] overflow-hidden"><SnowCanvas veil={null} /></div>}
       <Header reduced={reduced} onLogin={onLogin} onSignup={onSignup} />
       <main>
         <Hero reduced={reduced} onSignup={onSignup} />
         <Services reduced={reduced} />
+        {/* P267 (owner) — the Prop Challenge section now sits right ABOVE About */}
+        <Pricing reduced={reduced} onSignup={onSignup} />
         <About reduced={reduced} />
         <Projects reduced={reduced} onLogin={onLogin} />
         <Process reduced={reduced} />
-        <Pricing reduced={reduced} onSignup={onSignup} />
         <Testimonials reduced={reduced} />
         <GiveawaySection reduced={reduced} onSignup={onSignup} />
         <Faq reduced={reduced} />

@@ -17,6 +17,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { cn } from "@/lib/utils";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
 import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
+import { GiveawayGate } from "@/components/giveaway/GiveawayGate";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
@@ -322,6 +323,9 @@ function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell-root flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-screen md:overflow-visible">
       <ThemeBackdrop />
+      {/* P268 — the giveaway popup fires on EVERY signed-in page entry
+          (login, revisit, refresh) and the pill stays available app-wide */}
+      <GiveawayGate showPill={false} />
       <Navbar />
       {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
           The tab bar is a flex sibling below it, NOT an overlay: content can

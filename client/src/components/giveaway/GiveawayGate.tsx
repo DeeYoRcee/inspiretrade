@@ -12,23 +12,30 @@ import {
    login (the dashboard mounts → the gate runs BEFORE any Daily Reward
    interaction) and only once per user; a persistent entry point (the pill
    beside the Overview title) reopens it any time. */
-export function GiveawayGate() {
+export function GiveawayGate({ showPill = true }: { showPill?: boolean }) {
   const [status, setStatus] = useState<GiveawayStatus | null>(null);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let on = true;
-    void fetchGiveawayStatusAuthed().then((s) => {
+    const run = () => fetchGiveawayStatusAuthed().then((s) => {
       if (!on) return;
       setStatus(s);
       if (shouldShowGiveaway(s)) setOpen(true);
     });
-    return () => { on = false; };
+    void run();
+    // P268 — a cold auth token can 401 the first status fetch; retry once
+    const t = window.setTimeout(() => {
+      if (on) void run();
+    }, 1500);
+    const onOpenReq = () => setOpen(true);
+    window.addEventListener("it-giveaway:open", onOpenReq);
+    return () => { on = false; window.clearTimeout(t); window.removeEventListener("it-giveaway:open", onOpenReq); };
   }, []);
 
   return (
     <>
-      {status && !status.ended && !status.closed && !status.entered && (
+      {showPill && status && !status.ended && !status.closed && !status.entered && (
         <button
           onClick={() => setOpen(true)}
           className="tr-badge inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-emerald-200 transition-colors hover:text-emerald-100"
