@@ -43,8 +43,9 @@ import tasksAdmin from "./tasks";
 import * as platform from "./platform";
 import { payProbe } from "./pay-probe";
 import partnersAdmin from "./partners";
+import { giveawayStatus, giveawayEnter, giveawayAdmin } from "./giveaway";
 import { getAdminRole } from "../lib/platform";
-import { requireUser } from "../lib/firebase";
+import { requireUser, requireAdmin } from "../lib/firebase";
 
 function safeParse(raw: string): any {
   try { return JSON.parse(raw); } catch { return {}; }
@@ -97,6 +98,30 @@ export default async function handler(req: any, res: any) {
   // Phase 29-UI: the ONLY pre-auth action — profile background media streams
   // to signed-out visitors on /@username pages (hash-addressed, admin-write)
   if (action === "media-get" && req.method === "GET") return mediaGet(req, res);
+
+  // P258 — Christmas Giveaway: public countdown/status (no auth needed for
+  // the Instagram landing) + authenticated one-per-user entry.
+  if (action === "giveaway-status" && req.method === "GET") return giveawayStatus(req, res);
+  if (action === "giveaway-enter") {
+    try {
+      const u = await requireUser(req);
+      const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+      return await giveawayEnter(req, res, u);
+    } catch (e: any) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
+  if (action === "giveaway") {
+    try {
+      const adminUser = await requireAdmin(req);
+      const body = typeof req.body === "string" ? safeParse(req.body) : req.body || {};
+      return await giveawayAdmin(req, res, adminUser, body);
+    } catch (e: any) {
+      const status = e?.status || e?.statusCode || (String(e?.message || "").includes("token") ? 401 : 500);
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
 
   // Phase 7 platform surface — auth + role resolution + per-action matrix
   const platformEntry = PLATFORM_ACTIONS[action];

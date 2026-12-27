@@ -13,6 +13,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { useTheme } from "@/lib/theme-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FlowGroup } from "@/components/ui/flow-tabs";
+import { GiveawayGate } from "@/components/giveaway/GiveawayGate";
 import { useTrades, useGlobalStats, useSyncUserStats, StatsPeriod } from "@/hooks/use-trades";
 import { computeSourceStats, sourceFilterPredicate, tradeSource, type JournalSourceStats } from "@/lib/trade-source";
 import { SourceDots } from "@/components/trades/SourceBadge";
@@ -206,6 +207,8 @@ export default function Dashboard() {
       <div className="p253-enter p253-d1 mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
         <div className="flex flex-row items-center justify-between gap-3">
           <h2 className="text-2xl sm:text-3xl font-display font-bold text-gradient mb-0.5 leading-tight">{t("overview")}</h2>
+          {/* P258 — persistent giveaway entry point + the once-per-user modal gate */}
+          <GiveawayGate />
           {/* P260 — flowing droplet group */}
           <FlowGroup
             className="origin-right scale-[0.85] sm:scale-100"
@@ -240,7 +243,7 @@ export default function Dashboard() {
         ];
         return (
           <div>
-            <Card className="bg-card/[0.08] border-primary/20">
+            <Card className="rounded-2xl border border-border/25 bg-card/[0.08]">
               <CardHeader className="pb-3 pt-4 px-5">
                 {/* P143 — the five period pills sit directly RIGHT of the
                     title (left-aligned wrap row) so the far end of the header

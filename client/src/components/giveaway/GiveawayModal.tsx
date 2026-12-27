@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import { BadgeCheck, Gift, TreePine, X } from "lucide-react";
+import { enterGiveaway, markGiveawaySeen, type GiveawayStatus } from "@/lib/giveaway";
+import { cn } from "@/lib/utils";
+
+/* P258 — CHRISTMAS GIVEAWAY modal: cinematic, premium, dark emerald + gold.
+   Shows right after registration/login (before Daily Reward interactions) and
+   via the persistent dashboard entry point. One entry per user (server
+   enforced); the countdown reads the single server-provided absolute deadline
+   every second and never goes negative. */
+
+function useCountdown(deadlineMs: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const left = Math.max(0, deadlineMs - now);
+  const s = Math.floor(left / 1000);
+  return {
+    days: Math.floor(s / 86400),
+    hours: Math.floor((s % 86400) / 3600),
+    minutes: Math.floor((s % 3600) / 60),
+    seconds: s % 60,
+    ended: deadlineMs > 0 && left <= 0,
+  };
+}
+
+const PAD = (n: number) => String(n).padStart(2, "0");
+
+function Tree({ lights = 22 }: { lights?: number }) {
+  return (
+    <svg viewBox="0 0 120 150" className="h-16 w-16" aria-hidden>
+      <rect x="54" y="126" width="12" height="14" fill="#171512" />
+      <path d="M60 6 L82 44 L38 44 Z" fill="#0e2620" />
+      <path d="M60 30 L94 84 L26 84 Z" fill="#103127" />
+      <path d="M60 58 L106 122 L14 122 Z" fill="#12392c" />
+      <path d="M60 2 l3.5 7 7.5 .8 -5.5 5 1.5 7.5 -7 -4.5 -7 4.5 1.5 -7.5 -5.5 -5 7.5 -.8 Z" fill="#f5c86a" style={{ filter: "drop-shadow(0 0 6px rgba(245,200,106,0.9))" }} />
+      {Array.from({ length: lights }, (_, i) => {
+        const color = ["#f5c86a", "#ffe9b8", "#f2f2f2", "#34d399"][i % 4];
+        const x = 28 + ((i * 37) % 64);
+        const y = 40 + ((i * 53) % 84);
+        return (
+          <circle key={i} cx={x} cy={y} r={2.4} fill={color}
+            style={{ filter: `drop-shadow(0 0 5px ${color})`, animation: `tl-twinkle ${(2.4 + (i % 5) * 0.9).toFixed(2)}s ease-in-out ${(i % 7) * 0.5}s infinite` }} />
+        );
+      })}
+    </svg>
+  );
+}
+
+export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onClose: () => void }) {
+  const cd = useCountdown(status.deadlineMs);
+  const [entering, setEntering] = useState(false);
+  const [entered, setEntered] = useState(status.entered === true);
+  const [err, setErr] = useState<string | null>(null);
+  const ended = status.ended || status.closed || cd.ended;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const enter = async () => {
+    if (entered || entering) return;
+    setEntering(true);
+    setErr(null);
+    const r = await enterGiveaway();
+    setEntering(false);
+    if (r.ok) {
+      setEntered(true);
+      markGiveawaySeen();
+      window.setTimeout(onClose, 1800);
+    } else {
+      setErr(r.message || r.error || "Entry failed — try again.");
+    }
+  };
+
+  const cells = useMemo(
+    () => [
+      { v: PAD(cd.days), l: "Days" },
+      { v: PAD(cd.hours), l: "Hours" },
+      { v: PAD(cd.minutes), l: "Minutes" },
+      { v: PAD(cd.seconds), l: "Seconds" },
+    ],
+    [cd],
+  );
+
+  return (
+    <div className="fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <motion.div
+        initial={{ opacity: 0, y: 26, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: "spring", stiffness: 90, damping: 18 }}
+        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-500/30 bg-[#04110c] shadow-[0_40px_120px_rgba(0,0,0,0.8),0_0_80px_rgba(16,185,129,0.12)]"
+      >
+        {/* glow layers */}
+        <div aria-hidden className="pointer-events-none absolute -top-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.35]"
+          style={{ background: "radial-gradient(circle at 18% 12%, rgba(245,200,106,0.10), transparent 42%), radial-gradient(circle at 85% 88%, rgba(16,185,129,0.14), transparent 46%)" }} />
+        {/* very subtle snow */}
+        {!ended && Array.from({ length: 10 }, (_, i) => (
+          <span key={i} aria-hidden className="absolute h-1 w-1 rounded-full bg-white/20"
+            style={{ left: `${(i * 89) % 100}%`, top: 0, animation: `tr-snow ${11 + (i % 4) * 3}s linear ${(i % 5) * 2}s infinite` }} />
+        ))}
+
+        <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/70 transition-colors hover:text-white">
+          <X className="h-4 w-4" />
+        </button>
+
+        <div className="relative z-[1] p-6 sm:p-8">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-400/10 text-amber-300 shadow-[0_0_20px_rgba(245,200,106,0.25)]">
+              <Gift className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-amber-300/90">Christmas Giveaway 2026</p>
+              <p className="font-sans text-xl font-semibold text-white">$725,000 in prop account balances</p>
+            </div>
+          </div>
+
+          {/* countdown */}
+          {!ended && (
+            <div className="mt-6 grid grid-cols-4 gap-2">
+              {cells.map((c) => (
+                <div key={c.l} className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.07] px-1 py-2.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-white sm:text-3xl">{c.v}</p>
+                  <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-200/70">{c.l}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          {ended && (
+            <div className="mt-6 rounded-2xl border border-white/15 bg-white/[0.04] p-4 text-center">
+              <p className="font-sans text-lg font-semibold text-white">The event has ended</p>
+              <p className="mt-1 text-sm text-white/60">Entries are closed. Winners were selected server-side and are being reviewed.</p>
+            </div>
+          )}
+
+          {/* prizes */}
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            {status.distribution.map((d) => (
+              <div key={d.label} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+                <span className="text-sm font-semibold text-white">{d.label}</span>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">×{d.count}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-center text-xs text-white/50">50 winners · one entry per trader · winners drawn server-side after the deadline</p>
+
+          {/* CTA */}
+          {ended ? null : entered ? (
+            <div className="mt-5 flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/50 bg-emerald-500/15 py-3.5 font-semibold text-emerald-200">
+              <BadgeCheck className="h-5 w-5" /> You are in — good luck!
+            </div>
+          ) : (
+            <button
+              onClick={() => void enter()}
+              disabled={entering}
+              className={cn(
+                "mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 py-3.5 font-sans text-base font-bold text-black shadow-[0_0_30px_rgba(245,200,106,0.35)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]",
+                entering && "opacity-70",
+              )}
+            >
+              {entering ? "Entering…" : "ENTER GIVEAWAY"}
+            </button>
+          )}
+          {err && <p className="mt-3 text-center text-xs font-semibold text-red-400">{err}</p>}
+
+          <div className="mt-5 flex items-center justify-center gap-2 text-white/40">
+            <TreePine className="h-3.5 w-3.5" />
+            <span className="text-[11px]">Happy holidays from the InspireTrade team</span>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

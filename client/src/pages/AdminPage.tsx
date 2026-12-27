@@ -14,6 +14,7 @@ import { PlatformAdmin } from "@/components/admin/PlatformAdmin";
 import { SupportInbox } from "@/components/admin/SupportInbox";
 import { formatUsdAmount } from "@shared/wallet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { GiveawayAdminCard } from "@/components/admin/GiveawayAdminCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -644,6 +645,8 @@ export default function AdminPage() {
 
             {/* P74 — level reward requests: user request → owner review → delivered */}
             <RewardRequestsCard />
+            {/* P258 — Christmas Giveaway management */}
+            <GiveawayAdminCard />
             {/* Phase 34: grant VIP to any user */}
             <Card className="glass-panel border-violet-500/30">
               <CardHeader className="pb-3">

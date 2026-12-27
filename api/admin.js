@@ -1363,7 +1363,7 @@ async function getMids(symbols) {
     else want.push(s);
   }
   if (want.length) {
-    const crypto3 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const crypto4 = want.filter((s) => getInstrument(s)?.feed === "binance");
     const spot = want.filter((s) => GOLD_CODES[s]);
     const yahoo = want.filter((s) => {
       const inst = getInstrument(s);
@@ -1371,13 +1371,13 @@ async function getMids(symbols) {
     });
     await Promise.all([
       (async () => {
-        if (!crypto3.length) return;
-        const binanceSyms = crypto3.map((s) => getInstrument(s).binance);
+        if (!crypto4.length) return;
+        const binanceSyms = crypto4.map((s) => getInstrument(s).binance);
         const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
         const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
         try {
           const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
-          for (const s of crypto3) {
+          for (const s of crypto4) {
             const p = byBinance[getInstrument(s).binance];
             if (Number.isFinite(p)) {
               out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
@@ -1385,7 +1385,7 @@ async function getMids(symbols) {
             }
           }
         } catch {
-          for (const s of crypto3) {
+          for (const s of crypto4) {
             if (out[s]) continue;
             const last = cache3.get(s);
             if (last) out[s] = { ...last, live: false, stale: true };
@@ -7736,14 +7736,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer2 = require_safe_buffer().Buffer;
-    var crypto3 = __require("crypto");
+    var crypto4 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto3.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto4.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -7833,17 +7833,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto3.createHmac("sha" + bits, secret);
+        var hmac = crypto4.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual2 = "timingSafeEqual" in crypto3 ? function timingSafeEqual3(a, b) {
+    var timingSafeEqual2 = "timingSafeEqual" in crypto4 ? function timingSafeEqual3(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto3.timingSafeEqual(a, b);
+      return crypto4.timingSafeEqual(a, b);
     } : function timingSafeEqual3(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -7860,7 +7860,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto3.createSign("RSA-SHA" + bits);
+        var signer = crypto4.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -7870,7 +7870,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto3.createVerify("RSA-SHA" + bits);
+        var verifier = crypto4.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -7879,11 +7879,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto3.createSign("RSA-SHA" + bits);
+        var signer = crypto4.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto3.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto3.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto4.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto4.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -7893,12 +7893,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto3.createVerify("RSA-SHA" + bits);
+        var verifier = crypto4.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto3.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto3.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto4.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto4.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -8380,7 +8380,7 @@ var init_vapid_helper = __esm({
 var require_ece = __commonJS({
   "node_modules/http_ece/ece.js"(exports, module) {
     "use strict";
-    var crypto3 = __require("crypto");
+    var crypto4 = __require("crypto");
     var AES_GCM = "aes-128-gcm";
     var PAD_SIZE = { "aes128gcm": 1, "aesgcm": 2 };
     var TAG_LENGTH = 16;
@@ -8407,7 +8407,7 @@ var require_ece = __commonJS({
       return b;
     }
     function HMAC_hash(key, input) {
-      var hmac = crypto3.createHmac("sha256", key);
+      var hmac = crypto4.createHmac("sha256", key);
       hmac.update(input);
       return hmac.digest();
     }
@@ -8675,7 +8675,7 @@ var require_ece = __commonJS({
     function decryptRecord(key, counter, buffer, header, last) {
       keylog("decrypt", buffer);
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto3.createDecipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto4.createDecipheriv(AES_GCM, key.key, nonce);
       gcm.setAuthTag(buffer.slice(buffer.length - TAG_LENGTH));
       var data = gcm.update(buffer.slice(0, buffer.length - TAG_LENGTH));
       data = Buffer.concat([data, gcm.final()]);
@@ -8723,7 +8723,7 @@ var require_ece = __commonJS({
       keylog("encrypt", buffer);
       pad = pad || 0;
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto3.createCipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto4.createCipheriv(AES_GCM, key.key, nonce);
       var ciphertext = [];
       var padSize = PAD_SIZE[header.version];
       var padding = Buffer.alloc(pad + padSize);
@@ -8766,7 +8766,7 @@ var require_ece = __commonJS({
       }
       var header = parseParams(params);
       if (!header.salt) {
-        header.salt = crypto3.randomBytes(KEY_LENGTH);
+        header.salt = crypto4.randomBytes(KEY_LENGTH);
       }
       var result;
       if (header.version === "aes128gcm") {
@@ -14971,6 +14971,234 @@ async function notifyPartnerWithdrawalSettled(db3, uid, wid, status, amount, met
   });
 }
 
+// api/_src/admin/giveaway.ts
+init_firebase();
+init_store();
+import crypto3 from "crypto";
+var GIVEAWAY_POOL_USD = 725e3;
+var PRIZE_PLAN = [
+  { size: 5e3, count: 25, label: "$5,000 \xB7 2-Step" },
+  { size: 1e4, count: 10, label: "$10,000 \xB7 2-Step" },
+  { size: 25e3, count: 10, label: "$25,000 \xB7 2-Step" },
+  { size: 5e4, count: 5, label: "$50,000 \xB7 2-Step" }
+];
+var WINNER_COUNT = 50;
+var DEFAULT_DEADLINE_MS = Date.UTC(2027, 0, 25, 23, 59, 59);
+var DEFAULT_TZ_LABEL = "UTC";
+var CONFIG_ID = "main";
+var DRAW_ID = "main";
+function configRef() {
+  return firestore().collection("giveaway").doc(CONFIG_ID);
+}
+function drawRef() {
+  return firestore().collection("giveawayDraw").doc(DRAW_ID);
+}
+function entriesCol() {
+  return firestore().collection("giveawayEntries");
+}
+async function readConfig() {
+  const snap = await configRef().get();
+  return snap.exists() ? snap.data() : { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
+}
+async function giveawayStatus(req, res) {
+  try {
+    const cfg = await readConfig();
+    const now = Date.now();
+    const ended = now >= Number(cfg.deadlineMs);
+    let entered = null;
+    const header = req.headers?.authorization || "";
+    if (header.startsWith("Bearer ")) {
+      try {
+        const u = await requireUser(req);
+        const e = await entriesCol().doc(u.uid).get();
+        entered = e.exists();
+      } catch {
+        entered = null;
+      }
+    }
+    return json(res, 200, {
+      ok: true,
+      event: "Christmas Giveaway 2026",
+      poolUsd: GIVEAWAY_POOL_USD,
+      winners: WINNER_COUNT,
+      distribution: PRIZE_PLAN.map((p) => ({ size: p.size, count: p.count, label: p.label })),
+      deadlineMs: Number(cfg.deadlineMs),
+      tzLabel: String(cfg.tzLabel || DEFAULT_TZ_LABEL),
+      closed: cfg.closed === true || ended,
+      drawn: cfg.drawn === true,
+      ended,
+      entrantCount: Number(cfg.entries) || 0,
+      entered
+    });
+  } catch (e) {
+    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+  }
+}
+async function giveawayEnter(req, res, user) {
+  try {
+    const cfg = await readConfig();
+    const now = Date.now();
+    if (now >= Number(cfg.deadlineMs)) return json(res, 409, { ok: false, error: "EVENT_ENDED", message: "The giveaway has ended." });
+    if (cfg.closed === true) return json(res, 409, { ok: false, error: "ENTRIES_CLOSED", message: "Entries are closed." });
+    const entryRef = entriesCol().doc(user.uid);
+    const result = await firestore().runTransaction(async (tx) => {
+      const cur = await tx.get(entryRef);
+      if (cur.exists()) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
+      tx.set(entryRef, {
+        uid: user.uid,
+        username: String(user.name || "").slice(0, 40) || null,
+        emailVerified: true,
+        // Firebase ID tokens only verify after email verification on this app's flows
+        enteredAt: now,
+        source: "app"
+      });
+      const cfgRef = configRef();
+      const cfgSnap = await tx.get(cfgRef);
+      const next = Number(cfgSnap?.data?.()?.entries || 0) + 1;
+      tx.set(cfgRef, { entries: next, updatedAt: now }, { merge: true });
+      return { firstTime: true, count: next };
+    });
+    return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? void 0 });
+  } catch (e) {
+    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+  }
+}
+function prizePool() {
+  const out = [];
+  for (const p of PRIZE_PLAN) for (let i = 0; i < p.count; i++) out.push({ size: p.size, label: p.label });
+  return out;
+}
+function secureShuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = crypto3.randomInt(0, i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+async function giveawayAdmin(req, res, _admin, body) {
+  const op = String(body?.op || "");
+  const now = Date.now();
+  const cfgRef = configRef();
+  if (op === "status") {
+    const cfg = await readConfig();
+    const drawSnap = await drawRef().get();
+    const draw = drawSnap.exists() ? drawSnap.data() : null;
+    const entrantsSnap = await entriesCol().orderBy("enteredAt", "desc").limit(100).get();
+    const entrants = entrantsSnap.docs.map((d) => {
+      const v = d.data() || {};
+      return { uid: d.id, username: v.username || null, emailVerified: v.emailVerified === true, enteredAt: Number(v.enteredAt) || 0 };
+    });
+    const total = Number(cfg.entries) || 0;
+    const eligibleEstimate = entrants.filter((x) => x.emailVerified).length;
+    return json(res, 200, {
+      ok: true,
+      config: cfg,
+      entrantCount: total,
+      eligibleCount: total <= entrants.length ? eligibleEstimate : null,
+      // exact only when ≤ page size; the draw computes the real one
+      entrants,
+      draw: draw ? { ...draw, winners: draw.winners?.map((w) => ({ ...w })) } : null
+    });
+  }
+  if (op === "config") {
+    const patch = { updatedAt: now };
+    if (body?.deadlineMs != null) {
+      const ms = Number(body.deadlineMs);
+      if (!Number.isFinite(ms) || ms < now) return json(res, 400, { ok: false, error: "BAD_DEADLINE", message: "deadline must be in the future" });
+      patch.deadlineMs = Math.floor(ms);
+    }
+    if (body?.tzLabel != null) patch.tzLabel = String(body.tzLabel).slice(0, 40);
+    if (body?.closed != null) patch.closed = body.closed === true;
+    await cfgRef.set(patch, { merge: true });
+    return json(res, 200, { ok: true, config: await readConfig() });
+  }
+  if (op === "draw") {
+    const cfg = await readConfig();
+    if (cfg.drawn === true) return json(res, 409, { ok: false, error: "ALREADY_DRAWN", message: "The draw already ran." });
+    if (now < Number(cfg.deadlineMs) && body?.force !== true) {
+      return json(res, 409, { ok: false, error: "STILL_ACTIVE", message: "The campaign is still running \u2014 close entries or wait for the deadline." });
+    }
+    const snap = await entriesCol().get();
+    const eligible = [];
+    snap.forEach((d) => {
+      const v = d.data() || {};
+      if (v.emailVerified === true) eligible.push({ uid: d.id, username: v.username || null, enteredAt: Number(v.enteredAt) || 0 });
+    });
+    if (eligible.length < WINNER_COUNT) {
+      return json(res, 200, { ok: false, needResolution: true, eligibleCount: eligible.length, required: WINNER_COUNT, message: `Only ${eligible.length} eligible entrants \u2014 resolve manually (extend the campaign or adjust eligibility) before drawing.` });
+    }
+    secureShuffle(eligible);
+    const prizes = prizePool();
+    secureShuffle(prizes);
+    const winners = prizes.map((p, i) => ({
+      uid: eligible[i].uid,
+      username: eligible[i].username,
+      prizeSize: p.size,
+      prizeLabel: p.label,
+      kind: "2step"
+    }));
+    const seed = crypto3.randomBytes(32).toString("hex");
+    const seedHash = crypto3.createHash("sha256").update(seed + "|" + now + "|" + eligible.length).digest("hex");
+    const draw = {
+      status: "proposed",
+      createdAt: now,
+      seedHash,
+      eligibleCount: eligible.length,
+      entrantCount: Number(cfg.entries) || eligible.length,
+      distribution: PRIZE_PLAN,
+      winners,
+      audit: [{ at: now, op: "draw", by: _admin.uid, eligibleCount: eligible.length }]
+    };
+    await drawRef().set(draw);
+    await cfgRef.set({ drawn: true, updatedAt: now }, { merge: true });
+    return json(res, 200, { ok: true, draw });
+  }
+  if (op === "approve") {
+    const drawSnap = await drawRef().get();
+    const draw = drawSnap.exists() ? drawSnap.data() : null;
+    if (!draw) return json(res, 404, { ok: false, error: "NO_DRAW" });
+    if (draw.status !== "proposed") return json(res, 409, { ok: false, error: "BAD_STATE", message: `Draw is ${draw.status}.` });
+    const winners = body?.winners || draw.winners;
+    if (body?.winners) {
+      const proposed = [...draw.winners].sort((a, b) => a.uid.localeCompare(b.uid));
+      const reviewed = [...winners].sort((a, b) => a.uid.localeCompare(b.uid));
+      if (JSON.stringify(proposed) !== JSON.stringify(reviewed)) {
+        return json(res, 409, { ok: false, error: "WINNERS_MUTATED", message: "The reviewed winner table does not match the drawn record." });
+      }
+    }
+    const audit2 = [...draw.audit || [], { at: now, op: "approve", by: _admin.uid }];
+    await drawRef().set({ status: "approved", approvedAt: now, approvedBy: _admin.uid, winners: draw.winners, audit: audit2 }, { merge: true });
+    return json(res, 200, { ok: true, status: "approved" });
+  }
+  if (op === "grant") {
+    const drawSnap = await drawRef().get();
+    const draw = drawSnap.exists() ? drawSnap.data() : null;
+    if (!draw) return json(res, 404, { ok: false, error: "NO_DRAW" });
+    if (draw.status !== "approved") return json(res, 409, { ok: false, error: "NOT_APPROVED", message: "Approve the draw before granting accounts." });
+    const granted = draw.grants || [];
+    const grantedUids = new Set(granted.map((g) => g.uid));
+    const failures = [];
+    for (const w of draw.winners) {
+      if (grantedUids.has(w.uid)) continue;
+      try {
+        const account = await createAccount(w.uid, String(w.prizeLabel || "Giveaway").replace(/[^\w$ ]/g, "").slice(0, 32) || "Giveaway", Number(w.prizeSize), {
+          kind: "2step",
+          challengeName: `Christmas Giveaway \u2014 ${w.prizeLabel}`,
+          rules: { profitTargetPct: 10, maxDrawdownPct: 6, dailyLossLimitPct: 3, minTradingDays: null, maxLotsTotal: null, maxLotsPerOrder: null, maxOpenPositions: null, maxTradingDays: null },
+          profitSplitPct: 80
+        });
+        granted.push({ uid: w.uid, prizeSize: w.prizeSize, accountId: account.id });
+      } catch (e) {
+        failures.push({ uid: w.uid, error: String(e?.message || e) });
+      }
+    }
+    const audit2 = [...draw.audit || [], { at: now, op: "grant", by: _admin.uid, grantedNow: granted.length, failures }];
+    await drawRef().set({ status: "granted", grantedAt: now, grantedBy: _admin.uid, grants: granted, audit: audit2 }, { merge: true });
+    await cfgRef.set({ granted: true, updatedAt: now }, { merge: true });
+    return json(res, 200, { ok: failures.length === 0, granted: granted.length, failures });
+  }
+  return json(res, 400, { ok: false, error: "BAD_OP", message: `Unknown giveaway op: ${op}` });
+}
+
 // api/_src/admin/index.ts
 init_platform();
 init_firebase();
@@ -15019,6 +15247,27 @@ var PLATFORM_ACTIONS = {
 async function handler(req, res) {
   const action = getAction3(req);
   if (action === "media-get" && req.method === "GET") return mediaGet(req, res);
+  if (action === "giveaway-status" && req.method === "GET") return giveawayStatus(req, res);
+  if (action === "giveaway-enter") {
+    try {
+      const u = await requireUser(req);
+      const body = typeof req.body === "string" ? safeParse17(req.body) : req.body || {};
+      return await giveawayEnter(req, res, u);
+    } catch (e) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
+  if (action === "giveaway") {
+    try {
+      const adminUser = await requireAdmin(req);
+      const body = typeof req.body === "string" ? safeParse17(req.body) : req.body || {};
+      return await giveawayAdmin(req, res, adminUser, body);
+    } catch (e) {
+      const status = e?.status || e?.statusCode || (String(e?.message || "").includes("token") ? 401 : 500);
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
   const platformEntry = PLATFORM_ACTIONS[action];
   if (platformEntry) {
     try {

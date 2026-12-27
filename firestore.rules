@@ -16,6 +16,19 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // P258 — Christmas Giveaway: server-only (entries are created exclusively
+    // by /api/admin after token verification; clients read via the public
+    // status endpoint — never the raw collections).
+    match /giveaway/{document=**} {
+      allow read, write: if false;
+    }
+    match /giveawayEntries/{document=**} {
+      allow read, write: if false;
+    }
+    match /giveawayDraw/{document=**} {
+      allow read, write: if false;
+    }
+
     // Prop-firm domain — also server-only: challenge templates, the admin
     // audit log and the leaderboard settings switch. All writes happen with
     // the Admin SDK behind requireAdmin; clients get sanitized reads via

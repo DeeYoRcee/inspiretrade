@@ -1,0 +1,48 @@
+import { useEffect, useState } from "react";
+import { Gift } from "lucide-react";
+import { GiveawayModal } from "@/components/giveaway/GiveawayModal";
+import {
+  fetchGiveawayStatusAuthed,
+  markGiveawaySeen,
+  shouldShowGiveaway,
+  type GiveawayStatus,
+} from "@/lib/giveaway";
+
+/* P258 — the giveaway appears immediately after successful registration or
+   login (the dashboard mounts → the gate runs BEFORE any Daily Reward
+   interaction) and only once per user; a persistent entry point (the pill
+   beside the Overview title) reopens it any time. */
+export function GiveawayGate() {
+  const [status, setStatus] = useState<GiveawayStatus | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let on = true;
+    void fetchGiveawayStatusAuthed().then((s) => {
+      if (!on) return;
+      setStatus(s);
+      if (shouldShowGiveaway(s)) setOpen(true);
+    });
+    return () => { on = false; };
+  }, []);
+
+  return (
+    <>
+      {status && !status.ended && !status.entered && (
+        <button
+          onClick={() => setOpen(true)}
+          className="tr-badge inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-emerald-200 transition-colors hover:text-emerald-100"
+        >
+          <Gift className="h-3.5 w-3.5" />
+          Christmas Giveaway
+        </button>
+      )}
+      {open && status && (
+        <GiveawayModal
+          status={status}
+          onClose={() => { setOpen(false); markGiveawaySeen(); }}
+        />
+      )}
+    </>
+  );
+}
