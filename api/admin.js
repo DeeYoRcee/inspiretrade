@@ -14998,7 +14998,7 @@ function entriesCol() {
 }
 async function readConfig() {
   const snap = await configRef().get();
-  return snap.exists() ? snap.data() : { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
+  return snap.exists ? snap.data() : { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
 }
 async function giveawayStatus(req, res) {
   try {
@@ -15011,7 +15011,7 @@ async function giveawayStatus(req, res) {
       try {
         const u = await requireUser(req);
         const e = await entriesCol().doc(u.uid).get();
-        entered = e.exists();
+        entered = e.exists === true;
       } catch {
         entered = null;
       }
@@ -15043,7 +15043,7 @@ async function giveawayEnter(req, res, user) {
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx) => {
       const cur = await tx.get(entryRef);
-      if (cur.exists()) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
+      if (cur.exists) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
       tx.set(entryRef, {
         uid: user.uid,
         username: String(user.name || "").slice(0, 40) || null,
@@ -15054,7 +15054,7 @@ async function giveawayEnter(req, res, user) {
       });
       const cfgRef = configRef();
       const cfgSnap = await tx.get(cfgRef);
-      const next = Number(cfgSnap?.data?.()?.entries || 0) + 1;
+      const next = Number((cfgSnap?.data ? cfgSnap.data() : null)?.entries || 0) + 1;
       tx.set(cfgRef, { entries: next, updatedAt: now }, { merge: true });
       return { firstTime: true, count: next };
     });
@@ -15081,7 +15081,7 @@ async function giveawayAdmin(req, res, _admin, body) {
   if (op === "status") {
     const cfg = await readConfig();
     const drawSnap = await drawRef().get();
-    const draw = drawSnap.exists() ? drawSnap.data() : null;
+    const draw = drawSnap.exists ? drawSnap.data() : null;
     const entrantsSnap = await entriesCol().orderBy("enteredAt", "desc").limit(100).get();
     const entrants = entrantsSnap.docs.map((d) => {
       const v = d.data() || {};
@@ -15154,7 +15154,7 @@ async function giveawayAdmin(req, res, _admin, body) {
   }
   if (op === "approve") {
     const drawSnap = await drawRef().get();
-    const draw = drawSnap.exists() ? drawSnap.data() : null;
+    const draw = drawSnap.exists ? drawSnap.data() : null;
     if (!draw) return json(res, 404, { ok: false, error: "NO_DRAW" });
     if (draw.status !== "proposed") return json(res, 409, { ok: false, error: "BAD_STATE", message: `Draw is ${draw.status}.` });
     const winners = body?.winners || draw.winners;
@@ -15171,7 +15171,7 @@ async function giveawayAdmin(req, res, _admin, body) {
   }
   if (op === "grant") {
     const drawSnap = await drawRef().get();
-    const draw = drawSnap.exists() ? drawSnap.data() : null;
+    const draw = drawSnap.exists ? drawSnap.data() : null;
     if (!draw) return json(res, 404, { ok: false, error: "NO_DRAW" });
     if (draw.status !== "approved") return json(res, 409, { ok: false, error: "NOT_APPROVED", message: "Approve the draw before granting accounts." });
     const granted = draw.grants || [];
