@@ -34,13 +34,29 @@ export async function fetchGiveawayStatus(): Promise<GiveawayStatus | null> {
   }
 }
 
-/** Signed-in status (adds the entered flag) + entry. */
-export async function fetchGiveawayStatusAuthed(): Promise<GiveawayStatus | null> {
-  try {
-    return await authedFetch<GiveawayStatus>("/api/admin?action=giveaway-status");
-  } catch {
-    return fetchGiveawayStatus();
-  }
+/** Signed-in status (adds the entered flag) + entry.
+ *  P271 — ONE status call per page load for every caller (popup, gate,
+ *  sections): a 30s module-level promise cache. This was the Firestore
+ *  quota burner — every mount used to re-read the config + entry docs. */
+let statusCache: { at: number; p: Promise<GiveawayStatus | null> } | null = null;
+const STATUS_TTL_MS = 30_000;
+
+export function fetchGiveawayStatusAuthed(): Promise<GiveawayStatus | null> {
+  if (statusCache && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.p;
+  const p = (async () => {
+    try {
+      return await authedFetch<GiveawayStatus>("/api/admin?action=giveaway-status");
+    } catch {
+      return fetchGiveawayStatus();
+    }
+  })();
+  statusCache = { at: Date.now(), p };
+  return p;
+}
+
+/** P271 — drop the shared cache after an entry (so the joined state reads fresh). */
+export function invalidateGiveawayStatus() {
+  statusCache = null;
 }
 
 export async function enterGiveaway(): Promise<{ ok: boolean; firstTime?: boolean; error?: string; message?: string }> {

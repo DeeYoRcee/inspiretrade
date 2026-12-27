@@ -18,8 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue } from "framer-motion";
 import Lenis from "lenis";
-import { NewYearTree } from "@/components/landing/NewYearTree";
-import { SnowCanvas } from "@/components/layout/ThemeBackdrop";
+import { FacetHero } from "@/components/landing/FacetHero";
 import { fetchPayoutStats } from "@/components/PayoutCounter";
 import { useGlobalStats } from "@/hooks/use-trades";
 import { useAuth } from "@/hooks/use-auth";
@@ -342,7 +341,7 @@ function HeroStats({ reduced }: { reduced: boolean }) {
     { icon: Gift, label: "Total Trades", value: <AnimatedNumber nearTarget value={totalTrades} format={{ maximumFractionDigits: 0 }} /> },
   ];
   return (
-    <div className="mt-10 flex flex-wrap gap-x-8 gap-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4 py-2">
       {items.map((it) => (
         <div key={it.label} className="flex items-center gap-2.5">
             <it.icon className="h-4 w-4 text-emerald-400" />
@@ -357,82 +356,23 @@ function HeroStats({ reduced }: { reduced: boolean }) {
   );
 }
 
-function Hero({ reduced, onSignup, onOpenGiveaway }: Pick<Props, "reduced" | "onSignup"> & { onOpenGiveaway: () => void }) {
+function Hero({ reduced, onSignup, onLogin }: Pick<Props, "reduced" | "onSignup" | "onLogin">) {
+  /* P272 (owner) — the homepage hero IS the facet-glass scene (1:1 with the
+     uploaded reference). The Christmas tree, the snow overlay and the photo
+     room are all GONE from the homepage. The real site statistics moved to
+     the glass strip right below the hero. */
   return (
-    /* P270 (owner) — the photographic room no longer loads: the background is
-       a radial emerald gradient + the shared snowfall, and the tree is drawn
-       from candlesticks on ONE canvas (see NewYearTree) */
-    <section id="top" className="hero-ny relative overflow-hidden pt-28 sm:pt-32">
-      {/* desktop: the tree fills the section behind the text */}
-      <div className="absolute inset-0 z-0 hidden overflow-hidden lg:block">
-        <NewYearTree reduced={reduced} onGift={onOpenGiveaway} />
-      </div>
-      <div className="absolute inset-y-0 left-0 hidden w-[46%] bg-gradient-to-r from-[#030807]/85 via-[#030807]/25 to-transparent lg:block" />
-      <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1920px] flex-col px-6 pb-28 sm:pb-40">
-        <div className="w-full max-w-xl pt-4 lg:max-w-[46%]">
-          {/* New Year Giveaway badge (P270) */}
-          <motion.a
-            href="#giveaway"
-            initial={reduced ? undefined : { opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.05 }}
-            className="tr-badge inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:text-emerald-100"
-          >
-            <Gift className="h-3.5 w-3.5" />
-            New Year Giveaway
-            <ArrowRight className="h-3.5 w-3.5 opacity-70" />
-          </motion.a>
-          <motion.h1
-            initial={reduced ? undefined : { opacity: 0, scale: 0.94 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ type: "spring", stiffness: 55, damping: 16, delay: 0.08 }}
-            className="mt-6 whitespace-nowrap font-sans text-[clamp(2.1rem,4.2vw,4.2rem)] font-medium leading-[1.08] tracking-tight text-white sm:whitespace-normal"
-          >
-            <span className="block">Everything about trading</span>
-            <span className="block font-serif italic" style={{ fontWeight: 400 }}>
-              <span className="bg-gradient-to-r from-emerald-300 via-emerald-400 to-emerald-500 bg-clip-text text-transparent">all in one</span>
-              <span className="text-white"> place</span>
-            </span>
-          </motion.h1>
-          <Reveal reduced={reduced} delay={0.18} y={18}>
-            <p className="mt-6 max-w-lg text-base leading-relaxed text-white/70 sm:text-lg">
-              Free Trading Terminal, Prop Challenges,<br className="hidden sm:block" /> Journal, Rewards and more.
-            </p>
-          </Reveal>
-          <Reveal reduced={reduced} delay={0.26} y={18}>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Magnetic>
-                <button onClick={onSignup} className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
-                  Get Started <ArrowRight className="h-4 w-4" />
-                </button>
-              </Magnetic>
-              <Magnetic>
-                <a href="#services" className="tr-btn-ghost inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-emerald-100 transition-colors hover:text-white">
-                  Explore Platform <ChevronDown className="h-3.5 w-3.5 opacity-70" />
-                </a>
-              </Magnetic>
-            </div>
-          </Reveal>
+    <div id="top" className="scroll-mt-0">
+      <FacetHero reduced={reduced} onSignup={onSignup} onLogin={onLogin} />
+      {/* glass stats strip — same Facet visual language */}
+      <section className="relative bg-[#050507] pb-14 pt-2 sm:pb-16">
+        <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
+          <div className="facet-glass mx-auto max-w-5xl rounded-[20px] px-6 py-5 sm:px-10">
+            <HeroStats reduced={reduced} />
+          </div>
         </div>
-        {/* P270 — mobile: the candlestick tree gets its own block BELOW the
-            text (smaller, three gifts), desktop keeps the absolute tree */}
-        <div className="relative z-0 -mx-2 mt-6 h-[430px] w-auto lg:hidden">
-          <NewYearTree reduced={reduced} onGift={onOpenGiveaway} />
-        </div>
-        {/* P267 (owner) — the four real statistics sit at the hero BOTTOM-LEFT */}
-        <div className="relative z-10 mt-auto w-full max-w-xl lg:max-w-[46%]">
-          <HeroStats reduced={reduced} />
-        </div>
-        {/* We do — service list bottom-left of the hero */}
-        <Reveal reduced={reduced} delay={0.25} className="relative z-10 pt-10">
-          {/* scroll-down cue pinned to the hero bottom */}
-          <a href="#services" aria-label="Scroll down"
-            className="absolute -bottom-16 left-1/2 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/80 backdrop-blur transition-colors hover:text-white">
-            <ChevronDown className="h-4 w-4" />
-          </a>
-        </Reveal>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -1119,16 +1059,7 @@ function CursorGlow({ reduced }: { reduced: boolean }) {
 }
 
 export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
-  /* P270 — ONE Giveaway modal at the root: the hero gifts, the landing CTA
-     and any other entry point open the same instance (real server status) */
-  const [gwOpen, setGwOpen] = useState(false);
-  const [gwStatus, setGwStatus] = useState<any>(null);
-  useEffect(() => {
-    if (!gwOpen) return;
-    let on = true;
-    void fetchGiveawayStatusAuthed().then((st) => { if (on) setGwStatus(st); });
-    return () => { on = false; };
-  }, [gwOpen]);
+  /* P271 — the CTA opens the SHARED GiveawayModalHost via the app event */
   /* Lenis inertial scrolling — the premium glide the reference is known for.
      Component-scoped: mounted only on the clone homepage, native scroll
      elsewhere. Disabled for prefers-reduced-motion users. */
@@ -1166,10 +1097,9 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
   return (
     <div className="bg-black font-sans text-white antialiased">
       {/* P267 — the public homepage gets the same ambient snowfall */}
-      {!reduced && <div className="pointer-events-none fixed inset-0 z-[5] overflow-hidden"><SnowCanvas veil={null} /></div>}
       <Header reduced={reduced} onLogin={onLogin} onSignup={onSignup} />
       <main>
-        <Hero reduced={reduced} onSignup={onSignup} onOpenGiveaway={() => setGwOpen(true)} />
+        <Hero reduced={reduced} onSignup={onSignup} onLogin={onLogin} />
         <Services reduced={reduced} />
         {/* P267 (owner) — the Prop Challenge section now sits right ABOVE About */}
         <Pricing reduced={reduced} onSignup={onSignup} />
@@ -1177,24 +1107,10 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
         <Projects reduced={reduced} onLogin={onLogin} />
         <Process reduced={reduced} />
         <Testimonials reduced={reduced} />
-        <GiveawaySection reduced={reduced} onSignup={onSignup} onOpenGiveaway={() => setGwOpen(true)} />
+        <GiveawaySection reduced={reduced} onSignup={onSignup} onOpenGiveaway={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))} />
         <Faq reduced={reduced} />
       </main>
       <Footer reduced={reduced} />
-      {gwOpen && (
-        <GiveawayModal
-          status={{
-            ok: true, event: "Christmas Giveaway 2026", poolUsd: 725000, winners: 50,
-            distribution: (gwStatus?.distribution ?? []) as { size: number; count: number; label: string }[],
-            deadlineMs: Number(gwStatus?.deadlineMs) || 0,
-            tzLabel: "UTC", closed: false, drawn: false, ended: false,
-            entrantCount: Number(gwStatus?.entrantCount) || 0,
-            entered: gwStatus ? gwStatus.entered : null,
-            username: gwStatus?.username ?? null,
-          }}
-          onClose={() => setGwOpen(false)}
-        />
-      )}
       <CursorGlow reduced={reduced} />
     </div>
   );

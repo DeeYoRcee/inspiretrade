@@ -50,11 +50,34 @@ function entriesCol(): any {
   return firestore().collection("giveawayEntries");
 }
 
+/* P271 — the free-tier Firestore quota went RESOURCE_EXHAUSTED because the
+   giveaway status was read on EVERY page view (gate + landing + retry).
+   The status endpoint is now served from MEMORY: config cached 60s per
+   instance, the per-user entered flag cached 10 min. On a Firestore
+   failure the cached/DEFAULT config is returned with degraded:true so the
+   countdown keeps rendering instead of 500-ing on every visitor. */
+const CFG_TTL_MS = 60_000;
+const ENTRY_TTL_MS = 10 * 60_000;
+let cfgCache: { at: number; cfg: any } | null = null;
+const entryCache = new Map<string, { at: number; entered: boolean; username: string }>();
+
+function defaultConfig(): any {
+  return { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
+}
+
 async function readConfig(): Promise<any> {
-  const snap = await configRef().get();
-  return snap.exists
-    ? snap.data()
-    : { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
+  if (cfgCache && Date.now() - cfgCache.at < CFG_TTL_MS) return cfgCache.cfg;
+  try {
+    const snap = await configRef().get();
+    const cfg = snap.exists ? snap.data() : defaultConfig();
+    cfgCache = { at: Date.now(), cfg };
+    return cfg;
+  } catch (e: any) {
+    // quota / outage → serve the last known config (or defaults) degraded
+    if (cfgCache) return { ...cfgCache.cfg, degraded: true };
+    console.error("[giveaway] config read failed:", e?.code || e?.message);
+    return { ...defaultConfig(), degraded: true };
+  }
 }
 
 /* ────────────────────────── public status (GET) ────────────────────────── */
@@ -71,9 +94,16 @@ export async function giveawayStatus(req: any, res: any) {
     if (header.startsWith("Bearer ")) {
       try {
         const u = await requireUser(req);
-        const e = await entriesCol().doc(u.uid).get();
-        entered = e.exists === true;
-        username = await profileUsername(u.uid) || null;
+        const hit = entryCache.get(u.uid);
+        if (hit && Date.now() - hit.at < ENTRY_TTL_MS) {
+          entered = hit.entered;
+          username = hit.username || null;
+        } else {
+          const e = await entriesCol().doc(u.uid).get();
+          entered = e.exists === true;
+          username = (entered ? await profileUsername(u.uid) : "") || null;
+          entryCache.set(u.uid, { at: Date.now(), entered: entered === true, username: username || "" });
+        }
       } catch {
         entered = null;
       }
@@ -132,7 +162,10 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx: any) => {
       const cur = await tx.get(entryRef);
-      if (cur.exists) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || undefined };
+      if (cur.exists) {
+        entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
+        return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || undefined };
+      }
       tx.set(entryRef, {
         uid: user.uid,
         username: uname,

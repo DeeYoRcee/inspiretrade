@@ -15019,9 +15019,25 @@ function drawRef() {
 function entriesCol() {
   return firestore().collection("giveawayEntries");
 }
+var CFG_TTL_MS = 6e4;
+var ENTRY_TTL_MS = 10 * 6e4;
+var cfgCache = null;
+var entryCache = /* @__PURE__ */ new Map();
+function defaultConfig() {
+  return { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
+}
 async function readConfig() {
-  const snap = await configRef().get();
-  return snap.exists ? snap.data() : { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
+  if (cfgCache && Date.now() - cfgCache.at < CFG_TTL_MS) return cfgCache.cfg;
+  try {
+    const snap = await configRef().get();
+    const cfg = snap.exists ? snap.data() : defaultConfig();
+    cfgCache = { at: Date.now(), cfg };
+    return cfg;
+  } catch (e) {
+    if (cfgCache) return { ...cfgCache.cfg, degraded: true };
+    console.error("[giveaway] config read failed:", e?.code || e?.message);
+    return { ...defaultConfig(), degraded: true };
+  }
 }
 async function giveawayStatus(req, res) {
   try {
@@ -15034,9 +15050,16 @@ async function giveawayStatus(req, res) {
     if (header.startsWith("Bearer ")) {
       try {
         const u = await requireUser(req);
-        const e = await entriesCol().doc(u.uid).get();
-        entered = e.exists === true;
-        username = await profileUsername(u.uid) || null;
+        const hit = entryCache.get(u.uid);
+        if (hit && Date.now() - hit.at < ENTRY_TTL_MS) {
+          entered = hit.entered;
+          username = hit.username || null;
+        } else {
+          const e = await entriesCol().doc(u.uid).get();
+          entered = e.exists === true;
+          username = (entered ? await profileUsername(u.uid) : "") || null;
+          entryCache.set(u.uid, { at: Date.now(), entered: entered === true, username: username || "" });
+        }
       } catch {
         entered = null;
       }
@@ -15085,7 +15108,10 @@ async function giveawayEnter(req, res, user) {
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx) => {
       const cur = await tx.get(entryRef);
-      if (cur.exists) return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
+      if (cur.exists) {
+        entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
+        return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
+      }
       tx.set(entryRef, {
         uid: user.uid,
         username: uname,

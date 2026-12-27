@@ -1,0 +1,267 @@
+/**
+ * P271 — CHRISTMAS GIVEAWAY POPUP (Daily-Reward styled, owner spec).
+ *
+ * Shows on EVERY site open/reload — guests AND signed-in users — exactly once
+ * per visit (the instance mounts at the shell root and survives SPA
+ * navigation, so moving between pages never re-opens it; a reload re-opens
+ * it). It keeps showing even for users who already joined, and stops
+ * automatically when the giveaway end date passes or the admin closes
+ * entries (both read from the REAL server config — nothing invented here).
+ *
+ * Behaviour contract:
+ *  - close via X, Esc or a click outside;
+ *  - never covers the login/signup card (guests: the popup lives on the
+ *    homepage branch only — the moment the auth card opens it is unmounted),
+ *    nor checkout/admin screens (route skip list);
+ *  - "joined" is SERVER truth (one entry per account, transactionally
+ *    enforced) — clicking again can never create a second entry;
+ *  - while the status loads the Join button renders a loading state, never
+ *    a premature "Join";
+ *  - guests are routed to signup first and land back in the popup after
+ *    their next load, where the server entry state shows.
+ *
+ * Design: dark green + gold, gift mark, light snow inside the popup.
+ * Only transform/opacity animate; prefers-reduced-motion disables motion.
+ * Mobile fits the screen without scrolling.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { Gift, Ticket, X, PartyPopper } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  fetchGiveawayStatusAuthed,
+  enterGiveaway,
+  invalidateGiveawayStatus,
+  type GiveawayStatus,
+} from "@/lib/giveaway";
+
+/* routes where the popup must never auto-open (login/checkout/admin surfaces) */
+const SKIP_PREFIXES = ["/auth", "/wallet", "/admin", "/premium"];
+
+/* once per page load — StrictMode double-mounts and shell re-renders never
+   re-trigger the auto-open; a reload creates a fresh module → opens again */
+let openedThisLoad = false;
+
+const DAY = 86_400_000, HOUR = 3_600_000, MIN = 60_000;
+
+function countdownParts(msLeft: number) {
+  const clamped = Math.max(0, msLeft);
+  return {
+    d: Math.floor(clamped / DAY),
+    h: Math.floor((clamped % DAY) / HOUR),
+    m: Math.floor((clamped % HOUR) / MIN),
+    s: Math.floor((clamped % MIN) / 1000),
+  };
+}
+
+/** the giveaway runs while entries are open per the SERVER config */
+export function giveawayActive(s: GiveawayStatus | null): boolean {
+  return !!s?.ok && !s.ended && !s.closed;
+}
+
+export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
+  /** opens the signup card (guests join the giveaway right after) */
+  onSignup?: () => void;
+  /** opens the full Giveaway modal (the "View giveaway" link) */
+  onViewGiveaway?: () => void;
+  /** authed shells pass true so the popup can skip dead guest flows */
+  userSignedIn?: boolean;
+}) {
+  const [status, setStatus] = useState<GiveawayStatus | null>(null);
+  const [statusReady, setStatusReady] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [entering, setEntering] = useState(false);
+  const [entryError, setEntryError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [, navigate] = useLocation();
+
+  /* one status call per load (shared 30s cache in lib) */
+  useEffect(() => {
+    let on = true;
+    void fetchGiveawayStatusAuthed().then((s) => {
+      if (!on) return;
+      setStatus(s);
+      setStatusReady(true);
+    });
+    return () => { on = false; };
+  }, []);
+
+  /* auto-open ONCE per page load while the event is active */
+  useEffect(() => {
+    if (!statusReady || !status || openedThisLoad) return;
+    if (!giveawayActive(status)) return;
+    if (SKIP_PREFIXES.some((p) => window.location.pathname.startsWith(p))) return;
+    if (window.location.hash === "#giveaway") return; // already on the giveaway view
+    openedThisLoad = true;
+    setOpen(true);
+  }, [statusReady, status]);
+
+  /* minute ticker for the countdown */
+  useEffect(() => {
+    if (!open) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [open]);
+
+  /* Esc closes (same contract as the Daily Reward dialog) */
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const join = useCallback(async () => {
+    if (entering) return;
+    if (!userSignedIn) { setOpen(false); onSignup?.(); return; }
+    setEntering(true);
+    setEntryError(null);
+    const r = await enterGiveaway();
+    setEntering(false);
+    if (r.ok) {
+      invalidateGiveawayStatus();
+      setStatus((s) => (s ? { ...s, entered: true } : s));
+    } else if (r.error === "USERNAME_REQUIRED") {
+      setEntryError(r.message || "Set your username first.");
+    } else if (r.error === "EVENT_ENDED" || r.error === "ENTRIES_CLOSED") {
+      setOpen(false);
+    } else {
+      setEntryError(r.message || "Could not join — try again.");
+    }
+  }, [entering, onSignup, userSignedIn]);
+
+  const entered = status?.entered === true;
+  const msLeft = (status?.deadlineMs ?? 0) - now;
+  const cd = countdownParts(msLeft);
+  const ended = !status || msLeft <= 0;
+
+  const prizes = useMemo(() => status?.distribution ?? [], [status]);
+
+  if (!open || !status) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[93] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md"
+      onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Christmas Giveaway"
+    >
+      <div className="gw-pop relative w-[calc(100%-16px)] max-w-[400px] overflow-hidden rounded-3xl border border-amber-500/25 bg-gradient-to-b from-[#0c1712] via-[#081008] to-[#050a07] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.85)]">
+        {/* light snow — transform/opacity only, none under reduced motion */}
+        <div className="gw-snow pointer-events-none absolute inset-0" aria-hidden>
+          {Array.from({ length: 14 }).map((_, i) => (
+            <span key={i} className="gw-flake" style={{
+              left: `${(i * 67) % 100}%`,
+              animationDelay: `${(i * 0.73) % 5}s`,
+              animationDuration: `${5.5 + (i % 5) * 0.9}s`,
+              width: i % 3 === 0 ? 5 : 3,
+              height: i % 3 === 0 ? 5 : 3,
+            }} />
+          ))}
+        </div>
+
+        {/* header */}
+        <div className="relative flex items-center gap-3 border-b border-amber-500/15 px-5 pb-4 pt-5">
+          <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-amber-300/25 to-amber-500/10 ring-1 ring-amber-400/40">
+            <Gift className="h-5 w-5 text-amber-300" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-300/80">Merry Christmas</p>
+            <h2 className="truncate text-lg font-bold text-white">Christmas Giveaway</h2>
+          </div>
+          <button
+            onClick={() => setOpen(false)}
+            className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* prizes — REAL server distribution */}
+        <div className="relative px-5 pt-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-white/45">
+            {status.winners} winners · ${Math.round(status.poolUsd / 1000)}K in challenge accounts
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {prizes.map((p) => (
+              <div key={p.size} className="flex items-center justify-between rounded-lg border border-emerald-500/15 bg-emerald-500/[0.07] px-2.5 py-1.5">
+                <span className="font-number text-sm font-bold text-amber-200">${p.size >= 1000 ? `${Math.round(p.size / 1000)}K` : p.size}</span>
+                <span className="text-[10px] font-medium text-white/55">×{p.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* countdown */}
+        <div className="relative mt-3 px-5">
+          <div className="flex items-center justify-center gap-1.5">
+            {[["Days", cd.d], ["Hrs", cd.h], ["Min", cd.m], ["Sec", cd.s]].map(([label, v]) => (
+              <div key={label as string} className="flex min-w-[52px] flex-col items-center rounded-lg border border-white/10 bg-black/40 px-2 py-1.5">
+                <span className="font-number text-base font-bold tabular-nums text-white">{String(v).padStart(2, "0")}</span>
+                <span className="text-[9px] uppercase tracking-wider text-white/40">{label}</span>
+              </div>
+            ))}
+          </div>
+          {status.entrantCount > 0 && (
+            <p className="mt-1.5 text-center text-[10px] text-white/40">{status.entrantCount} traders already in</p>
+          )}
+        </div>
+
+        {/* action */}
+        <div className="relative px-5 pb-5 pt-3">
+          {ended ? (
+            <button disabled className="flex h-12 w-full items-center justify-center rounded-xl bg-white/10 text-sm font-semibold text-white/60">
+              Giveaway ended
+            </button>
+          ) : entered ? (
+            <div className="space-y-1.5">
+              <button
+                disabled
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-sm font-bold text-emerald-200"
+              >
+                <PartyPopper className="h-4 w-4" /> ✓ You are participating
+              </button>
+              <button
+                onClick={() => { setOpen(false); onViewGiveaway?.(); }}
+                className="mx-auto flex items-center gap-1 text-xs font-medium text-amber-300/90 underline-offset-2 transition-colors hover:text-amber-200 hover:underline"
+              >
+                <Ticket className="h-3.5 w-3.5" /> View giveaway
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <button
+                onClick={() => void join()}
+                disabled={!statusReady || entering}
+                className={cn(
+                  "flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 text-sm font-bold text-[#241a02] shadow-[0_8px_24px_-8px_rgba(245,158,11,0.6)] transition-transform duration-150",
+                  !entering && "hover:scale-[1.02] active:scale-[0.98]",
+                )}
+              >
+                {entering ? (
+                  <><span className="h-4 w-4 animate-spin rounded-full border-2 border-[#241a02]/30 border-t-[#241a02]" /> Joining…</>
+                ) : (
+                  <>Join Giveaway</>
+                )}
+              </button>
+              {!userSignedIn && (
+                <p className="text-center text-[10px] text-white/40">Sign up to participate — free</p>
+              )}
+            </div>
+          )}
+          {entryError && <p className="mt-1.5 text-center text-[11px] text-red-300">{entryError}</p>}
+          {status.usernameRequired && userSignedIn && !entered && (
+            <button
+              onClick={() => { setOpen(false); navigate("/profile"); }}
+              className="mx-auto mt-1 block text-[11px] font-medium text-amber-300/90 underline-offset-2 hover:underline"
+            >
+              Set your username to join →
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

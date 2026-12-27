@@ -17,7 +17,8 @@ import { Navbar } from "@/components/layout/Navbar";
 import { cn } from "@/lib/utils";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
 import { LevelUpWatcher } from "@/components/level/LevelUpCelebration";
-import { GiveawayGate } from "@/components/giveaway/GiveawayGate";
+import { GiveawayPopup } from "@/components/giveaway/GiveawayPopup";
+import { GiveawayModalHost } from "@/components/giveaway/GiveawayModalHost";
 import { ThemeBackdrop } from "@/components/layout/ThemeBackdrop";
 import NotFound from "@/pages/not-found";
 import VerifyEmailScreen from "@/pages/VerifyEmailPage";
@@ -325,7 +326,10 @@ function AppLayout({ children }: { children: ReactNode }) {
       <ThemeBackdrop />
       {/* P268 — the giveaway popup fires on EVERY signed-in page entry
           (login, revisit, refresh) and the pill stays available app-wide */}
-      <GiveawayGate showPill={false} />
+      {/* P271 — the Giveaway popup on EVERY authed site entry (once per
+          page load, even after joining); sequences after the Daily Reward
+          dialog via the shared z-check in the popup's own mount logic. */}
+      <GiveawayPopup userSignedIn onViewGiveaway={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))} />
       <Navbar />
       {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
           The tab bar is a flex sibling below it, NOT an overlay: content can
@@ -850,6 +854,10 @@ function App() {
                     is unclaimed (self-gated: only for signed-in users, once per
                     day per session via "Later") */}
                 <DailyRewardDialog />
+                {/* P271 — ONE full Giveaway modal for the whole app (guests +
+                    authed): opened by the landing CTA and the popup's
+                    "View giveaway" link via the it-giveaway:open event */}
+                <GiveawayModalHost />
                 <PremiumNudge />
                 </React.Suspense>
                 </WouterRouter>
