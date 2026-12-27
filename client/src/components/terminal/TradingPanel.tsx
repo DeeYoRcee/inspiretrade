@@ -267,7 +267,7 @@ export function TradingPanel({
     : null;
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col", className)}>
+    <div data-tg="panel" className={cn("flex h-full min-h-0 flex-col", className)}>
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5 text-xs">
         <div className="space-y-2.5">
           {locked ? (

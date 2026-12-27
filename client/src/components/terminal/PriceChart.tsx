@@ -3539,7 +3539,7 @@ updateLegendRef.current = updateLegend;
     />
   );
   return (
-    <div ref={wrapperRef} data-chart-dark="1" className={cn("relative flex h-full w-full min-h-0 flex-col bg-[#0b1220]", className)} style={height ? { height } : undefined}>
+    <div ref={wrapperRef} data-chart-dark="1" data-tg="root" className={cn("relative flex h-full w-full min-h-0 flex-col bg-[#0b1220]", className)} style={height ? { height } : undefined}>
       {olderLoading && (
         <div className="absolute left-2 top-16 z-10 flex items-center gap-2 rounded-md border border-sky-700/50 bg-sky-950/70 px-2 py-1 text-[11px] text-sky-300 backdrop-blur">
           <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400" />

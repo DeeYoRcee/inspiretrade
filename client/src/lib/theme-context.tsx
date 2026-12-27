@@ -5,13 +5,13 @@ import { auth } from "@/lib/firebase";
 import { dashboardThemeAccess, type CosmeticAccess } from "@shared/cosmetics";
 import { levelForXp } from "@shared/xp";
 
-export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "rain-traffic", "silver-surfer", "porsche", "vanquished-knight", "sword-girl", "blindfold", "cs2-nuke", "liquid", "seamless", "lake", "queen", "moonlight", "campfire", "mountains", "rainy-city", "fallen-knight-hd"] as const; // P96: storm removed (owner); P143: the 3 wallpapers RETIRED from site themes (owner — they live in the profile catalog only); P146: +3 owner video themes (Blindfold, CS2 Nuke, Liquid) — every owner theme now ships its REAL video file; P150: +4 owner video themes (Seamless dark-green/black, Lake dark-gray/black, Queen magenta/black, Moonlight blue)
+export const THEMES = ["dark", "light", "ocean", "forest", "vader", "cr7", "knight", "neon", "cosmos", "money", "f1", "snow", "rain-traffic", "silver-surfer", "porsche", "vanquished-knight", "sword-girl", "blindfold", "cs2-nuke", "liquid", "seamless", "lake", "queen", "moonlight", "campfire", "mountains", "rainy-city", "fallen-knight-hd", "liquid-glass"] as const; // P96: storm removed (owner); P143: the 3 wallpapers RETIRED from site themes (owner — they live in the profile catalog only); P146: +3 owner video themes (Blindfold, CS2 Nuke, Liquid) — every owner theme now ships its REAL video file; P150: +4 owner video themes (Seamless dark-green/black, Lake dark-gray/black, Queen magenta/black, Moonlight blue)
 export type Theme = (typeof THEMES)[number];
 
 /** P172 — unlock rules moved to shared/cosmetics.ts (owner brief): six FREE
  *  themes stay free, ten become LEVEL-reward gifts (Knight@1 … Blindfold@50),
  *  twelve remain Premium-only. Access = dashboardThemeAccess(id, {isVip, level}). */
-export const FREE_THEMES: readonly Theme[] = ["dark", "light", "ocean", "forest", "vader", "snow"];
+export const FREE_THEMES: readonly Theme[] = ["dark", "light", "ocean", "forest", "vader", "snow", "liquid-glass"];
 
 /** P77 — the Christmas theme was replaced by Snow: old saved keys (localStorage
  *  and the RTDB prefs sync) migrate silently to "snow". */
@@ -22,6 +22,7 @@ export function normalizeTheme(value: string | null): Theme | null {
 
 export const THEME_LABELS: Record<Theme, string> = {
   dark: "Dark",
+  "liquid-glass": "Liquid Glass",
   light: "Light",
   ocean: "Ocean",
   forest: "Forest",
@@ -99,7 +100,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.classList.toggle("dark", theme !== "light");
     try { localStorage.setItem("tj-theme", theme); } catch { /* Continue without persisted storage. */ }
 
-    const colors: Record<Theme, string> = { dark: "#0a0a0f", light: "#f6f8fa", ocean: "#07131f", forest: "#0b1711", vader: "#050505", cr7: "#0a0908", knight: "#07080c", neon: "#0d0618", cosmos: "#05060f", money: "#04140d", f1: "#120404", snow: "#070d16", "rain-traffic": "#1a1206", "silver-surfer": "#070709", porsche: "#0a0a0c", "vanquished-knight": "#170208", "sword-girl": "#040a18", blindfold: "#171102", "cs2-nuke": "#070d16", liquid: "#07090d", seamless: "#05130c", lake: "#070b0e", queen: "#12030e", moonlight: "#04101d", campfire: "#160c05", mountains: "#06110b", "rainy-city": "#0d0618", "fallen-knight-hd": "#120c0a" }; // P157 — owner brief: orange-gray / dark-green-black / purple-black / gray-orange // P146 — owner brief: amber-brown / pink-black / blue-black / yellow-black / snow-matched / silver-black; P150: green-black / gray-black / magenta-black / blue-black
+    const colors: Record<Theme, string> = { dark: "#0a0a0f", light: "#f6f8fa", ocean: "#07131f", forest: "#0b1711", vader: "#050505", cr7: "#0a0908", knight: "#07080c", neon: "#0d0618", cosmos: "#05060f", money: "#04140d", f1: "#120404", snow: "#070d16", "rain-traffic": "#1a1206", "silver-surfer": "#070709", porsche: "#0a0a0c", "vanquished-knight": "#170208", "sword-girl": "#040a18", blindfold: "#171102", "cs2-nuke": "#070d16", liquid: "#07090d", seamless: "#05130c", lake: "#070b0e", queen: "#12030e", moonlight: "#04101d", campfire: "#160c05", mountains: "#06110b", "rainy-city": "#0d0618", "fallen-knight-hd": "#120c0a", "liquid-glass": "#09090b" }; // P157 — owner brief: orange-gray / dark-green-black / purple-black / gray-orange // P146 — owner brief: amber-brown / pink-black / blue-black / yellow-black / snow-matched / silver-black; P150: green-black / gray-black / magenta-black / blue-black
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", colors[theme]));
   }, [theme]);
 

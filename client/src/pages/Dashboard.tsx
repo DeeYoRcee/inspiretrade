@@ -89,15 +89,10 @@ export default function Dashboard() {
   // own accent color; losses stay RED in every theme. Only the two
   // red-accented themes (f1 = Formula 1, vader = the Skywalker-saga theme)
   // keep GREEN profits — their accent would read as a loss.
-  const { theme } = useTheme();
-  const redAccentTheme = theme === "f1" || theme === "vader";
-  const calProfitText = redAccentTheme ? "text-success" : "text-primary";
-  const calProfitBorder = redAccentTheme
-    ? "border-[1.5px] border-success/80 shadow-[0_0_8px_rgba(34,197,94,0.25)]"
-    : "border-[1.5px] border-primary/80 shadow-[0_0_8px_hsl(var(--primary)/0.3)]";
-  const calProfitBorderLg = redAccentTheme
-    ? "border-[1.5px] border-success/80 shadow-[0_0_10px_rgba(34,197,94,0.3)]"
-    : "border-[1.5px] border-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.35)]";
+  /* P259 — fixed calendar day colors (owner spec): opaque fills, 1px solid
+     borders, bold colored PnL, white day numbers — same in every theme */
+  const calProfitCell = "cal-day border border-[#22c55e] bg-[#0f3320]";
+  const calLossCell = "cal-day border border-[#ef4444] bg-[#431416]";
   // P75 — warm the chart data pipeline while the user is on the dashboard:
   // after a short idle, loadFeed the last symbol/timeframe so terminal entry
   // paints instantly, even in a completely fresh browser session
@@ -469,18 +464,18 @@ export default function Dashboard() {
                         className={cn(
                           "relative h-14 sm:h-24 rounded-lg flex flex-col items-center justify-start p-1.5 sm:p-2 transition-all text-left",
                           isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
-                          todayDate && !isSelected && "bg-accent/60",
                           hasTrades && dayPnL > 0
-                            ? calProfitBorder
+                            ? calProfitCell
                             : hasTrades && dayPnL < 0
-                              ? "border-[1.5px] border-destructive/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
-                              : "border border-border/30 hover:border-border/60"
+                              ? calLossCell
+                              : "border border-border/30 hover:border-border/60",
+                          todayDate && "cal-today"
                         )}
                       >
                         <div className="flex flex-col items-center gap-0.5 w-full">
                           <span className={cn(
                             "text-[10px] font-medium",
-                            todayDate ? "text-primary" : "text-muted-foreground"
+                            hasTrades ? "font-semibold text-white" : todayDate ? "text-primary" : "text-muted-foreground"
                           )}>
                             {format(date, "d")}
                           </span>
@@ -492,15 +487,15 @@ export default function Dashboard() {
                           /* P/L amount: finer font, vertically centred — the
                              mono/col-bold combo used to sink it to the bottom */
                           <span className={cn(
-                            "flex flex-1 items-end justify-center pb-0.5 text-[11px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums",
-                            dayPnL > 0 ? calProfitText : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                            "flex flex-1 items-end justify-center pb-0.5 text-[11px] sm:text-[13px] font-bold leading-none tracking-tight tabular-nums",
+                            dayPnL > 0 ? "text-[#4ade80]" : dayPnL < 0 ? "text-[#fca5a5]" : "text-muted-foreground"
                           )}>
                             {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
                           </span>
                         )}
                         {hasTrades && (
                           /* Phase 57: source presence dots (prop/external/manual) */
-                          <span className="pb-1"><SourceDots sources={dayTrades.map(t => tradeSource(t))} /></span>
+                          <span className="pb-1"><SourceDots sources={dayTrades.map(t => tradeSource(t)).filter(src => src !== "prop")} /></span>
                         )}
                         {!hasTrades && (
                           <span className="text-[8px] text-muted-foreground/40">{format(date, "MMM")}</span>
@@ -570,24 +565,24 @@ export default function Dashboard() {
                           className={cn(
                             "relative flex h-14 flex-col items-center justify-start rounded-lg border p-1 transition-all",
                             isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
-                            todayDate && !isSelected && "bg-accent/60",
                             hasTrades && dayPnL > 0
-                              ? calProfitBorder
+                              ? calProfitCell
                               : hasTrades && dayPnL < 0
-                                ? "border-[1.5px] border-destructive/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]"
-                                : "border-border/30 hover:border-border/60"
+                                ? calLossCell
+                                : "border-border/30 hover:border-border/60",
+                            todayDate && "cal-today"
                           )}
                         >
                           <span className={cn(
                             "text-[10px] font-medium",
-                            todayDate ? "text-primary" : "text-muted-foreground"
+                            hasTrades ? "font-semibold text-white" : todayDate ? "text-primary" : "text-muted-foreground"
                           )}>
                             {format(date, "d")}
                           </span>
                           {hasTrades && (
                             <span className={cn(
-                              "compactPnl mt-auto w-full truncate text-center text-[10px] font-medium leading-none tabular-nums",
-                              dayPnL > 0 ? calProfitText : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                              "compactPnl mt-auto w-full truncate text-center text-[10px] font-bold leading-none tabular-nums",
+                              dayPnL > 0 ? "text-[#4ade80]" : dayPnL < 0 ? "text-[#fca5a5]" : "text-muted-foreground"
                             )}>
                               {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
                             </span>
@@ -627,8 +622,8 @@ export default function Dashboard() {
                     cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-14 sm:h-20",
                     day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
                     day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
-                    day_today: "bg-accent text-accent-foreground",
-                    day_outside: "text-muted-foreground opacity-50",
+                    day_today: "", /* P259 — white outline comes from .cal-today */
+                    day_outside: "text-muted-foreground/70", /* no opacity: outside days with trades stay vivid/opaque */
                     day_disabled: "text-muted-foreground opacity-50",
                     day_range_middle: "aria-selected:bg-accent aria-selected:text-accent-foreground",
                     day_hidden: "invisible",
@@ -652,28 +647,33 @@ export default function Dashboard() {
                       const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
                       const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
                       const hasTrades = dayTrades.length > 0;
+                      const todayDate = isToday(date);
   
                       return (
                         <div className={cn(
                           "flex flex-col items-center justify-start h-full w-full py-1 rounded-md transition-colors relative",
                           hasTrades && dayPnL > 0
-                            ? calProfitBorderLg
+                            ? calProfitCell
                             : hasTrades && dayPnL < 0
-                              ? "border-[1.5px] border-destructive/80 shadow-[0_0_10px_rgba(239,68,68,0.3)]"
-                              : "border border-border/20"
+                              ? calLossCell
+                              : "border border-border/20",
+                          todayDate && "cal-today"
                         )}>
-                          <span className="font-medium text-[10px] sm:text-sm">{format(date, "d")}</span>
+                          <span className={cn(
+                            "font-medium text-[10px] sm:text-sm",
+                            hasTrades && "font-semibold text-white"
+                          )}>{format(date, "d")}</span>
                           {hasTrades && (
                             <span className={cn(
-                              "flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden px-0.5 pb-0.5 text-[9px] sm:text-[13px] font-medium leading-none tracking-tight tabular-nums",
-                              dayPnL > 0 ? calProfitText : dayPnL < 0 ? "text-destructive" : "text-muted-foreground"
+                              "flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden px-0.5 pb-0.5 text-[9px] sm:text-[13px] font-bold leading-none tracking-tight tabular-nums",
+                              dayPnL > 0 ? "text-[#4ade80]" : dayPnL < 0 ? "text-[#fca5a5]" : "text-muted-foreground"
                             )}>
                               <span className="sm:hidden">{compactPnl(dayPnL)}</span>
                               <span className="hidden sm:inline">{dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$</span>
                             </span>
                           )}
                           {hasTrades && (
-                            <span className="hidden sm:block absolute bottom-0.5 left-0.5"><SourceDots sources={dayTrades.map(t => tradeSource(t))} /></span>
+                            <span className="hidden sm:block absolute bottom-0.5 left-0.5"><SourceDots sources={dayTrades.map(t => tradeSource(t)).filter(src => src !== "prop")} /></span>
                           )}
                         </div>
                       );

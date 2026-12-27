@@ -3,7 +3,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { NotificationBell } from "@/components/layout/NotificationBell";
 import { useTheme, THEME_LABELS, THEMES, type Theme } from "@/lib/theme-context";
 /** P64R — quick themes shown in the navbar dropdown; everything else lives in All settings. */
-const QUICK_THEMES: Theme[] = ["dark", "light", "ocean", "forest", "vader", "snow"];
+const QUICK_THEMES: Theme[] = ["dark", "liquid-glass", "ocean", "forest", "vader", "snow"];
 import { useLanguage, LANGUAGE_LABELS, LANG_FLAGS, type Language } from "@/lib/language-context";
 import { preloadRoute } from "@/lib/preload-routes";
 import { AllSettingsDialog } from "@/components/layout/AllSettingsDialog";

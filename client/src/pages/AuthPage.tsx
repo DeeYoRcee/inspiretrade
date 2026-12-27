@@ -373,6 +373,14 @@ export default function AuthPage() {
   // (Login / Get Traded), it renders as a floating overlay ON TOP of the
   // homepage instead of replacing it with the two-column layout.
   const [overlayAuth, setOverlayAuth] = useState(false);
+
+  // P259 — lock the homepage behind the auth overlay; the card scrolls instead
+  useEffect(() => {
+    if (!overlayAuth) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [overlayAuth]);
   // P150 — the small feature preview dialog (owner request: clicking one of
   // the eight "One platform, every tool" cards shows that part of the site)
   const [preview, setPreview] = useState<(typeof FEATURES)[number] | null>(null);
@@ -629,7 +637,7 @@ export default function AuthPage() {
       initial={{ opacity: 0, x: 44 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-      className={overlayAuth ? "authc-neutral relative flex items-center justify-center overflow-hidden rounded-[2rem] bg-[#101112] p-5 shadow-2xl sm:p-8" : "authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"}
+      className={overlayAuth ? "authc-neutral relative flex max-h-[calc(100dvh-24px)] w-full items-center justify-center overflow-y-auto overscroll-contain rounded-2xl" : "authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"}
     >
       {!overlayAuth && <AuthCineBackdrop reduced={reduced} />}
       {!overlayAuth && <Particles reduced={reduced} />}
@@ -648,15 +656,15 @@ export default function AuthPage() {
         className="relative z-10 w-full max-w-md"
       >
         <div className="mb-6 flex flex-col items-center lg:hidden">
-          <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="mb-3 h-12 w-auto select-none object-contain" />
-          <h2 className="font-display text-xl font-semibold leading-snug text-center">
+          <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="mb-2 h-6 w-auto select-none object-contain" />
+          <h2 className="font-display text-[20px] font-semibold leading-snug text-center">
             Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span>
           </h2>
         </div>
         <AuthTiltCard reduced={reduced}>
           <div className="authc-frame shadow-2xl">
             <div className="authc-inner">
-              <div className="relative p-6 sm:p-8">
+              <div className="relative p-5 sm:p-6 lg:p-10">
                 <div className="hidden lg:flex items-center gap-2.5 mb-6">
                   <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-8 w-auto select-none object-contain" />
                 </div>
@@ -671,7 +679,7 @@ export default function AuthPage() {
                     <h3 className="font-display text-2xl font-semibold text-foreground">
                       {mode === "signin" ? "Welcome Back" : mode === "signup" ? "Create Your Account" : "Reset Password"}
                     </h3>
-                    <p className="mt-1.5 text-sm text-muted-foreground">
+                    <p className="authc-hide-short mt-1.5 text-sm text-muted-foreground">
                       {mode === "signin"
                         ? "Sign in to continue your trading journey."
                         : mode === "signup"
@@ -699,11 +707,13 @@ export default function AuthPage() {
                             placeholder="trader@example.com"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            className="pl-9"
+                            onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
+                            className="h-11 pl-9 text-base"
                           />
                         </div>
                       </div>
-                      {mode !== "forgot" && (
+                      {/* P259 — Forgot password lives on Sign in only */}
+                      {mode === "signin" && (
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between">
                             <Label htmlFor="auth-password">Password</Label>
@@ -725,7 +735,8 @@ export default function AuthPage() {
                               placeholder="••••••••"
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
-                              className="pl-9 pr-10"
+                              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
+                              className="h-11 pl-9 pr-10 text-base"
                             />
                             <button
                               type="button"
@@ -749,7 +760,8 @@ export default function AuthPage() {
                               placeholder="Enter code"
                               value={promoCode}
                               onChange={(e) => setPromoCode(e.target.value)}
-                              className="pl-9"
+                              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
+                              className="h-11 pl-9 text-base"
                             />
                           </div>
                           {promoState.kind === "valid" && promoState.name && (
@@ -760,7 +772,7 @@ export default function AuthPage() {
                           )}
                         </div>
                       )}
-                      <Button type="submit" disabled={loading} className="w-full gap-2">
+                      <Button type="submit" disabled={loading} className="h-11 w-full gap-2 text-base">
                         {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />}
                         {mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send Reset Link"}
                         <ArrowRight className="h-4 w-4" />
@@ -769,7 +781,7 @@ export default function AuthPage() {
                     <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
                       <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
                     </div>
-                    <Button type="button" variant="outline" disabled={googleLoading} onClick={handleGoogleSignIn} className="w-full gap-2.5">
+                    <Button type="button" variant="outline" disabled={googleLoading} onClick={handleGoogleSignIn} className="h-11 w-full gap-2.5">
                       {googleLoading ? (
                         <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
                       ) : (
@@ -827,7 +839,7 @@ export default function AuthPage() {
           }}
         >
           <div className="flex min-h-dvh items-center justify-center p-4 pt-20">
-            <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="w-[calc(100%-24px)] max-w-[445px] lg:max-w-[520px]" onClick={(e) => e.stopPropagation()}>
               {authPanelNode}
             </div>
           </div>

@@ -460,9 +460,9 @@ export default function RewardsPage() {
                       <BadgeCheck className="mr-1.5 h-4 w-4" />{t("claimedToday")}
                     </Button>
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    {claimedToday ? t("dailyComeBackTomorrow") : t("vipRewardNote")}
-                  </p>
+                  {!claimedToday && (
+        <p className="mt-3 text-center text-xs text-muted-foreground">{t("vipRewardNote")}</p>
+      )}
                 </>
               ) : (
                 <div className="flex flex-col items-center gap-3 py-4 text-center">
@@ -513,7 +513,7 @@ export default function RewardsPage() {
                   fragmentId={fragment.id}
                   count={count}
                   highlight={count > 0 && fragment.rarity === "mythic"}
-                  className={count === 0 ? "opacity-45 grayscale" : undefined}
+                  className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
                 />
               );
             })}
@@ -556,7 +556,7 @@ export default function RewardsPage() {
                   fragmentId={fragment.id}
                   count={count}
                   highlight={count > 0 && fragment.rarity === "mythic"}
-                  className={count === 0 ? "opacity-45 grayscale" : undefined}
+                  className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
                 />
               );
             })}
@@ -599,7 +599,7 @@ export default function RewardsPage() {
                   fragmentId={fragment.id}
                   count={count}
                   highlight={count > 0 && fragment.rarity === "mythic"}
-                  className={count === 0 ? "opacity-45 grayscale" : undefined}
+                  className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
                 />
               );
             })}

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AtSign, Briefcase, DollarSign, Crown, Store, Tag, XCircle, ShoppingBag, Info, Gem, Box } from "lucide-react";
@@ -26,6 +26,15 @@ import { levelForXp } from "@shared/xp";
 import { SELL_UNLOCK_LEVEL } from "@shared/market-gate";
 
 export default function MarketPage() {
+  /* P259 — droplet position + ripple for the water tab switcher */
+  const [tab, setTab] = useState("market");
+  const tabRefs = useRef<Record<string, HTMLElement | null>>({ market: null, usernames: null, mine: null });
+  const [drop, setDrop] = useState({ x: 0, w: 0 });
+  const [ripple, setRipple] = useState<{ x: number; id: number } | null>(null);
+  useEffect(() => {
+    const el = tabRefs.current[tab];
+    if (el) setDrop({ x: el.offsetLeft, w: el.offsetWidth });
+  }, [tab]);
   const { t } = useLanguage();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -184,12 +193,17 @@ export default function MarketPage() {
         </div>
       </div>
 
-      <Tabs defaultValue="market">
-        <TabsList className="glass-panel grid w-full grid-cols-3 rounded-full border border-border/60 sm:inline-flex sm:w-auto">
-          <TabsTrigger value="market" className="gap-1.5 rounded-full"><Store className="h-4 w-4" />{t("marketTab")}</TabsTrigger>
-          <TabsTrigger value="usernames" className="gap-1.5 rounded-full"><AtSign className="h-4 w-4" />{t("usernamesTab")}</TabsTrigger>
-          <TabsTrigger value="mine" className="gap-1.5 rounded-full"><ShoppingBag className="h-4 w-4" />{t("myListings")}</TabsTrigger>
-        </TabsList>
+        <Tabs value={tab} onValueChange={setTab}>
+  {/* P259 — water droplet tab switcher: a clear droplet flows to the active
+      tab (springy, transform-only), idle micro-wobble via SVG turbulence on
+      the droplet layer only — text stays sharp. Reduced motion: no wobble/flow. */}
+  <TabsList className="market-water relative grid w-full grid-cols-3 rounded-full border border-white/25 sm:inline-flex sm:w-auto">
+    <span aria-hidden className="market-droplet" style={{ transform: `translateX(${drop.x}px)`, width: drop.w }} />
+    {ripple && <span key={ripple.id} aria-hidden className="market-ripple" style={{ left: ripple.x }} onAnimationEnd={() => setRipple(null)} />}
+    <TabsTrigger ref={(el) => { tabRefs.current.market = el as HTMLButtonElement | null; }} onClick={(e) => { const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect(); if (r) setRipple({ x: e.clientX - r.left, id: Date.now() }); }} value="market" className="gap-1.5 rounded-full"><Store className="h-4 w-4" />{t("marketTab")}</TabsTrigger>
+    <TabsTrigger ref={(el) => { tabRefs.current.usernames = el as HTMLButtonElement | null; }} onClick={(e) => { const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect(); if (r) setRipple({ x: e.clientX - r.left, id: Date.now() }); }} value="usernames" className="gap-1.5 rounded-full"><AtSign className="h-4 w-4" />{t("usernamesTab")}</TabsTrigger>
+    <TabsTrigger ref={(el) => { tabRefs.current.mine = el as HTMLButtonElement | null; }} onClick={(e) => { const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect(); if (r) setRipple({ x: e.clientX - r.left, id: Date.now() }); }} value="mine" className="gap-1.5 rounded-full"><ShoppingBag className="h-4 w-4" />{t("myListings")}</TabsTrigger>
+  </TabsList>
 
         {/* Marketplace */}
         <TabsContent value="market" className="mt-4">
@@ -208,7 +222,10 @@ export default function MarketPage() {
                     <CaseListCard listing={listing} customCases={customCases}>
                       <div className="mt-3 w-full space-y-2 text-left">
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
-                          <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
+                          <span className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-[9px] font-bold uppercase text-white">{(listing.sellerName || "?").slice(0, 1)}</span>
+                <span className="max-w-[110px] truncate">@{listing.sellerName}</span>
+              </span>
                           <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                         </div>
                         {/* P203 (owner) — built-in case listings show an honest
@@ -232,7 +249,10 @@ export default function MarketPage() {
                       footer={
                         <div className="mt-3 w-full space-y-2 text-left">
                           <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span className="max-w-[120px] truncate">@{listing.sellerName}</span>
+                            <span className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-[9px] font-bold uppercase text-white">{(listing.sellerName || "?").slice(0, 1)}</span>
+                <span className="max-w-[110px] truncate">@{listing.sellerName}</span>
+              </span>
                             <span className="font-number font-bold text-primary">{listing.price}{listing.quantity && listing.quantity > 1 ? ` ×${listing.quantity}` : ""} </span>
                           </div>
                           <ListingAction
@@ -337,7 +357,7 @@ export default function MarketPage() {
                   />
                 </div>
                 <Button
-                  className="w-full rounded-xl font-semibold"
+                  className="glass-btn w-full rounded-xl font-semibold"
                   disabled={!/^[a-zA-Z0-9_]{3,20}$/.test(uName.trim()) || !uPriceValid || uListMutation.isPending}
                   onClick={() => uListMutation.mutate()}
                 >
@@ -417,7 +437,7 @@ export default function MarketPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">{t("marketFeeNote").replace("{fee}", String(MARKET_FEE_PERCENT))}</p>
                   <Button
-                    className="w-full rounded-xl font-semibold"
+                    className="glass-btn w-full rounded-xl font-semibold"
                     disabled={!sellItem || !priceValid || listMutation.isPending}
                     onClick={() => listMutation.mutate()}
                   >
@@ -551,7 +571,7 @@ function ListingAction({ listing, coins, buyMutation, t }: {
       )}
       <Button
         size="sm"
-        className="w-full rounded-xl font-semibold"
+        className="glass-btn w-full rounded-xl font-semibold"
         disabled={insufficient || buyMutation.isPending}
         onClick={() => buyMutation.mutate({ listingId: listing.id, quantity: qty })}
       >

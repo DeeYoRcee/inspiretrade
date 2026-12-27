@@ -33,23 +33,16 @@ function timeAgo(ts: number): string {
   return `${Math.floor(h / 24)}d`;
 }
 
-/** P155 — the smart filters. "trading" also catches the legacy alert feed;
- *  "wallet" catches the legacy payout records; content feeds stay under All. */
-const FILTERS: { id: NotifCategory | "all" | "account"; label: string; match: NotifCategory[] }[] = [
+/* P259 — ONE row of underline text tabs (the round pill filters are gone).
+   "All" shows everything, including the types whose pills were removed
+   (challenges / wallet / rewards / community / payout live under All). */
+type TabId = "all" | "trading" | "levels" | "news" | "calendar" | "system";
+const TABS: { id: TabId; label: string; match: NotifCategory[] }[] = [
   { id: "all", label: "All", match: ["news", "calendar", "alert", "system", "payout", "trading", "challenges", "wallet", "rewards", "community", "levels"] },
   { id: "trading", label: "Trading", match: ["trading", "alert"] },
-  // P245 — the owner's suggested groups: Levels & XP + Account
-  { id: "levels", label: "Levels & XP", match: ["levels"] },
-  { id: "challenges", label: "Challenges", match: ["challenges"] },
-  { id: "wallet", label: "Wallet", match: ["wallet", "payout"] },
-  { id: "rewards", label: "Rewards", match: ["rewards"] },
-  { id: "account", label: "Account", match: ["system", "community"] },
-  { id: "community", label: "Community", match: ["community"] },
-];
-const CONTENT_FILTERS: { id: NotifCategory | "all"; label: string; match: NotifCategory[] }[] = [
+  { id: "levels", label: "Level", match: ["levels"] },
   { id: "news", label: "News", match: ["news"] },
   { id: "calendar", label: "Calendar", match: ["calendar"] },
-  { id: "alert", label: "Alerts", match: ["alert"] },
   { id: "system", label: "System", match: ["system"] },
 ];
 
@@ -73,11 +66,9 @@ const CATEGORY_LABEL: Record<NotifCategory, string> = {
 
 /**
  * PHASE 47 Part 2 — the UNIFIED Notification Center (navbar bell).
- * PHASE 155 upgrade: smart categories (Trading / Challenges / Wallet /
- * Rewards / Community), critical→normal priorities, prefs gating, arrival
- * toast + chime, clear-all confirmation, animated badge and empty state.
- * Backed by the same synced RTDB store (bounded limitToLast read) + the
- * legacy device log — nothing migrated or overwritten.
+ * P259: underline text tabs (All · Trading · Level · News · Calendar · System),
+ * TP/SL hit badges with symbol/time/PnL, level rewards as gold chips taken
+ * from the real notification body, news dedup. Same synced RTDB store.
  */
 export function NotificationBell() {
   const { t, language } = useLanguage();
@@ -89,7 +80,7 @@ export function NotificationBell() {
   const reduced = useReducedMotion();
   const [items, setItems] = useState<NotifItem[]>([]);
   const [localUnread, setLocalUnread] = useState(0);
-  const [filter, setFilter] = useState<NotifCategory | "all" | "account">("all");
+  const [filter, setFilter] = useState<TabId>("all");
   const [open, setOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
@@ -106,49 +97,63 @@ export function NotificationBell() {
       for (const n of fresh) {
         if (active && !isNotifVisible(active, n.category, n.priority)) continue;
         if (active?.inAppToast !== false) {
-          toast({
-            title: n.title,
-            description: bodyFor(n) ?? undefined,
-          });
+          toast({ title: n.title, description: bodyFor(n) ?? undefined });
         }
+        playNotifChime();
       }
-      if (fresh.length && (active?.sound !== false)) playNotifChime();
     }
-    seenIds.current = new Set(next.filter((n) => n.source === "synced").map((n) => n.id));
+    seenIds.current = new Set(next.map((n) => n.id));
   };
 
   useEffect(() => {
-    void hydrateNotifPrefs().then(setPrefs);
     refresh();
-    const off = subscribeNotificationCenter(refresh);
-    window.addEventListener(ALERTS_CHANGED_EVENT, refresh);
-    return () => { off(); window.removeEventListener(ALERTS_CHANGED_EVENT, refresh); };
+    return subscribeNotificationCenter(refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    void hydrateNotifPrefs().then(setPrefs);
+  }, []);
+
+  const openItem = (n: NotifItem) => {
+    if (n.source === "synced") void markNotifRead(n.id).then(refresh);
+    else markAllAlertsRead();
+    if (n.url) {
+      setOpen(false);
+      navigate(n.url);
+    }
+  };
+
+  const clearAll = () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    clearAlertLog();
+    void import("@/lib/notification-center").then((m) => m.clearNotifs()).then(refresh);
+    setConfirmClear(false);
+  };
+
   const filtered = useMemo(() => {
-    const f = [...FILTERS, ...CONTENT_FILTERS].find((x) => x.id === filter) ?? FILTERS[0];
+    const f = TABS.find((x) => x.id === filter) ?? TABS[0];
+    const seenNews = new Set<string>();
     return items
       .filter((n) => f.match.includes(n.category))
-      .filter((n) => (prefs ? isNotifVisible(prefs, n.category, n.priority) : true));
+      .filter((n) => (prefs ? isNotifVisible(prefs, n.category, n.priority) : true))
+      .filter((n) => {
+        // P259 — never show the same news item twice
+        if (n.category !== "news") return true;
+        const key = n.title.trim().toLowerCase();
+        if (seenNews.has(key)) return false;
+        seenNews.add(key);
+        return true;
+      });
   }, [items, filter, prefs]);
   // unread = synced records with readAt==null + the legacy local log marker
   const unread = useMemo(() => {
     const remoteUnread = items.filter((n) => n.source === "synced" && !n.readAt).length;
     return remoteUnread + localUnread;
   }, [items, localUnread]);
-
-  const openItem = async (n: NotifItem) => {
-    if (n.source === "synced" && !n.readAt) await markNotifRead(n.id);
-    const fallback = n.category === "alert" ? "/terminal" : n.category === "news" || n.category === "calendar" ? "/news" : "/dashboard";
-    navigate(n.url || fallback);
-  };
-
-  const clearAll = () => {
-    if (!confirmClear) { setConfirmClear(true); return; }
-    clearAlertLog();
-    void import("@/lib/notification-center").then((m) => m.clearNotifs()).then(refresh);
-    setConfirmClear(false);
-  };
 
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={(o) => { setOpen(o); setConfirmClear(false); if (o) refresh(); }}>
@@ -201,29 +206,15 @@ export function NotificationBell() {
             </button>
           </div>
         </div>
-        {/* P155 — smart category filters */}
-        <div className="flex flex-wrap gap-1 px-3 pt-2">
-          {FILTERS.map((c) => (
+        {/* P259 — underline text tabs: All · Trading · Level · News · Calendar · System */}
+        <div className="flex gap-4 overflow-x-auto border-b border-[#33201f] px-3 pt-1">
+          {TABS.map((c) => (
             <button
               key={c.id}
               onClick={() => setFilter(c.id)}
               className={cn(
-                "rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors",
-                filter === c.id ? "bg-primary text-primary-foreground" : "bg-secondary/60 text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-1 px-3 py-1.5">
-          {CONTENT_FILTERS.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => setFilter(c.id)}
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors",
-                filter === c.id ? "bg-secondary text-foreground" : "text-muted-foreground/70 hover:text-foreground",
+                "-mb-px whitespace-nowrap border-b-[3px] px-0.5 pb-1.5 pt-1 text-xs font-medium transition-colors",
+                filter === c.id ? "border-[#ef4444] text-white" : "border-transparent text-[#b3a8a8] hover:text-white",
               )}
             >
               {c.label}
@@ -247,22 +238,54 @@ export function NotificationBell() {
             {filtered.map((n) => {
               const color = SYMBOL_COLOR[n.symbol ?? ""] ?? (n.category === "alert" ? "#fbbf24" : n.category === "wallet" || n.category === "payout" ? "#38bdf8" : n.category === "challenges" ? "#a78bfa" : n.category === "rewards" ? "#34d399" : n.category === "trading" ? "#f59e0b" : "#9ca3af");
               const critical = n.priority === "critical";
+              // P259 — TP/SL hit badges on trading alerts
+              const tpSl = n.category === "trading" || n.category === "alert"
+                ? /take[\s-]*profit|\btp\b/i.test(n.title) ? "TP HIT"
+                  : /stop[\s-]*loss|\bsl\b/i.test(n.title) ? "SL HIT"
+                  : null
+                : null;
+              // P259 — level rewards come from the real notification body, never hardcoded
+              const notifBody = bodyFor(n);
+              const levelChips = n.category === "levels" && notifBody
+                ? notifBody.split(/[,;·|]+/).map((x) => x.trim()).filter(Boolean)
+                : [];
               return (
                 <div
                   key={`${n.source}-${n.id}`}
                   className={cn("group flex w-full items-start gap-2.5 px-3 py-2 transition-colors hover:bg-accent/50", n.source === "synced" && !n.readAt && "bg-primary/5")}
                 >
                   <button onClick={() => void openItem(n)} className="flex min-w-0 flex-1 items-start gap-2.5 text-left">
-                    <span className="relative mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold" style={{ color, backgroundColor: `${color}1f` }}>
-                      <CategoryIcon category={n.category} symbol={n.symbol} />
-                      {n.symbol ?? CATEGORY_LABEL[n.category] ?? n.category}
-                      {critical && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-destructive" />}
-                    </span>
+                    {tpSl ? (
+                      <span className="relative mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold" style={{ color: tpSl === "TP HIT" ? "#4ade80" : "#fca5a5", backgroundColor: tpSl === "TP HIT" ? "#22c55e26" : "#ef444426" }}>
+                        {tpSl}
+                        {n.symbol && <span className="font-semibold text-foreground">{n.symbol}</span>}
+                      </span>
+                    ) : (
+                      <span className="relative mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold" style={{ color, backgroundColor: `${color}1f` }}>
+                        <CategoryIcon category={n.category} symbol={n.symbol} />
+                        {n.symbol ?? CATEGORY_LABEL[n.category] ?? n.category}
+                        {critical && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-destructive" />}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className={cn("block truncate text-xs", n.source === "synced" && !n.readAt ? "font-semibold text-foreground" : "font-medium text-foreground/90")}>{n.title}</span>
-                      {bodyFor(n) && <span className="block truncate text-[10px] text-muted-foreground">{bodyFor(n)}</span>}
+                      {levelChips.length > 0 ? (
+                        <span className="mt-1 flex flex-wrap gap-1">
+                          {levelChips.map((c, i) => (
+                            <span key={i} className="rounded-full border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">{c}</span>
+                          ))}
+                        </span>
+                      ) : (
+                        notifBody && <span className="block truncate text-[10px] text-muted-foreground">{notifBody}</span>
+                      )}
                       <span className="block text-[10px] text-muted-foreground">
+                        {n.symbol && tpSl ? `${n.symbol} · ` : ""}
                         {CATEGORY_LABEL[n.category] ?? n.category} · {timeAgo(n.at)}
+                        {n.netUsd != null && (
+                          <span className={cn("font-bold", n.netUsd >= 0 ? "text-[#4ade80]" : "text-[#fca5a5]")}>
+                            {" · "}{n.netUsd >= 0 ? "+" : ""}{n.netUsd.toFixed(0)}$
+                          </span>
+                        )}
                         {n.priority === "important" && !critical ? " · important" : critical ? " · critical" : ""}
                       </span>
                     </span>
@@ -288,6 +311,3 @@ export function NotificationBell() {
     </DropdownMenu>
   );
 }
-
-// keep the legacy type import referenced for API compatibility of callers
-export type { AlertLogEntry };

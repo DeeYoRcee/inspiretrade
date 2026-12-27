@@ -18,15 +18,15 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue } from "framer-motion";
 import Lenis from "lenis";
+import HeroCanvas from "@/components/landing/HeroCanvas";
 import "lenis/dist/lenis.css";
 import {
   Palette, Layers, Code2, Megaphone, PenTool, MonitorSmartphone,
-  Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Facebook, Instagram, Dribbble, Trophy, TerminalSquare, BookOpen, Gift } from "lucide-react";
+  Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Trophy, TerminalSquare, BookOpen, Gift } from "lucide-react";
 
 const CD = "https://framerusercontent.com/images";
 const IMG = {
   logo: "/logo.png",
-  heroWaves: `${CD}/1unviV3defPmI81PQUtSqRTQYY.svg`,
   ticker1: `${CD}/Os7ysPpNF81KXSwoiKe05fqaug.svg`,
   ticker2: `${CD}/IiHC7c0IrE5gCeVJ5uuD6MpFB4o.svg`,
   ticker3: `${CD}/xQD7ksKN1zo25trsYz1zfhQF3s.svg`,
@@ -38,15 +38,9 @@ const IMG = {
   svc3: `${CD}/8k6Berw12UVQksnDsQX0hgMEs.png`,
   svc4: `${CD}/zPbOW46xOX0IqHUqx1WsHTkDEeo.png`,
   dome: `${CD}/oPQWgRocD3jqCH2gmrM6yfyrg0.svg`,
-  dots: `${CD}/BpfOumvX8P7lsL2wQSQv5LuVKg.svg`,
   /* the reference's animated background: a looping particle-wave terrain video
      (framerusercontent asset, 1280x860, ~4MB, plays muted/looped, paused offscreen) */
-  waveVideo: "https://framerusercontent.com/assets/shkethPArotkZlMS0MbrQ6WEC78.mp4",
   bgPattern: `${CD}/Mgx0Qq7ew3h1frg8a3PNel.svg`,
-  cover1: `${CD}/2atPLR2IqGGvLEIP5GYe8EnOOeo.png`,
-  cover2: `${CD}/NH3j2ImSbnpK9zkiaepQLR9qlY.png`,
-  cover3: `${CD}/i1M8Jv2eLyenDXYjYmMXoV0by4.png`,
-  awardLogo1: `${CD}/6SP1oPVXHqs19LXZsgi8u7Q3yA.svg`,
   awardLogo2: `${CD}/ksY8c0VbV1WYU7hXMXut4NbTWHU.svg`,
   m1: `${CD}/uSHHVp64IbFCGv1iRvQ4mi47kU.png`,
   m2: `${CD}/xVgSCCsvizEBKn9olbCsvPejLbQ.png`,
@@ -145,27 +139,78 @@ const NAV = [
   ["Services", "#services"],
   ["About", "#about"],
   ["Projects", "#projects"],
-  ["Blog", "#awards"],
+  ["Blog", "#faq"], /* was #awards — section removed; FAQ is the closest content section */
   ["Contact", "#contact"],
 ] as const;
 
 function Header({ reduced, onLogin, onSignup }: Props) {
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState("#top");
+  const [hover, setHover] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const [bar, setBar] = useState<{ x: number; w: number } | null>(null);
+
+  /* P258 — active-section highlight via IntersectionObserver (no scroll work) */
+  useEffect(() => {
+    const obs = new IntersectionObserver(
+      (es) => { for (const e of es) if (e.isIntersecting) setActive(`#${e.target.id}`); },
+      { rootMargin: "-40% 0px -55% 0px" },
+    );
+    for (const [, href] of NAV) {
+      const el = document.getElementById(href.slice(1));
+      if (el) obs.observe(el);
+    }
+    return () => obs.disconnect();
+  }, []);
+
+  /* soft dark gradient behind the header once scrolled (opacity-only) */
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 24);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
+  const target = hover ?? active;
+  useEffect(() => {
+    const el = linkRefs.current[target];
+    const nav = el?.parentElement;
+    setBar(el && nav ? { x: el.offsetLeft, w: el.offsetWidth } : null);
+  }, [target]);
+
   return (
     <header className="fixed inset-x-0 top-0 z-50">
+      <div
+        aria-hidden
+        className={`absolute inset-0 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-300 ${scrolled || open ? "opacity-100" : "opacity-0"}`}
+      />
       <div className="relative mx-auto flex max-w-[1920px] items-center justify-between px-4 py-5 sm:px-6">
         <a href="#top" className="flex items-center" aria-label="InspireTrade home">
           <img src={IMG.logo} alt="InspireTrade" className="h-6 w-auto sm:h-7" draggable={false} />
         </a>
-        {/* reference: centered glass pill nav */}
-        <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2 py-1.5 backdrop-blur-md md:flex">
+        {/* P258 — minimal frameless menu: one centered row + sliding 2px underline */}
+        <nav onMouseLeave={() => setHover(null)} className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-10 md:flex">
           {NAV.map(([label, href]) => (
-            <FlipLink key={href} label={label} href={href} />
+            <a
+              key={href}
+              href={href}
+              ref={(el) => { linkRefs.current[href] = el; }}
+              onMouseEnter={() => setHover(href)}
+              className={`block pb-[10px] text-sm font-medium transition-colors duration-200 ${target === href ? "text-white" : "text-[#a1a1aa] hover:text-white"}`}
+            >
+              {label}
+            </a>
           ))}
+          <span
+            aria-hidden
+            className="absolute bottom-0 left-0 h-[2px] rounded-full bg-white transition-transform duration-300 ease-out"
+            style={bar ? { width: bar.w, transform: `translateX(${bar.x}px)` } : { opacity: 0 }}
+          />
         </nav>
         <div className="flex items-center gap-2">
           <InvertGhost onClick={onLogin} className="hidden sm:block">Login</InvertGhost>
-          <InvertPill onClick={onSignup}>Get Traded</InvertPill>
+          <InvertPill onClick={onSignup}>Get Started</InvertPill>
         </div>
         <button
           aria-label={open ? "Close menu" : "Open menu"}
@@ -177,13 +222,13 @@ function Header({ reduced, onLogin, onSignup }: Props) {
           <span className={`h-[1.5px] w-7 bg-white transition-transform duration-200 ${open ? "-translate-y-[4.2px] -rotate-45" : ""}`} />
         </button>
       </div>
-      {/* dropdown — animates open like the reference's menu overlay */}
+      {/* full-width simple mobile menu */}
       {open && (
         <motion.nav
           initial={reduced ? undefined : { opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-6 rounded-2xl border border-white/10 bg-[#0a0a0a]/95 p-6 backdrop-blur-xl"
+          className="w-full border-t border-white/10 bg-[#0a0a0a]/95 px-6 py-4"
         >
           <ul className="grid gap-1">
             {NAV.map(([label, href]) => (
@@ -221,17 +266,7 @@ function FlipLink({ label, href, className = "" }: { label: string; href?: strin
   );
 }
 
-/* Same flip interaction for single glyphs (social icons). */
-function FlipIcon({ icon: I }: { icon: (props: { className?: string }) => React.ReactNode }) {
-  return (
-    <span className="group flex h-9 w-9 items-center justify-center rounded-full border border-white/15 text-white/80 transition-colors hover:border-white/40 hover:text-white">
-      <span className="relative block h-4 w-4 overflow-hidden">
-        <I className="h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-[130%]" />
-        <I aria-hidden className="absolute inset-0 h-4 w-4 translate-y-[130%] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0" />
-      </span>
-    </span>
-  );
-}
+
 
 /* P256 — Agenciy "Let's Chat" inversion: a color layer slides up inside the
    overflow-hidden pill while text/icon colors crossfade to the inverted
@@ -264,34 +299,6 @@ function InvertPill({ children, onClick }: { children: React.ReactNode; onClick:
 /* The Agenciy hero's animated wave terrain — a looping video layer. Paused via
    IntersectionObserver whenever the hero scrolls out of view (the reference
    does the same); reduced-motion keeps a single static frame. */
-function WaveVideo({ reduced }: { reduced: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    if (reduced) { v.pause(); return; }
-    const io = new IntersectionObserver(
-      ([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause()),
-      { threshold: 0.05 },
-    );
-    io.observe(v);
-    return () => io.disconnect();
-  }, [reduced]);
-  return (
-    <video
-      ref={ref}
-      src={IMG.waveVideo}
-      autoPlay={!reduced}
-      muted
-      loop
-      playsInline
-      preload="metadata"
-      aria-hidden
-      className="absolute inset-0 h-full w-full object-cover opacity-80"
-    />
-  );
-}
-
 /* Per-section decorative background layer with slow scroll-linked drift
    (reference uses these "BG-Pattern" layers between sections). */
 function BgPattern({ reduced, src, className, drift = 34 }: { reduced: boolean; src: string; className: string; drift?: number }) {
@@ -307,72 +314,13 @@ function BgPattern({ reduced, src, className, drift = 34 }: { reduced: boolean; 
 }
 
 function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { scrollY } = useScroll();
-  const ballYRaw = useTransform(scrollY, [0, 500], [-10, 0]);
-  const ballY = useSpring(ballYRaw, { stiffness: 55, damping: 22, restDelta: 0.01 });
-  /* mouse parallax on the chrome ball — reference-quality ambient response */
-  const vyRaw = useTransform(scrollY, [0, 600], [0, 46]);
-  const vy = useSpring(vyRaw, { stiffness: 55, damping: 24, restDelta: 0.01 });
-  const mx = useMotionValue(0);
-  const my = useMotionValue(0);
-  const ballMX = useSpring(useTransform(mx, (v) => v * 18), { stiffness: 45, damping: 18 });
-  const ballMY = useSpring(useTransform(my, (v) => v * 10), { stiffness: 45, damping: 18 });
-  const words = [
-    ["© ", 1], ["We ", 1], ["Build ", 1], ["Brands,websites ", 1], ["and ", 1], ["digital ", 1], ["experience ", 1],
-    ["with ", 0], ["intension, ", 0], ["clarity ", 0], ["and ", 0], ["care", 0],
-  ] as const;
   return (
-    <section
-      id="top"
-      ref={ref}
-      onMouseMove={
-        reduced
-          ? undefined
-          : (e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              mx.set((e.clientX - r.left) / r.width - 0.5);
-              my.set((e.clientY - r.top) / r.height - 0.5);
-            }
-      }
-      className="relative overflow-hidden pt-28 sm:pt-32"
-    >
-      {/* reference background: the animated particle-wave terrain video (the
-          flowing dunes behind the whole hero) + a readability gradient */}
-      <motion.div className="absolute inset-0 z-0 overflow-hidden" style={reduced ? undefined : { y: vy }}>
-        <WaveVideo reduced={reduced} />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/15 to-black/45" />
-      </motion.div>
-      {/* reference: the chrome "3D Ball" backdrop (948x667, left ~14%). Layered
-          motion — scroll parallax (-10→0px, springed) → mouse parallax →
-          infinite float (mirror loop, no visible reset) — plus the dotted-wave
-          pattern drifting at the right edge */}
-      <div className="pointer-events-none absolute inset-x-0 top-[clamp(110px,21vh,210px)] bottom-0 z-0 overflow-hidden">
-        <motion.div
-          className="absolute inset-x-0 top-0 mx-auto h-[667px] w-[948px] max-w-full md:inset-x-auto md:mx-0 md:left-[14%] md:h-[min(667px,60vh)] md:w-[min(948px,70vw)]"
-          style={reduced ? undefined : { y: ballY }}
-        >
-          <motion.div className="h-full w-full" style={reduced ? undefined : { x: ballMX, y: ballMY }}>
-            <motion.img
-              src={IMG.heroWaves}
-              alt=""
-              aria-hidden
-              draggable={false}
-              animate={reduced ? undefined : { y: [0, -9, 0] }}
-              transition={reduced ? undefined : { duration: 9.5, repeat: Infinity, ease: "easeInOut" }}
-              className="h-full w-full object-cover"
-            />
-          </motion.div>
-        </motion.div>
-        <motion.img
-          src={IMG.dots}
-          alt=""
-          aria-hidden
-          draggable={false}
-          animate={reduced ? undefined : { x: [0, -16, 0] }}
-          transition={reduced ? undefined : { duration: 13, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute right-[-4%] top-[10%] w-[min(460px,34vw)] opacity-80"
-        />
+    <section id="top" className="relative overflow-hidden pt-28 sm:pt-32">
+      {/* P258 background: one canvas — waves + particles + the candle chart
+          (replaces the wave <video> and the chrome-ball SVG, 60fps-friendly) */}
+      <div className="absolute inset-0 z-0 overflow-hidden">
+        <HeroCanvas reduced={reduced} />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
       </div>
       <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1920px] flex-col px-6 pb-28 sm:pb-40">
         <div className="flex flex-col justify-between gap-10 pt-4 lg:flex-row lg:items-start">
@@ -388,22 +336,6 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
               </span>
             </h1>
           </motion.div>
-          <Reveal reduced={reduced} delay={0.15} y={0} x={-50} className="lg:pt-8">
-            <div className="max-w-md text-center lg:text-center">
-              <p className="text-xl leading-snug text-[#999999] sm:text-2xl">
-                {words.map(([w, bright], i) => (
-                  <span key={i} className={bright ? "text-white" : ""}>{w}</span>
-                ))}
-              </p>
-              <div className="mt-7 border-t border-white/15 pt-5">
-                <a href="#contact" className="text-lg font-medium text-white underline-offset-8 hover:underline">Contact Us</a>
-              </div>
-              <div className="mt-6 flex justify-start gap-2.5 lg:justify-end">
-                {[Facebook, Instagram, Dribbble].map((I, i) => <FlipIcon key={i} icon={I} />)}
-                <span className="flex h-9 items-center justify-center rounded-full border border-white/15 px-2.5 text-[11px] font-bold text-white/80 transition-colors hover:border-white/40 hover:text-white">Be</span>
-              </div>
-            </div>
-          </Reveal>
         </div>
         {/* We do — service list bottom-left of the hero */}
         <Reveal reduced={reduced} delay={0.25} className="relative z-10 mt-auto pt-16">
@@ -540,27 +472,94 @@ function About({ reduced }: { reduced: boolean }) {
 
 /* ---------------- projects ---------------- */
 
+/* P258 — static black-and-white inline SVG covers (no photos/videos load).
+   Everything is deterministic; the glow is ONE static drop-shadow. */
+const ART_DOTS = Array.from({ length: 30 }, (_, i) => ({ x: ((i * 53) % 97) / 97, y: ((i * 37) % 89) / 89, r: i % 2 ? 1.6 : 1 }));
+function CardArt({ kind }: { kind: "candles" | "target" | "curve" }) {
+  return (
+    <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" className="h-full w-full" aria-hidden>
+      <defs>
+        <linearGradient id="ca-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1c1c1c" />
+          <stop offset="1" stopColor="#000000" />
+        </linearGradient>
+        <filter id="ca-glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feDropShadow dx="0" dy="0" stdDeviation="6" floodColor="#ffffff" floodOpacity="0.35" />
+        </filter>
+      </defs>
+      <rect width="400" height="300" fill="url(#ca-bg)" />
+      {ART_DOTS.map((d, i) => (
+        <circle key={i} cx={d.x * 400} cy={d.y * 300} r={d.r} fill="#ffffff" opacity="0.35" />
+      ))}
+      {kind === "candles" && (
+        <g filter="url(#ca-glow)">
+          {Array.from({ length: 34 }, (_, i) => {
+            const x = 14 + i * 11.2;
+            const trend = 218 - i * 4.9;
+            const o = trend + ((i * 13) % 17) - 8;
+            const c = o - 2 - (((i * 29) % 23) - 9) * 0.6;
+            const up = c < o;
+            const hi = Math.min(o, c) - 4 - ((i * 7) % 6);
+            const lo = Math.max(o, c) + 4 + ((i * 5) % 6);
+            return (
+              <g key={i}>
+                <line x1={x} y1={hi} x2={x} y2={lo} stroke="#d4d4d8" strokeWidth="1.2" />
+                <rect
+                  x={x - 3.2}
+                  y={Math.min(o, c)}
+                  width="6.4"
+                  height={Math.max(2.4, Math.abs(c - o))}
+                  fill={up ? "#f4f4f5" : "#333333"}
+                  stroke={up ? "none" : "#d4d4d8"}
+                  strokeWidth={up ? 0 : 1}
+                />
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {kind === "target" && (
+        <g filter="url(#ca-glow)">
+          <circle cx="196" cy="162" r="96" fill="none" stroke="#ffffff" strokeOpacity="0.16" strokeWidth="10" />
+          <circle cx="196" cy="162" r="66" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="8" />
+          <circle cx="196" cy="162" r="40" fill="none" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="7" />
+          <circle cx="196" cy="162" r="17" fill="#ffffff" fillOpacity="0.92" />
+          <line x1="298" y1="58" x2="204" y2="152" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" />
+          <path d="M298 58 l-27 3 9 9 z" fill="#ffffff" />
+          <path d="M204 152 l11 -15 6 9 z" fill="#f4f4f5" />
+        </g>
+      )}
+      {kind === "curve" && (
+        <g filter="url(#ca-glow)">
+          <path d="M20 252 L60 238 L92 244 L128 212 L162 220 L196 186 L228 194 L262 154 L296 162 L330 120 L368 98 L368 286 L20 286 Z" fill="#ffffff" fillOpacity="0.06" />
+          <path d="M20 252 L60 238 L92 244 L128 212 L162 220 L196 186 L228 194 L262 154 L296 162 L330 120 L368 98" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
 const PROJECTS = [
   {
     tags: ["Live Spot Data", "Professional Charting"],
     badges: [["Server-enforced", "Live now"], ["Real-time", "Free included"]],
     d: "Live spot terminal with alerts and a focused workspace",
     t: "Trading Terminal",
-    img: IMG.cover1,
+    art: "candles" as const,
   },
   {
     tags: ["Server-enforced Rules", "Real Payouts"],
-    badges: [["Up to $1,000,000", "Funding"], ["Certificates", "2025"]],
+    badges: [["Up to $1,000,000", "Funding"], ["Certificates", "2026"]],
     d: "Challenge rules evaluated server-side with verifiable payouts",
     t: "Prop Challenge Engine",
-    img: IMG.cover2,
+    art: "target" as const,
   },
   {
     tags: ["Auto-logged", "CSV Export"],
     badges: [["Analytics", "Built-in"], ["Replay", "Low-key"]],
     d: "Every trade auto-logged with stats, calendar and export",
     t: "Trade Journal",
-    img: IMG.cover3,
+    art: "curve" as const,
   },
 ];
 
@@ -568,7 +567,6 @@ function BadgeRow({ label, date }: { label: string; date: string }) {
   return (
     <div className="flex items-center justify-between rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5">
       <span className="flex items-center gap-2 text-xs text-[#999999]">
-        <img src={IMG.awardLogo1} alt="" aria-hidden className="h-3 w-auto opacity-70" />
         {label}
       </span>
       <span className="text-xs text-[#777777]">{date}</span>
@@ -593,8 +591,7 @@ function Projects({ reduced }: { reduced: boolean }) {
                     viewport={{ once: true, margin: "-80px" }}
                     transition={{ type: "spring", stiffness: 50, damping: 18 }}
                   >
-                    <img src={p.img} alt={p.t} loading="lazy" draggable={false}
-                      className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]" />
+                    <CardArt kind={p.art} />
                   </motion.div>
                 </div>
                 <div className="p-7">

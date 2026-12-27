@@ -6,8 +6,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Camera, ChevronDown, Eye, EyeOff, Image as ImageIcon, LayoutTemplate, Lock, Maximize2, Palette, Plus, Redo2,
-  RotateCcw, Rewind, Settings, Undo2, X, SlidersHorizontal, Waves,
-} from "lucide-react";
+  RotateCcw, Rewind, Settings, Undo2, X, SlidersHorizontal, Waves, Droplet, Check } from "lucide-react";
 import type { ChartType } from "@/lib/chart-types";
 import type { DrawingType } from "@/lib/drawings";
 import { indicatorLabel, type IndicatorConfig, type IndicatorType } from "@/lib/indicators-config";
@@ -99,6 +98,16 @@ export function ChartToolbar({
   const [typeOpen, setTypeOpen] = useState(false);
   // Phase 34b: chart theme dropdown (minimal preset collection)
   const [themeOpen, setThemeOpen] = useState(false);
+  const [terminalThemeOpen, setTerminalThemeOpen] = useState(false);
+  /* P259 — Terminal Theme: Default / Liquid Glass. Pure CSS-class switch —
+     the chart, its canvas and the price feeds are never touched. */
+  const [terminalTheme, setTerminalTheme] = useState<"" | "liquid">(() => {
+    try { return localStorage.getItem("tj-terminal-theme") === "liquid" ? "liquid" : ""; } catch { return ""; }
+  });
+  useEffect(() => {
+    document.body.classList.toggle("tg-liquid", terminalTheme === "liquid");
+    try { localStorage.setItem("tj-terminal-theme", terminalTheme); } catch { /* private mode */ }
+  }, [terminalTheme]);
   // P64R4 user request: chart BACKGROUND dropdown to the LEFT of the theme icon
   const [bgOpen, setBgOpen] = useState(false);
   // P252 — the picker used to mount an autoPlay <video> for EVERY background
@@ -219,8 +228,6 @@ export function ChartToolbar({
                             setBgOpen(false);
                             applyBgImage(o.id);
                           }}
-                          onMouseEnter={() => setBgPreview(o.id)}
-                          onMouseLeave={() => setBgPreview((cur) => (cur === o.id ? null : cur))}
                           className={cn(
                             "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
                             active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
@@ -229,9 +236,8 @@ export function ChartToolbar({
                           {o.video
                             ? (
                               <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700 bg-slate-800", locked && "grayscale brightness-[0.45]")}>
-                                {(bgPreview === o.id || active) && (
-                                  <video src={o.video} aria-hidden autoPlay loop muted playsInline className="h-full w-full object-cover" />
-                                )}
+                                {/* P259 — preview always visible (first frame); only the ACTIVE one plays */}
+                                <video src={o.video} aria-hidden muted playsInline loop autoPlay={active} preload="metadata" className="h-full w-full object-cover" />
                               </span>
                             )
                             : o.img
@@ -275,6 +281,27 @@ export function ChartToolbar({
                     <p className="px-2 pb-1 pt-1 text-[9px] leading-snug text-slate-500">VIP only — animated layer behind the candles</p>
                 
     </>
+  );
+  const terminalThemeBody = (
+    <div className="p-1">
+      <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Terminal Theme</p>
+      {([
+        { id: "" as const, label: "Default" },
+        { id: "liquid" as const, label: "Liquid Glass" },
+      ]).map((o) => (
+        <button
+          key={o.id}
+          onClick={() => { setTerminalTheme(o.id); setTerminalThemeOpen(false); }}
+          className={cn(
+            "flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] transition-colors hover:bg-slate-800",
+            terminalTheme === o.id ? "bg-slate-800 text-primary" : "text-slate-300",
+          )}
+        >
+          {o.label}
+          {terminalTheme === o.id && <Check className="h-3.5 w-3.5" />}
+        </button>
+      ))}
+    </div>
   );
   const themeBody = (
     <>
@@ -416,6 +443,8 @@ export function ChartToolbar({
             (palette) icon: VIP-only image behind the candles. */}
         {isPhone ? (
           <>
+            <ToolButton title="Terminal Theme" active={terminalThemeOpen} onClick={() => setTerminalThemeOpen(true)}><Droplet className="h-4 w-4" /></ToolButton>
+            <PhoneSheet open={terminalThemeOpen} onOpenChange={setTerminalThemeOpen}>{terminalThemeBody}</PhoneSheet>
             <ToolButton title="Chart background" active={bgOpen} onClick={() => setBgOpen(true)}><ImageIcon className="h-4 w-4" /></ToolButton>
             <ToolButton title="Chart theme" active={themeOpen} onClick={() => setThemeOpen(true)}><Palette className="h-4 w-4" /></ToolButton>
             <PhoneSheet open={bgOpen} onOpenChange={setBgOpen}>{bgBody}</PhoneSheet>
@@ -423,6 +452,14 @@ export function ChartToolbar({
           </>
         ) : (
           <>
+            <Popover open={terminalThemeOpen} onOpenChange={setTerminalThemeOpen}>
+              <PopoverTrigger asChild>
+                <ToolButton title="Terminal Theme" active={terminalThemeOpen} onClick={() => {}}><Droplet className="h-4 w-4" /></ToolButton>
+              </PopoverTrigger>
+              <PopoverContent container={portalContainer} align="end" sideOffset={6} className="w-44 rounded-lg border border-slate-700 bg-slate-900/95 p-1 shadow-xl backdrop-blur-[10px]">
+                {terminalThemeBody}
+              </PopoverContent>
+            </Popover>
             <Popover open={bgOpen} onOpenChange={setBgOpen}>
               <PopoverTrigger asChild>
                 <ToolButton title="Chart background" active={bgOpen} onClick={() => {}}><ImageIcon className="h-4 w-4" /></ToolButton>

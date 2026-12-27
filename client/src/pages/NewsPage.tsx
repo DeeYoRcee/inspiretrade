@@ -136,6 +136,65 @@ function AlertsSettingsPanel({ alerts, onChange }: { alerts: AlertSettings; onCh
   );
 }
 
+/* P259 — inline SVG symbol icons (no external images) */
+const SYMBOL_ICONS: Record<string, React.ReactNode> = {
+  XAUUSD: (
+    <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
+      <circle cx="16" cy="16" r="16" fill="#3a2a08" />
+      <rect x="7" y="17" width="4.5" height="8" rx="1" fill="#f59e0b" />
+      <rect x="13.75" y="12" width="4.5" height="13" rx="1" fill="#fbbf24" />
+      <rect x="20.5" y="7.5" width="4.5" height="17.5" rx="1" fill="#f59e0b" />
+    </svg>
+  ),
+  EURUSD: (
+    <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
+      <circle cx="16" cy="16" r="16" fill="#1e3a8a" />
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <path
+          key={a}
+          d="M0 -2.2 L0.65 -0.9 1.95 -0.9 0.95 0.1 1.3 1.5 0 0.7 -1.3 1.5 -0.95 0.1 -1.95 -0.9 -0.65 -0.9 Z"
+          fill="#facc15"
+          transform={`translate(16 16) rotate(${a}) translate(0 -7.5)`}
+        />
+      ))}
+    </svg>
+  ),
+  GBPUSD: (
+    <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
+      <clipPath id="gbp-c"><circle cx="16" cy="16" r="16" /></clipPath>
+      <g clipPath="url(#gbp-c)">
+        <rect width="32" height="32" fill="#1e3a8a" />
+        <path d="M0 0 L32 32 M32 0 L0 32" stroke="#ffffff" strokeWidth="5" />
+        <path d="M0 0 L32 32 M32 0 L0 32" stroke="#dc2626" strokeWidth="2" />
+        <path d="M16 0 V32 M0 16 H32" stroke="#ffffff" strokeWidth="7" />
+        <path d="M16 0 V32 M0 16 H32" stroke="#dc2626" strokeWidth="4" />
+      </g>
+    </svg>
+  ),
+  NASDAQ: (
+    <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
+      <circle cx="16" cy="16" r="16" fill="#052e1b" />
+      <rect x="7" y="18" width="3.6" height="7" rx="0.8" fill="#34d399" />
+      <rect x="12.2" y="15" width="3.6" height="10" rx="0.8" fill="#34d399" />
+      <rect x="17.4" y="12" width="3.6" height="13" rx="0.8" fill="#34d399" />
+      <rect x="22.6" y="9" width="3.6" height="16" rx="0.8" fill="#34d399" />
+      <path d="M6 13 L13 8.5 L19 11 L26 5.5" fill="none" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  USD: (
+    <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
+      <circle cx="16" cy="16" r="16" fill="#0f3d3a" />
+      <text x="16" y="22.5" textAnchor="middle" fontSize="17" fontWeight="800" fill="#ffffff" fontFamily="inherit">$</text>
+    </svg>
+  ),
+  BTC: (
+    <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
+      <circle cx="16" cy="16" r="16" fill="#c2410c" />
+      <text x="16" y="22.5" textAnchor="middle" fontSize="16" fontWeight="800" fill="#ffffff" fontFamily="inherit">₿</text>
+    </svg>
+  ),
+};
+
 function MarketNewsPanel() {
   const { t, language } = useLanguage();
   const [filter, setFilter] = useState<"All" | NewsSymbol>("All");
@@ -203,33 +262,35 @@ function MarketNewsPanel() {
             </button>
           </div>
         </div>
-        {/* symbol filter chips — every chip keeps its symbol color; the
-            default (no chip) shows only instrument-relevant stories —
-            "All news" was removed as requested (extra noise) */}
-        <div className="flex flex-wrap gap-1.5">
-          {SYMBOLS.map((sym) => {
-            const active = filter === sym;
-            const color = SYMBOL_COLOR[sym];
-            return (
-              <button
-                key={sym}
-                onClick={() => {
-                  setFilter(sym);
-                  setLimit(30);
-                }}
-                aria-pressed={active}
-                className="rounded-full border px-3 py-1 text-xs font-bold transition-all"
-                style={
-                  active
-                    ? { backgroundColor: color, borderColor: color, color: "#0b0d0c" }
-                    : { borderColor: `${color}66`, color, backgroundColor: `${color}14` }
-                }
-              >
-                {sym}
-              </button>
-            );
-          })}
-        </div>
+            {/* P259 — liquid glass symbol filter bar */}
+            <div className="relative inline-block max-w-full">
+              <div aria-hidden className="pointer-events-none absolute -inset-x-6 -inset-y-4 -z-10 flex items-center justify-between opacity-70 blur-2xl">
+                <span className="h-10 w-28 rounded-full bg-red-900/60" />
+                <span className="h-10 w-24 rounded-full bg-purple-900/60" />
+                <span className="h-10 w-24 rounded-full bg-amber-800/60" />
+              </div>
+              <div className="news-glass-bar relative flex gap-1 overflow-x-auto rounded-[36px] p-[7px]">
+                {SYMBOLS.map((sym) => {
+                  const active = filter === sym;
+                  const color = SYMBOL_COLOR[sym];
+                  return (
+                    <button
+                      key={sym}
+                      onClick={() => { setFilter(sym); setLimit(30); }}
+                      aria-pressed={active}
+                      className={cn(
+                        "flex h-[52px] min-w-fit shrink-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[26px] text-[13px] font-bold text-white transition-colors",
+                        !active && "hover:bg-white/10",
+                      )}
+                      style={active ? { backgroundColor: `${color}33`, boxShadow: `inset 0 1px 1px rgba(255,255,255,.75), inset 0 -2px 6px ${color}73, 0 4px 16px ${color}59` } : undefined}
+                    >
+                      <span className="h-8 w-8 shrink-0 overflow-hidden rounded-full">{SYMBOL_ICONS[sym]}</span>
+                      {sym}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
       </CardHeader>
       <CardContent className="p-2 sm:p-4">
         {isLoading ? (

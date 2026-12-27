@@ -343,7 +343,7 @@ export default function WalletPage() {
               </div>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <ShieldCheck className="h-4 w-4 text-foreground" />
               {t("walletSecureNote")}
             </div>
           </CardContent>
@@ -357,13 +357,13 @@ export default function WalletPage() {
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
           <Card className="glass-panel border-border/50">
             <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg"><ArrowDownToLine className="h-5 w-5 text-emerald-400" />{t("depositTitle")}</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-lg"><ArrowDownToLine className="h-5 w-5 text-foreground" />{t("depositTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* P75 — instant card deposit via the 402pay hosted checkout.
                   The balance is credited ONLY from the server-verified
                   webhook — the success redirect itself never credits. */}
-              <fieldset disabled={WALLET_SOON} className="space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+              <fieldset disabled={WALLET_SOON} className="space-y-2 rounded-xl border border-border bg-card/40 p-3">
                 {/* P178 (owner) — the "Instant deposit" header removed: the
                     P2P rail is a MANUAL transfer verified by the operator,
                     so the deposit group no longer promises instant anything */}
@@ -380,13 +380,13 @@ export default function WalletPage() {
                     className={cn(
                       "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
                       payProvider === "card"
-                        ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100 shadow-[0_0_18px_-6px] shadow-emerald-500/50"
+                        ? "border-primary/60 bg-primary/15 text-foreground"
                         : "border-border/60 bg-card/50 text-muted-foreground hover:border-emerald-400/40",
                     )}
                   >
-                    <CreditCard className={cn("h-4 w-4 shrink-0", payProvider === "card" && "text-emerald-300")} />
+                    <CreditCard className={cn("h-4 w-4 shrink-0", payProvider === "card" && "text-muted-foreground")} />
                     <span className="flex-1 text-xs font-bold">{t("payWithCardLabel")}</span>
-                    {payProvider === "card" && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />}
+                    {payProvider === "card" && <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
                   <button
                     type="button"
@@ -394,13 +394,13 @@ export default function WalletPage() {
                     className={cn(
                       "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
                       payProvider === "pay402"
-                        ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-100 shadow-[0_0_18px_-6px] shadow-emerald-500/50"
+                        ? "border-primary/60 bg-primary/15 text-foreground"
                         : "border-border/60 bg-card/50 text-muted-foreground hover:border-emerald-400/40",
                     )}
                   >
-                    <Wallet className={cn("h-4 w-4 shrink-0", payProvider === "pay402" && "text-emerald-300")} />
+                    <Wallet className={cn("h-4 w-4 shrink-0", payProvider === "pay402" && "text-muted-foreground")} />
                     <span className="flex-1 text-xs font-bold">{t("payWith402")}</span>
-                    {payProvider === "pay402" && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />}
+                    {payProvider === "pay402" && <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" />}
                   </button>
                   <button
                     type="button"
@@ -408,7 +408,7 @@ export default function WalletPage() {
                     className={cn(
                       "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-start transition-colors",
                       payProvider === "p2p"
-                        ? "border-sky-400/60 bg-sky-500/15 text-sky-100 shadow-[0_0_18px_-6px] shadow-sky-500/50"
+                        ? "border-primary/60 bg-primary/15 text-foreground"
                         : "border-border/60 bg-card/50 text-muted-foreground hover:border-sky-400/40",
                     )}
                   >
@@ -427,7 +427,7 @@ export default function WalletPage() {
                     className="h-11 rounded-xl"
                   />
                   <Button
-                    className="h-11 shrink-0 rounded-xl bg-emerald-600 font-semibold text-white hover:bg-emerald-500"
+                    className="h-11 shrink-0 rounded-xl font-semibold"
                     disabled={checkoutMutation.isPending || !Number(depAmount) || Number(depAmount) < MIN_DEPOSIT}
                     onClick={() => (payProvider === "p2p" ? setP2pOpen(true) : checkoutMutation.mutate())}
                   >
