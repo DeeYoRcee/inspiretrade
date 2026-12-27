@@ -1,12 +1,16 @@
 /**
  * P271 — CHRISTMAS GIVEAWAY POPUP (Daily-Reward styled, owner spec).
  *
- * Shows on EVERY site open/reload — guests AND signed-in users — exactly once
- * per visit (the instance mounts at the shell root and survives SPA
- * navigation, so moving between pages never re-opens it; a reload re-opens
- * it). It keeps showing even for users who already joined, and stops
- * automatically when the giveaway end date passes or the admin closes
- * entries (both read from the REAL server config — nothing invented here).
+ * Shows on EVERY entry/reload for SIGNED-IN users only (mounts in the
+ * authed shell — the first screen after login or opening the site while
+ * logged in) — exactly once per visit (the instance survives SPA
+ * navigation, so moving between pages never re-opens it; a reload
+ * re-opens it). It keeps showing even for users who already joined, and
+ * stops automatically when the giveaway end date passes or the admin
+ * closes entries (both read from the REAL server config). Guests and the
+ * public homepage / login / signup screens NEVER see it. When the Daily
+ * Reward dialog is also due, the popup WAITS for it to close and opens
+ * after — never stacked (owner spec P273).
  *
  * Behaviour contract:
  *  - close via X, Esc or a click outside;
@@ -59,13 +63,9 @@ export function giveawayActive(s: GiveawayStatus | null): boolean {
   return !!s?.ok && !s.ended && !s.closed;
 }
 
-export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
-  /** opens the signup card (guests join the giveaway right after) */
-  onSignup?: () => void;
+export function GiveawayPopup({ onViewGiveaway }: {
   /** opens the full Giveaway modal (the "View giveaway" link) */
   onViewGiveaway?: () => void;
-  /** authed shells pass true so the popup can skip dead guest flows */
-  userSignedIn?: boolean;
 }) {
   const [status, setStatus] = useState<GiveawayStatus | null>(null);
   const [statusReady, setStatusReady] = useState(false);
@@ -86,18 +86,40 @@ export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
     return () => { on = false; };
   }, []);
 
-  /* auto-open ONCE per page load while the event is active. openedThisLoad
-     only limits the OPEN SIDE-EFFECT across mounts; a StrictMode remount (or
-     the guest homepage re-branch after the auth card closes) RESTORES the
-     open state instead of silently losing it. */
+  /* auto-open ONCE per page load while the event is active — but NEVER on
+     top of another dialog: if the Daily Reward popup (or any Radix dialog)
+     is open, wait for it to close and only then show (one after another).
+     openedThisLoad only limits the OPEN SIDE-EFFECT across mounts; a
+     StrictMode remount RESTORES the open state instead of losing it. */
+  const busyRef = useRef<{ t: ReturnType<typeof setInterval> | null; tries: number }>({ t: null, tries: 0 });
   useEffect(() => {
-    if (!statusReady || !status) return;
-    if (!giveawayActive(status)) return;
-    if (SKIP_PREFIXES.some((p) => window.location.pathname.startsWith(p))) return;
-    if (window.location.hash === "#giveaway") return; // already on the giveaway view
-    if (openedThisLoad) { setOpen(true); return; }
-    openedThisLoad = true;
-    setOpen(true);
+    const dialogBusy = () => !!document.querySelector('[role="dialog"][data-state="open"]');
+    const cancelWait = () => { if (busyRef.current.t) { clearInterval(busyRef.current.t); busyRef.current.t = null; } };
+    const doOpen = () => {
+      if (openedThisLoad) { setOpen(true); return; }
+      openedThisLoad = true;
+      setOpen(true);
+    };
+    const tryOpen = () => {
+      if (!statusReady || !status) return;
+      if (!giveawayActive(status)) { cancelWait(); return; }
+      if (SKIP_PREFIXES.some((p) => window.location.pathname.startsWith(p))) { cancelWait(); return; }
+      if (window.location.hash === "#giveaway") { cancelWait(); return; } // already on the giveaway view
+      if (dialogBusy()) {
+        // Daily Reward (or another dialog) is showing — queue behind it
+        if (busyRef.current.t) return;
+        busyRef.current.tries = 0;
+        busyRef.current.t = setInterval(() => {
+          busyRef.current.tries += 1;
+          if (!dialogBusy() && busyRef.current.tries < 120) { cancelWait(); doOpen(); }
+          else if (busyRef.current.tries >= 120) cancelWait(); // ~60s stuck dialog → give up, never stack
+        }, 500);
+        return;
+      }
+      doOpen();
+    };
+    tryOpen();
+    return cancelWait;
   }, [statusReady, status]);
 
   /* minute ticker for the countdown */
@@ -117,7 +139,6 @@ export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
 
   const join = useCallback(async () => {
     if (entering) return;
-    if (!userSignedIn) { setOpen(false); onSignup?.(); return; }
     setEntering(true);
     setEntryError(null);
     const r = await enterGiveaway();
@@ -132,7 +153,7 @@ export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
     } else {
       setEntryError(r.message || "Could not join — try again.");
     }
-  }, [entering, onSignup, userSignedIn]);
+  }, [entering]);
 
   const entered = status?.entered === true;
   const msLeft = (status?.deadlineMs ?? 0) - now;
@@ -250,13 +271,10 @@ export function GiveawayPopup({ onSignup, onViewGiveaway, userSignedIn }: {
                   <>Join Giveaway</>
                 )}
               </button>
-              {!userSignedIn && (
-                <p className="text-center text-[10px] text-white/40">Sign up to participate — free</p>
-              )}
             </div>
           )}
           {entryError && <p className="mt-1.5 text-center text-[11px] text-red-300">{entryError}</p>}
-          {status.usernameRequired && userSignedIn && !entered && (
+          {status.usernameRequired && !entered && (
             <button
               onClick={() => { setOpen(false); navigate("/profile"); }}
               className="mx-auto mt-1 block text-[11px] font-medium text-amber-300/90 underline-offset-2 hover:underline"

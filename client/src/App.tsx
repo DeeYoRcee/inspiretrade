@@ -329,7 +329,7 @@ function AppLayout({ children }: { children: ReactNode }) {
       {/* P271 — the Giveaway popup on EVERY authed site entry (once per
           page load, even after joining); sequences after the Daily Reward
           dialog via the shared z-check in the popup's own mount logic. */}
-      <GiveawayPopup userSignedIn onViewGiveaway={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))} />
+      <GiveawayPopup onViewGiveaway={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))} />
       <Navbar />
       {/* P83 — the app's only scrolling surface on mobile (flex-1 min-h-0).
           The tab bar is a flex sibling below it, NOT an overlay: content can

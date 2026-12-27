@@ -15,7 +15,6 @@ import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, Cal
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
 import AgenciyClone from "@/components/landing/AgenciyClone";
-import { GiveawayPopup } from "@/components/giveaway/GiveawayPopup";
 import { Marquee, WhatWeDo, About, Ecosystem, Process, PlatformRows, PropPricing, MarketsStrip, FinalCta } from "@/components/landing/AgenciyHome";
 import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
@@ -852,21 +851,15 @@ export default function AuthPage() {
   // P242 two-column panel layout renders UNCHANGED the moment Log In /
   // Get Started is activated (gotoMode sets authOpen).
   if (!authOpen) {
+    /* P273 (owner) — the Giveaway popup NEVER shows on the public homepage
+       or the auth screens: guests and the landing render without it. It is
+       mounted only in the authed shell (first screen after login). */
     return (
-      <div className="relative">
-        <AgenciyClone
-          reduced={reduced}
-          onLogin={() => { setOverlayAuth(true); gotoMode("signin"); }}
-          onSignup={() => { setOverlayAuth(true); gotoMode("signup"); }}
-        />
-        {/* P271 — the Giveaway popup on every guest site entry. It lives ONLY
-            on the homepage branch: the moment the signup/login card opens
-            (authOpen/overlayAuth) this branch unmounts and the popup is gone —
-            it never covers the auth screen. */}
-        <GiveawayPopup
-          onSignup={() => { setOverlayAuth(true); gotoMode("signup"); }}
-        />
-      </div>
+      <AgenciyClone
+        reduced={reduced}
+        onLogin={() => { setOverlayAuth(true); gotoMode("signin"); }}
+        onSignup={() => { setOverlayAuth(true); gotoMode("signup"); }}
+      />
     );
   }
 

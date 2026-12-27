@@ -415,14 +415,14 @@ export function FacetHero({ reduced, onSignup, onLogin }: {
         let tx = q.bx + Math.sin(time * q.f * 6.283 + q.ph) * 0.03, ty = q.by + (q.m === "xy" ? Math.cos(time * q.f * 5.1 + q.ph * 1.3) * 0.05 : 0);
         if (pn) {
           const dx = (q.bx - pn.x) * PW / PH, dy = q.by - pn.y, d = Math.hypot(dx, dy);
-          if (d < 0.6) { const f = 0.05 * (1 - d / 0.6); tx += dx / (d + 1e-3) * f * PH / PW; if (q.m === "xy") ty += dy / (d + 1e-3) * f; }
+          if (d < 0.6) { const f = 0.02 * (1 - d / 0.6); tx += dx / (d + 1e-3) * f * PH / PW; if (q.m === "xy") ty += dy / (d + 1e-3) * f; }
         }
         q.x += (tx - q.x) * Math.min(1, dt * 2.5); q.y += (ty - q.y) * Math.min(1, dt * 2.5);
       }
       if (time - lastRebuild > 1 / 45) { const polys = cellPolys(); cells.forEach((p, i) => setGeom(p, polys[i], PW, PH, panelTop)); lastRebuild = time; }
       const nx = ptr.has ? ptr.sx / VW * 2 - 1 : 0, ny = ptr.has ? -(ptr.sy / VH * 2 - 1) : 0;
       const k = 1 - Math.exp(-dt / 0.3);
-      tilt.y += ((nx * 7 - 1.2) * Math.PI / 180 - tilt.y) * k; tilt.x += ((-ny * 5.5 + 0.8) * Math.PI / 180 - tilt.x) * k;
+      tilt.y += ((nx * 4.5 - 1.2) * Math.PI / 180 - tilt.y) * k; tilt.x += ((-ny * 3.5 + 0.8) * Math.PI / 180 - tilt.x) * k;
       root.rotation.set(tilt.x, tilt.y, 0);
       hovered = -1;
       if (ptr.has && mode === "idle") {
@@ -434,16 +434,16 @@ export function FacetHero({ reduced, onSignup, onLogin }: {
       all.forEach((p, i) => {
         let lift = 0, rx = 0, ry = 0;
         if (i === hovered) {
-          lift = (i === all.length - 1 ? 32 : 50) * S;
+          lift = (i === all.length - 1 ? 14 : 18) * S;
           const lp = root.worldToLocal(hitPt.clone()); lp.x -= p.base!.x; lp.y -= p.base!.y;
           const hx = THREE.MathUtils.clamp(lp.x / (PW * 0.14), -1, 1), hy = THREE.MathUtils.clamp(lp.y / (PH * 0.22), -1, 1);
-          ry = -hx * 0.24; rx = hy * 0.24;
+          ry = -hx * 0.09; rx = hy * 0.09;
         }
         spring(p, "lift", lift, dt);
         p.hv = p.hv + ((i === hovered ? 1 : 0) - p.hv) * Math.min(1, dt * 7);
         (p.glass.material as THREE.MeshPhysicalMaterial).iridescence = 0.5 + p.hv * 0.5;
         (p.glass.material as THREE.MeshPhysicalMaterial).envMapIntensity = 1 + p.hv * 0.9;
-        spring(p, "rx", rx, dt, 150, 17); spring(p, "ry", ry, dt, 150, 17);
+        spring(p, "rx", rx, dt, 110, 15); spring(p, "ry", ry, dt, 110, 15);
         let ox = 0, oy = 0, oz = 0, ang = 0, vis = true;
         if (p.ex && (mode === "out" || mode === "terms" || mode === "in" || mode === "back")) {
           let u: number;
