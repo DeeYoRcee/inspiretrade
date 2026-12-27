@@ -102,7 +102,7 @@ export default function TradingRoom({ reduced }: { reduced: boolean }) {
           {/* monitors */}
           <div className="relative flex items-end justify-center gap-2">
             {/* left monitor */}
-            <div className="tr-room-screen h-24 w-[27%] rounded-md border border-emerald-500/15 bg-[#03110c]">
+            <div className="tr-room-screen h-24 w-[24%] rounded-md border border-emerald-500/15 bg-[#03110c]">
               <svg viewBox="0 0 100 60" className="h-full w-full">
                 {Array.from({ length: 9 }, (_, i) => {
                   const up = i % 4 !== 2;
@@ -114,9 +114,9 @@ export default function TradingRoom({ reduced }: { reduced: boolean }) {
               </svg>
             </div>
             {/* center monitor — the brand screen */}
-            <div className="tr-room-screen relative h-32 w-[34%] rounded-md border border-emerald-400/25 bg-[#02100a]">
+            <div className="tr-room-screen relative h-32 w-[40%] rounded-md border border-emerald-400/25 bg-[#02100a]">
               <div className="absolute inset-0 flex items-center justify-center">
-                <span className="whitespace-nowrap font-sans text-[10px] font-bold tracking-[0.14em] text-emerald-300 drop-shadow-[0_0_12px_rgba(16,185,129,0.6)]">INSPIRETRADE</span>
+                <span className="whitespace-nowrap font-sans text-[8px] font-bold tracking-[0.1em] text-emerald-300 drop-shadow-[0_0_12px_rgba(16,185,129,0.6)]">INSPIRETRADE</span>
               </div>
               <span className="tr-shimmer absolute inset-0 rounded-md" />
             </div>
