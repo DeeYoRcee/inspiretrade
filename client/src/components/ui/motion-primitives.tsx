@@ -31,7 +31,7 @@ interface AnimatedNumberProps {
   duration?: number;
 }
 
-export function AnimatedNumber({ value, format, prefix = "", suffix = "", className, duration = 0.45 }: AnimatedNumberProps) {
+export function AnimatedNumber({ value, format, prefix = "", suffix = "", className, duration = 0.45, nearTarget = false }: AnimatedNumberProps & { nearTarget?: boolean }) {
   const reduced = useReducedMotion() ?? false;
   // P253 (owner) — MOUNT starts the roll-up from 0 (previously the motion
   // value initialized AT the target, so the first tween had zero distance
@@ -39,6 +39,11 @@ export function AnimatedNumber({ value, format, prefix = "", suffix = "", classN
   // changes still retarget from the current position (P160 #12 preserved).
   const mv = useMotionValue(reduced ? value : 0);
   const [display, setDisplay] = useState(() => fmt(reduced ? value : 0));
+  /* P257 — near-target mode: the counter starts at ~95% of the REAL value and
+     smoothly finishes the last 5% (900-1300ms, ease-out), once per mount.
+     Zero stays zero (no artificial animation); later live updates retarget. */
+  const nearStartedRef = useRef(false);
+  const nearDurRef = useRef(duration);
   const fmtRef = useRef(format);
   fmtRef.current = format;
 
@@ -58,13 +63,22 @@ export function AnimatedNumber({ value, format, prefix = "", suffix = "", classN
       setDisplay(fmt(value));
       return;
     }
+    let from = value;
+    let dur = duration;
+    if (nearTarget && !nearStartedRef.current && value !== 0 && Number.isFinite(value)) {
+      nearStartedRef.current = true;
+      from = value * 0.95;
+      dur = 1.1;
+      nearDurRef.current = dur;
+      mv.set(from);
+    }
     const controls = animate(mv, value, {
-      duration,
+      duration: dur,
       ease: MOTION_EASE.out,
       onUpdate: (v) => setDisplay(fmt(v)),
     });
     return () => controls.stop();
-  }, [value, reduced, duration, mv]);
+  }, [value, reduced, duration, nearTarget, mv]);
 
   return (
     <span className={cn("tabular-nums", className)}>

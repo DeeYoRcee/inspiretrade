@@ -19,6 +19,8 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue } from "framer-motion";
 import Lenis from "lenis";
 import HeroCanvas from "@/components/landing/HeroCanvas";
+import { fetchPayoutStats } from "@/components/PayoutCounter";
+import { AnimatedNumber } from "@/components/ui/motion-primitives";
 import "lenis/dist/lenis.css";
 import {
   Palette, Layers, Code2, Megaphone, PenTool, MonitorSmartphone,
@@ -32,7 +34,6 @@ const IMG = {
   ticker3: `${CD}/xQD7ksKN1zo25trsYz1zfhQF3s.svg`,
   ticker4: `${CD}/PwEx7CMnmSjZlq05ledcnMg0nA.svg`,
   ticker5: `${CD}/gkkSyTiBsQ6NpzUiFeoxGL3mVwc.svg`,
-  featured: `${CD}/kJJrWRLfOnlr1d8RHlDLgRsGag.png`,
   svc1: `${CD}/kSNWwZnlXmObrxxkf8A0ATWAqUM.png`,
   svc2: `${CD}/9I7Qx7g7CBfFZ73OXVEkVFSQ.png`,
   svc3: `${CD}/8k6Berw12UVQksnDsQX0hgMEs.png`,
@@ -144,7 +145,6 @@ const NAV = [
 ] as const;
 
 function Header({ reduced, onLogin, onSignup }: Props) {
-  const [open, setOpen] = useState(false);
   const [active, setActive] = useState("#top");
   const [hover, setHover] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -183,11 +183,11 @@ function Header({ reduced, onLogin, onSignup }: Props) {
     <header className="fixed inset-x-0 top-0 z-50">
       <div
         aria-hidden
-        className={`absolute inset-0 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-300 ${scrolled || open ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-300 ${scrolled ? "opacity-100" : "opacity-0"}`}
       />
       <div className="relative mx-auto flex max-w-[1920px] items-center justify-between px-4 py-5 sm:px-6">
         <a href="#top" className="flex items-center" aria-label="InspireTrade home">
-          <img src={IMG.logo} alt="InspireTrade" className="h-6 w-auto sm:h-7" draggable={false} />
+          <img src={IMG.logo} alt="InspireTrade" className="h-5 w-auto sm:h-7" draggable={false} />
         </a>
         {/* P258 — minimal frameless menu: one centered row + sliding 2px underline */}
         <nav onMouseLeave={() => setHover(null)} className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-10 md:flex">
@@ -208,41 +208,12 @@ function Header({ reduced, onLogin, onSignup }: Props) {
             style={bar ? { width: bar.w, transform: `translateX(${bar.x}px)` } : { opacity: 0 }}
           />
         </nav>
-        <div className="flex items-center gap-2">
-          <InvertGhost onClick={onLogin} className="hidden sm:block">Login</InvertGhost>
-          <InvertPill onClick={onSignup}>Get Started</InvertPill>
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* P260 — mobile: both buttons compact in the top-right, no hamburger */}
+          <InvertGhost onClick={onLogin} className="px-3.5 text-xs sm:px-5 sm:text-sm">Login</InvertGhost>
+          <InvertPill onClick={onSignup} className="px-3.5 text-xs sm:px-5 sm:text-sm">Get Started</InvertPill>
         </div>
-        <button
-          aria-label={open ? "Close menu" : "Open menu"}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="relative flex h-10 w-10 flex-col items-center justify-center gap-[7px] md:hidden"
-        >
-          <span className={`h-[1.5px] w-7 bg-white transition-transform duration-200 ${open ? "translate-y-[4.2px] rotate-45" : ""}`} />
-          <span className={`h-[1.5px] w-7 bg-white transition-transform duration-200 ${open ? "-translate-y-[4.2px] -rotate-45" : ""}`} />
-        </button>
       </div>
-      {/* full-width simple mobile menu */}
-      {open && (
-        <motion.nav
-          initial={reduced ? undefined : { opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full border-t border-white/10 bg-[#0a0a0a]/95 px-6 py-4"
-        >
-          <ul className="grid gap-1">
-            {NAV.map(([label, href]) => (
-              <li key={href}>
-                <a href={href} onClick={() => setOpen(false)} className="block rounded-lg px-3 py-2 text-2xl font-medium text-white transition-colors hover:bg-white/5 hover:text-[#999999]">{label}</a>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 flex gap-2 border-t border-white/10 pt-4">
-            <button onClick={() => { setOpen(false); onLogin(); }} className="flex-1 rounded-full border border-white/15 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10">Log In</button>
-            <button onClick={() => { setOpen(false); onSignup(); }} className="flex-1 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">Get Started</button>
-          </div>
-        </motion.nav>
-      )}
     </header>
   );
 }
@@ -280,9 +251,9 @@ function InvertGhost({ children, onClick, className = "" }: { children: React.Re
   );
 }
 
-function InvertPill({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+function InvertPill({ children, onClick, className = "" }: { children: React.ReactNode; onClick: () => void; className?: string }) {
   return (
-    <button onClick={onClick} className="group relative overflow-hidden rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform duration-200 active:scale-95">
+    <button onClick={onClick} className={`group relative overflow-hidden rounded-full bg-white py-2 pl-5 pr-2 text-sm font-semibold text-black transition-transform duration-200 active:scale-95 ${className}`}>
       <span aria-hidden className="absolute inset-0 translate-y-[102%] rounded-full bg-black transition-transform duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0 group-focus-visible:translate-y-0" />
       <span className="relative z-10 flex items-center gap-2.5 transition-colors duration-[450ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:text-white group-focus-visible:text-white">
         {children}
@@ -350,22 +321,6 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
   );
 }
 
-/* ---------------- featured strip ---------------- */
-
-function Featured({ reduced }: { reduced: boolean }) {
-  return (
-    <Reveal reduced={reduced} className="relative z-10 mx-auto -mt-10 max-w-[1920px] px-4 sm:px-6">
-      <div className="ml-auto flex w-fit items-center gap-4 rounded-2xl border border-white/10 bg-[#0a0a0a]/90 p-3 pr-5 backdrop-blur-md">
-        <img src={IMG.featured} alt="featured project" className="h-14 w-[88px] rounded-xl object-cover" loading="lazy" draggable={false} />
-        <div>
-          <p className="text-xs text-[#999999]">Featured</p>
-          <p className="font-serif italic text-lg text-white">(02)</p>
-        </div>
-      </div>
-    </Reveal>
-  );
-}
-
 /* ---------------- services ---------------- */
 
 const SERVICES = [
@@ -380,15 +335,14 @@ function Services({ reduced }: { reduced: boolean }) {
     <section id="services" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
         <Reveal reduced={reduced} y={56}>
-          <Eyebrow>Our Services</Eyebrow>
           <Head l1="What" l2="We Do" className="mt-3" />
           <p className="mt-6 max-w-xl text-base leading-relaxed text-[#999999]">
-            We craft digital experiences from idea to launch — blending strategy, design, and engineering to build products that performs.
+            One free account opens the whole platform — live markets, a server-enforced prop challenge and a journal that logs every trade while you trade.
           </p>
         </Reveal>
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {SERVICES.map((s, i) => (
-            <Reveal key={s.n} reduced={reduced} delay={(i % 4) * 0.07} y={30} scale={0.95}>
+            <Reveal key={s.n} reduced={reduced} delay={(i % 4) * 0.09} y={52} scale={0.9}>
               <div className="group relative overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#0a0a0a] transition-colors duration-300 hover:border-white/25">
                 <div className="relative h-72 overflow-hidden lg:h-52">
                   <img src={s.img} alt={s.t} loading="lazy" draggable={false}
@@ -418,6 +372,18 @@ function Services({ reduced }: { reduced: boolean }) {
 const ABOUT_BRIGHT = ["help", "ambitious", "brands", "startups", "digital", "products", "stand", "out", "scale."];
 const ABOUT_DIM = ["We", "and", "build", "that", "We", "believe", "in", "working", "smart,", "building", "fast,", "and", "designing", "with", "purpose."];
 
+/* P257 — Total Payouts stat on the homepage: REAL aggregate from
+   /api/payout-stats (same shared loader as the ticker), near-target counted. */
+function PayoutStat({ reduced }: { reduced: boolean }) {
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    let on = true;
+    void fetchPayoutStats().then((d) => { if (on) setTotal(d.totalPaidUsd || 0); });
+    return () => { on = false; };
+  }, []);
+  return <AnimatedNumber nearTarget value={total} prefix="$" format={{ maximumFractionDigits: 0 }} className="font-number" />;
+}
+
 function About({ reduced }: { reduced: boolean }) {
   const wmRef = useRef<HTMLElement>(null);
   const { scrollYProgress: wmProg } = useScroll({ target: wmRef, offset: ["start end", "end start"] });
@@ -445,11 +411,11 @@ function About({ reduced }: { reduced: boolean }) {
           <span className="hidden">{ABOUT_BRIGHT.join("")}{ABOUT_DIM.join("")}</span>
         </Reveal>
         <div className="mt-16 grid grid-cols-3 gap-6 sm:gap-10">
-          {[
+          {([
             { to: 139, suffix: "+", label: "Projects Launced" },
             { to: 10, suffix: "+", label: "Years Of Experience" },
-            { to: 49, suffix: "+", label: "Happy Clients" },
-          ].map((s, i) => (
+            { to: 0, suffix: "", label: "Total Payouts" },
+          ] as { to: number; suffix: string; label: string }[]).map((s, i) => (
             <Reveal key={s.label} reduced={reduced} delay={i * 0.08} y={40}>
               <p className="text-sm text-[#999999]">{s.label}</p>
               <motion.div
@@ -460,7 +426,7 @@ function About({ reduced }: { reduced: boolean }) {
                 transition={{ type: "spring", stiffness: 60, damping: 20, delay: 0.15 }}
               />
               <p className="mt-6 font-sans text-5xl font-medium tracking-tight text-white sm:text-7xl">
-                <CountUp to={s.to} suffix={s.suffix} reduced={reduced} />
+                {s.label === "Total Payouts" ? <PayoutStat reduced={reduced} /> : <CountUp to={s.to} suffix={s.suffix} reduced={reduced} />}
               </p>
             </Reveal>
           ))}
@@ -574,7 +540,7 @@ function BadgeRow({ label, date }: { label: string; date: string }) {
   );
 }
 
-function Projects({ reduced }: { reduced: boolean }) {
+function Projects({ reduced, onLogin }: { reduced: boolean; onLogin: () => void }) {
   return (
     <section id="projects" className="scroll-mt-24 py-20 sm:py-28">
       <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
@@ -631,7 +597,7 @@ function Projects({ reduced }: { reduced: boolean }) {
           ))}
         </div>
         <Reveal reduced={reduced} className="mt-10 text-center">
-          <button className="rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">
+          <button onClick={onLogin} className="rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-black transition-transform hover:scale-[1.02]">
             View All Projects
           </button>
         </Reveal>
@@ -641,6 +607,64 @@ function Projects({ reduced }: { reduced: boolean }) {
 }
 
 /* ---------------- process ---------------- */
+
+/* P260 — static B/W inline SVG art for the process steps (no photos load). */
+function StepArt({ kind }: { kind: string }) {
+  return (
+    <svg viewBox="0 0 400 144" preserveAspectRatio="xMidYMid slice" className="h-full w-full" aria-hidden>
+      <defs>
+        <linearGradient id="sa-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1c1c1c" />
+          <stop offset="1" stopColor="#000000" />
+        </linearGradient>
+        <filter id="sa-glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#ffffff" floodOpacity="0.35" />
+        </filter>
+      </defs>
+      <rect width="400" height="144" fill="url(#sa-bg)" />
+      {Array.from({ length: 14 }, (_, i) => (
+        <circle key={i} cx={((i * 71) % 97) / 97 * 400} cy={((i * 43) % 89) / 89 * 144} r={i % 2 ? 1.4 : 1} fill="#ffffff" opacity="0.35" />
+      ))}
+      {kind === "Create Account" && (
+        <g filter="url(#sa-glow)">
+          <rect x="152" y="24" width="96" height="104" rx="10" fill="none" stroke="#ffffff" strokeWidth="2.5" />
+          <circle cx="200" cy="54" r="14" fill="none" stroke="#f4f4f5" strokeWidth="2.5" />
+          <path d="M178 108 Q200 84 222 108" fill="none" stroke="#f4f4f5" strokeWidth="2.5" />
+          <rect x="166" y="118" width="68" height="6" rx="3" fill="#f4f4f5" opacity="0.85" />
+        </g>
+      )}
+      {kind === "Trade Live" && (
+        <g filter="url(#sa-glow)">
+          {Array.from({ length: 10 }, (_, i) => {
+            const x = 150 + i * 11;
+            const up = i % 3 !== 1;
+            const y = 96 - i * 5.4;
+            return up
+              ? <rect key={i} x={x} y={y} width="6" height={30 + i * 3} fill="#f4f4f5" />
+              : <rect key={i} x={x} y={y + 6} width="6" height={26 + i * 3} fill="#333333" stroke="#d4d4d8" strokeWidth="1" />;
+          })}
+        </g>
+      )}
+      {kind === "Auto-Track" && (
+        <g filter="url(#sa-glow)">
+          <path d="M60 118 L110 106 L150 112 L200 84 L250 92 L300 58 L344 64" fill="none" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" />
+          <circle cx="200" cy="84" r="7" fill="#f4f4f5" />
+          <rect x="256" y="30" width="104" height="14" rx="7" fill="none" stroke="#f4f4f5" strokeWidth="2" />
+          <circle cx="270" cy="37" r="3" fill="#f4f4f5" />
+        </g>
+      )}
+      {kind === "Get Funded" && (
+        <g filter="url(#sa-glow)">
+          <circle cx="200" cy="76" r="42" fill="none" stroke="#ffffff" strokeOpacity="0.4" strokeWidth="9" />
+          <circle cx="200" cy="76" r="26" fill="none" stroke="#ffffff" strokeOpacity="0.7" strokeWidth="8" />
+          <circle cx="200" cy="76" r="12" fill="#ffffff" fillOpacity="0.92" />
+          <path d="M236 46 l26 -20" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
+          <path d="M262 26 l-16 2 5 5 z" fill="#ffffff" />
+        </g>
+      )}
+    </svg>
+  );
+}
 
 const PROCESS = [
   { n: "/01", t: "Create Account", d: "One free account unlocks the terminal, journal and the challenge system.", icon: Trophy },
@@ -667,10 +691,10 @@ function Process({ reduced }: { reduced: boolean }) {
                 <p className="font-mono text-sm text-[#999999]">{p.n}</p>
                 <h3 className="mt-4 text-3xl font-medium text-white">{p.t}</h3>
                 <p className="mt-4 max-w-md text-sm leading-relaxed text-[#999999]">{p.d}</p>
-                {/* dome + white icon chip (reference card motif) */}
-                <div className="relative mt-10 h-36">
-                  <img src={IMG.dome} alt="" aria-hidden draggable={false} className="absolute inset-x-0 bottom-[-46%] mx-auto w-[120%] max-w-none opacity-90" />
-                  <span className="absolute bottom-6 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full bg-white text-black shadow-[0_0_30px_rgba(255,255,255,0.25)] transition-transform duration-300 group-hover:scale-110">
+                {/* P260 — black-and-white SVG art per step (static, glow on the shape) */}
+                <div className="relative mt-10 h-36 overflow-hidden rounded-2xl">
+                  <StepArt kind={p.t} />
+                  <span className="absolute bottom-4 left-1/2 flex h-12 w-12 -translate-x-1/2 items-center justify-center rounded-full bg-white text-black shadow-[0_0_30px_rgba(255,255,255,0.25)] transition-transform duration-300 group-hover:scale-110">
                     <p.icon className="h-5 w-5" />
                   </span>
                 </div>
@@ -688,6 +712,10 @@ function Process({ reduced }: { reduced: boolean }) {
 /* ---------------- pricing: $1M prop showcase ---------------- */
 
 function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
+  /* P260 — the $1M card reacts to the cursor (spring tilt, transform-only;
+     the old infinite loop animation is gone) */
+  const tiltX = useSpring(useMotionValue(0), { stiffness: 120, damping: 18 });
+  const tiltY = useSpring(useMotionValue(0), { stiffness: 120, damping: 18 });
   return (
     <section id="pricing" className="relative overflow-hidden scroll-mt-24 py-20 sm:py-28">
       <div aria-hidden className="pointer-events-none absolute left-1/2 top-[16%] h-[420px] w-[min(760px,92vw)] -translate-x-1/2 rounded-full bg-white/[0.05] blur-[130px]" />
@@ -702,10 +730,14 @@ function Pricing({ reduced, onSignup }: { reduced: boolean; onSignup: () => void
         <Reveal reduced={reduced} className="mt-14 flex justify-center" y={40} scale={0.95}>
           <div className="w-full max-w-2xl [perspective:1400px]">
             <motion.div
-              animate={reduced ? undefined : { rotateY: [-8, 8, -8], rotateX: [7, 2, 7] }}
-              transition={reduced ? undefined : { duration: 11, repeat: Infinity, ease: "easeInOut" }}
+              onMouseMove={reduced ? undefined : (e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                tiltX.set(((e.clientY - r.top) / r.height - 0.5) * -7);
+                tiltY.set(((e.clientX - r.left) / r.width - 0.5) * 9);
+              }}
+              onMouseLeave={reduced ? undefined : () => { tiltX.set(0); tiltY.set(0); }}
               className="relative overflow-hidden rounded-[2rem] border border-white/12 bg-gradient-to-b from-[#101112] to-[#0a0a0a] p-8 shadow-[0_40px_120px_rgba(0,0,0,0.6)] sm:p-12"
-              style={{ transformStyle: "preserve-3d" }}
+              style={{ transformStyle: "preserve-3d", rotateX: tiltX, rotateY: tiltY }}
             >
               {/* animated shine sweep */}
               <motion.div
@@ -778,33 +810,6 @@ function Testimonials({ reduced }: { reduced: boolean }) {
   );
 }
 
-/* ---------------- partnered ticker ---------------- */
-
-function Partnered({ reduced }: { reduced: boolean }) {
-  const row = (hidden: boolean) => (
-    <div aria-hidden={hidden || undefined} className="flex shrink-0 items-center gap-16 pr-16">
-      {[IMG.ticker1, IMG.ticker2, IMG.ticker3, IMG.ticker4, IMG.ticker5].map((src, i) => (
-        <img key={i} src={src} alt="" aria-hidden loading="lazy" className="h-5 w-auto opacity-70 transition-opacity hover:opacity-100" />
-      ))}
-    </div>
-  );
-  return (
-    <section className="py-14">
-      <div className="mx-auto max-w-[1920px] px-4 sm:px-6">
-        <Reveal reduced={reduced} y={56}>
-          <p className="text-center text-sm text-[#999999]">We've Partnered With</p>
-        </Reveal>
-      </div>
-      <div className="mt-8 overflow-hidden">
-        <div className={reduced ? "flex justify-center overflow-x-auto" : "p252-marquee flex"}>
-          {row(false)}
-          {!reduced && row(true)}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 /* ---------------- FAQ ---------------- */
 
 const FAQS = [
@@ -867,26 +872,7 @@ function Footer({ reduced }: { reduced: boolean }) {
       <img src={IMG.logo} alt="" aria-hidden draggable={false} className="pointer-events-none absolute left-1/2 top-1/2 w-[min(1100px,92vw)] max-w-none -translate-x-1/2 -translate-y-1/2 opacity-[0.07]" />
       <div className="relative mx-auto max-w-[1920px] px-4 sm:px-6 py-14">
         <img src={IMG.logo} alt="InspireTrade" className="h-5 w-auto opacity-90" draggable={false} />
-        <div className="mt-10 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
-          <div aria-hidden className="hidden lg:block" />
-          <div aria-hidden className="hidden lg:block" />
-          <div>
-            <p className="text-sm font-semibold text-white">Links</p>
-            <ul className="mt-3 space-y-2 text-sm text-[#999999]">
-              {NAV.slice(0, 4).map(([label, href]) => (
-                <li key={href}><a href={href} className="transition-colors hover:text-white">{label === "Projects" ? "Project" : label === "Contact" ? "Blogs" : label}</a></li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-white">Socials</p>
-            <ul className="mt-3 space-y-2 text-sm text-[#999999]">
-              {["Instagram", "X(Twitter)", "Telegram", "Dribbble"].map((s) => (
-                <li key={s}><FlipLink label={s} /></li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        {/* P260 — Links/Socials columns removed per owner request */}
         <div className="mt-12 flex items-center justify-between border-t border-white/10 pt-6">
           <p className="text-xs text-[#777777]">© 2025 InspireTrade. All Right Reserved</p>
           <button onClick={() => window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" })} className="flex items-center gap-2 text-xs text-[#999999] transition-colors hover:text-white">
@@ -989,14 +975,12 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
       <Header reduced={reduced} onLogin={onLogin} onSignup={onSignup} />
       <main>
         <Hero reduced={reduced} onSignup={onSignup} />
-        <Featured reduced={reduced} />
         <Services reduced={reduced} />
         <About reduced={reduced} />
-        <Projects reduced={reduced} />
+        <Projects reduced={reduced} onLogin={onLogin} />
         <Process reduced={reduced} />
         <Pricing reduced={reduced} onSignup={onSignup} />
         <Testimonials reduced={reduced} />
-        <Partnered reduced={reduced} />
         <Faq reduced={reduced} />
       </main>
       <Footer reduced={reduced} />

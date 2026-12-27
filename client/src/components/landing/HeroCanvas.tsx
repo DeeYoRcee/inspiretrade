@@ -86,9 +86,10 @@ export default function HeroCanvas({ reduced }: { reduced: boolean }) {
       ctx.globalAlpha = 1;
 
       // candle cluster — center, grows in one by one, last candle ticks live
-      const cw = Math.min(w * 0.62, 560);
-      const cx = (w - cw) / 2;
-      const top = h * 0.22, bot = h * 0.72;
+      // P260 — the chart starts BELOW the headline and stretches right
+      const cw = Math.min(w * 0.72, 900);
+      const cx = w >= 640 ? w * 0.24 : w * 0.10;
+      const top = h * (w >= 640 ? 0.44 : 0.52), bot = h * (w >= 640 ? 0.86 : 0.90);
       const range = 110;
       const yOf = (v: number) => bot - ((v + range / 2) / range) * (bot - top);
       const bw = Math.max(2.5, (cw / CANDLES) * 0.52);

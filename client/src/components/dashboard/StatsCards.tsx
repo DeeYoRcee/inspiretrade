@@ -71,7 +71,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
             {/* P160 #3 — the counter tweens from the previous value and
                 retargets mid-flight; display-only, the data is untouched */}
             <h2 className={`text-lg md:text-4xl font-bold font-number tracking-tight ${isProfitable ? 'text-success' : 'text-destructive'}`}>
-              <AnimatedNumber value={totalProfit} prefix="$" format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} />
+              <AnimatedNumber nearTarget value={totalProfit} prefix="$" format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} />
             </h2>
           </div>
         </Card>
@@ -88,10 +88,11 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
               {t("winRate")}
             </p>
             <h2 className="text-lg md:text-4xl font-bold font-number tracking-tight text-primary">
-              <AnimatedNumber value={winRate} suffix="%" format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }} />
+              <AnimatedNumber nearTarget value={winRate} suffix="%" format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }} />
             </h2>
             <p className="hidden md:block text-sm text-muted-foreground mt-2">
-              {winningTrades} {t("wins").toLowerCase()} {t("winningOutOf")} {totalTrades}
+              <AnimatedNumber nearTarget value={winningTrades} format={{ maximumFractionDigits: 0 }} /> {t("wins").toLowerCase()} {t("winningOutOf")}{" "}
+              <AnimatedNumber nearTarget value={totalTrades} format={{ maximumFractionDigits: 0 }} />
             </p>
           </div>
         </Card>
@@ -108,7 +109,7 @@ export function StatsCards({ category = "ALL" }: { category?: string }) {
               {t("totalTrades")}
             </p>
             <h2 className="text-lg md:text-4xl font-bold font-number tracking-tight text-foreground">
-              <AnimatedNumber value={totalTrades} format={{ maximumFractionDigits: 0 }} />
+              <AnimatedNumber nearTarget value={totalTrades} format={{ maximumFractionDigits: 0 }} />
             </h2>
           </div>
         </Card>

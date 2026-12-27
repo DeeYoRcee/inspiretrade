@@ -201,7 +201,7 @@ export function TerminalShell({
                 <ChevronLeft className="h-3.5 w-3.5 rotate-90 text-slate-400 hover:text-sky-300" />
               </button>
             </Divider>
-            <div style={{ height: shell.bottom }} className="min-h-0 shrink-0 overflow-hidden rounded-lg border border-slate-800">
+            <div data-tg="panel" style={{ height: shell.bottom }} className="min-h-0 shrink-0 overflow-hidden rounded-lg border border-slate-800">
               {blotter}
             </div>
           </>
@@ -228,7 +228,7 @@ export function TerminalShell({
               <PanelRightClose className="h-3.5 w-3.5 text-slate-400 hover:text-sky-300" />
             </button>
           </Divider>
-          <div style={{ width: shell.right }} className="min-h-0 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-[#0b1220]">
+          <div data-tg="panel" style={{ width: shell.right }} className="min-h-0 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-[#0b1220]">
             {panel}
           </div>
         </>
@@ -236,7 +236,7 @@ export function TerminalShell({
 
       {/* right icon rail — hideable via interface prefs (P55 §9) */}
       {hideRail ? null : (
-      <div className="flex w-10 shrink-0 flex-col items-center gap-0.5 border-l border-slate-800 bg-[#0b1220] py-1.5">
+      <div data-tg="rail" className="flex w-10 shrink-0 flex-col items-center gap-0.5 border-l border-slate-800 bg-[#0b1220] py-1.5">
         {RAIL_BUTTONS.map((b) => (
           <button
             key={b.id}

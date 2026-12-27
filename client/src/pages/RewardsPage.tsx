@@ -5,7 +5,6 @@ import {
   Coins, Gift, PackageOpen, Gem, Layers, Crown, ChevronRight, BadgeCheck, Lock, Check, Briefcase, Zap,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SubmitStateIcon } from "@/components/ui/motion-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -438,31 +437,27 @@ export default function RewardsPage() {
                   {/* Phase 34c: explicit VIP claim — one press advances BOTH
                       tracks (server design), so pressing here also claims the
                       normal daily reward when it is still pending */}
+                  {/* P260 — full-width claim button (claimed = dim green, not clickable) */}
+                  <Button
+                    size="lg"
+                    className={cn("w-full justify-center rounded-xl font-semibold",
+                      claimedToday
+                        ? "cursor-default border border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                        : "bg-emerald-500 text-black hover:bg-emerald-400")}
+                    disabled={claimedToday || claimMutation.isPending}
+                    onClick={() => claimMutation.mutate()}
+                  >
+                    {claimedToday ? (
+                      <><BadgeCheck className="mr-2 h-5 w-5" />{t("claimedToday")}</>
+                    ) : claimMutation.isPending ? (
+                      t("claiming")
+                    ) : (
+                      <><Crown className="mr-2 h-5 w-5" />{t("claimReward")}</>
+                    )}
+                  </Button>
                   {!claimedToday && (
-                    <Button
-                      size="lg"
-                      className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 font-semibold text-black hover:from-emerald-400 hover:to-teal-300"
-                      disabled={claimMutation.isPending}
-                      onClick={() => claimMutation.mutate()}
-                    >
-                      {claimMutation.isPending ? t("claiming") : <><Crown className="mr-2 h-5 w-5" />{t("claimReward")}</>}
-                    </Button>
+                    <p className="mt-3 text-center text-xs text-muted-foreground">{t("vipRewardNote")}</p>
                   )}
-                  {/* Phase 35: compact claimed chip — the VIP card must not
-                      grow just to fit it (user request) */}
-                  {claimedToday && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="w-fit rounded-lg border-emerald-500/40 bg-emerald-500/10 font-semibold text-emerald-300"
-                      disabled
-                    >
-                      <BadgeCheck className="mr-1.5 h-4 w-4" />{t("claimedToday")}
-                    </Button>
-                  )}
-                  {!claimedToday && (
-        <p className="mt-3 text-center text-xs text-muted-foreground">{t("vipRewardNote")}</p>
-      )}
                 </>
               ) : (
                 <div className="flex flex-col items-center gap-3 py-4 text-center">
@@ -483,16 +478,7 @@ export default function RewardsPage() {
       {/* P117 — REWARDS → TASKS: config-driven promo tasks (auto-claim XP) */}
       <TasksSection />
 
-      {/* Fragment collections — tabbed like the Inventory page (P40) */}
-      <Tabs defaultValue="inspire" className="space-y-4">
-        {/* P184 R2 (owner) — glass pill, tighter width (was max-w-md and
-            stretched too long) */}
-        <TabsList className="grid w-full max-w-[17.5rem] grid-cols-3 rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.8)] backdrop-blur-[14px]">
-          <TabsTrigger value="inspire" className="rounded-full">5k$</TabsTrigger>
-          <TabsTrigger value="gold" className="rounded-full">10k$</TabsTrigger>
-          <TabsTrigger value="trading" className="rounded-full">25k$</TabsTrigger>
-        </TabsList>
-      <TabsContent value="inspire" className="mt-4">
+      {/* P260 — ONE fragment collection (5k$); gold/trading tabs removed */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -504,6 +490,19 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
+          <div className="flex flex-col items-center gap-2">
+            <Button
+              size="lg"
+              className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
+              disabled={!canCombine || combineMutation.isPending}
+              onClick={() => setCombineConfirm("inspire")}
+            >
+              <Lock className="mr-2 h-5 w-5" />{t("combineButton")}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              {canCombine ? t("combineReady") : t("missingFragmentsHint")}
+            </p>
+          </div>
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
@@ -518,109 +517,9 @@ export default function RewardsPage() {
               );
             })}
           </div>
-          <div className="flex flex-col items-center gap-2">
-            <Button
-              size="lg"
-              className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
-              disabled={!canCombine || combineMutation.isPending}
-              onClick={() => setCombineConfirm("inspire")}
-            >
-              <Lock className="mr-2 h-5 w-5" />{t("combineButton")}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {canCombine ? t("combineReady") : t("missingFragmentsHint")}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
 
-      </TabsContent>
-      <TabsContent value="gold" className="mt-4">
-      <Card className="glass-panel border-amber-500/25">
-        <CardHeader className="pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-lg"><Crown className="h-5 w-5 text-amber-400" />{t("inventoryTitle")} · 10k$ Prop</CardTitle>
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-semibold text-muted-foreground">{ownedGoldTypes}/{GOLD_FRAGMENTS.length}</span>
-              <Progress value={(ownedGoldTypes / GOLD_FRAGMENTS.length) * 100} className="h-1.5 w-28" />
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {GOLD_FRAGMENTS.map((fragment) => {
-              const count = inventory?.[fragment.id] || 0;
-              return (
-                <FragmentCard
-                  key={fragment.id}
-                  fragmentId={fragment.id}
-                  count={count}
-                  highlight={count > 0 && fragment.rarity === "mythic"}
-                  className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
-                />
-              );
-            })}
-          </div>
-          <div className="flex flex-col items-center gap-2">
-            <Button
-              size="lg"
-              className="w-full max-w-md rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 font-bold text-black hover:from-amber-400 hover:to-yellow-300"
-              disabled={!canCombineGold || combineMutation.isPending}
-              onClick={() => setCombineConfirm("gold")}
-            >
-              <Lock className="mr-2 h-5 w-5" />{t("combineButtonGold")}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {canCombineGold ? t("combineReady") : t("missingFragmentsHint")}
-            </p>
-          </div>
         </CardContent>
       </Card>
-
-      </TabsContent>
-      <TabsContent value="trading" className="mt-4">
-      <Card className="glass-panel border-emerald-500/25">
-        <CardHeader className="pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-lg"><Briefcase className="h-5 w-5 text-emerald-400" />{t("inventoryTitle")} · 25k$ Prop</CardTitle>
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-semibold text-muted-foreground">{ownedTradingTypes}/{TRADING_FRAGMENTS.length}</span>
-              <Progress value={(ownedTradingTypes / TRADING_FRAGMENTS.length) * 100} className="h-1.5 w-28" />
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {TRADING_FRAGMENTS.map((fragment) => {
-              const count = inventory?.[fragment.id] || 0;
-              return (
-                <FragmentCard
-                  key={fragment.id}
-                  fragmentId={fragment.id}
-                  count={count}
-                  highlight={count > 0 && fragment.rarity === "mythic"}
-                  className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
-                />
-              );
-            })}
-          </div>
-          <div className="flex flex-col items-center gap-2">
-            <Button
-              size="lg"
-              className="w-full max-w-md rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 font-bold text-black hover:from-emerald-400 hover:to-teal-300"
-              disabled={!canCombineTrading || combineMutation.isPending}
-              onClick={() => setCombineConfirm("trading")}
-            >
-              <Lock className="mr-2 h-5 w-5" />Combine into 25k$ Prop Account
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {canCombineTrading ? t("combineReady") : t("missingFragmentsHint")}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-      </TabsContent>
-      </Tabs>
 
       {/* Claims */}
       {claims && claims.length > 0 && (

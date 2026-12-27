@@ -108,7 +108,7 @@ export default function InventoryPage() {
                 fragmentId={fragment.id}
                 count={count}
                 highlight={count > 0 && fragment.rarity === "mythic"}
-                className={count === 0 ? "opacity-45 grayscale" : undefined}
+                className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
               />
             );
           })}

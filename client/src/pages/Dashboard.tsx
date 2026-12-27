@@ -12,6 +12,7 @@ import { useState, useEffect } from "react";
 import { Calendar } from "@/components/ui/calendar";
 import { useTheme } from "@/lib/theme-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FlowGroup } from "@/components/ui/flow-tabs";
 import { useTrades, useGlobalStats, useSyncUserStats, StatsPeriod } from "@/hooks/use-trades";
 import { computeSourceStats, sourceFilterPredicate, tradeSource, type JournalSourceStats } from "@/lib/trade-source";
 import { SourceDots } from "@/components/trades/SourceBadge";
@@ -91,8 +92,8 @@ export default function Dashboard() {
   // keep GREEN profits — their accent would read as a loss.
   /* P259 — fixed calendar day colors (owner spec): opaque fills, 1px solid
      borders, bold colored PnL, white day numbers — same in every theme */
-  const calProfitCell = "cal-day border border-[#22c55e] bg-[#0f3320]";
-  const calLossCell = "cal-day border border-[#ef4444] bg-[#431416]";
+  const calProfitCell = "cal-day border border-[#22c55e] bg-[#0f3320]/55";
+  const calLossCell = "cal-day border border-[#ef4444] bg-[#431416]/55";
   // P75 — warm the chart data pipeline while the user is on the dashboard:
   // after a short idle, loadFeed the last symbol/timeframe so terminal entry
   // paints instantly, even in a completely fresh browser session
@@ -205,13 +206,13 @@ export default function Dashboard() {
       <div className="p253-enter p253-d1 mb-8 p-4 sm:p-6 rounded-2xl bg-gradient-to-r from-primary/10 to-transparent border-s-4 border-primary shadow-lg">
         <div className="flex flex-row items-center justify-between gap-3">
           <h2 className="text-2xl sm:text-3xl font-display font-bold text-gradient mb-0.5 leading-tight">{t("overview")}</h2>
-          <Tabs defaultValue="ALL" onValueChange={setCategory} className="shrink-0 md:w-auto">
-            <TabsList className="p253-press glass-panel border-border/50 origin-right scale-[0.85] sm:scale-100">
-              <TabsTrigger value="ALL">ALL</TabsTrigger>
-              <TabsTrigger value="FOREX">FOREX</TabsTrigger>
-              <TabsTrigger value="CRYPTO">CRYPTO</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          {/* P260 — flowing droplet group */}
+          <FlowGroup
+            className="origin-right scale-[0.85] sm:scale-100"
+            items={[{ id: "ALL", label: "ALL" }, { id: "FOREX", label: "FOREX" }, { id: "CRYPTO", label: "CRYPTO" }]}
+            value={category as "ALL" | "FOREX" | "CRYPTO"}
+            onChange={(v) => setCategory(v)}
+          />
         </div>
         {/* motivational quote sits right under the title (subtitle removed to save space) */}
         <RotatingQuote />
@@ -256,20 +257,13 @@ export default function Dashboard() {
                       "All Time" dropped under "Yearly" — all five pills now
                       share ONE row, All Time right beside Yearly. */}
                   <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
-                    {PERIODS.map(({ key, label }) => (
-                      <button
-                        key={key}
-                        onClick={() => setStatsPeriod(key)}
-                        className={cn(
-                          "shrink-0 whitespace-nowrap px-2 py-1 text-[11px] sm:px-2.5 sm:text-xs rounded-md font-medium transition-all",
-                          statsPeriod === key
-                            ? "bg-primary text-primary-foreground shadow"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                    <FlowGroup
+                      className="bg-secondary/60 sm:flex-wrap"
+                      items={PERIODS.map(({ key, label }) => ({ id: key, label }))}
+                      value={statsPeriod}
+                      onChange={(v) => setStatsPeriod(v)}
+                      itemClassName="px-2 sm:px-2.5 sm:text-xs text-[11px]"
+                    />
                   </div>
                 </div>
               </CardHeader>
@@ -363,30 +357,11 @@ export default function Dashboard() {
           <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
              <CardTitle className="text-2xl">{t("tradeCalendar")}</CardTitle>
             <div className="flex items-center gap-4 flex-wrap">
-              <div className="flex gap-1 bg-secondary/50 rounded-lg p-1">
-                <button
-                  onClick={() => setCalendarView("monthly")}
-                  className={cn(
-                    "px-3 py-1 text-xs rounded-md transition-all font-medium",
-                    calendarView === "monthly"
-                      ? "bg-primary text-primary-foreground shadow"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                   {t("monthlyView")}
-                </button>
-                <button
-                  onClick={() => setCalendarView("weekly")}
-                  className={cn(
-                    "px-3 py-1 text-xs rounded-md transition-all font-medium",
-                    calendarView === "weekly"
-                      ? "bg-primary text-primary-foreground shadow"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                   {t("weeklyView")}
-                </button>
-              </div>
+              <FlowGroup
+                items={[{ id: "monthly", label: t("monthlyView") }, { id: "weekly", label: t("weeklyView") }]}
+                value={calendarView}
+                onChange={(v) => setCalendarView(v)}
+              />
               <div className="flex gap-4">
                 <div className="text-right">
                    <p className="text-xs text-muted-foreground">{t("weeklyPnl")}</p>
@@ -468,8 +443,7 @@ export default function Dashboard() {
                             ? calProfitCell
                             : hasTrades && dayPnL < 0
                               ? calLossCell
-                              : "border border-border/30 hover:border-border/60",
-                          todayDate && "cal-today"
+                              : "border border-border/30 hover:border-border/60"
                         )}
                       >
                         <div className="flex flex-col items-center gap-0.5 w-full">
@@ -479,9 +453,7 @@ export default function Dashboard() {
                           )}>
                             {format(date, "d")}
                           </span>
-                          {todayDate && (
-                            <span className="w-1 h-1 rounded-full bg-primary" />
-                          )}
+
                         </div>
                         {hasTrades && (
                           /* P/L amount: finer font, vertically centred — the
@@ -569,8 +541,7 @@ export default function Dashboard() {
                               ? calProfitCell
                               : hasTrades && dayPnL < 0
                                 ? calLossCell
-                                : "border-border/30 hover:border-border/60",
-                            todayDate && "cal-today"
+                                : "border-border/30 hover:border-border/60"
                           )}
                         >
                           <span className={cn(
@@ -587,9 +558,7 @@ export default function Dashboard() {
                               {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
                             </span>
                           )}
-                          {todayDate && !hasTrades && (
-                            <span className="mt-auto mb-1 h-1 w-1 rounded-full bg-primary" />
-                          )}
+
                         </button>
                       );
                     })}
@@ -656,8 +625,7 @@ export default function Dashboard() {
                             ? calProfitCell
                             : hasTrades && dayPnL < 0
                               ? calLossCell
-                              : "border border-border/20",
-                          todayDate && "cal-today"
+                              : "border border-border/20"
                         )}>
                           <span className={cn(
                             "font-medium text-[10px] sm:text-sm",

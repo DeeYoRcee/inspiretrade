@@ -637,7 +637,7 @@ export default function AuthPage() {
       initial={{ opacity: 0, x: 44 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-      className={overlayAuth ? "authc-neutral relative flex max-h-[calc(100dvh-24px)] w-full items-center justify-center overflow-y-auto overscroll-contain rounded-2xl" : "authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"}
+      className={overlayAuth ? "authc-neutral relative flex max-h-[calc(100dvh-24px)] w-full items-center justify-center overflow-y-auto overscroll-contain rounded-2xl lg:max-h-none lg:overflow-visible" : "authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"}
     >
       {!overlayAuth && <AuthCineBackdrop reduced={reduced} />}
       {!overlayAuth && <Particles reduced={reduced} />}
@@ -712,8 +712,8 @@ export default function AuthPage() {
                           />
                         </div>
                       </div>
-                      {/* P259 — Forgot password lives on Sign in only */}
-                      {mode === "signin" && (
+                      {/* P260 — password on Sign in AND Sign up; Forgot on Sign in only */}
+                      {mode !== "forgot" && (
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between">
                             <Label htmlFor="auth-password">Password</Label>

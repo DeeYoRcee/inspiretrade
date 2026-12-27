@@ -236,11 +236,12 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
     // apply — in this instance or a remounted one — animates from whatever
     // is on screen now toward the newest authoritative total (real payouts
     // never restart from zero, never skip an increment).
+    const isIntro = !startedRef.current && !introPlayed;
     const from = startedRef.current
       ? displayRef.current
       : introPlayed
         ? target // a remount mid-session: land on the real total instantly
-        : 0; // the session intro: start the visual board at zero
+        : Math.round(target * 0.95); // P257 — near-target intro: start at 95% of the real total
     startedRef.current = true;
     if (from === target) {
       displayRef.current = target;
@@ -251,7 +252,7 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
     // P152 — duration proportional to the digits being rolled (~2-4s): a
     // 7-slot board sweeps ~3.3s, wider boards cap at 4s, small ones stay ≥2s
     const digits = String(target).length;
-    const dur = Math.max(2000, Math.min(4000, 2000 + digits * 180));
+    const dur = isIntro ? 1100 : Math.max(2000, Math.min(4000, 2000 + digits * 180)); // P257 — intro finishes the last 5% in ~1.1s
     animRef.current = { from, to: target, start: performance.now(), dur, last: 0 };
     const tick = (now: number) => {
       const a = animRef.current;
