@@ -30,7 +30,7 @@ function relTime(ts: number, now: number): string {
 
 const absFmt = new Intl.DateTimeFormat(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 
-export default function NewsWorkspace() {
+export default function NewsWorkspace({ leading }: { leading?: React.ReactNode }) {
   const { language } = useLanguage();
   const [category, setCategory] = useState<NewsCategory>("All");
   const [search, setSearch] = useState("");
@@ -66,8 +66,10 @@ export default function NewsWorkspace() {
 
   return (
     <div className="flex h-full min-h-0 flex-col p-3">
-      {/* header: categories + search + refresh + attribution */}
+      {/* header: switcher + categories + search + refresh + attribution
+          (P269 — the Live/Calendar/News switcher joins this single row) */}
       <div className="flex flex-wrap items-center gap-2">
+        {leading}
         <div className="flex flex-wrap items-center gap-1">
           {NEWS_CATEGORIES.map((c) => (
             <button

@@ -93,7 +93,7 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
     return <Card className="border-border/60 bg-card/50"><CardContent className="p-8 text-center text-sm text-muted-foreground">{t("pfLeaderboardEmpty")}</CardContent></Card>;
   }
   return (
-    <Card className="border-border/60 bg-card/50">
+    <Card className="border-border bg-card">
       <CardContent className="p-0 sm:p-2">
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2 sm:px-4">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5 text-primary" />{t("pfLeaderboardTitle")}</h2>
@@ -119,8 +119,8 @@ function PropLeaderboard({ t }: { t: (k: string) => string }) {
             <span className="text-right">{t("pfLeaderboardRewards")}</span>
           </div>
           {rows.map((r, i) => (
-            <div key={`${r.name}-${i}`} className="grid grid-cols-[1.75rem_minmax(6rem,1fr)_minmax(4.5rem,1fr)_minmax(6rem,0.8fr)] items-center gap-2 border-t border-border/40 py-2.5">
-              <span className="font-number font-bold text-muted-foreground">{i + 1}</span>
+            <div key={`${r.name}-${i}`} className="grid grid-cols-[1.75rem_minmax(6rem,1fr)_minmax(4.5rem,1fr)_minmax(6rem,0.8fr)] items-center gap-2 rounded-lg border-t border-border/40 px-1 py-3 transition-colors hover:bg-primary/5">
+              <span className={cn("font-number font-bold", i < 3 ? "text-amber-300" : "text-foreground/80")}>{i + 1}</span>
               <span className="min-w-0">
                 {/* avatar + @handle — click opens the trader's public profile */}
                 <TraderIdentity username={handleFromName(r.name)} fallback={r.name} />
@@ -286,7 +286,9 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
   onSelect: (id: string) => void;
   t: (k: string) => string;
 }) {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ active: false, funded: true, finished: true });
+  /* P269 (owner) — every group starts EXPANDED: accounts used to hide behind
+   collapsed sections, making "my challenges" hard to see at a glance */
+const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ active: false, funded: false, finished: false });
   // P99.4 — per-challenge rename: display name leads, original meta stays
   const [renameTarget, setRenameTarget] = useState<ServerAccount | null>(null);
 
@@ -316,7 +318,7 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
               type="button"
               onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !isCollapsed }))}
               aria-expanded={!isCollapsed}
-              className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+              className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-sm font-bold text-foreground/85 transition-colors hover:text-foreground"
             >
               <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isCollapsed && "-rotate-90")} />
               {g.label}
@@ -328,8 +330,8 @@ function ChallengeSwitcher({ challenges, selected, onSelect, t }: {
                   <button
                     key={a.id} onClick={() => onSelect(a.id)}
                     className={cn(
-                      "group flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors",
-                      selected?.id === a.id ? "border-primary/50 bg-primary/10" : "border-border/60 bg-card/50 hover:border-primary/30",
+                      "group flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors",
+                      selected?.id === a.id ? "border-primary bg-primary/15 shadow-[0_0_0_1px_rgba(16,185,129,0.25)]" : "border-border bg-card hover:border-primary/40 hover:bg-card/80",
                     )}
                   >
                     {/* P99.4 — custom name leads; size/format stay visible next to it */}

@@ -2499,3 +2499,36 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
 }
+
+/* P270 — New Year hero: radial emerald glow (replaces the photo room) */
+.hero-ny {
+  background:
+    radial-gradient(circle at 75% 55%, #06382c, #030807 60%);
+  background-color: #030807;
+}
+
+/* gift boxes: transform/opacity only — cheap on every device */
+.ny-gift-body,
+.ny-gift-lid {
+  transform-box: fill-box;
+  transition: transform 0.24s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.ny-gift:hover .ny-gift-body,
+.ny-gift:focus-visible .ny-gift-body {
+  transform: translateY(-6px);
+}
+.ny-gift:hover .ny-gift-lid,
+.ny-gift:focus-visible .ny-gift-lid {
+  transform: translateY(-6px) rotate(-9deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ny-gift-tag {
+    transform-box: fill-box;
+    transform-origin: 50% 0%;
+    animation: ny-tag-swing 3.8s ease-in-out infinite;
+  }
+}
+@keyframes ny-tag-swing {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3.5deg); }
+}

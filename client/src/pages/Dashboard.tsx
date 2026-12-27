@@ -186,17 +186,10 @@ export default function Dashboard() {
       {/* P184 (owner) — the lifetime-profit prestige unlock reveal (fires
           once per page load; silent unless a new tier unlocked) */}
       <PrestigeUnlockWatcher />
-      {/* P258/P260 — the giveaway fires BEFORE any Daily Reward interaction:
-          the modal opens on mount (every visit while the event is active)
-          and the entry pill lives at the very top of the dashboard */}
-      <div className="p253-enter p253-d0 mb-4 flex justify-end">
-        <button
-          onClick={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))}
-          className="tr-badge inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-emerald-200 transition-colors hover:text-emerald-100"
-        >
-          <Gift className="h-3.5 w-3.5" /> Christmas Giveaway
-        </button>
-      </div>
+      {/* P268 (owner) — the dashboard pill is REMOVED: the global gate in
+          AuthedShell opens the Giveaway modal on EVERY signed-in entry
+          (including users who already participated), exactly like the
+          Daily Reward flow. */}
       {/* P185 R2 (owner) — the tracker stretches slightly MORE to the right
           and the level card shrinks to match (60/40 → 8/12 on phones,
           80/20 → 10/12 on desktop); both cards also lost a little height. */}

@@ -16,12 +16,26 @@ export function GiveawayGate({ showPill = true }: { showPill?: boolean }) {
   const [status, setStatus] = useState<GiveawayStatus | null>(null);
   const [open, setOpen] = useState(false);
 
+  /* P268 (owner) — the popup fires on EVERY signed-in entry (even for users
+     who already participated). If the Daily Reward dialog is on screen at
+     that moment, the Giveaway modal waits and opens right after it closes —
+     both flows work, neither is lost, they never stack. */
+  const openWhenFree = () => {
+    const dailyRewardUp = () => !!document.querySelector(".fixed.inset-0.z-\\[95\\]");
+    if (!dailyRewardUp()) { setOpen(true); return; }
+    let tries = 0;
+    const iv = window.setInterval(() => {
+      tries++;
+      if (!dailyRewardUp() || tries > 40) { window.clearInterval(iv); setOpen(true); }
+    }, 250);
+  };
+
   useEffect(() => {
     let on = true;
     const run = () => fetchGiveawayStatusAuthed().then((s) => {
       if (!on) return;
       setStatus(s);
-      if (shouldShowGiveaway(s)) setOpen(true);
+      if (shouldShowGiveaway(s)) openWhenFree();
     });
     void run();
     // P268 — a cold auth token can 401 the first status fetch; retry once

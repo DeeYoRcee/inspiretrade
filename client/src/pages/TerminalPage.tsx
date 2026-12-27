@@ -88,6 +88,37 @@ const MODES: { id: TerminalMode; label: string }[] = [
   { id: "calendar", label: "Calendar" },
   { id: "news", label: "News" },
 ];
+
+/* P269 (owner) — the Live/Calendar/News switcher extracted so the calendar
+   and news workspaces can render it INSIDE their own header row: the three
+   sections join into ONE toolbar line instead of a switcher-only row with a
+   big empty stretch next to it. */
+export function ModeSwitcher({ mode, onModeChange }: { mode: TerminalMode; onModeChange: (m: TerminalMode) => void }) {
+  const modeRefs = useRef<Record<string, HTMLButtonElement | null>>({ live: null, calendar: null, news: null });
+  const [modeDrop, setModeDrop] = useState({ x: 0, w: 0 });
+  useLayoutEffect(() => {
+    const el = modeRefs.current[mode];
+    if (el) setModeDrop({ x: el.offsetLeft, w: el.offsetWidth });
+  }, [mode]);
+  return (
+    <div className="tg-modebar relative flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-slate-900/60 p-0.5">
+      <span aria-hidden className="tg-mode-drop" style={modeDrop.w ? { width: modeDrop.w, transform: `translateX(${modeDrop.x}px)` } : { opacity: 0 }} />
+      {MODES.map((m) => (
+        <button
+          key={m.id}
+          ref={(el) => { modeRefs.current[m.id] = el; }}
+          onClick={() => onModeChange(m.id)}
+          className={cn(
+            "relative z-[1] rounded px-2.5 py-1 text-xs font-semibold transition-colors",
+            mode === m.id ? "text-white" : "text-slate-400 hover:text-slate-200",
+          )}
+        >
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 // P76 — bar replay is no longer a separate terminal mode: it runs INSIDE the
 // live chart (toolbar replay button → click a candle → playback bar below the
 // chart). A stale "replay" value in localStorage simply falls back to "live".
@@ -369,21 +400,13 @@ export default function TerminalPage() {
   // ---- backtest / analytics / calendar / news: full-area workspaces ---------
   if (mode === "calendar" || mode === "news") {
     return (
-      <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-2 p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
-        <Toolbar
-          mode={mode} onModeChange={setMode}
-          symbol={symbol} onSymbolChange={setSymbol}
-          timeframe={timeframe} onTimeframeChange={setTimeframe}
-          onOpenExplorer={() => setExplorerOpen(true)} onOpenInstrumentSettings={() => setInstSettingsOpen(true)}
-          accounts={[]} activeId={null} onAccountChange={setActiveId}
-          metrics={null} busy={false} onRefresh={refreshNow}
-          account={null} onReset={resetAccount}
-          onNewAccount={() => setNewAccountOpen(true)}
-          mcLayout={mcLayout} onMcLayoutChange={setMcLayout} mcTier={mcTier}
-        />
+      /* P269 (owner) — the switcher now lives INSIDE the workspace header row:
+         Live/Calendar/News + that mode's controls are ONE joined line, no more
+         empty toolbar row above the workspace */
+      <div data-term="1" className="flex h-[calc(100dvh-4.25rem-3.75rem-env(safe-area-inset-bottom))] min-h-0 flex-col p-2 md:h-[calc(100dvh-4.25rem)] md:min-h-[640px]">
         <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-slate-800 bg-slate-900/30">
-          {mode === "calendar" && <CalendarWorkspace symbol={symbol} />}
-          {mode === "news" && <NewsWorkspace />}
+          {mode === "calendar" && <CalendarWorkspace symbol={symbol} leading={<ModeSwitcher mode={mode} onModeChange={setMode} />} />}
+          {mode === "news" && <NewsWorkspace leading={<ModeSwitcher mode={mode} onModeChange={setMode} />} />}
         </div>
         <NewAccountDialog open={newAccountOpen} onClose={() => setNewAccountOpen(false)} />
       </div>
@@ -563,13 +586,6 @@ function Toolbar({
   /** P186 R2 — verified VIP tier gating the big grids */
   mcTier?: LayoutTier;
 }) {
-  /* P260 — sliding droplet for the Live/Calendar/News switcher */
-  const modeRefs = useRef<Record<string, HTMLButtonElement | null>>({ live: null, calendar: null, news: null });
-  const [modeDrop, setModeDrop] = useState({ x: 0, w: 0 });
-  useLayoutEffect(() => {
-    const el = modeRefs.current[mode];
-    if (el) setModeDrop({ x: el.offsetLeft, w: el.offsetWidth });
-  }, [mode]);
 
   const [resetOpen, setResetOpen] = useState(false);
   // P99.4 — which account the rename dialog is open for (Toolbar owns it:
@@ -585,24 +601,9 @@ function Toolbar({
   // never gets pushed down
   return (
     <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* terminal mode switcher — P260 Liquid Glass: a clear droplet SLIDES
-          to the active mode (transform-only, 0.4s) */}
-      <div className="tg-modebar relative flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-slate-900/60 p-0.5">
-        <span aria-hidden className="tg-mode-drop" style={modeDrop.w ? { width: modeDrop.w, transform: `translateX(${modeDrop.x}px)` } : { opacity: 0 }} />
-        {MODES.map((m) => (
-          <button
-            key={m.id}
-            ref={(el) => { modeRefs.current[m.id] = el; }}
-            onClick={() => onModeChange(m.id)}
-            className={cn(
-              "relative z-[1] rounded px-2.5 py-1 text-xs font-semibold transition-colors",
-              mode === m.id ? "text-white" : "text-slate-400 hover:text-slate-200",
-            )}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
+      {/* terminal mode switcher — P260 Liquid Glass droplet, shared with the
+          calendar/news workspace headers */}
+      <ModeSwitcher mode={mode} onModeChange={onModeChange} />
 
       {showMarkets && (
         <>

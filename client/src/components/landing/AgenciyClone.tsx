@@ -18,8 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue } from "framer-motion";
 import Lenis from "lenis";
-import HeroCanvas from "@/components/landing/HeroCanvas";
-import TradingRoom from "@/components/landing/TradingRoom";
+import { NewYearTree } from "@/components/landing/NewYearTree";
 import { SnowCanvas } from "@/components/layout/ThemeBackdrop";
 import { fetchPayoutStats } from "@/components/PayoutCounter";
 import { useGlobalStats } from "@/hooks/use-trades";
@@ -358,26 +357,20 @@ function HeroStats({ reduced }: { reduced: boolean }) {
   );
 }
 
-function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
+function Hero({ reduced, onSignup, onOpenGiveaway }: Pick<Props, "reduced" | "onSignup"> & { onOpenGiveaway: () => void }) {
   return (
-    <section id="top" className="relative overflow-hidden bg-[#050505] pt-28 sm:pt-32">
-      {/* P259 — cinematic trading room: window/Earth/desk/monitors/chair/
-          Christmas tree with twinkling lights + rising emerald candles */}
-      <div className="absolute inset-0 z-0 overflow-hidden">
-        <TradingRoom reduced={reduced} />
-        {/* P260 — the ambient candle canvas only runs on SMALL screens where
-           the room asset is simplified; on desktop the room's own monitors
-           carry the chart motion (a huge canvas candle column over the scene
-           read as visual interference) */}
-        <div className="lg:hidden">
-          <HeroCanvas reduced={reduced} />
-        </div>
-        <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/15 to-black/65" />
-        <div className="absolute inset-y-0 left-0 hidden w-[44%] bg-gradient-to-r from-black/85 via-black/40 to-transparent lg:block" />
+    /* P270 (owner) — the photographic room no longer loads: the background is
+       a radial emerald gradient + the shared snowfall, and the tree is drawn
+       from candlesticks on ONE canvas (see NewYearTree) */
+    <section id="top" className="hero-ny relative overflow-hidden pt-28 sm:pt-32">
+      {/* desktop: the tree fills the section behind the text */}
+      <div className="absolute inset-0 z-0 hidden overflow-hidden lg:block">
+        <NewYearTree reduced={reduced} onGift={onOpenGiveaway} />
       </div>
+      <div className="absolute inset-y-0 left-0 hidden w-[46%] bg-gradient-to-r from-[#030807]/85 via-[#030807]/25 to-transparent lg:block" />
       <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1920px] flex-col px-6 pb-28 sm:pb-40">
         <div className="w-full max-w-xl pt-4 lg:max-w-[46%]">
-          {/* Christmas Giveaway badge */}
+          {/* New Year Giveaway badge (P270) */}
           <motion.a
             href="#giveaway"
             initial={reduced ? undefined : { opacity: 0, y: -8 }}
@@ -386,7 +379,7 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
             className="tr-badge inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:text-emerald-100"
           >
             <Gift className="h-3.5 w-3.5" />
-            Christmas Giveaway
+            New Year Giveaway
             <ArrowRight className="h-3.5 w-3.5 opacity-70" />
           </motion.a>
           <motion.h1
@@ -420,6 +413,11 @@ function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
               </Magnetic>
             </div>
           </Reveal>
+        </div>
+        {/* P270 — mobile: the candlestick tree gets its own block BELOW the
+            text (smaller, three gifts), desktop keeps the absolute tree */}
+        <div className="relative z-0 -mx-2 mt-6 h-[430px] w-auto lg:hidden">
+          <NewYearTree reduced={reduced} onGift={onOpenGiveaway} />
         </div>
         {/* P267 (owner) — the four real statistics sit at the hero BOTTOM-LEFT */}
         <div className="relative z-10 mt-auto w-full max-w-xl lg:max-w-[46%]">
@@ -984,18 +982,9 @@ function Faq({ reduced }: { reduced: boolean }) {
 /* P258 — CHRISTMAS GIVEAWAY landing section (Instagram traffic):
    clear headline, pool, 50 winners, live countdown (server deadline),
    shareable URL and a registration CTA. Mobile-first. */
-function GiveawaySection({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
-  /* P268 — the landing CTA opens the actual Giveaway modal for signed-in
-     visitors (guests are routed to signup first, as before) */
+function GiveawaySection({ reduced, onSignup, onOpenGiveaway }: { reduced: boolean; onSignup: () => void; onOpenGiveaway: () => void }) {
+  /* P270 — the CTA and the hero gifts share the ROOT-level Giveaway modal */
   const { user } = useAuth();
-  const [gwOpen, setGwOpen] = useState(false);
-  const [gwStatus, setGwStatus] = useState<any>(null);
-  useEffect(() => {
-    if (!gwOpen) return;
-    let on = true;
-    void fetchGiveawayStatusAuthed().then((st) => { if (on) setGwStatus(st); });
-    return () => { on = false; };
-  }, [gwOpen]);
   const [status, setStatus] = useState<any>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -1046,7 +1035,7 @@ function GiveawaySection({ reduced, onSignup }: { reduced: boolean; onSignup: ()
         )}
         <Reveal reduced={reduced} y={26} className="mt-8 flex flex-col items-center gap-3">
           <button
-            onClick={() => (user ? setGwOpen(true) : onSignup())}
+            onClick={() => (user ? onOpenGiveaway() : onSignup())}
             className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95"
           >
             <Gift className="h-4 w-4" /> {user ? "Participate" : "Enter the Giveaway"}
@@ -1054,20 +1043,6 @@ function GiveawaySection({ reduced, onSignup }: { reduced: boolean; onSignup: ()
           <p className="font-mono text-[11px] text-white/40">share: {typeof window !== "undefined" ? `${window.location.origin}/ — Christmas Giveaway` : "inspiretrade.app"}</p>
         </Reveal>
       </div>
-      {gwOpen && (
-        <GiveawayModal
-          status={{
-            ok: true, event: "Christmas Giveaway 2026", poolUsd: 725000, winners: 50,
-            distribution: (gwStatus?.distribution ?? status?.distribution ?? []) as { size: number; count: number; label: string }[],
-            deadlineMs: Number(gwStatus?.deadlineMs ?? status?.deadlineMs) || 0,
-            tzLabel: "UTC", closed: false, drawn: false, ended: false,
-            entrantCount: Number(gwStatus?.entrantCount ?? status?.entrantCount) || 0,
-            entered: gwStatus ? gwStatus.entered : null,
-            username: gwStatus?.username ?? null,
-          }}
-          onClose={() => setGwOpen(false)}
-        />
-      )}
     </section>
   );
 }
@@ -1144,6 +1119,16 @@ function CursorGlow({ reduced }: { reduced: boolean }) {
 }
 
 export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
+  /* P270 — ONE Giveaway modal at the root: the hero gifts, the landing CTA
+     and any other entry point open the same instance (real server status) */
+  const [gwOpen, setGwOpen] = useState(false);
+  const [gwStatus, setGwStatus] = useState<any>(null);
+  useEffect(() => {
+    if (!gwOpen) return;
+    let on = true;
+    void fetchGiveawayStatusAuthed().then((st) => { if (on) setGwStatus(st); });
+    return () => { on = false; };
+  }, [gwOpen]);
   /* Lenis inertial scrolling — the premium glide the reference is known for.
      Component-scoped: mounted only on the clone homepage, native scroll
      elsewhere. Disabled for prefers-reduced-motion users. */
@@ -1184,7 +1169,7 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
       {!reduced && <div className="pointer-events-none fixed inset-0 z-[5] overflow-hidden"><SnowCanvas veil={null} /></div>}
       <Header reduced={reduced} onLogin={onLogin} onSignup={onSignup} />
       <main>
-        <Hero reduced={reduced} onSignup={onSignup} />
+        <Hero reduced={reduced} onSignup={onSignup} onOpenGiveaway={() => setGwOpen(true)} />
         <Services reduced={reduced} />
         {/* P267 (owner) — the Prop Challenge section now sits right ABOVE About */}
         <Pricing reduced={reduced} onSignup={onSignup} />
@@ -1192,10 +1177,24 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
         <Projects reduced={reduced} onLogin={onLogin} />
         <Process reduced={reduced} />
         <Testimonials reduced={reduced} />
-        <GiveawaySection reduced={reduced} onSignup={onSignup} />
+        <GiveawaySection reduced={reduced} onSignup={onSignup} onOpenGiveaway={() => setGwOpen(true)} />
         <Faq reduced={reduced} />
       </main>
       <Footer reduced={reduced} />
+      {gwOpen && (
+        <GiveawayModal
+          status={{
+            ok: true, event: "Christmas Giveaway 2026", poolUsd: 725000, winners: 50,
+            distribution: (gwStatus?.distribution ?? []) as { size: number; count: number; label: string }[],
+            deadlineMs: Number(gwStatus?.deadlineMs) || 0,
+            tzLabel: "UTC", closed: false, drawn: false, ended: false,
+            entrantCount: Number(gwStatus?.entrantCount) || 0,
+            entered: gwStatus ? gwStatus.entered : null,
+            username: gwStatus?.username ?? null,
+          }}
+          onClose={() => setGwOpen(false)}
+        />
+      )}
       <CursorGlow reduced={reduced} />
     </div>
   );

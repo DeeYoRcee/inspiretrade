@@ -53,11 +53,14 @@ function useTicker(ms: number): number {
 /** calendar | history | sessions | alerts — controlled so other modes can deep-link */
 export type CalendarTab = "calendar" | "history" | "sessions" | "alerts";
 
-export default function CalendarWorkspace({ initialTab = "calendar", symbol }: { initialTab?: CalendarTab; symbol?: string }) {
+export default function CalendarWorkspace({ initialTab = "calendar", symbol, leading }: { initialTab?: CalendarTab; symbol?: string; leading?: React.ReactNode }) {
   const [tab, setTab] = useState<CalendarTab>(initialTab);
   return (
     <div className="flex h-full min-h-0 flex-col p-3">
+      {/* P269 (owner) — the Live/Calendar/News switcher joins this row: all
+          three terminal sections sit on ONE line, no empty toolbar above */}
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        {leading}
         {(
           [
             ["calendar", "Calendar", <CalendarDays key="i" className="h-3.5 w-3.5" />],
