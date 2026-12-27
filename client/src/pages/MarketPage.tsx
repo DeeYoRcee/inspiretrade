@@ -26,6 +26,19 @@ import { levelForXp } from "@shared/xp";
 import { SELL_UNLOCK_LEVEL } from "@shared/market-gate";
 
 export default function MarketPage() {
+  /* P259 — turbulence/displacement filter for the water droplet (the droplet
+     layer only; tab text never passes through it, so text stays sharp). */
+  const waterFilter = (
+    <svg aria-hidden width="0" height="0" style={{ position: "absolute" }}>
+      <filter id="water-wobble" x="-20%" y="-20%" width="140%" height="140%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" result="n">
+          <animate attributeName="baseFrequency" values="0.9;1.05;0.9" dur="6s" repeatCount="indefinite" />
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="5" />
+      </filter>
+    </svg>
+  );
+
   /* P259 — droplet position + ripple for the water tab switcher */
   const [tab, setTab] = useState("market");
   const tabRefs = useRef<Record<string, HTMLElement | null>>({ market: null, usernames: null, mine: null });
@@ -179,6 +192,7 @@ export default function MarketPage() {
 
   return (
     <div className="container mx-auto max-w-5xl space-y-6 p-4 sm:px-6">
+      {waterFilter}
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
