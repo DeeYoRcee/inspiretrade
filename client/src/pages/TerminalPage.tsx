@@ -17,7 +17,7 @@
  *     the instrument's currencies with a countdown and optional warnings
  * Every live mutation hits the server; the client never touches live balances.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState , useLayoutEffect } from "react";
 import { displaySymbol, VISIBLE_INSTRUMENTS as INSTRUMENTS, TIMEFRAMES, type Timeframe } from "@shared/terminal";
 import { useTrading } from "@/hooks/use-trading";
 import { useReplay } from "@/hooks/use-replay";
@@ -563,6 +563,14 @@ function Toolbar({
   /** P186 R2 — verified VIP tier gating the big grids */
   mcTier?: LayoutTier;
 }) {
+  /* P260 — sliding droplet for the Live/Calendar/News switcher */
+  const modeRefs = useRef<Record<string, HTMLButtonElement | null>>({ live: null, calendar: null, news: null });
+  const [modeDrop, setModeDrop] = useState({ x: 0, w: 0 });
+  useLayoutEffect(() => {
+    const el = modeRefs.current[mode];
+    if (el) setModeDrop({ x: el.offsetLeft, w: el.offsetWidth });
+  }, [mode]);
+
   const [resetOpen, setResetOpen] = useState(false);
   // P99.4 — which account the rename dialog is open for (Toolbar owns it:
   // the account strip is rendered here)
@@ -577,15 +585,18 @@ function Toolbar({
   // never gets pushed down
   return (
     <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* terminal mode switcher */}
-      <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-sky-700/60 bg-sky-950/40 p-0.5">
+      {/* terminal mode switcher — P260 Liquid Glass: a clear droplet SLIDES
+          to the active mode (transform-only, 0.4s) */}
+      <div className="tg-modebar relative flex shrink-0 items-center gap-0.5 rounded-md border border-slate-800 bg-slate-900/60 p-0.5">
+        <span aria-hidden className="tg-mode-drop" style={modeDrop.w ? { width: modeDrop.w, transform: `translateX(${modeDrop.x}px)` } : { opacity: 0 }} />
         {MODES.map((m) => (
           <button
             key={m.id}
+            ref={(el) => { modeRefs.current[m.id] = el; }}
             onClick={() => onModeChange(m.id)}
             className={cn(
-              "rounded px-2.5 py-1 text-xs font-semibold transition-colors",
-              mode === m.id ? "bg-sky-600 text-white" : "text-slate-400 hover:text-slate-200",
+              "relative z-[1] rounded px-2.5 py-1 text-xs font-semibold transition-colors",
+              mode === m.id ? "text-white" : "text-slate-400 hover:text-slate-200",
             )}
           >
             {m.label}

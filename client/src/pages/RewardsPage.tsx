@@ -441,8 +441,10 @@ export default function RewardsPage() {
                   <Button
                     size="lg"
                     className={cn("w-full justify-center rounded-xl font-semibold",
+                      /* P260 — claimed state uses the site primary, identical to
+                         the Daily Reward button (no more green) */
                       claimedToday
-                        ? "cursor-default border border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
+                        ? "bg-primary text-primary-foreground"
                         : "bg-emerald-500 text-black hover:bg-emerald-400")}
                     disabled={claimedToday || claimMutation.isPending}
                     onClick={() => claimMutation.mutate()}
@@ -490,19 +492,6 @@ export default function RewardsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="flex flex-col items-center gap-2">
-            <Button
-              size="lg"
-              className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
-              disabled={!canCombine || combineMutation.isPending}
-              onClick={() => setCombineConfirm("inspire")}
-            >
-              <Lock className="mr-2 h-5 w-5" />{t("combineButton")}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {canCombine ? t("combineReady") : t("missingFragmentsHint")}
-            </p>
-          </div>
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {FRAGMENTS.map((fragment) => {
               const count = inventory?.[fragment.id] || 0;
@@ -518,7 +507,20 @@ export default function RewardsPage() {
             })}
           </div>
 
-        </CardContent>
+                  <div className="flex flex-col items-center gap-2">
+            <Button
+              size="lg"
+              className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
+              disabled={!canCombine || combineMutation.isPending}
+              onClick={() => setCombineConfirm("inspire")}
+            >
+              <Lock className="mr-2 h-5 w-5" />{t("combineButton")}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              {canCombine ? t("combineReady") : t("missingFragmentsHint")}
+            </p>
+          </div>
+</CardContent>
       </Card>
 
       {/* Claims */}

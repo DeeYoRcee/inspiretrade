@@ -353,7 +353,7 @@ export default function PayoutCounter({ variant = "panel" }: { variant?: "panel"
 
   return (
     <div
-      className={`rounded-2xl border border-primary/20 bg-card/[0.08] h-full flex flex-col justify-center p-5 relative overflow-hidden p149-size-panel${paused ? " p149-paused" : ""}`}
+      className={`rounded-2xl border border-border/25 bg-card/[0.08] h-full flex flex-col justify-center p-5 relative overflow-hidden p149-size-panel${paused ? " p149-paused" : ""}`}
       style={{ boxShadow: "0 0 34px hsl(213 94% 60% / 0.08)" }}
     >
       <div className="flex items-center justify-between gap-3 flex-wrap">

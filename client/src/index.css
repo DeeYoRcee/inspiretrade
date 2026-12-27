@@ -2130,53 +2130,143 @@ html.ads-off iframe[src*="adfox.ru"] {
   }
 }
 
-/* ================= P257 — Terminal "Liquid Glass" theme (real water) =================
-   Gradients + shadows only near the canvas; static glows; transform/opacity. */
-.tg-liquid [data-tg="root"]::before {
+/* ================= P257/P260 — Terminal "Liquid Glass" theme =================
+   Scope: body.tg-liquid (the project's [data-terminal-theme="liquid-glass"]).
+   The Default terminal theme and every other site theme stay untouched.
+   Panels = glass (.tg-panel look), actives = white drops (.tg-drop look),
+   dark blue removed, neutral #0a0a0c page + two static dark red glows.
+   NO backdrop-filter anywhere near the chart; NO looping animations. */
+body.tg-liquid {
+  --tg-panel:
+    radial-gradient(ellipse 45% 40% at 20% 0%, rgba(255, 255, 255, 0.22), transparent 70%),
+    rgba(255, 255, 255, 0.05);
+  --tg-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.28),
+    inset 0 -6px 12px rgba(255, 255, 255, 0.08),
+    0 8px 18px rgba(0, 0, 0, 0.55);
+}
+/* page + default chart backdrop: neutral #0a0a0c (candles keep green/red) */
+body.tg-liquid [data-tg="root"] {
+  background: #0a0a0c !important;
+}
+body.tg-liquid [data-tg="root"]::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 10% 12%, rgba(127, 29, 29, 0.30), transparent 38%),
-    radial-gradient(circle at 88% 88%, rgba(90, 90, 100, 0.28), transparent 36%);
+    radial-gradient(circle at 12% 18%, rgba(127, 29, 29, 0.30), transparent 36%),
+    radial-gradient(circle at 86% 84%, rgba(127, 29, 29, 0.22), transparent 34%);
 }
-.tg-liquid [data-tg="panel"],
-.tg-liquid [data-tg="rail"] {
-  background:
-    radial-gradient(ellipse 45% 22% at 22% 4%, rgba(255, 255, 255, 0.16), transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 14px;
-  box-shadow:
-    inset 0 3px 8px rgba(255, 255, 255, 0.24),
-    inset 0 -10px 18px rgba(255, 255, 255, 0.08),
-    0 16px 30px rgba(0, 0, 0, 0.65);
+/* the chart host + sub-pane backgrounds lose their dark blue under the theme */
+body.tg-liquid [data-tg="root"] [class*="bg-[#0b1220]"],
+body.tg-liquid [data-tg="root"] [class*="bg-[#0a101f]"] {
+  background: rgba(255, 255, 255, 0.03) !important;
 }
-.tg-liquid [data-tg="rail"] {
+/* ── .tg-panel: every terminal container ───────────────────────────────── */
+body.tg-liquid [data-tg="panel"],
+body.tg-liquid [data-tg="rail"],
+body.tg-liquid [data-tg="bar"],
+body.tg-liquid [class*="bg-slate-900/80"],
+body.tg-liquid [class*="bg-slate-900/85"],
+body.tg-liquid [class*="bg-slate-900/95"],
+body.tg-liquid [class*="bg-slate-900/60"],
+body.tg-liquid [class*="bg-slate-950/80"],
+body.tg-liquid [class*="bg-slate-900"] {
+  background: var(--tg-panel) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 18px;
+  box-shadow: var(--tg-shadow);
+}
+/* small buttons inside the panels: quiet glass chips, still readable */
+body.tg-liquid [class*="bg-slate-800"],
+body.tg-liquid [class*="bg-slate-950"] {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.16);
   border-radius: 12px;
 }
-.tg-liquid [data-tg="panel"] > .bg-slate-800\/90,
-.tg-liquid .bg-slate-900\/95 {
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+body.tg-liquid [class*="border-slate-800"],
+body.tg-liquid [class*="border-slate-700"] {
+  border-color: rgba(255, 255, 255, 0.18);
 }
-.tg-liquid .bg-sky-600\/80,
-.tg-liquid [data-tg="rail"] button[class*="bg-sky-600"],
-.tg-liquid [data-tg="rail"] button[class*="bg-sky-500"] {
+/* ── .tg-drop: every active state (all sky/purple-blue highlights gone) ── */
+body.tg-liquid [class*="bg-sky-600"],
+body.tg-liquid [class*="bg-sky-500/10"],
+body.tg-liquid [class*="bg-sky-950"],
+body.tg-liquid [class*="text-sky-300"][class*="bg-"],
+body.tg-liquid .bg-sky-600\/80,
+body.tg-liquid [class*="bg-sky-500"] {
   background:
-    radial-gradient(ellipse 55% 30% at 30% 14%, rgba(255, 255, 255, 0.9), transparent 70%),
+    radial-gradient(ellipse 60% 35% at 30% 12%, rgba(255, 255, 255, 0.85), transparent 70%),
     rgba(255, 255, 255, 0.16) !important;
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: #fff !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  border-radius: 999px !important;
   box-shadow:
-    inset 0 3px 8px rgba(255, 255, 255, 0.55),
-    inset 0 -6px 12px rgba(255, 255, 255, 0.22),
-    0 8px 16px rgba(0, 0, 0, 0.6);
+    inset 0 2px 6px rgba(255, 255, 255, 0.5),
+    inset 0 -4px 8px rgba(255, 255, 255, 0.2),
+    0 5px 10px rgba(0, 0, 0, 0.5) !important;
+  transition: background 0.4s ease, box-shadow 0.4s ease;
 }
-.tg-liquid .bg-slate-800:hover {
-  background: rgba(255, 255, 255, 0.1);
+/* text/icon-only actives (crosshair, chart type, etc.) keep the accent white */
+body.tg-liquid [class*="text-sky-300"] {
+  color: #ffffff !important;
+  text-shadow: 0 0 8px rgba(255, 255, 255, 0.35);
 }
+body.tg-liquid [class*="border-sky-500"],
+body.tg-liquid [class*="border-sky-700"] {
+  border-color: rgba(255, 255, 255, 0.45) !important;
+}
+/* the mode switcher droplet slides to the new selection (transform only) */
+body.tg-liquid .tg-mode-drop {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 999px;
+  background:
+    radial-gradient(ellipse 60% 35% at 30% 12%, rgba(255, 255, 255, 0.85), transparent 70%),
+    rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.5),
+    inset 0 -4px 8px rgba(255, 255, 255, 0.2),
+    0 5px 10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.4s cubic-bezier(0.34, 1.4, 0.64, 1);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.tg-liquid .tg-mode-drop { transition: none; }
+  body.tg-liquid [class*="bg-sky-"] { transition: none; }
+}
+/* dropdowns / popovers (Radix portals live at body level, still scoped) */
+body.tg-liquid [data-radix-popper-content-wrapper] [class*="bg-slate-9"],
+body.tg-liquid [data-radix-popper-content-wrapper] [class*="bg-slate-8"] {
+  background: var(--tg-panel) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--tg-shadow) !important;
+}
+/* the music dock sits BELOW the toolbar rows — never covers "Live" */
+body.tg-liquid .music-dock {
+  top: 11rem !important;
+}
+/* the BUY/SELL panel must not cover the price scale: no left-side glow
+   spread and a clean straight left edge next to the chart */
+body.tg-liquid [data-tg="panel"] {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+/* price strip + balance/equity rows stay glass but slightly denser */
+body.tg-liquid [class*="bg-slate-900/95"] {
+  border-radius: 14px;
+}
+/* keep hover feedback fast — no filters anywhere near the chart */
+body.tg-liquid [class*="hover:bg-slate-800"]:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
 /* ================= P259 — News liquid-glass symbol filter bar ================= */
 .news-glass-bar {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0.09));
@@ -2330,4 +2420,54 @@ html.ads-off iframe[src*="adfox.ru"] {
     transition: none;
     transform: none;
   }
+}
+
+/* P260 — session tracker entrance: rows slide in with a slight stagger */
+@keyframes sess-enter {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.sess-enter { animation: sess-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .sess-enter { animation: none; }
+}
+
+/* ============ P259 — cinematic trading room hero ============ */
+/* per-light twinkle: smooth opacity + glow variation, staggered */
+@keyframes tl-twinkle {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.25; }
+  70% { opacity: 0.75; }
+}
+/* monitor screen shimmer — one slow pass, no flashing */
+@keyframes tr-shimmer {
+  0% { transform: translateX(-120%); }
+  55%, 100% { transform: translateX(220%); }
+}
+.tr-shimmer {
+  background: linear-gradient(105deg, transparent 30%, rgba(16, 185, 129, 0.10) 50%, transparent 70%);
+  animation: tr-shimmer 9s ease-in-out infinite;
+}
+.tr-room-screen { box-shadow: 0 0 26px rgba(16, 185, 129, 0.14); }
+@keyframes tr-snow {
+  0% { transform: translateY(-6vh); }
+  100% { transform: translateY(104vh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-shimmer, .tr-shimmer * { animation: none !important; }
+}
+/* giveaway badge pill */
+.tr-badge {
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.10);
+  box-shadow: 0 0 22px rgba(16, 185, 129, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.tr-btn-primary {
+  background: linear-gradient(180deg, #10b981, #059669);
+  box-shadow: 0 0 26px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.tr-btn-primary:hover { box-shadow: 0 0 36px rgba(16, 185, 129, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.tr-btn-ghost {
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(3, 7, 6, 0.55);
 }

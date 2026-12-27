@@ -19,12 +19,12 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useScroll, useTransform, useSpring, useMotionValue } from "framer-motion";
 import Lenis from "lenis";
 import HeroCanvas from "@/components/landing/HeroCanvas";
+import TradingRoom from "@/components/landing/TradingRoom";
 import { fetchPayoutStats } from "@/components/PayoutCounter";
+import { useGlobalStats } from "@/hooks/use-trades";
 import { AnimatedNumber } from "@/components/ui/motion-primitives";
 import "lenis/dist/lenis.css";
-import {
-  Palette, Layers, Code2, Megaphone, PenTool, MonitorSmartphone,
-  Plus, Minus, ArrowUp, ArrowUpRight, ChevronDown, Star, Check, Trophy, TerminalSquare, BookOpen, Gift } from "lucide-react";
+import { ActivitySquare, ArrowRight, ArrowUp, ArrowUpRight, BarChart3, BookOpen, Check, ChevronDown, Code2, Gift, Layers, Megaphone, Minus, MonitorSmartphone, Palette, PenTool, Plus, Star, TerminalSquare, Trophy } from "lucide-react";
 
 const CD = "https://framerusercontent.com/images";
 const IMG = {
@@ -144,6 +144,33 @@ const NAV = [
   ["Contact", "#contact"],
 ] as const;
 
+/* P260 — magnetic buttons: Login / Get Started are gently pulled toward the
+   cursor (transform-only, clamped, springs back on leave). Pointer-fine +
+   motion-safe devices only; zero re-renders. */
+function Magnetic({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof window === "undefined") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) return;
+    const host = el.parentElement;
+    if (!host) return;
+    const move = (e: MouseEvent) => {
+      const r = el.getBoundingClientRect();
+      const dx = Math.max(-10, Math.min(10, (e.clientX - (r.left + r.width / 2)) * 0.22));
+      const dy = Math.max(-8, Math.min(8, (e.clientY - (r.top + r.height / 2)) * 0.22));
+      el.style.transform = `translate(${dx}px, ${dy}px)`;
+    };
+    const reset = () => { el.style.transform = ""; };
+    host.addEventListener("mousemove", move, { passive: true });
+    host.addEventListener("mouseleave", reset);
+    return () => { host.removeEventListener("mousemove", move); host.removeEventListener("mouseleave", reset); el.style.transform = ""; };
+  }, []);
+  return <span ref={ref} className="inline-block will-change-transform transition-transform duration-300 ease-out">{children}</span>;
+}
+
 function Header({ reduced, onLogin, onSignup }: Props) {
   const [active, setActive] = useState("#top");
   const [hover, setHover] = useState<string | null>(null);
@@ -210,8 +237,12 @@ function Header({ reduced, onLogin, onSignup }: Props) {
         </nav>
         <div className="flex items-center gap-1.5 sm:gap-2">
           {/* P260 — mobile: both buttons compact in the top-right, no hamburger */}
-          <InvertGhost onClick={onLogin} className="px-3.5 text-xs sm:px-5 sm:text-sm">Login</InvertGhost>
-          <InvertPill onClick={onSignup} className="px-3.5 text-xs sm:px-5 sm:text-sm">Get Started</InvertPill>
+          <Magnetic>
+            <InvertGhost onClick={onLogin} className="px-3.5 text-xs sm:px-5 sm:text-sm">Login</InvertGhost>
+          </Magnetic>
+          <Magnetic>
+            <InvertPill onClick={onSignup} className="px-3.5 text-xs sm:px-5 sm:text-sm">Get Started</InvertPill>
+          </Magnetic>
         </div>
       </div>
     </header>
@@ -284,29 +315,97 @@ function BgPattern({ reduced, src, className, drift = 34 }: { reduced: boolean; 
   );
 }
 
+/* P259 — hero statistics strip: REAL platform data only (payout aggregate +
+   global site stats). No fabricated numbers; the prize pool is the factual
+   Christmas Giveaway total (P258). */
+function HeroStats({ reduced }: { reduced: boolean }) {
+  const { data } = useGlobalStats("allTime");
+  const [paid, setPaid] = useState(0);
+  useEffect(() => {
+    let on = true;
+    void fetchPayoutStats().then((d) => { if (on) setPaid(d.totalPaidUsd || 0); });
+    return () => { on = false; };
+  }, []);
+  const winRate = Number(data?.winRate ?? 0);
+  const totalTrades = Number(data?.totalTrades ?? 0);
+  // P259 — show only REAL values: the firebase-derived blocks hide while the
+  // public read returns nothing (zeros), so the strip never shows fake $0/0%
+  const items = [
+    { icon: Trophy, label: "Total Paid Out", value: <AnimatedNumber nearTarget value={paid} prefix="$" format={{ maximumFractionDigits: 0 }} /> },
+    ...(winRate > 0 ? [{ icon: BarChart3, label: "Win Rate", value: <AnimatedNumber nearTarget value={winRate} format={{ maximumFractionDigits: 1 }} suffix="%" /> }] : []),
+    ...(totalTrades > 0 ? [{ icon: ActivitySquare, label: "Total Trades", value: <AnimatedNumber nearTarget value={totalTrades} format={{ maximumFractionDigits: 0 }} /> }] : []),
+    { icon: Gift, label: "Giveaway Pool", value: "$725,000" },
+  ];
+  return (
+    <div className="mt-10 flex flex-wrap gap-x-8 gap-y-4">
+      {items.map((it) => (
+        <Reveal key={it.label} reduced={reduced} y={16}>
+          <div className="flex items-center gap-2.5">
+            <it.icon className="h-4 w-4 text-emerald-400" />
+            <div>
+              <p className="font-mono text-lg font-semibold tracking-tight text-white">{it.value}</p>
+              <p className="text-[11px] text-white/55">{it.label}</p>
+            </div>
+          </div>
+        </Reveal>
+      ))}
+    </div>
+  );
+}
+
 function Hero({ reduced, onSignup }: Pick<Props, "reduced" | "onSignup">) {
   return (
-    <section id="top" className="relative overflow-hidden pt-28 sm:pt-32">
-      {/* P258 background: one canvas — waves + particles + the candle chart
-          (replaces the wave <video> and the chrome-ball SVG, 60fps-friendly) */}
+    <section id="top" className="relative overflow-hidden bg-[#050505] pt-28 sm:pt-32">
+      {/* P259 — cinematic trading room: window/Earth/desk/monitors/chair/
+          Christmas tree with twinkling lights + rising emerald candles */}
       <div className="absolute inset-0 z-0 overflow-hidden">
+        <TradingRoom reduced={reduced} />
         <HeroCanvas reduced={reduced} />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/40" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/60" />
+        <div className="absolute inset-y-0 left-0 hidden w-[55%] bg-gradient-to-r from-black/80 via-black/35 to-transparent lg:block" />
       </div>
       <div className="relative z-10 mx-auto flex min-h-[94svh] max-w-[1920px] flex-col px-6 pb-28 sm:pb-40">
-        <div className="flex flex-col justify-between gap-10 pt-4 lg:flex-row lg:items-start">
-          <motion.div
-            initial={reduced ? undefined : { opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ type: "spring", stiffness: 55, damping: 16, delay: 0.05 }}
+        <div className="max-w-2xl pt-4">
+          {/* Christmas Giveaway badge */}
+          <motion.a
+            href="#giveaway"
+            initial={reduced ? undefined : { opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.05 }}
+            className="tr-badge inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:text-emerald-100"
           >
-            <h1 className="font-sans text-[clamp(2.6rem,6.4vw,5.4rem)] font-medium leading-[1.05] tracking-tight text-white">
-              Everything about trading
-              <span className="block bg-gradient-to-r from-white via-white to-[#8a8a8a] bg-clip-text font-serif italic text-transparent" style={{ fontWeight: 400 }}>
-                all in one place
-              </span>
-            </h1>
-          </motion.div>
+            <Gift className="h-3.5 w-3.5" />
+            Christmas Giveaway
+            <ArrowRight className="h-3.5 w-3.5 opacity-70" />
+          </motion.a>
+          <motion.h1
+            initial={reduced ? undefined : { opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: "spring", stiffness: 55, damping: 16, delay: 0.08 }}
+            className="mt-6 font-sans text-[clamp(2.4rem,5.6vw,4.9rem)] font-medium leading-[1.06] tracking-tight text-white"
+          >
+            Everything about trading
+            <span className="block font-serif italic" style={{ fontWeight: 400 }}>
+              <span className="bg-gradient-to-r from-emerald-300 via-emerald-400 to-emerald-500 bg-clip-text text-transparent">all in one</span>
+              <span className="text-white"> place</span>
+            </span>
+          </motion.h1>
+          <Reveal reduced={reduced} delay={0.18} y={18}>
+            <p className="mt-6 max-w-lg text-base leading-relaxed text-white/70 sm:text-lg">
+              Free Trading Terminal, Prop Challenges,<br className="hidden sm:block" /> Journal, Rewards and more.
+            </p>
+          </Reveal>
+          <Reveal reduced={reduced} delay={0.26} y={18}>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <button onClick={onSignup} className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
+                Get Started <ArrowRight className="h-4 w-4" />
+              </button>
+              <a href="#services" className="tr-btn-ghost inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-emerald-100 transition-colors hover:text-white">
+                Explore Platform <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </a>
+            </div>
+          </Reveal>
+          <HeroStats reduced={reduced} />
         </div>
         {/* We do — service list bottom-left of the hero */}
         <Reveal reduced={reduced} delay={0.25} className="relative z-10 mt-auto pt-16">
@@ -864,6 +963,69 @@ function Faq({ reduced }: { reduced: boolean }) {
 
 /* ---------------- contact + footer ---------------- */
 
+/* P258 — CHRISTMAS GIVEAWAY landing section (Instagram traffic):
+   clear headline, pool, 50 winners, live countdown (server deadline),
+   shareable URL and a registration CTA. Mobile-first. */
+function GiveawaySection({ reduced, onSignup }: { reduced: boolean; onSignup: () => void }) {
+  const [status, setStatus] = useState<any>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    let on = true;
+    void fetch("/api/admin?action=giveaway-status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (on && d?.ok) setStatus(d); });
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => { on = false; window.clearInterval(id); };
+  }, []);
+  const left = Math.max(0, Number(status?.deadlineMs || 0) - now);
+  const sec = Math.floor(left / 1000);
+  const cd = [
+    { v: String(Math.floor(sec / 86400)).padStart(2, "0"), l: "Days" },
+    { v: String(Math.floor((sec % 86400) / 3600)).padStart(2, "0"), l: "Hours" },
+    { v: String(Math.floor((sec % 3600) / 60)).padStart(2, "0"), l: "Min" },
+    { v: String(sec % 60).padStart(2, "0"), l: "Sec" },
+  ];
+  return (
+    <section id="giveaway" className="relative scroll-mt-24 overflow-hidden py-20 sm:py-28">
+      <div aria-hidden className="pointer-events-none absolute left-1/2 top-[10%] h-[420px] w-[min(760px,92vw)] -translate-x-1/2 rounded-full bg-emerald-500/[0.07] blur-[130px]" />
+      <div className="relative mx-auto max-w-[1920px] px-4 sm:px-6">
+        <Reveal reduced={reduced} y={56} className="text-center">
+          <span className="tr-badge inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-emerald-200">
+            <Gift className="h-3.5 w-3.5" /> Limited event
+          </span>
+          <Head l1="Christmas" l2="Giveaway" className="mt-4" />
+          <p className="mx-auto mt-6 max-w-2xl font-sans text-[clamp(1.3rem,2.4vw,1.8rem)] font-medium leading-snug text-white">
+            <span className="text-emerald-300">$725,000 IN PROP ACCOUNT BALANCES</span>
+            <span className="text-white"> · </span>
+            <span className="text-white">50 WINNERS</span>
+          </p>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#999999]">
+            Trade funded 2-Step challenges up to $50,000 — drawn server-side on January 25, 2027. One entry per trader, no purchase needed.
+          </p>
+        </Reveal>
+        {status?.ok && (
+          <Reveal reduced={reduced} y={30} className="mt-10 flex justify-center">
+            <div className="grid w-full max-w-md grid-cols-4 gap-2">
+              {cd.map((c) => (
+                <div key={c.l} className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-1 py-3 text-center">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-white sm:text-3xl">{c.v}</p>
+                  <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-200/70">{c.l}</p>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        )}
+        <Reveal reduced={reduced} y={26} className="mt-8 flex flex-col items-center gap-3">
+          <button onClick={onSignup} className="tr-btn-primary inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold text-black transition-transform duration-200 hover:scale-[1.03] active:scale-95">
+            <Gift className="h-4 w-4" /> Enter the Giveaway
+          </button>
+          <p className="font-mono text-[11px] text-white/40">share: {typeof window !== "undefined" ? `${window.location.origin}/ — Christmas Giveaway` : "inspiretrade.app"}</p>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
 function Footer({ reduced }: { reduced: boolean }) {
   return (
     <footer id="contact" className="relative overflow-hidden border-t border-white/10">
@@ -981,6 +1143,7 @@ export default function AgenciyClone({ reduced, onLogin, onSignup }: Props) {
         <Process reduced={reduced} />
         <Pricing reduced={reduced} onSignup={onSignup} />
         <Testimonials reduced={reduced} />
+        <GiveawaySection reduced={reduced} onSignup={onSignup} />
         <Faq reduced={reduced} />
       </main>
       <Footer reduced={reduced} />

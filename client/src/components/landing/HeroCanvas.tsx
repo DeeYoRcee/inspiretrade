@@ -28,7 +28,7 @@ export default function HeroCanvas({ reduced }: { reduced: boolean }) {
     let price = -40;
     for (let i = 0; i < CANDLES; i++) {
       const o = price;
-      const c = o + (rnd() - 0.38) * 26 + 1.4;
+      const c = o + (rnd() - 0.28) * 26 + 3.2; // P259 — clearly rising
       candles.push({ o, c, hi: Math.max(o, c) + rnd() * 9, lo: Math.min(o, c) - rnd() * 9 });
       price = c;
     }
@@ -87,9 +87,9 @@ export default function HeroCanvas({ reduced }: { reduced: boolean }) {
 
       // candle cluster — center, grows in one by one, last candle ticks live
       // P260 — the chart starts BELOW the headline and stretches right
-      const cw = Math.min(w * 0.72, 900);
-      const cx = w >= 640 ? w * 0.24 : w * 0.10;
-      const top = h * (w >= 640 ? 0.44 : 0.52), bot = h * (w >= 640 ? 0.86 : 0.90);
+      const cw = Math.min(w * 0.5, 760);
+      const cx = w >= 640 ? w * 0.05 : w * 0.06;
+      const top = h * (w >= 640 ? 0.26 : 0.34), bot = h * (w >= 640 ? 0.74 : 0.8);
       const range = 110;
       const yOf = (v: number) => bot - ((v + range / 2) / range) * (bot - top);
       const bw = Math.max(2.5, (cw / CANDLES) * 0.52);
@@ -111,18 +111,21 @@ export default function HeroCanvas({ reduced }: { reduced: boolean }) {
         const yo = yOf(o * e), yc = yOf(c * e), yh = yOf(hi * e), yl = yOf(lo * e);
         const y = Math.min(yo, yc);
         const bh = Math.max(1.6, Math.abs(yc - yo));
-        ctx.strokeStyle = "rgba(212,212,216,0.65)";
+        ctx.strokeStyle = "rgba(52,211,153,0.55)";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x, yh);
         ctx.lineTo(x, yl);
         ctx.stroke();
         if (up) {
-          ctx.fillStyle = "#f4f4f5";
+          ctx.fillStyle = "#10b981";
+          ctx.shadowColor = "rgba(16,185,129,0.55)";
+          ctx.shadowBlur = 7;
           ctx.fillRect(x - bw / 2, y, bw, bh);
+          ctx.shadowBlur = 0;
         } else {
-          ctx.fillStyle = "#27272a";
-          ctx.strokeStyle = "#d4d4d8";
+          ctx.fillStyle = "rgba(6,78,59,0.55)";
+          ctx.strokeStyle = "rgba(16,185,129,0.5)";
           ctx.beginPath();
           ctx.rect(x - bw / 2, y, bw, bh);
           ctx.fill();

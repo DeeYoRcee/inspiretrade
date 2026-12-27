@@ -157,6 +157,17 @@ const fmtFullDT = (d: Date) => {
   return `${p.day} ${p.mon} ${p.year} — ${p.hm}`;
 };
 
+/* P260 — Terminal Liquid Glass: the DEFAULT dark-blue chart background is
+   replaced by a neutral #0a0a0c (painted by CSS behind a transparent canvas).
+   A user-chosen custom bgColor (chart style presets) is kept untouched. */
+const TG_DEFAULT_BG = "#0b1220";
+function tgLiquidBg(bgColor: string | undefined): string | null {
+  if (typeof document === "undefined" || !document.body.classList.contains("tg-liquid")) return null;
+  const custom = (bgColor || "").trim().toLowerCase();
+  if (custom && custom !== TG_DEFAULT_BG.toLowerCase()) return custom;
+  return "rgba(0,0,0,0)";
+}
+
 const COLORS = {
   bg: "#0b1220",
   text: "#94a3b8",
@@ -975,6 +986,18 @@ export function PriceChart({
     priceScaleSide: (perInstrument as { priceScaleSide?: "right" | "left" }).priceScaleSide,
     timezone: (perInstrument as { timezone?: string }).timezone || "",
   }), [settings, perInstrument]);
+
+  /* P260 — video backgrounds mount ~400ms AFTER the chart's first paint
+     (a same-tick <video autoplay> decoding while the chart built froze the
+     open animation on weaker GPUs). Previews are untouched. */
+  const [bgVideoGate, setBgVideoGate] = useState(false);
+  const bgImageId = mergedSettings.bgImage || "";
+  useEffect(() => {
+    setBgVideoGate(false);
+    if (!bgImageId) return;
+    const id = window.setTimeout(() => setBgVideoGate(true), 400);
+    return () => window.clearTimeout(id);
+  }, [bgImageId]);
   mergedSettingsRef.current = mergedSettings;
   // an instrument's own default chart type applies when its chart opens
   // (the toolbar type button keeps setting the global default) — controlled
@@ -1313,7 +1336,7 @@ export function PriceChart({
         // Phase 34: appearance (background / grid / crosshair) now user-settable
         // P64R2 — with a VIP background image (or animated fx layer) the chart
         // canvas must be transparent
-        layout: { background: { type: ColorType.Solid, color: (mergedSettings.bgImage || mergedSettings.snowFx) ? "rgba(0,0,0,0)" : safeColor(mergedSettings.bgColor, COLORS.bg) }, textColor: safeColor(mergedSettings.textColor, COLORS.text), fontSize: 11 },
+        layout: { background: { type: ColorType.Solid, color: (mergedSettings.bgImage || mergedSettings.snowFx) ? "rgba(0,0,0,0)" : (tgLiquidBg(mergedSettings.bgColor) ?? safeColor(mergedSettings.bgColor, COLORS.bg)) }, textColor: safeColor(mergedSettings.textColor, COLORS.text), fontSize: 11 },
         grid: mergedSettings.grid
           ? { vertLines: { color: safeColor(mergedSettings.gridColor, COLORS.grid) }, horzLines: { color: safeColor(mergedSettings.gridColor, COLORS.grid) } }
           : { vertLines: { visible: false }, horzLines: { visible: false } },
@@ -1501,7 +1524,7 @@ export function PriceChart({
       // (a stale/tampered blob used to throw right here, on first paint)
       // P249 item 3 — the Snow theme paints its diagonal gradient on the HOST
       // element, so the chart canvas itself must be transparent
-      layout: { background: { type: ColorType.Solid, color: (s0.bgImage || s0.snowFx) ? "rgba(0,0,0,0)" : safeColor(s0.bgColor, COLORS.bg) }, textColor: safeColor(s0.textColor, COLORS.text), fontSize: 11, attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: (s0.bgImage || s0.snowFx) ? "rgba(0,0,0,0)" : (tgLiquidBg(s0.bgColor) ?? safeColor(s0.bgColor, COLORS.bg)) }, textColor: safeColor(s0.textColor, COLORS.text), fontSize: 11, attributionLogo: false },
       grid: s0.grid === false
         ? { vertLines: { visible: false }, horzLines: { visible: false } }
         : { vertLines: { color: safeColor(s0.gridColor, COLORS.grid) }, horzLines: { color: safeColor(s0.gridColor, COLORS.grid) } },
@@ -1539,6 +1562,14 @@ export function PriceChart({
       trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
     });
     chartRef.current = chart;
+    /* P260 — Terminal Liquid Glass: a theme switch swaps ONLY the canvas
+       background (applyOptions) — the chart, its data and the feed persist. */
+    const onTgTheme = (e: Event) => {
+      const st = mergedSettingsRef.current;
+      const c = st.bgImage || st.snowFx ? "rgba(0,0,0,0)" : (tgLiquidBg(st.bgColor) ?? safeColor(st.bgColor, COLORS.bg));
+      chartRef.current?.applyOptions({ layout: { background: { type: ColorType.Solid, color: c } } });
+    };
+    window.addEventListener("tg-theme", onTgTheme);
     const main = createMainSeries(chart, chartTypeRef.current, { upColor: settingsRef.current.upColor, downColor: settingsRef.current.downColor });
     candleRef.current = main.series;
     mainKindRef.current = main.kind;
@@ -1665,6 +1696,7 @@ export function PriceChart({
       for (const p of paneRef.current.values()) p.chart.remove();
       paneRef.current.clear();
       chart.remove();
+      window.removeEventListener("tg-theme", onTgTheme);
       chartRef.current = null;
       candleRef.current = null;
       volumeRef.current = null;
@@ -3650,7 +3682,7 @@ updateLegendRef.current = updateLegend;
               </>
             );
           }
-          if (videoSrc) {
+          if (videoSrc && bgVideoGate) {
             // P203 — theme-matched entries carry the dashboard theme's veil
             // and its 0.88 brightness for an identical look
             const veil = CHART_BG_VEIL[bg];

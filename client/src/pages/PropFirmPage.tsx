@@ -1001,6 +1001,26 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   // P75 — the unified purchase dialog was retired with the Challenges
   // (marketplace) tab in P77: Custom is the only purchase path.
   const [tab, setTab] = useState<"custom" | "accounts" | "leaderboard">("custom");
+  /* P260 — water droplet tab switcher (cloned from the Marketplace): a clear
+     droplet flows to the active tab, springy transform-only + micro-wobble
+     SVG turbulence on the droplet layer only (text stays sharp). */
+  const pfTabRefs = useRef<Record<string, HTMLElement | null>>({ custom: null, accounts: null, leaderboard: null });
+  const [pfDrop, setPfDrop] = useState({ x: 0, w: 0 });
+  const [pfRipple, setPfRipple] = useState<{ x: number; id: number } | null>(null);
+  useEffect(() => {
+    const el = pfTabRefs.current[tab];
+    if (el) setPfDrop({ x: el.offsetLeft, w: el.offsetWidth });
+  }, [tab]);
+  const pfWaterFilter = (
+    <svg aria-hidden width="0" height="0" style={{ position: "absolute" }}>
+      <filter id="water-wobble-pf" x="-20%" y="-20%" width="140%" height="140%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" result="n">
+          <animate attributeName="baseFrequency" values="0.9;1.05;0.9" dur="6s" repeatCount="indefinite" />
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="5" />
+      </filter>
+    </svg>
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // evaluated account ids — evaluate is idempotent but we run it once per mount
   const evaluatedRef = useRef<Set<string>>(new Set());
@@ -1088,16 +1108,14 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
           </div>
         </div>
 
-        {/* P184 (owner) — Custom / My challenges / Rankings live in ONE
-            liquid-glass capsule bar, styled like the dashboard navbar's pill
-            bar (rounded-full glass container + a glowing primary active pill
-            that travels between the three items). Icons: Target / Wallet /
-            Trophy match each section's own header. */}
+        {pfWaterFilter}
         <div
           role="tablist"
           aria-label="Prop Firm sections"
-          className="mb-5 grid w-full max-w-full grid-cols-3 items-center gap-1 overflow-hidden rounded-full border border-white/10 bg-black/40 p-1 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] sm:w-fit sm:grid-flow-col sm:grid-cols-none"
+          className="market-water relative mb-5 grid w-full max-w-full grid-cols-3 items-center gap-1 overflow-hidden rounded-full border border-white/25 p-1 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] sm:w-fit sm:grid-flow-col sm:grid-cols-none"
         >
+          <span aria-hidden className="market-droplet" style={{ transform: `translateX(${pfDrop.x}px)`, width: pfDrop.w }} />
+          {pfRipple && <span key={pfRipple.id} aria-hidden className="market-ripple" style={{ left: pfRipple.x }} onAnimationEnd={() => setPfRipple(null)} />}
           {tabs.map((item) => {
             const active = tab === item.id;
             const Icon = item.id === "custom" ? Target : item.id === "accounts" ? Wallet : Trophy;
@@ -1105,13 +1123,15 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
               <button
                 key={item.id}
                 role="tab"
+                data-state={active ? "active" : "inactive"}
                 aria-selected={active}
-                onClick={() => setTab(item.id)}
-                className={`relative flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[11px] transition-colors sm:px-4 sm:text-sm ${
-                  active
-                    ? "border border-primary/30 bg-primary/12 font-medium text-primary shadow-[0_0_18px_-4px_hsl(var(--primary)/0.55),inset_0_1px_0_rgba(255,255,255,0.18)]"
-                    : "border border-transparent text-muted-foreground hover:bg-white/5 hover:text-foreground"
-                }`}
+                ref={(el) => { pfTabRefs.current[item.id] = el; }}
+                onClick={(e) => {
+                  setTab(item.id);
+                  const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect();
+                  if (r) setPfRipple({ x: e.clientX - r.left, id: Date.now() });
+                }}
+                className="relative flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[11px] transition-colors sm:px-4 sm:text-sm"
               >
                 <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                 <span className="truncate">{item.label}</span>

@@ -107,6 +107,9 @@ export function ChartToolbar({
   useEffect(() => {
     document.body.classList.toggle("tg-liquid", terminalTheme === "liquid");
     try { localStorage.setItem("tj-terminal-theme", terminalTheme); } catch { /* private mode */ }
+    // P260 — the chart canvas reads this event to swap its background
+    // (applyOptions only — the chart is never re-created on a theme change).
+    window.dispatchEvent(new CustomEvent("tg-theme", { detail: terminalTheme }));
   }, [terminalTheme]);
   // P64R4 user request: chart BACKGROUND dropdown to the LEFT of the theme icon
   const [bgOpen, setBgOpen] = useState(false);

@@ -65,6 +65,13 @@ function formatCountdown(totalSeconds: number) {
 export function SessionTracker() {
   const { t } = useLanguage();
   const [now, setNow] = useState(() => new Date());
+  /* P260 — entrance: on page load each bar starts at 0 and fills up to the
+     session's CURRENT position (rows slide in with a slight stagger). */
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -153,8 +160,8 @@ export function SessionTracker() {
       {/* P185 R2 (owner) — the card reads shorter top-to-bottom: tighter
           row spacing and slimmer progress bars on phones */}
       <div className="mt-1 space-y-0.5 sm:mt-2 sm:space-y-1.5">
-        {sessions.map((session) => (
-          <div key={session.key} className="flex items-center gap-1.5 sm:gap-3">
+        {sessions.map((session, sessIdx) => (
+          <div key={session.key} className="sess-enter flex items-center gap-1.5 sm:gap-3" style={{ animationDelay: `${sessIdx * 110}ms` }}>
             <span
               className={cn(
                 "w-11 shrink-0 truncate text-[10px] font-semibold sm:w-20 sm:text-xs",
@@ -180,7 +187,7 @@ export function SessionTracker() {
             <span className="h-1 flex-1 overflow-hidden rounded-full bg-secondary sm:h-1.5">
               <span
                 className={cn("block h-full rounded-full transition-[width] duration-700", session.isActive ? "bg-primary" : "bg-primary/35")}
-                style={{ width: `${session.progress}%` }}
+                style={{ width: entered ? `${session.progress}%` : "0%" }}
               />
             </span>
             <span className="w-9 shrink-0 text-right font-mono text-[11px] font-semibold">
