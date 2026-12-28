@@ -139,3 +139,14 @@ test('header links are centered and Ecosystem has no decorative plus; active giv
  assert.match(banner, /status\.deadlineMs <= now/);
  assert.match(banner, /status\.poolUsd\.toLocaleString\(\)/);
 });
+
+
+test('realistic supplied banner keeps green hover glow and live giveaway text', () => {
+ const banner = readFileSync(new URL('../client/src/components/landing/GiveawayBanner.tsx', import.meta.url), 'utf8');
+ assert.match(banner, /giveaway-realistic\.webp/);
+ assert.doesNotMatch(banner, /<svg/);
+ assert.match(banner, /status\.poolUsd\.toLocaleString\(\)/);
+ assert.ok(statSync(new URL('../client/public/images/landing/giveaway-realistic.webp', import.meta.url)).size > 1000);
+ const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
+ assert.match(css, /\.energy-giveaway-banner:hover\{filter:drop-shadow\(0 8px 25px #25de8555\)\}/);
+});
