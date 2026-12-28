@@ -139,7 +139,7 @@ function AlertsSettingsPanel({ alerts, onChange }: { alerts: AlertSettings; onCh
 /* P259 — inline SVG symbol icons (no external images) */
 const SYMBOL_ICONS: Record<string, React.ReactNode> = {
   XAUUSD: (
-    <svg viewBox="0 0 32 32" className="h-[22px] w-[22px]" aria-hidden>
+    <svg viewBox="0 0 32 32" className="h-[18px] w-[18px]" aria-hidden>
       <circle cx="16" cy="16" r="16" fill="#3a2a08" />
       <rect x="7" y="17" width="4.5" height="8" rx="1" fill="#f59e0b" />
       <rect x="13.75" y="12" width="4.5" height="13" rx="1" fill="#fbbf24" />
@@ -147,7 +147,7 @@ const SYMBOL_ICONS: Record<string, React.ReactNode> = {
     </svg>
   ),
   EURUSD: (
-    <svg viewBox="0 0 32 32" className="h-[22px] w-[22px]" aria-hidden>
+    <svg viewBox="0 0 32 32" className="h-[18px] w-[18px]" aria-hidden>
       <circle cx="16" cy="16" r="16" fill="#1e3a8a" />
       {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
         <path
@@ -160,7 +160,7 @@ const SYMBOL_ICONS: Record<string, React.ReactNode> = {
     </svg>
   ),
   GBPUSD: (
-    <svg viewBox="0 0 32 32" className="h-[22px] w-[22px]" aria-hidden>
+    <svg viewBox="0 0 32 32" className="h-[18px] w-[18px]" aria-hidden>
       <clipPath id="gbp-c"><circle cx="16" cy="16" r="16" /></clipPath>
       <g clipPath="url(#gbp-c)">
         <rect width="32" height="32" fill="#1e3a8a" />
@@ -172,7 +172,7 @@ const SYMBOL_ICONS: Record<string, React.ReactNode> = {
     </svg>
   ),
   NASDAQ: (
-    <svg viewBox="0 0 32 32" className="h-[22px] w-[22px]" aria-hidden>
+    <svg viewBox="0 0 32 32" className="h-[18px] w-[18px]" aria-hidden>
       <circle cx="16" cy="16" r="16" fill="#052e1b" />
       <rect x="7" y="18" width="3.6" height="7" rx="0.8" fill="#34d399" />
       <rect x="12.2" y="15" width="3.6" height="10" rx="0.8" fill="#34d399" />
@@ -182,13 +182,13 @@ const SYMBOL_ICONS: Record<string, React.ReactNode> = {
     </svg>
   ),
   USD: (
-    <svg viewBox="0 0 32 32" className="h-[22px] w-[22px]" aria-hidden>
+    <svg viewBox="0 0 32 32" className="h-[18px] w-[18px]" aria-hidden>
       <circle cx="16" cy="16" r="16" fill="#0f3d3a" />
       <text x="16" y="22.5" textAnchor="middle" fontSize="17" fontWeight="800" fill="#ffffff" fontFamily="inherit">$</text>
     </svg>
   ),
   BTC: (
-    <svg viewBox="0 0 32 32" className="h-[22px] w-[22px]" aria-hidden>
+    <svg viewBox="0 0 32 32" className="h-[18px] w-[18px]" aria-hidden>
       <circle cx="16" cy="16" r="16" fill="#c2410c" />
       <text x="16" y="22.5" textAnchor="middle" fontSize="16" fontWeight="800" fill="#ffffff" fontFamily="inherit">₿</text>
     </svg>
@@ -263,34 +263,38 @@ function MarketNewsPanel() {
           </div>
         </div>
             {/* P259 — liquid glass symbol filter bar */}
-            <div className="relative inline-block max-w-full">
-              <div aria-hidden className="pointer-events-none absolute -inset-x-6 -inset-y-4 -z-10 flex items-center justify-between opacity-70 blur-2xl">
-                <span className="h-10 w-28 rounded-full bg-red-900/60" />
-                <span className="h-10 w-24 rounded-full bg-purple-900/60" />
-                <span className="h-10 w-24 rounded-full bg-amber-800/60" />
+              {/* P286 (owner) — the chips are a notch SMALLER top-to-bottom
+                  (30px tall, 18px icons) and the glass BAR's back is more
+                  opaque: a solid dark base sits under the white glass gradient
+                  so the page no longer shows through the pill row. */}
+              <div className="relative inline-block max-w-full">
+                <div aria-hidden className="pointer-events-none absolute -inset-x-6 -inset-y-4 -z-10 flex items-center justify-between opacity-70 blur-2xl">
+                  <span className="h-10 w-28 rounded-full bg-red-900/60" />
+                  <span className="h-10 w-24 rounded-full bg-purple-900/60" />
+                  <span className="h-10 w-24 rounded-full bg-amber-800/60" />
+                </div>
+                <div className="news-glass-bar relative flex gap-1 overflow-x-auto rounded-[24px] p-[4px]">
+                  {SYMBOLS.map((sym) => {
+                    const active = filter === sym;
+                    const color = SYMBOL_COLOR[sym];
+                    return (
+                      <button
+                        key={sym}
+                        onClick={() => { setFilter(sym); setLimit(30); }}
+                        aria-pressed={active}
+                        className={cn(
+                          "flex h-[30px] min-w-fit shrink-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[15px] px-2.5 text-[11px] font-bold text-white transition-colors",
+                          !active && "hover:bg-white/10",
+                        )}
+                        style={active ? { backgroundColor: `${color}4D`, boxShadow: `inset 0 1px 1px rgba(255,255,255,.75), inset 0 -2px 6px ${color}73, 0 4px 16px ${color}59` } : undefined}
+                      >
+                        <span className="h-[18px] w-[18px] shrink-0 overflow-hidden rounded-full">{SYMBOL_ICONS[sym]}</span>
+                        {sym}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="news-glass-bar relative flex gap-1 overflow-x-auto rounded-[28px] p-[5px]">
-                {SYMBOLS.map((sym) => {
-                  const active = filter === sym;
-                  const color = SYMBOL_COLOR[sym];
-                  return (
-                    <button
-                      key={sym}
-                      onClick={() => { setFilter(sym); setLimit(30); }}
-                      aria-pressed={active}
-                      className={cn(
-                        "flex h-[36px] min-w-fit shrink-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[18px] px-3 text-xs font-bold text-white transition-colors",
-                        !active && "hover:bg-white/10",
-                      )}
-                      style={active ? { backgroundColor: `${color}33`, boxShadow: `inset 0 1px 1px rgba(255,255,255,.75), inset 0 -2px 6px ${color}73, 0 4px 16px ${color}59` } : undefined}
-                    >
-                      <span className="h-[22px] w-[22px] shrink-0 overflow-hidden rounded-full">{SYMBOL_ICONS[sym]}</span>
-                      {sym}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
       </CardHeader>
       <CardContent className="p-2 sm:p-4">
         {isLoading ? (
