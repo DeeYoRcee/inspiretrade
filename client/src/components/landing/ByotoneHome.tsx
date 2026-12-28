@@ -216,8 +216,8 @@ export default function ByotoneHome({ reduced, onLogin, onSignup, overlayOpen = 
           <h1 id="byo-gate-title">Experience a<br />new audio journey</h1>
           <p>We recommend enabling sound to get immersed<br className="byo-desktop" /> and enjoy the full experience.</p>
           <div className="byo-gate-actions">
-            <button type="button" className="byo-pill" onClick={() => enter(true)}>Enter with sound <span aria-hidden="true">↗</span></button>
-            <button ref={silentRef} type="button" className="byo-text-button" onClick={() => enter(false)}>Continue in silence <span aria-hidden="true">↗</span></button>
+            <button type="button" className="byo-pill" onClick={() => enter(true)}>Enter with sound <span aria-hidden="true">↗︎</span></button>
+            <button ref={silentRef} type="button" className="byo-text-button" onClick={() => enter(false)}>Continue in silence <span aria-hidden="true">↗︎</span></button>
           </div>
         </div>
         <p className="byo-eyebrow">Take a breath. Make room for yourself.</p>
@@ -227,15 +227,15 @@ export default function ByotoneHome({ reduced, onLogin, onSignup, overlayOpen = 
         <header className="byo-header">
           <a ref={brandRef} className="byo-wordmark" href="#introduction" aria-label="Byotōne home" onClick={e => { e.preventDefault(); jump("introduction"); }}>byotōne<span>®</span></a>
           <span className="byo-header-tag">Live frequencies.<br />Human connection.</span>
-          <nav className="byo-actions" aria-label="Main navigation">
-            <button className="byo-text-button byo-desktop" type="button" onClick={onLogin}>Log in <span aria-hidden="true">↗</span></button>
-            <button className="byo-pill" type="button" onClick={onSignup}>Get in tune <span aria-hidden="true">↗</span></button>
+          <nav className="byo-actions" aria-label="Homepage navigation">
+            <button className="byo-text-button byo-desktop" type="button" onClick={onLogin}>Log in <span aria-hidden="true">↗︎</span></button>
+            <button className="byo-pill" type="button" onClick={onSignup}>Get in tune <span aria-hidden="true">↗︎</span></button>
             <button type="button" className="byo-menu-toggle" aria-label={menu ? "Close navigation" : "Open navigation"} aria-expanded={menu} aria-controls="byo-navigation" onClick={() => setMenu(!menu)}>{menu ? "−" : "+"}</button>
           </nav>
         </header>
         {menu && <nav id="byo-navigation" className="byo-menu" aria-label="Chapters" onKeyDown={e => { if (e.key === "Escape") { setMenu(false); (rootRef.current?.querySelector(".byo-menu-toggle") as HTMLButtonElement)?.focus(); } }}>
-          {CHAPTERS.map(([letter, label, id]) => <button type="button" key={id} onClick={() => jump(id)}><span>[ {letter} ]</span>{label}<span aria-hidden="true">↗</span></button>)}
-          <button type="button" onClick={() => { setMenu(false); onLogin(); }}><span>↗</span>InspireTrade log in</button>
+          {CHAPTERS.map(([letter, label, id]) => <button type="button" key={id} onClick={() => jump(id)}><span>[ {letter} ]</span>{label}<span aria-hidden="true">↗︎</span></button>)}
+          <button type="button" onClick={() => { setMenu(false); onLogin(); }}><span>↗︎</span>InspireTrade log in</button>
         </nav>}
         <aside className="byo-frequencies" aria-label="Brainwave frequencies">
           {["Gamma", "Beta", "Alpha", "Theta", "Delta"].map((label, i) => <span key={label} className={Math.min(4, Math.floor(active * 4 / 7)) === i ? "is-active" : ""}><i />{label}</span>)}
@@ -250,12 +250,12 @@ export default function ByotoneHome({ reduced, onLogin, onSignup, overlayOpen = 
           </section>
           <section id="experience" data-chapter="1" className="byo-section">
             <Chapter index={1} />
-            <div className="byo-section-content"><p className="byo-eyebrow">Less noise. More feeling.</p><h2>A regulator for<br />your nervous<br /><em>system</em></h2><p className="byo-copy">At the convergence of Nada Yoga, somatic practice and Japanese kankyō ongaku, we reimagine the traditional sound bath through spatial design and live technology.</p><button type="button" className="byo-underlink" onClick={() => jump("expect")}>Explore the experience <span aria-hidden="true">↗</span></button></div>
+            <div className="byo-section-content"><p className="byo-eyebrow">Less noise. More feeling.</p><h2>A regulator for<br />your nervous<br /><em>system</em></h2><p className="byo-copy">At the convergence of Nada Yoga, somatic practice and Japanese kankyō ongaku, we reimagine the traditional sound bath through spatial design and live technology.</p><button type="button" className="byo-underlink" onClick={() => jump("expect")}>Explore the experience <span aria-hidden="true">↗︎</span></button></div>
             <span className="byo-annotation" aria-hidden="true">[ Signal received ]<br />Your body knows the way.</span>
           </section>
           <section id="expect" data-chapter="2" className="byo-section byo-align-right">
             <Chapter index={2} />
-            <div className="byo-section-content"><p className="byo-eyebrow">Let go of the outside</p><h2>What to<br /><em>expect</em></h2><p className="byo-copy">During a session, you’ll be overcome with a deep sense of calm and a renewed energy. You can even experience vivid visual imagery and emotional release usually reached through deep meditation.</p><button type="button" className="byo-underlink" onClick={() => jump("harmonic")}>Find your frequency <span aria-hidden="true">↗</span></button></div>
+            <div className="byo-section-content"><p className="byo-eyebrow">Let go of the outside</p><h2>What to<br /><em>expect</em></h2><p className="byo-copy">During a session, you’ll be overcome with a deep sense of calm and a renewed energy. You can even experience vivid visual imagery and emotional release usually reached through deep meditation.</p><button type="button" className="byo-underlink" onClick={() => jump("harmonic")}>Find your frequency <span aria-hidden="true">↗︎</span></button></div>
           </section>
           <section id="harmonic" data-chapter="3" className="byo-section byo-centered">
             <Chapter index={3} /><div className="byo-section-content"><p className="byo-eyebrow">Different frequencies. One connection.</p><h2>We are all<br /><em>harmonic beings</em></h2><p className="byo-copy">Byotōne composes live frequencies, spatial movement and low vibrations that the body can naturally follow, helping the system shift from tension into regulation.</p><div className="byo-wave" aria-hidden="true">{Array.from({ length: 45 }, (_, i) => <i key={i} style={{ height: `${12 + Math.sin(i * 0.5) ** 2 * 48}px`, animationDelay: `${i * -0.1}s` }} />)}</div></div>
@@ -267,7 +267,7 @@ export default function ByotoneHome({ reduced, onLogin, onSignup, overlayOpen = 
             </div>
           </section>
           <section id="spaces" data-chapter="5" className="byo-section byo-align-right">
-            <Chapter index={5} /><div className="byo-section-content"><p className="byo-eyebrow">An atmosphere you can feel</p><h2>Sound for<br /><em>body and space</em></h2><p className="byo-copy">We create live sound rituals, nervous-system resets and bespoke sonic environments for spaces that need calm, focus and presence.</p><div className="byo-service-list"><span>01 / Live sound rituals</span><span>02 / Nervous-system resets</span><span>03 / Bespoke sonic environments</span></div><button type="button" className="byo-underlink" onClick={() => jump("signal")}>Let’s create a connection <span aria-hidden="true">↗</span></button></div>
+            <Chapter index={5} /><div className="byo-section-content"><p className="byo-eyebrow">An atmosphere you can feel</p><h2>Sound for<br /><em>body and space</em></h2><p className="byo-copy">We create live sound rituals, nervous-system resets and bespoke sonic environments for spaces that need calm, focus and presence.</p><div className="byo-service-list"><span>01 / Live sound rituals</span><span>02 / Nervous-system resets</span><span>03 / Bespoke sonic environments</span></div><button type="button" className="byo-underlink" onClick={() => jump("signal")}>Let’s create a connection <span aria-hidden="true">↗︎</span></button></div>
           </section>
           <section id="questions" data-chapter="6" className="byo-section byo-questions">
             <Chapter index={6} /><div className="byo-section-content"><p className="byo-eyebrow">A little clarity</p><h2>Questions,<br /><em>answered</em></h2><p className="byo-copy">New to somatic sound? Discover what makes the experience different, how it works and why the body responds so deeply.</p>
@@ -275,7 +275,7 @@ export default function ByotoneHome({ reduced, onLogin, onSignup, overlayOpen = 
             </div>
           </section>
           <section id="signal" data-chapter="7" className="byo-section byo-centered byo-contact">
-            <Chapter index={7} /><div className="byo-section-content"><p className="byo-eyebrow">Every connection begins with a signal</p><h2>Send us<br /><em>your signal</em></h2><p className="byo-copy">Leave a voice message to share your experience, open a collaboration, or tell us what kind of atmosphere you want to create.</p><button type="button" className="byo-pill" onClick={onSignup}>Start a connection <span aria-hidden="true">↗</span></button><p className="byo-reference-email">contact@byotone.com</p></div>
+            <Chapter index={7} /><div className="byo-section-content"><p className="byo-eyebrow">Every connection begins with a signal</p><h2>Send us<br /><em>your signal</em></h2><p className="byo-copy">Leave a voice message to share your experience, open a collaboration, or tell us what kind of atmosphere you want to create.</p><button type="button" className="byo-pill" onClick={onSignup}>Start a connection <span aria-hidden="true">↗︎</span></button><p className="byo-reference-email">contact@byotone.com</p></div>
             <footer className="byo-footer"><span className="byo-wordmark">byotōne<span>®</span></span><p>Design study based on Byotōne. Not affiliated.<br />Reference text and testimonials describe Byotōne, not InspireTrade.<br /><button type="button" onClick={onLogin}>Open InspireTrade</button> · <a href="/privacy-policy">Privacy</a> · <a href="/terms">Terms</a></p><button type="button" className="byo-round" aria-label="Back to top" onClick={() => jump("introduction")}>↑</button></footer>
           </section>
         </main>
