@@ -14,7 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Lock, Mail, Eye, EyeOff, LineChart, BookOpen, Briefcase, Newspaper, CalendarDays, Gift, TerminalSquare, ArrowRight, Wallet, UserRound, Ticket, BadgeCheck, X, Trophy, Zap, ShieldCheck, GraduationCap, MoveUpRight } from "lucide-react";
 import { useLocation } from "wouter";
 import HeroGlobe from "@/components/landing/HeroGlobe";
-import ExperienceHome from "@/components/landing/ExperienceHome";
+import ByotoneHome from "@/components/landing/ByotoneHome";
 import { Marquee, WhatWeDo, About, Ecosystem, Process, PlatformRows, PropPricing, MarketsStrip, FinalCta } from "@/components/landing/AgenciyHome";
 import { motion, AnimatePresence, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import PayoutCounter from "@/components/PayoutCounter";
@@ -821,11 +821,11 @@ export default function AuthPage() {
 
   // P256 (owner) — Login / Get Traded from the homepage: the auth card floats
   // OVER the homepage (dimmed + blurred backdrop). No navigation, no grids.
-  // P292 — the homepage IS the aboutluca-style experience now.
+  // The reference-style homepage reuses the existing authentication overlay.
   if (overlayAuth) {
     return (
       <div className="relative">
-        <ExperienceHome
+        <ByotoneHome
           reduced={reduced}
           overlayOpen
           onLogin={() => { setOverlayAuth(true); gotoMode("signin"); }}
@@ -857,7 +857,7 @@ export default function AuthPage() {
        or the auth screens: guests and the landing render without it. It is
        mounted only in the authed shell (first screen after login). */
     return (
-      <ExperienceHome
+      <ByotoneHome
         reduced={reduced}
         onLogin={() => { setOverlayAuth(true); gotoMode("signin"); }}
         onSignup={() => { setOverlayAuth(true); gotoMode("signup"); }}
