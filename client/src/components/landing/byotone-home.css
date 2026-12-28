@@ -17,6 +17,7 @@
 .byo-home *, .byo-home *::before, .byo-home *::after { box-sizing: border-box; }
 .byo-home button, .byo-home a { color: inherit; -webkit-tap-highlight-color: transparent; }
 .byo-home button { font: inherit; cursor: pointer; }
+.byo-arrow { display: inline-block; flex-shrink: 0; }
 .byo-home :is(button, a, summary):focus-visible { outline: 2px solid #e4f1bb; outline-offset: 6px; }
 .byo-home ::selection { background: #d7dfbb; color: #15190f; }
 .byo-atmosphere { position: fixed; z-index: -3; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 53% 49%, #424b2c70 0, #282f1c45 27%, #11150e 72%); }
