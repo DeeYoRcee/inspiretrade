@@ -73,7 +73,16 @@ test('requested branding, exact trading copy and supplied dashboard image are re
   assert.match(html, /aria-label="Energy platform navigation"/);
   assert.equal((html.match(/<img /g) || []).length, 2);
   assert.doesNotMatch(html, /<video|<iframe|<audio/);
-  assert.match(html, /href="\/pricing"/);
+  assert.doesNotMatch(html, /href="\/pricing"|Request demo|GRID INTELLIGENCE|The Future of Clean Power|We unify generation/);
+  assert.match(html, />Dashboard<\/button>/);
+  assert.match(html, />Explore site<\/button>/);
+  assert.match(html, /TRADING ECOSYSTEM/);
+  assert.match(html, /Everything you need to/);
+  assert.match(html, /trade, grow and get funded\./);
+  assert.match(html, /We bring trading tools, funded opportunities, performance tracking and trader rewards together in one powerful ecosystem — giving you everything you need to focus on what matters: becoming a better trader\./);
+  assert.match(html, /Trade smarter\. Grow stronger\./);
+  assert.match(html, /Go further\./);
+  assert.match(html, /One connected ecosystem that removes barriers between market access, funded trading and continuous improvement\./);
 });
 
 test('auth overlay makes the entire background inert, and all three Geist files are local', () => {

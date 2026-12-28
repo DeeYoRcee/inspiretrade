@@ -153,23 +153,23 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
             {featuresOpen && <div className="energy-features-menu" id="energy-features" onKeyDown={e => { if (e.key === 'Escape') { setFeaturesOpen(false); (rootRef.current?.querySelector('[aria-controls="energy-features"]') as HTMLButtonElement)?.focus(); } }}><button type="button" onClick={() => scrollToTime(5.7)}>Generation & storage</button><button type="button" onClick={() => scrollToTime(14.7)}>Intelligent routing</button><button type="button" onClick={() => scrollToTime(22.6)}>Dashboard preview</button></div>}
           </div>
           <button type="button" onClick={() => scrollToTime(14.7)}>Solutions</button>
-          <a href="/pricing">Pricing</a>
+          <button type="button" onClick={() => scrollToTime(22.6)}>Dashboard</button>
         </nav>
         <div className="energy-nav-auth"><button type="button" className="energy-nav-login" onClick={onLogin}>Login</button><button type="button" className="energy-nav-cta" onClick={onSignup}>Get started <span aria-hidden="true">↗</span></button></div>
       </header>
       <main>
-        <section id="energy-hero" className="energy-moment energy-hero" data-moment="hero" aria-label="Grid intelligence">
-          <Eyebrow>GRID INTELLIGENCE</Eyebrow>
+        <section id="energy-hero" className="energy-moment energy-hero" data-moment="hero" aria-label="Trading ecosystem">
+          <Eyebrow>TRADING ECOSYSTEM</Eyebrow>
           <h1><Scramble text="Everything about trading" /><Scramble text="all in one place" line={1} /></h1>
           <p className="energy-description">Your complete trading ecosystem. Trade global markets, unlock funded opportunities, track your progress and turn your trading potential into performance.</p>
-          <div className="energy-hero-buttons"><button type="button" className="energy-primary" onClick={onSignup}>Get started<span className="energy-plus" aria-hidden="true">+</span></button><button type="button" className="energy-secondary" onClick={onLogin}>Request demo</button></div>
+          <div className="energy-hero-buttons"><button type="button" className="energy-primary" onClick={onSignup}>Get started<span className="energy-plus" aria-hidden="true">+</span></button><button type="button" className="energy-secondary" onClick={() => scrollToTime(5.7)}>Explore site</button></div>
         </section>
         <section className="energy-moment energy-platform" data-moment="platform" aria-hidden="true" aria-label="About the platform">
           <Eyebrow>ABOUT THE PLATFORM</Eyebrow>
-          <h2><Scramble text="One Platform." /><Scramble text="Endless Energy Possibilities." line={1} /></h2>
-          <p className="energy-description">We unify generation, storage and demand into a single solution — so you can focus on growth, not maintaining the grid.</p>
+          <h2><Scramble text="Everything you need to" /><Scramble text="trade, grow and get funded." line={1} /></h2>
+          <p className="energy-description">We bring trading tools, funded opportunities, performance tracking and trader rewards together in one powerful ecosystem — giving you everything you need to focus on what matters: becoming a better trader.</p>
         </section>
-        <section className="energy-moment energy-solution" data-moment="solution" aria-hidden="true" aria-label="The solution"><Eyebrow>THE SOLUTION</Eyebrow><h2><Scramble text="The Future of Clean Power" /><Scramble text="Starts Here" line={1} /></h2></section>
+        <section className="energy-moment energy-solution" data-moment="solution" aria-hidden="true" aria-label="The solution"><Eyebrow>THE SOLUTION</Eyebrow><h2><Scramble text="Trade smarter. Grow stronger." /><Scramble text="Go further." line={1} /></h2><p className="energy-description">One connected ecosystem that removes barriers between market access, funded trading and continuous improvement.</p></section>
         <section className="energy-dashboard-moment" data-moment="dashboard" aria-hidden="true"><Dashboard /></section>
       </main>
       <div className="energy-scroll-hint"><span className="energy-scroll-mouse" aria-hidden="true"><i /></span>Scroll to explore<span className="energy-hint-line" aria-hidden="true" /></div>

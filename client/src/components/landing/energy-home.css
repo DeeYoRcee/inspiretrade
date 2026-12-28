@@ -47,10 +47,11 @@
 .energy-secondary:hover{background:#3d352d}
 .energy-platform{left:calc(71 * var(--u));top:calc(50% + 66 * var(--u));width:calc(530 * var(--u))}
 .energy-platform h2{font-size:calc(38 * var(--u))}
-.energy-platform .energy-description{max-width:calc(360 * var(--u));margin-top:calc(20 * var(--u))}
+.energy-platform .energy-description{max-width:calc(450 * var(--u));margin-top:calc(20 * var(--u))}
 .energy-solution{left:0;right:0;top:calc(50% + 168 * var(--u));text-align:center}
 .energy-solution .energy-eyebrow{justify-content:center;margin-bottom:calc(17 * var(--u))}
 .energy-solution h2{font-size:calc(34 * var(--u))}
+.energy-solution .energy-description{max-width:calc(520 * var(--u));margin:calc(18 * var(--u)) auto 0}
 .energy-scroll-hint{position:absolute;left:calc(71 * var(--u));bottom:calc(94 * var(--u));display:flex;align-items:center;gap:calc(12 * var(--u));font-size:calc(9 * var(--u));color:#c7bfb5;letter-spacing:.07em;opacity:0}
 .energy-scroll-mouse{display:block;position:relative;width:calc(15 * var(--u));height:calc(23 * var(--u));border:1px solid #aaa197;border-radius:10px}
 .energy-scroll-mouse i{position:absolute;top:4px;left:50%;width:1px;height:4px;background:#eee8df;animation:energy-scroll 1.7s ease-in-out infinite}
@@ -86,11 +87,12 @@
   .energy-primary,.energy-secondary{min-height:calc(42 * var(--u));font-size:calc(9 * var(--u))!important;padding-left:calc(17 * var(--u));padding-right:calc(17 * var(--u))}
   .energy-primary{gap:calc(27 * var(--u));padding-right:calc(7 * var(--u))}
   .energy-plus{width:calc(28 * var(--u));height:calc(28 * var(--u))}
-  .energy-platform h2{font-size:clamp(27px,calc(30 * var(--u)),46px)}
+  .energy-platform h2{font-size:clamp(23px,calc(28 * var(--u)),43px)}
   .energy-platform .energy-description{max-width:calc(350 * var(--u))}
   .energy-solution{text-align:left}
   .energy-solution .energy-eyebrow{justify-content:flex-start}
-  .energy-solution h2{font-size:clamp(26px,calc(30 * var(--u)),45px)}
+  .energy-solution h2{font-size:clamp(21px,calc(26 * var(--u)),40px)}
+  .energy-solution .energy-description{margin-left:0;margin-right:0;max-width:100%}
   .energy-scroll-hint{left:22px;bottom:calc(6vh + 12px);font-size:8px;gap:9px}
   .energy-scroll-mouse{width:12px;height:18px}
   .energy-hint-line{width:35px;margin-left:8px}
