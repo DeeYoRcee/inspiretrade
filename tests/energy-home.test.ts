@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync, statSync } from 'node:fs';
+import { buildSync } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { track, storyTime, storyScroll, sampleStory, follow } from '../client/src/components/landing/energy-story.ts';
+
+const require = createRequire(import.meta.url);
+const result = buildSync({ entryPoints: [new URL('../client/src/components/landing/EnergyHome.tsx', import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'empty' } });
+const mod = { exports: {} as { default?: React.ComponentType<any> } };
+new Function('require', 'module', 'exports', result.outputFiles[0].text)(require, mod, mod.exports);
+const Home = mod.exports.default!;
+const render = (props = {}) => renderToStaticMarkup(createElement(Home, { reduced: false, onLogin() {}, onSignup() {}, ...props }));
+
+test('piecewise story mapping hits all six stops and is reversible', () => {
+  const s = [0, 2.5, 3, 10.5, 11.1, 18], t = [3.2, 5.7, 7, 14.5, 15.7, 22.6];
+  s.forEach((stop, i) => { assert.equal(storyTime(stop), t[i]); assert.ok(Math.abs(storyScroll(t[i]) - stop) < 1e-10); });
+  for (let x = 0; x < 18; x += .03) assert.ok(Math.abs(storyScroll(storyTime(x)) - x) < 1e-10);
+  assert.equal(storyTime(-50), 3.2); assert.equal(storyTime(99), 22.6);
+});
+
+test('Fritsch–Carlson tracks interpolate exact keys without interval overshoot', () => {
+  const keys = [[0, 0], [1, .2], [1.1, 2], [3, 1.8], [4, 1.8], [7, -3]] as const;
+  const fn = track(keys);
+  for (const [x, y] of keys) assert.ok(Math.abs(fn(x) - y) < 1e-10);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [x0, y0] = keys[i], [x1, y1] = keys[i + 1];
+    for (let j = 0; j <= 100; j++) {
+      const v = fn(x0 + (x1 - x0) * j / 100);
+      assert.ok(v >= Math.min(y0, y1) - 1e-10 && v <= Math.max(y0, y1) + 1e-10);
+    }
+  }
+  assert.ok(Math.abs((fn(.00001) - fn(0)) / .00001) < .001);
+  assert.ok(Math.abs((fn(7) - fn(6.99999)) / .00001) < .001);
+  assert.throws(() => track([[0, 0], [0, 1]]));
+});
+
+test('smoothing is time-step invariant, reversible and bypassed for reduced motion', () => {
+  assert.ok(Math.abs(follow(follow(0, 4, 16, false), 4, 16, false) - follow(0, 4, 32, false)) < 1e-10);
+  assert.ok(follow(4, 0, 16, false) < 4);
+  assert.equal(follow(0, 4, 0, true), 4);
+});
+
+test('intro completes without scroll and all story tracks remain finite both directions', () => {
+  assert.equal(sampleStory(3.2, 0).intro, 0);
+  assert.equal(sampleStory(3.2, 3).intro, 1);
+  assert.equal(sampleStory(3.2, 0, true).intro, 1);
+  assert.equal(sampleStory(22.6, 4).dashboard, 1);
+  assert.equal(sampleStory(3.2, 4).dashboard, 0);
+  for (let t = 3.2; t < 22.6; t += .05) {
+    const a = sampleStory(t, 5), b = sampleStory(t, 5);
+    assert.deepEqual(a, b);
+    assert.ok(Object.values(a).every(Number.isFinite));
+  }
+});
+
+test('four text moments and the fictional dashboard remain in accessible DOM without media', () => {
+  const html = render();
+  assert.equal((html.match(/data-moment=/g) || []).length, 4);
+  assert.match(html, /Next-Generation/); assert.match(html, /Energy Networks/);
+  assert.match(html, /19,270/); assert.match(html, /5,343.00/);
+  assert.match(html, /Concept dashboard/); assert.match(html, /Not live account data/);
+  assert.match(html, /aria-label="Energy platform navigation"/);
+  assert.doesNotMatch(html, /<img|<video|<iframe|<audio/);
+  assert.match(html, /href="\/pricing"/);
+});
+
+test('auth overlay makes the entire background inert, and all three Geist files are local', () => {
+  assert.match(render({ overlayOpen: true }), /class="energy-stage" inert="" aria-hidden="true"/);
+  assert.match(render({ reduced: true }), /energy-reduced/);
+  const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
+  for (const weight of ['Regular', 'Medium', 'SemiBold']) {
+    assert.ok(statSync(new URL(`../client/public/fonts/energy/Geist-${weight}.woff2`, import.meta.url)).size > 1000);
+    assert.ok(css.includes(`/fonts/energy/Geist-${weight}.woff2`));
+  }
+});
