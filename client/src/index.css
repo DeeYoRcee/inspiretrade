@@ -2561,6 +2561,22 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   .gw-flake { animation: none; opacity: 0.25; transform: translateY(10%); }
 }
 
+/* P294 — Session Tracker gift box: the golden bow sways gently every few
+   seconds. Transform-only; the animation block never applies under
+   prefers-reduced-motion (the element then simply sits static). */
+@media (prefers-reduced-motion: no-preference) {
+  .gw-bow-sway {
+    animation: gw-bow-sway 4.5s ease-in-out infinite;
+    transform-origin: 50% 45%;
+  }
+}
+@keyframes gw-bow-sway {
+  0%, 52%, 100% { transform: rotate(0deg); }
+  64% { transform: rotate(-7deg); }
+  74% { transform: rotate(5deg); }
+  84% { transform: rotate(-3deg); }
+}
+
 /* P272 — Facet glass hero: invisible selectable text layers mapped onto the
    tilted glass panel via matrix3d; hit areas stay interactive */
 .facet-layer { pointer-events: none; }
