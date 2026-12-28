@@ -56,14 +56,23 @@ test('intro completes without scroll and all story tracks remain finite both dir
   }
 });
 
-test('four text moments and the fictional dashboard remain in accessible DOM without media', () => {
+test('requested branding, exact trading copy and supplied dashboard image are rendered', () => {
   const html = render();
   assert.equal((html.match(/data-moment=/g) || []).length, 4);
-  assert.match(html, /Next-Generation/); assert.match(html, /Energy Networks/);
-  assert.match(html, /19,270/); assert.match(html, /5,343.00/);
-  assert.match(html, /Concept dashboard/); assert.match(html, /Not live account data/);
+  assert.match(html, /Everything about trading/); assert.match(html, /all in one place/);
+  assert.match(html, /Your complete trading ecosystem\. Trade global markets, unlock funded opportunities, track your progress and turn your trading potential into performance\./);
+  assert.match(html, /src="\/images\/landing\/inspiretrade-wordmark.png"/);
+  assert.match(html, /alt="InspireTrade"/);
+  assert.match(html, /src="\/images\/landing\/inspiretrade-dashboard.webp"/);
+  assert.match(html, /Screenshot, not live account data/);
+  assert.match(html, /class="energy-nav-login"[^>]*>Login<\/button><button[^>]*class="energy-nav-cta"/);
+  assert.doesNotMatch(html, /Next-Generation|Energy Networks|Ambrel Grid|19,270|Request Payment/);
+  for (const asset of ['inspiretrade-wordmark.png', 'inspiretrade-dashboard.webp']) {
+    assert.ok(statSync(new URL(`../client/public/images/landing/${asset}`, import.meta.url)).size > 1000);
+  }
   assert.match(html, /aria-label="Energy platform navigation"/);
-  assert.doesNotMatch(html, /<img|<video|<iframe|<audio/);
+  assert.equal((html.match(/<img /g) || []).length, 2);
+  assert.doesNotMatch(html, /<video|<iframe|<audio/);
   assert.match(html, /href="\/pricing"/);
 });
 
