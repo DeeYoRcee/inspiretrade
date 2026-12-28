@@ -17,16 +17,31 @@ function Scramble({ text, line = 0 }: { text: string; line?: number }) {
   return <span className="energy-scramble" data-copy={text} data-line={line} aria-label={text}><span aria-hidden="true">{text}</span></span>;
 }
 
+function EnergyIcon({ kind }: { kind: string }) {
+  const paths: Record<string, string> = {
+    grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    generation: 'M13 2 5 13h6l-1 9 9-13h-6l0-7Z',
+    storage: 'M4 5h16v14H4zM4 10h16M4 14h16',
+    transmission: 'M3 12h5l3-7 3 14 3-7h4',
+    settings: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+    wind: 'M12 9v13M12 9 5 5l4-3 3 7Zm0 0 8-4 1 5-9-1Zm0 0 1 9-5-2 4-7Z',
+    solar: 'M4 4h16l2 12H2L4 4Zm4 0L6 16M16 4l2 12M3 10h18M12 16v5M7 21h10',
+    hydro: 'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13ZM8 16c0 2 1 3 3 3',
+    battery: 'M8 2h8v3H8zM6 5h12v17H6zM9 10h6M12 7v6M9 17h6',
+  };
+  return <svg className="energy-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[kind] || paths.grid} /></svg>;
+}
+
 function Dashboard({ onSignup, onLogin }: Pick<Props, 'onSignup' | 'onLogin'>) {
   return <div className="energy-dashboard" aria-label="Illustrative Ambrel Grid dashboard">
     <aside className="energy-sidebar">
       <Logo />
       <p className="energy-side-label">WORKSPACE</p>
-      <span className="energy-side-active"><span aria-hidden="true">▦</span>Dashboard</span>
-      <button type="button" onClick={onSignup}><span aria-hidden="true">◉</span>Generation</button>
-      <button type="button" onClick={onSignup}><span aria-hidden="true">▤</span>Storage</button>
-      <button type="button" onClick={onSignup}><span aria-hidden="true">⌁</span>Transmission</button>
-      <button type="button" onClick={onLogin}><span aria-hidden="true">⚙</span>Settings</button>
+      <span className="energy-side-active"><EnergyIcon kind="grid" />Dashboard</span>
+      <button type="button" onClick={onSignup}><EnergyIcon kind="generation" />Generation</button>
+      <button type="button" onClick={onSignup}><EnergyIcon kind="storage" />Storage</button>
+      <button type="button" onClick={onSignup}><EnergyIcon kind="transmission" />Transmission</button>
+      <button type="button" onClick={onLogin}><EnergyIcon kind="settings" />Settings</button>
       <div className="energy-sidebar-bottom"><i />All systems operational<span>Illustrative demo data</span></div>
     </aside>
     <div className="energy-dash-main">
@@ -39,7 +54,8 @@ function Dashboard({ onSignup, onLogin }: Pick<Props, 'onSignup' | 'onLogin'>) {
         <section className="energy-output"><div className="energy-card-title"><h4>Output overview</h4><span>THIS WEEK ↗</span></div><p><strong>19,270</strong> MWh <span>+12.4%</span></p><div className="energy-chart" role="img" aria-label="Illustrative output bar chart: six dates April 12 to 17, five descending bars at 86, 58, 36, 24 and 14 percent."><div className="energy-chart-grid"><span>100%</span><span>50%</span><span>0%</span></div><div className="energy-bars">{[86, 58, 36, 24, 14].map((height, i) => <div key={i} className="energy-bar-column"><div className="energy-bar" style={{ height: `${height}%` }} /><span>Apr {12 + i}</span></div>)}<div className="energy-bar-column energy-empty-date"><span>Apr 17</span></div></div></div></section>
         <section className="energy-news"><div className="energy-card-title"><h4>Latest News</h4><span>↗</span></div><article><div className="energy-news-art energy-news-art-one" aria-hidden="true"><i /><i /><i /></div><div><small>GRID INTELLIGENCE · 4 MIN</small><h5>A smarter way to balance tomorrow’s grid</h5><p>Connecting clean energy, in real time.</p></div></article><article><div className="energy-news-art energy-news-art-two" aria-hidden="true"><i /><i /><i /></div><div><small>RENEWABLES · 3 MIN</small><h5>Storage is changing the energy landscape</h5><p>More resilience. Endless possibilities.</p></div></article><p className="energy-demo-caption">Concept dashboard · Not live account data</p></section>
       </div>
-      <section className="energy-opportunities"><div className="energy-card-title"><h4>Renewable Opportunities</h4><span>EXPLORE ALL ↗</span></div><div className="energy-tiles">{[["Wind Park", "12.5", "MW", "✳"], ["Solar Park", "24.0", "MW", "▦"], ["Hydro Unit", "18.0", "MW", "◒"], ["Battery Hub", "40.0", "MWh", "▤"]].map(([name, amount, unit, icon]) => <button type="button" key={name} onClick={onSignup}><span className="energy-tile-icon" aria-hidden="true">{icon}</span><div><h5>{name}</h5><p>{amount} <span>{unit}</span></p></div><span className="energy-tile-arrow" aria-hidden="true">↗</span></button>)}</div></section>
+      <section className="energy-opportunities"><div className="energy-card-title"><h4>Renewable Opportunities</h4><span>EXPLORE ALL ↗</span></div><div className="energy-tiles">{[["Wind Park", "12.5", "MW", "wind"], ["Solar Park", "24.0", "MW", "solar"], ["Hydro Unit", "18.0", "MW", "hydro"], ["Battery Hub", "40.0", "MWh", "battery"]].map(([name, amount, unit, icon]) => <button type="button" key={name} onClick={onSignup}><span className="energy-tile-icon"><EnergyIcon kind={icon} /></span><div><h5>{name}</h5><p>{amount} <span>{unit}</span></p></div><span className="energy-tile-arrow" aria-hidden="true">↗</span></button>)}</div></section>
+      <p className="energy-dash-disclaimer">Illustrative concept · Not live account data</p>
     </div>
   </div>;
 }

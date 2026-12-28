@@ -145,7 +145,7 @@ void main(){
   vec3 col=mix(silver,deep,smoothstep(.18,1.0,vData.y));
   col=col*body+white*core*.9;
   float tip=1.0+.5*exp(-pow((vData.y-.95)*30.0,2.0));
-  frag=vec4(col*vData.z*vData.w*vWall*vTube*tip*.48,1.0);
+  frag=vec4(col*vData.z*vData.w*vWall*vTube*tip*.22,1.0);
 }`;
 const BEAD_VS = `#version 300 es
 ${COMMON}
