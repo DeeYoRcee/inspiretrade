@@ -225,7 +225,7 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
               </ul>
             ) : (
               <p className="mt-2 text-center text-[11px] text-white/45">
-                {ended ? "The participant list is closed." : "No participants yet — be the first to join."}
+                {ended ? "The participant list is closed." : (roster?.count ?? status.entrantCount) > 0 ? "Participants are registered. Sign in to view the latest list." : "No participants yet — be the first to join."}
               </p>
             )}
             {roster && roster.count > roster.entrants.length && (
@@ -247,6 +247,7 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
               className={cn(
                 "mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 py-3.5 font-sans text-base font-bold text-black shadow-[0_0_30px_rgba(245,200,106,0.35)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]",
                 entering && "opacity-70",
+                embedded && "energy-giveaway-join",
               )}
             >
               {guest ? "LOG IN TO JOIN GIVEAWAY" : entering ? "Entering…" : "ENTER GIVEAWAY"}
