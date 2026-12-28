@@ -28,7 +28,11 @@ export function FlowGroup<T extends string>({ items, value, onChange, className,
   }, [value]);
 
   return (
-    <div className={cn("relative inline-flex items-center gap-1 rounded-lg bg-secondary/50 p-1", className)}>
+    /* P285 (owner) — the group's own pill background is now a thin, quiet
+       wash (secondary/30 + hairline ring); containers that wrap it must NOT
+       add a second filled plate on top of it (the Community Stats strip was
+       double-filled, which read as one thick slab). */
+    <div className={cn("relative inline-flex items-center gap-1 rounded-lg bg-secondary/30 p-1 ring-1 ring-inset ring-border/30", className)}>
       <span aria-hidden className="flow-droplet" style={drop ? { width: drop.w, transform: `translateX(${drop.x}px)` } : { opacity: 0 }} />
       {items.map((it) => (
         <button

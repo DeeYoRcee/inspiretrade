@@ -2092,20 +2092,23 @@ html.ads-off iframe[src*="adfox.ru"] {
 [data-theme="liquid-glass"] .cal-day {
   border-radius: 18px;
 }
-/* active nav item, ALL/FOREX/CRYPTO, All Time, Monthly, chat button = droplet */
+/* active nav item, ALL/FOREX/CRYPTO, All Time, Monthly, chat button = droplet.
+   P285 (owner) — the droplet GLASS is toned down: softer white fill, a
+   hairline border and a shallow shadow so the pills read subtle (nozik), not
+   thick — the active label still pops via the white text. */
 [data-theme="liquid-glass"] [data-state="active"],
 [data-theme="liquid-glass"] .bg-primary.text-primary-foreground,
 [data-theme="liquid-glass"] .flow-droplet {
   background:
-    radial-gradient(ellipse 55% 30% at 30% 14%, rgba(255, 255, 255, 0.9), transparent 70%),
-    rgba(255, 255, 255, 0.16);
+    radial-gradient(ellipse 55% 30% at 30% 14%, rgba(255, 255, 255, 0.55), transparent 70%),
+    rgba(255, 255, 255, 0.10);
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.30);
   border-radius: 999px;
   box-shadow:
-    inset 0 3px 8px rgba(255, 255, 255, 0.55),
-    inset 0 -6px 12px rgba(255, 255, 255, 0.22),
-    0 8px 16px rgba(0, 0, 0, 0.6);
+    inset 0 2px 5px rgba(255, 255, 255, 0.30),
+    inset 0 -4px 8px rgba(255, 255, 255, 0.12),
+    0 4px 10px rgba(0, 0, 0, 0.42);
 }
 [data-theme="liquid-glass"] .flow-droplet {
   border-radius: 999px;

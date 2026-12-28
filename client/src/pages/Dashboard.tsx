@@ -259,14 +259,18 @@ export default function Dashboard() {
                       `flex` was missing from the strip (flex-nowrap alone
                       never sets display:flex) so the pills wrapped anyway and
                       "All Time" dropped under "Yearly" — all five pills now
-                      share ONE row, All Time right beside Yearly. */}
-                  <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-lg bg-secondary/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
+                      share ONE row, All Time right beside Yearly.
+                      P285 (owner) — the strip wrapper no longer paints its own
+                      filled plate (it used to stack under the FlowGroup's pill
+                      and read as one thick slab); it only keeps the swipe +
+                      overflow behaviour. */}
+                  <div className="flex flex-nowrap gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
                     <FlowGroup
-                      className="bg-secondary/60 sm:flex-wrap"
+                      className="sm:flex-wrap"
                       items={PERIODS.map(({ key, label }) => ({ id: key, label }))}
                       value={statsPeriod}
                       onChange={(v) => setStatsPeriod(v)}
-                      itemClassName="px-2 sm:px-2.5 sm:text-xs text-[11px]"
+                      itemClassName="px-2 sm:px-2.5 py-0.5 sm:text-xs text-[11px]"
                     />
                   </div>
                 </div>
