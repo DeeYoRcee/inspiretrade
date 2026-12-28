@@ -5,7 +5,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { track, storyTime, storyScroll, sampleStory, follow } from '../client/src/components/landing/energy-story.ts';
+import { track, storyTime, storyScroll, sampleStory, follow, SCROLL_FACTOR, STORY_UNITS } from '../client/src/components/landing/energy-story.ts';
 
 const require = createRequire(import.meta.url);
 const result = buildSync({ entryPoints: [new URL('../client/src/components/landing/EnergyHome.tsx', import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'empty' } });
@@ -65,7 +65,8 @@ test('requested branding, exact trading copy and supplied dashboard image are re
   assert.match(html, /alt="InspireTrade"/);
   assert.match(html, /src="\/images\/landing\/inspiretrade-dashboard.webp"/);
   assert.match(html, /Screenshot, not live account data/);
-  assert.match(html, /class="energy-nav-login"[^>]*>Login<\/button><button[^>]*class="energy-nav-cta"/);
+  assert.match(html, /class="energy-nav-login"[^>]*>Login<\/button>/);
+  assert.ok(html.indexOf('class="energy-nav-login"') < html.indexOf('class="energy-nav-cta"'));
   assert.doesNotMatch(html, /Next-Generation|Energy Networks|Ambrel Grid|19,270|Request Payment/);
   for (const asset of ['inspiretrade-wordmark.png', 'inspiretrade-dashboard.webp']) {
     assert.ok(statSync(new URL(`../client/public/images/landing/${asset}`, import.meta.url)).size > 1000);
@@ -97,4 +98,20 @@ test('auth overlay makes the entire background inert, and all three Geist files 
     assert.ok(statSync(new URL(`../client/public/fonts/energy/Geist-${weight}.woff2`, import.meta.url)).size > 1000);
     assert.ok(css.includes(`/fonts/energy/Geist-${weight}.woff2`));
   }
+});
+
+
+test('story scroll distance is doubled and all chapter links share that scale', () => {
+  assert.equal(SCROLL_FACTOR, .22 * 2);
+  assert.equal(STORY_UNITS * SCROLL_FACTOR, 7.92);
+  assert.equal(storyScroll(22.6) * SCROLL_FACTOR * 800, 6336);
+});
+
+test('concept footer is removed, four CTAs are magnetic, first heading line is semibold', () => {
+  const html = render();
+  assert.doesNotMatch(html, /AMBREL GRID|CONCEPT EXPERIENCE/);
+  assert.equal((html.match(/class="energy-magnetic"/g) || []).length, 4);
+  const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
+  assert.match(css, /\.energy-hero h1>\.energy-scramble:first-child\{font-weight:600\}/);
+  assert.match(css, /#energy-track\{height:892vh/);
 });

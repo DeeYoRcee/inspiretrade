@@ -1,6 +1,6 @@
 export type Key = readonly [number, number];
 export const STORY_UNITS = 18;
-export const SCROLL_FACTOR = 0.22;
+export const SCROLL_FACTOR = 0.44;
 export const clamp = (n: number, a = 0, b = 1) => Math.max(a, Math.min(b, n));
 
 /** Fritsch–Carlson monotone cubic, with flat endpoint tangents.

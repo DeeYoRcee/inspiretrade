@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createFibreRenderer } from './energy-fibres-gl';
 import { clamp, follow, sampleStory, SCROLL_FACTOR, STORY_UNITS, storyScroll, storyTime } from './energy-story';
 import './energy-home.css';
+import { Magnetic } from './Magnetic';
 
 type Props = { reduced: boolean; onLogin: () => void; onSignup: () => void; overlayOpen?: boolean };
 let introComplete = false;
@@ -155,14 +156,14 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
           <button type="button" onClick={() => scrollToTime(14.7)}>Solutions</button>
           <button type="button" onClick={() => scrollToTime(22.6)}>Dashboard</button>
         </nav>
-        <div className="energy-nav-auth"><button type="button" className="energy-nav-login" onClick={onLogin}>Login</button><button type="button" className="energy-nav-cta" onClick={onSignup}>Get started <span aria-hidden="true">↗</span></button></div>
+        <div className="energy-nav-auth"><Magnetic className="energy-magnetic"><button type="button" className="energy-nav-login" onClick={onLogin}>Login</button></Magnetic><Magnetic className="energy-magnetic"><button type="button" className="energy-nav-cta" onClick={onSignup}>Get started <span aria-hidden="true">↗</span></button></Magnetic></div>
       </header>
       <main>
         <section id="energy-hero" className="energy-moment energy-hero" data-moment="hero" aria-label="Trading ecosystem">
           <Eyebrow>TRADING ECOSYSTEM</Eyebrow>
           <h1><Scramble text="Everything about trading" /><Scramble text="all in one place" line={1} /></h1>
           <p className="energy-description">Your complete trading ecosystem. Trade global markets, unlock funded opportunities, track your progress and turn your trading potential into performance.</p>
-          <div className="energy-hero-buttons"><button type="button" className="energy-primary" onClick={onSignup}>Get started</button><button type="button" className="energy-secondary" onClick={() => scrollToTime(5.7)}>Explore site</button></div>
+          <div className="energy-hero-buttons"><Magnetic className="energy-magnetic"><button type="button" className="energy-primary" onClick={onSignup}>Get started</button></Magnetic><Magnetic className="energy-magnetic"><button type="button" className="energy-secondary" onClick={() => scrollToTime(5.7)}>Explore site</button></Magnetic></div>
         </section>
         <section className="energy-moment energy-platform" data-moment="platform" aria-hidden="true" aria-label="About the platform">
           <Eyebrow>ABOUT THE PLATFORM</Eyebrow>
@@ -173,7 +174,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
         <section className="energy-dashboard-moment" data-moment="dashboard" aria-hidden="true"><Dashboard /></section>
       </main>
       <div className="energy-scroll-hint"><span className="energy-scroll-mouse" aria-hidden="true"><i /></span>Scroll to explore<span className="energy-hint-line" aria-hidden="true" /></div>
-      <div className="energy-bottom"><span>AMBREL GRID — CONCEPT EXPERIENCE</span><div><button type="button" onClick={() => scrollToTime(3.2)}>01</button><button type="button" onClick={() => scrollToTime(5.7)}>02</button><button type="button" onClick={() => scrollToTime(14.7)}>03</button><button type="button" onClick={() => scrollToTime(22.6)}>04</button></div><button type="button" onClick={onLogin}>InspireTrade login ↗</button></div>
+      <div className="energy-bottom"><div><button type="button" onClick={() => scrollToTime(3.2)}>01</button><button type="button" onClick={() => scrollToTime(5.7)}>02</button><button type="button" onClick={() => scrollToTime(14.7)}>03</button><button type="button" onClick={() => scrollToTime(22.6)}>04</button></div><button type="button" onClick={onLogin}>InspireTrade login ↗</button></div>
       <div className="energy-progress" aria-hidden="true"><div className="energy-progress-line" /></div>
       {fallback && <span className="energy-fallback-note" role="status">Animation unavailable — scroll to explore the platform.</span>}
     </div>

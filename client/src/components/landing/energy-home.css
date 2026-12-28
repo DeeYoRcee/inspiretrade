@@ -5,9 +5,11 @@
 .energy-home *{box-sizing:border-box}
 .energy-home button,.energy-home a{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .energy-home button{cursor:pointer}
+.energy-magnetic{display:inline-flex;pointer-events:auto}
+.energy-hero h1>.energy-scramble:first-child{font-weight:600}
 .energy-home :is(button,a):focus-visible{outline:2px solid #d4d7df;outline-offset:5px}
 .energy-home ::selection{background:#a9adb8;color:#0e0904}
-#energy-track{height:496vh;pointer-events:none}
+#energy-track{height:892vh;pointer-events:none}
 .energy-stage{position:fixed;inset:0;isolation:isolate;overflow:hidden;background:#0e0904;color:var(--energy-text)}
 .energy-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
 .energy-nav{position:absolute;z-index:8;inset:0 0 auto;display:flex;align-items:center;height:calc(92 * var(--u));padding:0 calc(44 * var(--u)) 0 calc(71 * var(--u));opacity:0}
@@ -58,6 +60,7 @@
 .energy-bottom{position:absolute;z-index:7;left:calc(44 * var(--u));right:calc(44 * var(--u));bottom:calc(24 * var(--u));display:flex;align-items:center;justify-content:space-between;font-size:calc(7 * var(--u));letter-spacing:.1em;color:#938a80}
 .energy-bottom button{border:0;background:none;padding:10px 6px;text-transform:uppercase;font-size:inherit;letter-spacing:inherit}
 .energy-bottom>div{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:calc(12 * var(--u))}
+.energy-bottom>button{margin-left:auto}
 .energy-bottom button:hover{color:#fff}
 .energy-progress{height:1px;position:absolute;bottom:0;left:0;right:0;background:#ffffff05}
 .energy-progress-line{height:100%;background:#a5a8b0;transform:scaleX(0);transform-origin:left}
@@ -94,7 +97,6 @@
   .energy-scroll-mouse{width:12px;height:18px}
   .energy-hint-line{width:35px;margin-left:8px}
   .energy-bottom{left:22px;right:22px;bottom:max(9px,env(safe-area-inset-bottom));font-size:6px;letter-spacing:.05em}
-  .energy-bottom>span{display:none}
   .energy-bottom>div{position:static;transform:none;gap:8px}
   .energy-bottom>button{margin-left:auto}
   .energy-fallback-note{right:22px;bottom:55px;font-size:8px;max-width:140px}
