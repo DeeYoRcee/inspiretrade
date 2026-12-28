@@ -43,7 +43,7 @@ import tasksAdmin from "./tasks";
 import * as platform from "./platform";
 import { payProbe } from "./pay-probe";
 import partnersAdmin from "./partners";
-import { giveawayStatus, giveawayEnter, giveawayAdmin } from "./giveaway";
+import { giveawayStatus, giveawayEnter, giveawayAdmin, giveawayEntrants } from "./giveaway";
 import { getAdminRole } from "../lib/platform";
 import { requireUser, requireAdmin } from "../lib/firebase";
 
@@ -102,6 +102,15 @@ export default async function handler(req: any, res: any) {
   // P258 — Christmas Giveaway: public countdown/status (no auth needed for
   // the Instagram landing) + authenticated one-per-user entry.
   if (action === "giveaway-status" && req.method === "GET") return giveawayStatus(req, res);
+  if (action === "giveaway-entrants" && req.method === "GET") {
+    try {
+      const u = await requireUser(req);
+      return await giveawayEntrants(req, res, u);
+    } catch (e: any) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
   if (action === "giveaway-enter") {
     try {
       const u = await requireUser(req);

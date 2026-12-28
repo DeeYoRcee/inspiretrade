@@ -2528,19 +2528,19 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/agent-base/dist/helpers.js
+// node_modules/web-push/node_modules/agent-base/dist/helpers.js
 var init_helpers = __esm({
-  "node_modules/agent-base/dist/helpers.js"() {
+  "node_modules/web-push/node_modules/agent-base/dist/helpers.js"() {
   }
 });
 
-// node_modules/agent-base/dist/index.js
+// node_modules/web-push/node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
 var INTERNAL, Agent2;
 var init_dist = __esm({
-  "node_modules/agent-base/dist/index.js"() {
+  "node_modules/web-push/node_modules/agent-base/dist/index.js"() {
     init_helpers();
     INTERNAL = Symbol("AgentBaseInternalState");
     Agent2 = class extends http.Agent {
@@ -2657,7 +2657,7 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 function parseProxyResponse(socket) {
   return new Promise((resolve, reject) => {
     let buffersLength = 0;
@@ -2741,7 +2741,7 @@ function parseProxyResponse(socket) {
 }
 var import_debug, debug;
 var init_parse_proxy_response = __esm({
-  "node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
+  "node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
     import_debug = __toESM(require_src(), 1);
     debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
   }
@@ -2781,7 +2781,7 @@ var init_dist2 = __esm({
   }
 });
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
@@ -2803,7 +2803,7 @@ function omit(obj, ...keys) {
 }
 var import_debug2, debug2, setServernameFromNonIpHost, HttpsProxyAgent;
 var init_dist3 = __esm({
-  "node_modules/https-proxy-agent/dist/index.js"() {
+  "node_modules/web-push/node_modules/https-proxy-agent/dist/index.js"() {
     import_debug2 = __toESM(require_src(), 1);
     init_dist();
     init_parse_proxy_response();
@@ -15107,7 +15107,8 @@ async function giveawayEnter(req, res, user) {
     }
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx) => {
-      const cur = await tx.get(entryRef);
+      const cfgRef = configRef();
+      const [cur, cfgSnap] = await Promise.all([tx.get(entryRef), tx.get(cfgRef)]);
       if (cur.exists) {
         entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
         return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || void 0 };
@@ -15120,13 +15121,30 @@ async function giveawayEnter(req, res, user) {
         enteredAt: now,
         source: "app"
       });
-      const cfgRef = configRef();
-      const cfgSnap = await tx.get(cfgRef);
       const next = Number((cfgSnap?.data ? cfgSnap.data() : null)?.entries || 0) + 1;
       tx.set(cfgRef, { entries: next, updatedAt: now }, { merge: true });
       return { firstTime: true, count: next };
     });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? void 0 });
+  } catch (e) {
+    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+  }
+}
+async function giveawayEntrants(req, res, user) {
+  try {
+    const cfg = await readConfig();
+    const snap = await entriesCol().orderBy("enteredAt", "desc").limit(50).get();
+    const entrants = [];
+    snap.forEach((d) => {
+      const v = d.data() || {};
+      entrants.push({ username: typeof v.username === "string" ? v.username : null, enteredAt: Number(v.enteredAt) || 0 });
+    });
+    void user;
+    return json(res, 200, {
+      ok: true,
+      count: Number(cfg.entries) || entrants.length,
+      entrants
+    });
   } catch (e) {
     return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
   }
@@ -15316,6 +15334,15 @@ async function handler(req, res) {
   const action = getAction3(req);
   if (action === "media-get" && req.method === "GET") return mediaGet(req, res);
   if (action === "giveaway-status" && req.method === "GET") return giveawayStatus(req, res);
+  if (action === "giveaway-entrants" && req.method === "GET") {
+    try {
+      const u = await requireUser(req);
+      return await giveawayEntrants(req, res, u);
+    } catch (e) {
+      const status = e?.status || e?.statusCode || 500;
+      return res.status(status).json({ error: e?.code || "INTERNAL", message: e?.message || "server error" });
+    }
+  }
   if (action === "giveaway-enter") {
     try {
       const u = await requireUser(req);

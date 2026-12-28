@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { BadgeCheck, Gift, TreePine, UserRound, X } from "lucide-react";
-import { enterGiveaway, fetchGiveawayStatusAuthed, markGiveawaySeen, type GiveawayStatus } from "@/lib/giveaway";
+import { BadgeCheck, Gift, TreePine, UserRound, Users, X } from "lucide-react";
+import {
+  enterGiveaway,
+  fetchGiveawayStatusAuthed,
+  fetchGiveawayEntrants,
+  invalidateGiveawayEntrants,
+  markGiveawaySeen,
+  type GiveawayEntrant,
+  type GiveawayStatus,
+} from "@/lib/giveaway";
 import { cn } from "@/lib/utils";
 
 /* P258 — CHRISTMAS GIVEAWAY modal: cinematic, premium, dark emerald + gold.
@@ -28,6 +36,17 @@ function useCountdown(deadlineMs: number) {
 }
 
 const PAD = (n: number) => String(n).padStart(2, "0");
+
+/* P287 — "2h ago" style caption for the participants roster (pure display). */
+function timeAgo(ts: number): string {
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
 
 function Tree({ lights = 22 }: { lights?: number }) {
   return (
@@ -70,6 +89,22 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
   }, [ended, status.username]);
   const needsUsername = !ended && !entered && !uname;
 
+  /* P287 — the participants roster: how many traders are in + who (handles
+     only). Loads when the modal opens and refreshes right after a successful
+     join, so the new participant sees themselves in the list immediately. */
+  const [roster, setRoster] = useState<{ count: number; entrants: GiveawayEntrant[] } | null>(null);
+  useEffect(() => {
+    let on = true;
+    void fetchGiveawayEntrants().then((r) => {
+      if (on && r?.ok) setRoster({ count: r.count, entrants: r.entrants });
+    });
+    return () => { on = false; };
+  }, []);
+  const refreshRoster = () => {
+    invalidateGiveawayEntrants();
+    void fetchGiveawayEntrants().then((r) => { if (r?.ok) setRoster({ count: r.count, entrants: r.entrants }); });
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -86,6 +121,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
     if (r.ok) {
       setEntered(true);
       markGiveawaySeen();
+      refreshRoster(); // P287 — the roster now includes the new participant
       window.setTimeout(onClose, 1800);
     } else {
       setErr(r.message || r.error || "Entry failed — try again.");
@@ -162,6 +198,39 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
               </div>
             ))}
           </div>
+          {/* P287 — participants: live count + the latest handles. When
+              someone presses Join they land in this list immediately (the
+              roster refreshes right after a successful entry). */}
+          <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-emerald-200/90">
+                <Users className="h-4 w-4" />
+                <p className="text-sm font-semibold">
+                  {roster ? roster.count : status.entrantCount}{" "}
+                  {((roster?.count ?? status.entrantCount) === 1) ? "trader is" : "traders are"} participating
+                </p>
+              </div>
+              {entered && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">you are in</span>}
+            </div>
+            {roster && roster.entrants.length > 0 ? (
+              <ul className="mt-3 max-h-[132px] space-y-1.5 overflow-y-auto pr-1 [scrollbar-width:thin]">
+                {roster.entrants.map((e, i) => (
+                  <li key={`${e.username}-${i}`} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-mono font-semibold text-white/85">@{e.username || "trader"}</span>
+                    <span className="shrink-0 text-[10px] text-white/40">{timeAgo(e.enteredAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-center text-[11px] text-white/45">
+                {ended ? "The participant list is closed." : "No participants yet — be the first to join."}
+              </p>
+            )}
+            {roster && roster.count > roster.entrants.length && (
+              <p className="mt-2 text-center text-[10px] text-white/35">showing the latest {roster.entrants.length} of {roster.count}</p>
+            )}
+          </div>
+
           <p className="mt-3 text-center text-xs text-white/50">50 winners · one entry per trader · winners drawn server-side after the deadline</p>
 
           {/* CTA */}

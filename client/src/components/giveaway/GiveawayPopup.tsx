@@ -5,12 +5,16 @@
  * authed shell — the first screen after login or opening the site while
  * logged in) — exactly once per visit (the instance survives SPA
  * navigation, so moving between pages never re-opens it; a reload
- * re-opens it). It keeps showing even for users who already joined, and
- * stops automatically when the giveaway end date passes or the admin
- * closes entries (both read from the REAL server config). Guests and the
- * public homepage / login / signup screens NEVER see it. When the Daily
- * Reward dialog is also due, the popup WAITS for it to close and opens
- * after — never stacked (owner spec P273).
+ * re-opens it). P287: the open now happens INSTANTLY — the last authed
+ * status of the last 10 minutes is cached client-side, so the popup shows
+ * right when the site opens (the Daily Reward timing) while the fresh
+ * server values load underneath; a genuinely first-ever visit opens as
+ * soon as the status lands. It keeps showing even for users who already
+ * joined, and stops automatically when the giveaway end date passes or the
+ * admin closes entries (both read from the REAL server config). Guests and
+ * the public homepage / login / signup screens NEVER see it. When the
+ * Daily Reward dialog is also due, the popup WAITS for it to close and
+ * opens after — never stacked (owner spec P273).
  *
  * Behaviour contract:
  *  - close via X, Esc or a click outside;
@@ -36,6 +40,8 @@ import {
   fetchGiveawayStatusAuthed,
   enterGiveaway,
   invalidateGiveawayStatus,
+  invalidateGiveawayEntrants,
+  readCachedGiveawayStatus,
   type GiveawayStatus,
 } from "@/lib/giveaway";
 
@@ -67,21 +73,39 @@ export function GiveawayPopup({ onViewGiveaway }: {
   /** opens the full Giveaway modal (the "View giveaway" link) */
   onViewGiveaway?: () => void;
 }) {
-  const [status, setStatus] = useState<GiveawayStatus | null>(null);
-  const [statusReady, setStatusReady] = useState(false);
+  const [status, setStatus] = useState<GiveawayStatus | null>(() => {
+    /* P287 — INSTANT OPEN: seed from this session's cached authed status so
+       the popup appears right when the site opens (the Daily Reward timing),
+       not seconds later when the serverless status call lands. The fresh
+       fetch below swaps in the real values (and closes the popup if the
+       event ended since the cache was written). `open` itself stays false —
+       the auto-open effect below still owns WHEN it shows, so the
+       one-after-another rule (never stacked over the Daily Reward dialog)
+       keeps working even with a cached seed. */
+    const cached = readCachedGiveawayStatus();
+    return cached && giveawayActive(cached) ? cached : null;
+  });
+  const [statusReady, setStatusReady] = useState(() => {
+    const cached = readCachedGiveawayStatus();
+    return !!(cached && giveawayActive(cached));
+  });
   const [open, setOpen] = useState(false);
   const [entering, setEntering] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [, navigate] = useLocation();
 
-  /* one status call per load (shared 30s cache in lib) */
+  /* one status call per load (shared 30s cache in lib) — refreshes the
+     instantly-opened cached popup and updates the session cache */
   useEffect(() => {
     let on = true;
     void fetchGiveawayStatusAuthed().then((s) => {
       if (!on) return;
-      setStatus(s);
+      if (s) setStatus(s);
       setStatusReady(true);
+      /* the fresh truth overrules the cache: an event that ended/closed since
+         the cached read closes the popup instead of showing stale data */
+      if (s && !giveawayActive(s)) setOpen(false);
     });
     return () => { on = false; };
   }, []);
@@ -145,7 +169,11 @@ export function GiveawayPopup({ onViewGiveaway }: {
     setEntering(false);
     if (r.ok) {
       invalidateGiveawayStatus();
-      setStatus((s) => (s ? { ...s, entered: true } : s));
+      invalidateGiveawayEntrants();
+      /* P287 — the count comes back from the server's atomic increment: the
+         "N traders already in" line updates the moment you join, and the
+         roster fetch below picks up the new participant list. */
+      setStatus((s) => (s ? { ...s, entered: true, entrantCount: r.entrantCount ?? (s.entrantCount || 0) + 1 } : s));
     } else if (r.error === "USERNAME_REQUIRED") {
       setEntryError(r.message || "Set your username first.");
     } else if (r.error === "EVENT_ENDED" || r.error === "ENTRIES_CLOSED") {
@@ -229,8 +257,12 @@ export function GiveawayPopup({ onViewGiveaway }: {
               </div>
             ))}
           </div>
-          {status.entrantCount > 0 && (
-            <p className="mt-1.5 text-center text-[10px] text-white/40">{status.entrantCount} traders already in</p>
+          {giveawayActive(status) && (
+            <p className="mt-1.5 text-center text-[10px] text-white/40">
+              {status.entrantCount > 0
+                ? `${status.entrantCount} trader${status.entrantCount === 1 ? "" : "s"} already in`
+                : "Be the first to join"}
+            </p>
           )}
         </div>
 

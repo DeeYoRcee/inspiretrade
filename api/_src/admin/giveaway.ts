@@ -161,7 +161,13 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
 
     const entryRef = entriesCol().doc(user.uid);
     const result = await firestore().runTransaction(async (tx: any) => {
-      const cur = await tx.get(entryRef);
+      /* P287 FIX — "Firestore transactions require all reads to be executed
+         before all writes": the old flow did get(entry) → set(entry) →
+         get(config) → set(config), and the SECOND read after the first write
+         threw on every join. BOTH documents are now read up front (in
+         parallel), then both writes run — the reads stay before the writes. */
+      const cfgRef = configRef();
+      const [cur, cfgSnap] = await Promise.all([tx.get(entryRef), tx.get(cfgRef)]);
       if (cur.exists) {
         entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
         return { firstTime: false, count: Number(cur.data()?.entrantCountAfter) || undefined };
@@ -174,13 +180,35 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
         source: "app",
       });
       // aggregate counter rides the same transaction (atomic, no double count)
-      const cfgRef = configRef();
-      const cfgSnap = await tx.get(cfgRef);
       const next = Number((cfgSnap?.data ? cfgSnap.data() : null)?.entries || 0) + 1;
       tx.set(cfgRef, { entries: next, updatedAt: now }, { merge: true });
       return { firstTime: true, count: next };
     });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? undefined });
+  } catch (e: any) {
+    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+  }
+}
+
+/* ───────────────────────── user entrants (GET) ─────────────────────────── */
+/** P287 — the participant roster for the Giveaway modal: the live entrant
+ *  count + the latest 50 handles (usernames only — never uids/emails; the
+ *  same public handles the leaderboard shows). Signed-in users only. */
+export async function giveawayEntrants(req: any, res: any, user: AuthedUser) {
+  try {
+    const cfg = await readConfig();
+    const snap = await entriesCol().orderBy("enteredAt", "desc").limit(50).get();
+    const entrants: { username: string | null; enteredAt: number }[] = [];
+    snap.forEach((d: any) => {
+      const v = d.data() || {};
+      entrants.push({ username: typeof v.username === "string" ? v.username : null, enteredAt: Number(v.enteredAt) || 0 });
+    });
+    void user;
+    return json(res, 200, {
+      ok: true,
+      count: Number(cfg.entries) || entrants.length,
+      entrants,
+    });
   } catch (e: any) {
     return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
   }
