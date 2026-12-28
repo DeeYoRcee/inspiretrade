@@ -18,6 +18,7 @@ function Scramble({ text, line = 0 }: { text: string; line?: number }) {
 }
 
 const LandingGiveaway = lazy(() => import('./LandingGiveaway'));
+const GiveawayBanner = lazy(() => import('./GiveawayBanner'));
 
 export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = false }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -41,6 +42,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
     const dashboard = root.querySelector<HTMLElement>('[data-moment="dashboard"]')!;
     const nav = root.querySelector<HTMLElement>('.energy-nav')!;
     const hint = root.querySelector<HTMLElement>('.energy-scroll-hint')!;
+    const banner = root.querySelector<HTMLElement>('.energy-giveaway-banner-host')!;
     const progress = root.querySelector<HTMLElement>('.energy-progress-line')!;
     const allText = [hero, platform, solution].map(el => Array.from(el.querySelectorAll<HTMLElement>('[data-copy]')));
     let height = window.innerHeight;
@@ -100,6 +102,9 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
       hero.style.setProperty('--copy-opacity', `${reduced ? 1 : clamp((seconds - .97) / .33)}`);
       hero.style.setProperty('--start-reveal', `${100 * (1 - (reduced ? 1 : 1 - (1 - clamp((seconds - .83) / .3)) ** 3))}%`);
       hero.style.setProperty('--demo-opacity', `${reduced ? 1 : clamp((seconds - 1.17) / .13)}`);
+      banner.style.opacity = `${1 - s.heroExit}`;
+      banner.style.visibility = s.heroExit > .97 || overlayOpen ? 'hidden' : 'visible';
+      banner.inert = s.heroExit > .97 || overlayOpen;
       hint.style.opacity = `${(1 - s.heroExit) * (reduced ? 1 : clamp(seconds - 2))}`;
       progress.style.transform = `scaleX(${smooth / STORY_UNITS})`;
       scramble(allText[0], seconds - .13);
@@ -145,7 +150,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
         <a href="#energy-hero" onClick={e => { e.preventDefault(); scrollToTime(3.2); }} aria-label="InspireTrade home"><Logo /></a>
         <nav className="energy-nav-links" aria-label="Energy platform navigation">
           <button type="button" onClick={() => scrollToTime(5.7)}>About</button>
-          <div className="energy-features-wrap"><button type="button" aria-expanded={featuresOpen} aria-controls="energy-features" onClick={() => setFeaturesOpen(!featuresOpen)}>Ecosystem <span aria-hidden="true">{featuresOpen ? '−' : '+'}</span></button>
+          <div className="energy-features-wrap"><button type="button" aria-expanded={featuresOpen} aria-controls="energy-features" onClick={() => setFeaturesOpen(!featuresOpen)}>Ecosystem</button>
             {featuresOpen && <div className="energy-features-menu" id="energy-features" onKeyDown={e => { if (e.key === 'Escape') { setFeaturesOpen(false); (rootRef.current?.querySelector('[aria-controls="energy-features"]') as HTMLButtonElement)?.focus(); } }}><button type="button" onClick={() => scrollToTime(5.7)}>Generation & storage</button><button type="button" onClick={() => scrollToTime(14.7)}>Intelligent routing</button><button type="button" onClick={() => scrollToTime(22.6)}>Dashboard preview</button></div>}
           </div>
           <button type="button" onClick={() => scrollToTime(14.7)}>Solutions</button>
@@ -168,6 +173,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
         <section className="energy-moment energy-solution" data-moment="solution" aria-hidden="true" aria-label="The solution"><Eyebrow>THE SOLUTION</Eyebrow><h2><Scramble text="Trade smarter. Grow stronger." /><Scramble text="Go further." line={1} /></h2><p className="energy-description">One connected ecosystem that removes barriers between market access, funded trading and continuous improvement.</p></section>
         <section className="energy-dashboard-moment" data-moment="dashboard" aria-hidden="true"><Suspense fallback={<p role="status">Loading giveaway…</p>}><LandingGiveaway onLogin={onLogin} /></Suspense></section>
       </main>
+      <div className="energy-giveaway-banner-host"><Suspense fallback={null}><GiveawayBanner onOpen={() => scrollToTime(22.6)} /></Suspense></div>
       <div className="energy-scroll-hint"><span className="energy-scroll-mouse" aria-hidden="true"><i /></span>Scroll to explore<span className="energy-hint-line" aria-hidden="true" /></div>
       <div className="energy-bottom"><div><button type="button" onClick={() => scrollToTime(3.2)}>01</button><button type="button" onClick={() => scrollToTime(5.7)}>02</button><button type="button" onClick={() => scrollToTime(14.7)}>03</button><button type="button" onClick={() => scrollToTime(22.6)}>04</button></div><button type="button" onClick={onLogin}>InspireTrade login ↗</button></div>
       <div className="energy-progress" aria-hidden="true"><div className="energy-progress-line" /></div>

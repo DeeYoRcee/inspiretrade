@@ -79,7 +79,7 @@ test('requested branding, exact trading copy and supplied dashboard image are re
   assert.match(html, />Explore site<\/button>/);
   assert.match(html, /TRADING ECOSYSTEM/);
   assert.match(html, />About<\/button>/);
-  assert.match(html, />Ecosystem /);
+  assert.match(html, />Ecosystem<\/button>/);
   assert.match(html, /class="energy-primary"[^>]*>Get started<\/button>/);
   assert.doesNotMatch(html, /energy-plus|>Product<|>Features /);
   assert.match(html, /Everything you need to/);
@@ -125,4 +125,17 @@ test('giveaway navigation precedes Dashboard and inline entry reuses the real se
   assert.match(source, /<GiveawayModal status=\{status\} onClose=\{stayOpen\} embedded onLogin=\{onLogin\}/);
   const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
   assert.match(css, /nth-child\(2\)\{font-style:italic\}/);
+});
+
+
+test('header links are centered and Ecosystem has no decorative plus; active giveaway banner uses server truth', () => {
+ const html = render();
+ assert.match(html, />Ecosystem<\/button>/);
+ assert.match(html, /energy-giveaway-banner-host/);
+ const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
+ assert.match(css, /left:50%;transform:translateX\(-50%\);height:100%/);
+ const banner = readFileSync(new URL('../client/src/components/landing/GiveawayBanner.tsx', import.meta.url), 'utf8');
+ assert.match(banner, /shouldShowGiveaway\(status\)/);
+ assert.match(banner, /status\.deadlineMs <= now/);
+ assert.match(banner, /status\.poolUsd\.toLocaleString\(\)/);
 });
