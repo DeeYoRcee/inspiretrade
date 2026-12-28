@@ -98,31 +98,37 @@ export interface TerminalBgDef {
   id: string;
   label: string;
   video: string;
+  /* P289 — static first-frame poster (tiny JPEG in /videos/posters/). The
+     pickers render the poster for EVERY entry and only mount a playing
+     <video> for the single hovered item — the old always-mounted
+     preload="metadata" <video> rows decoded ~20 clips at once and froze
+     the panel open (the recurring "terminal background freezes" report). */
+  poster: string;
 }
 
 export const LEVEL_TERMINAL_BGS: readonly (TerminalBgDef & { level: number })[] = [
-  { id: "video:rain", level: 2, label: "Rain ✦", video: "/videos/rain.mp4" },
-  { id: "video:rain-traffic", level: 3, label: "Rainy Traffic ✦", video: "/videos/rain-traffic.mp4" },
-  { id: "video:porsche", level: 4, label: "Porsche ✦", video: "/videos/porsche-rs.mp4" },
-  { id: "video:liquid", level: 5, label: "Liquid ✦", video: "/videos/liquid.mp4" },
-  { id: "video:silver-surfer", level: 10, label: "Silver Surfer ✦", video: "/videos/silver-surfer.mp4" },
-  { id: "video:campfire", level: 20, label: "Campfire ✦", video: "/videos/campfire.mp4" },
-  { id: "video:lake", level: 30, label: "Lake ✦", video: "/videos/lake.mp4" },
-  { id: "video:mountains", level: 40, label: "Mountains ✦", video: "/videos/mountains.mp4" },
+  { id: "video:rain", level: 2, label: "Rain ✦", video: "/videos/rain.mp4", poster: "/videos/posters/rain.jpg" },
+  { id: "video:rain-traffic", level: 3, label: "Rainy Traffic ✦", video: "/videos/rain-traffic.mp4", poster: "/videos/posters/rain-traffic.jpg" },
+  { id: "video:porsche", level: 4, label: "Porsche ✦", video: "/videos/porsche-rs.mp4", poster: "/videos/posters/porsche-rs.jpg" },
+  { id: "video:liquid", level: 5, label: "Liquid ✦", video: "/videos/liquid.mp4", poster: "/videos/posters/liquid.jpg" },
+  { id: "video:silver-surfer", level: 10, label: "Silver Surfer ✦", video: "/videos/silver-surfer.mp4", poster: "/videos/posters/silver-surfer.jpg" },
+  { id: "video:campfire", level: 20, label: "Campfire ✦", video: "/videos/campfire.mp4", poster: "/videos/posters/campfire.jpg" },
+  { id: "video:lake", level: 30, label: "Lake ✦", video: "/videos/lake.mp4", poster: "/videos/posters/lake.jpg" },
+  { id: "video:mountains", level: 40, label: "Mountains ✦", video: "/videos/mountains.mp4", poster: "/videos/posters/mountains.jpg" },
   // P217 (owner revert) — the 44-49 terminal video band (Gold/Aurora/Nebula/
   // Obsidian/Frost/Quantum) is REMOVED from the level rewards (owner request).
-  { id: "video:blindfold", level: 50, label: "Blindfold ✦", video: "/videos/blindfold.mp4" },
+  { id: "video:blindfold", level: 50, label: "Blindfold ✦", video: "/videos/blindfold.mp4", poster: "/videos/posters/blindfold.jpg" },
 ];
 
 export const VIP_TERMINAL_BGS: readonly TerminalBgDef[] = [
-  { id: "video:vanquished-knight", label: "Vanquished Knight ✦", video: "/videos/knight.mp4" },
-  { id: "video:sword", label: "Sword Girl ✦", video: "/videos/sword.mp4" },
-  { id: "video:cs2-nuke", label: "CS2 Nuke ✦", video: "/videos/cs2-nuke.mp4" },
-  { id: "video:seamless", label: "Seamless ✦", video: "/videos/seamless.mp4" },
-  { id: "video:queen", label: "Queen ✦", video: "/videos/queen.mp4" },
-  { id: "video:moonlight", label: "Moonlight ✦", video: "/videos/moonlight.mp4" },
-  { id: "video:rainy-city", label: "Rainy City ✦", video: "/videos/rainy-city.mp4" },
-  { id: "video:fallen-knight-hd", label: "Fallen Knight ✦", video: "/videos/fallen-knight-hd.mp4" },
+  { id: "video:vanquished-knight", label: "Vanquished Knight ✦", video: "/videos/knight.mp4", poster: "/videos/posters/knight.jpg" },
+  { id: "video:sword", label: "Sword Girl ✦", video: "/videos/sword.mp4", poster: "/videos/posters/sword.jpg" },
+  { id: "video:cs2-nuke", label: "CS2 Nuke ✦", video: "/videos/cs2-nuke.mp4", poster: "/videos/posters/cs2-nuke.jpg" },
+  { id: "video:seamless", label: "Seamless ✦", video: "/videos/seamless.mp4", poster: "/videos/posters/seamless.jpg" },
+  { id: "video:queen", label: "Queen ✦", video: "/videos/queen.mp4", poster: "/videos/posters/queen.jpg" },
+  { id: "video:moonlight", label: "Moonlight ✦", video: "/videos/moonlight.mp4", poster: "/videos/posters/moonlight.jpg" },
+  { id: "video:rainy-city", label: "Rainy City ✦", video: "/videos/rainy-city.mp4", poster: "/videos/posters/rainy-city.jpg" },
+  { id: "video:fallen-knight-hd", label: "Fallen Knight ✦", video: "/videos/fallen-knight-hd.mp4", poster: "/videos/posters/fallen-knight-hd.jpg" },
 ];
 
 export const LEVEL_TERMINAL_BG_MIN: Readonly<Record<string, number>> = Object.fromEntries(

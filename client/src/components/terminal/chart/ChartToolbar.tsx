@@ -113,6 +113,9 @@ export function ChartToolbar({
   }, [terminalTheme]);
   // P64R4 user request: chart BACKGROUND dropdown to the LEFT of the theme icon
   const [bgOpen, setBgOpen] = useState(false);
+  /* P289 — the id of the background row currently hovered: exactly ONE
+     preview <video> exists at a time (mounted for the hovered row only). */
+  const [bgHover, setBgHover] = useState<string | null>(null);
   // P252 — the picker used to mount an autoPlay <video> for EVERY background
   // row at once (~10 simultaneous decoders + mp4 fetches) — that was the
   // freeze when opening the background picker. Previews mount only on the
@@ -203,13 +206,19 @@ export function ChartToolbar({
                         [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].map((o) => o.id),
                         (id) => terminalBgAccess(id, { isVip: bgIsVip, level }),
                       ).map((id) => [...LEVEL_TERMINAL_BGS, ...VIP_TERMINAL_BGS].find((o) => o.id === id)!),
-                    ].map((o: { id: string; label: string; video?: string; img?: string }) => {
+                    ].map((o: { id: string; label: string; video?: string; img?: string; poster?: string }) => {
                       const active = readBgImage() === o.id;
                       // P184 (owner) — per-item OWNED/LOCKED state: locked options
                       // dim to grayscale and carry an amber "Lv N" / "VIP" chip, so
                       // a glance tells unlocked from locked
                       const acc = terminalBgAccess(o.id, { isVip: bgIsVip, level });
                       const locked = !!o.id && !acc.allowed;
+                      /* P289 — the picker mounts ZERO decoding videos: every row
+                         paints its static poster <img>; ONE preview <video> is
+                         mounted only while a row is hovered (the old rows each
+                         carried a preload="metadata" <video> — ~20 concurrent
+                         first-frame decodes froze the whole panel open). */
+                      const hovered = bgHover === o.id;
                       return (
                         <button
                           key={o.label}
@@ -235,12 +244,18 @@ export function ChartToolbar({
                             "flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[10px] hover:bg-slate-800",
                             active ? "bg-slate-800 text-primary" : locked ? "text-slate-500" : "text-slate-300",
                           )}
+                          onPointerEnter={() => setBgHover(o.id || null)}
+                          onPointerLeave={() => setBgHover((h) => (h === o.id ? null : h))}
                         >
                           {o.video
                             ? (
                               <span className={cn("relative h-4 w-7 shrink-0 overflow-hidden rounded-sm border border-slate-700 bg-slate-800", locked && "grayscale brightness-[0.45]")}>
-                                {/* P259 — preview always visible (first frame); only the ACTIVE one plays */}
-                                <video src={o.video} aria-hidden muted playsInline loop autoPlay={active} preload="metadata" className="h-full w-full object-cover" />
+                                {/* P289 — static poster first-frame; ONE hover video */}
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={o.poster || ""} aria-hidden alt="" loading="lazy" className="h-full w-full object-cover" />
+                                {hovered && (
+                                  <video src={o.video} aria-hidden muted playsInline loop autoPlay preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
+                                )}
                               </span>
                             )
                             : o.img

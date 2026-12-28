@@ -144,6 +144,8 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
   const inst = getInstrument(symbol);
   const per = useInstrumentSettings(symbol);
   const [global, setGlobal] = useState<ChartSettings>(() => readGlobalSettings());
+  /* P289 — the background tile currently hovered: ONE preview video at a time */
+  const [instBgHover, setInstBgHover] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) setGlobal(readGlobalSettings());
@@ -322,10 +324,15 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                   // no longer offered.
                   ...LEVEL_TERMINAL_BGS,
                   ...VIP_TERMINAL_BGS,
-                ].map((o: { id: string; label: string; video?: string; img?: string }) => {
+                ].map((o: { id: string; label: string; video?: string; img?: string; poster?: string }) => {
                   const active = (global.bgImage ?? "") === o.id;
                   const acc = terminalBgAccess(o.id, { isVip, level });
                   const locked = !!o.id && !acc.allowed;
+                  /* P289 — static poster <img> for EVERY tile; ONE preview
+                     <video> mounts only for the hovered tile (the old
+                     metadata-preload rows decoded ~20 first frames at once
+                     and froze the panel open on weaker machines). */
+                  const hovered = instBgHover === o.id;
                   return (
                     <button
                       key={o.label}
@@ -352,19 +359,25 @@ export function InstrumentSettingsPanel({ symbol, open, onClose }: { symbol: str
                         active ? "border-primary ring-2 ring-primary/40" : "border-slate-700/60 hover:border-primary/40",
                         locked && "opacity-80",
                       )}
+                      onPointerEnter={() => setInstBgHover(o.id || null)}
+                      onPointerLeave={() => setInstBgHover((h) => (h === o.id ? null : h))}
                     >
                       {o.video ? (
-                        // P203 — previews show their FIRST FRAME (metadata
-                        // preload); only the ACTIVE one plays, hover previews
-                        // the rest. The old autoplay mounted ~20 decoding
-                        // videos at once and froze the whole panel.
-                        <video
-                          src={o.video} aria-hidden muted playsInline loop preload="metadata"
-                          autoPlay={active}
-                          onPointerEnter={(e) => { void e.currentTarget.play().catch(() => { /* autoplay block */ }); }}
-                          onPointerLeave={(e) => { e.currentTarget.pause(); }}
-                          className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")}
-                        />
+                        // P289 — poster first-frame for every tile; the video
+                        // mounts ONLY while this tile is hovered (one decoder).
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={o.poster || ""} aria-hidden alt="" loading="lazy"
+                            className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")}
+                          />
+                          {hovered && (
+                            <video
+                              src={o.video} aria-hidden muted playsInline loop autoPlay preload="metadata"
+                              className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")}
+                            />
+                          )}
+                        </>
                       ) : o.img ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={o.img} aria-hidden className={cn("absolute inset-0 h-full w-full object-cover", locked && "grayscale brightness-[0.45]")} />
