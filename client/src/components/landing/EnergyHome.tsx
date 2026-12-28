@@ -148,8 +148,8 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
       <header className="energy-nav">
         <a href="#energy-hero" onClick={e => { e.preventDefault(); scrollToTime(3.2); }} aria-label="InspireTrade home"><Logo /></a>
         <nav className="energy-nav-links" aria-label="Energy platform navigation">
-          <button type="button" onClick={() => scrollToTime(5.7)}>Product</button>
-          <div className="energy-features-wrap"><button type="button" aria-expanded={featuresOpen} aria-controls="energy-features" onClick={() => setFeaturesOpen(!featuresOpen)}>Features <span aria-hidden="true">{featuresOpen ? '−' : '+'}</span></button>
+          <button type="button" onClick={() => scrollToTime(5.7)}>About</button>
+          <div className="energy-features-wrap"><button type="button" aria-expanded={featuresOpen} aria-controls="energy-features" onClick={() => setFeaturesOpen(!featuresOpen)}>Ecosystem <span aria-hidden="true">{featuresOpen ? '−' : '+'}</span></button>
             {featuresOpen && <div className="energy-features-menu" id="energy-features" onKeyDown={e => { if (e.key === 'Escape') { setFeaturesOpen(false); (rootRef.current?.querySelector('[aria-controls="energy-features"]') as HTMLButtonElement)?.focus(); } }}><button type="button" onClick={() => scrollToTime(5.7)}>Generation & storage</button><button type="button" onClick={() => scrollToTime(14.7)}>Intelligent routing</button><button type="button" onClick={() => scrollToTime(22.6)}>Dashboard preview</button></div>}
           </div>
           <button type="button" onClick={() => scrollToTime(14.7)}>Solutions</button>
@@ -162,7 +162,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
           <Eyebrow>TRADING ECOSYSTEM</Eyebrow>
           <h1><Scramble text="Everything about trading" /><Scramble text="all in one place" line={1} /></h1>
           <p className="energy-description">Your complete trading ecosystem. Trade global markets, unlock funded opportunities, track your progress and turn your trading potential into performance.</p>
-          <div className="energy-hero-buttons"><button type="button" className="energy-primary" onClick={onSignup}>Get started<span className="energy-plus" aria-hidden="true">+</span></button><button type="button" className="energy-secondary" onClick={() => scrollToTime(5.7)}>Explore site</button></div>
+          <div className="energy-hero-buttons"><button type="button" className="energy-primary" onClick={onSignup}>Get started</button><button type="button" className="energy-secondary" onClick={() => scrollToTime(5.7)}>Explore site</button></div>
         </section>
         <section className="energy-moment energy-platform" data-moment="platform" aria-hidden="true" aria-label="About the platform">
           <Eyebrow>ABOUT THE PLATFORM</Eyebrow>

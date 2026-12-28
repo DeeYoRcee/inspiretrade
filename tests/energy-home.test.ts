@@ -77,6 +77,10 @@ test('requested branding, exact trading copy and supplied dashboard image are re
   assert.match(html, />Dashboard<\/button>/);
   assert.match(html, />Explore site<\/button>/);
   assert.match(html, /TRADING ECOSYSTEM/);
+  assert.match(html, />About<\/button>/);
+  assert.match(html, />Ecosystem /);
+  assert.match(html, /class="energy-primary"[^>]*>Get started<\/button>/);
+  assert.doesNotMatch(html, /energy-plus|>Product<|>Features /);
   assert.match(html, /Everything you need to/);
   assert.match(html, /trade, grow and get funded\./);
   assert.match(html, /We bring trading tools, funded opportunities, performance tracking and trader rewards together in one powerful ecosystem — giving you everything you need to focus on what matters: becoming a better trader\./);
