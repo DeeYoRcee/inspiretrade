@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CircleCheck as CheckCircle2, Clock3 } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { cn } from "@/lib/utils";
@@ -65,8 +65,10 @@ function formatCountdown(totalSeconds: number) {
 export function SessionTracker() {
   const { t } = useLanguage();
   const [now, setNow] = useState(() => new Date());
-  /* P260 — entrance: on page load each bar starts at 0 and fills up to the
-     session's CURRENT position (rows slide in with a slight stagger). */
+  /* P284 — entrance: on page load each bar starts at 0 and GLIDES to the
+     session's CURRENT position over a long eased animation (rows slide in
+     with a slight stagger); the % label counts up in sync with the bar
+     instead of snapping, so the whole card reads as one smooth motion. */
   const [entered, setEntered] = useState(false);
   useEffect(() => {
     const id = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
@@ -99,6 +101,32 @@ export function SessionTracker() {
       }),
     [currentMinutes, currentSeconds],
   );
+
+  /* P284 — smooth % display: while the entrance runs the label glides along
+     an ease-out curve toward the real progress (same 1.6s duration + easing
+     as the bar width transition), after which it tracks the live value
+     directly. Reduced-motion users see the real value immediately. */
+  const reduced =
+    typeof window !== "undefined" &&
+    !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const [displayProgress, setDisplayProgress] = useState<number[] | null>(null);
+  const rafRef = useRef(0);
+  const targetRef = useRef<number[]>([]);
+  targetRef.current = sessions.map((s) => s.progress);
+  useEffect(() => {
+    if (!entered || reduced) { setDisplayProgress(null); return; } // null = show the real value
+    const DUR = 1600;
+    const start = performance.now();
+    const step = (tNow: number) => {
+      const k = Math.min(1, (tNow - start) / DUR);
+      // easeOutQuint — the same deceleration family as the bar's CSS curve
+      const e = 1 - Math.pow(1 - k, 4);
+      setDisplayProgress(targetRef.current.map((to) => to * e));
+      if (k < 1) rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [entered, reduced]);
 
   const activeSessions = sessions.filter((session) => session.isActive);
   const primaryActiveSession = [...activeSessions].sort(
@@ -186,12 +214,17 @@ export function SessionTracker() {
             </span>
             <span className="h-1 flex-1 overflow-hidden rounded-full bg-secondary sm:h-1.5">
               <span
-                className={cn("block h-full rounded-full transition-[width] duration-700", session.isActive ? "bg-primary" : "bg-primary/35")}
+                /* P284 — the fill glides in over 1.6s with a long ease-out
+                   (matching the % count-up); later live deltas stay smooth */
+                className={cn(
+                  "block h-full rounded-full transition-[width] duration-[1600ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
+                  session.isActive ? "bg-primary" : "bg-primary/35",
+                )}
                 style={{ width: entered ? `${session.progress}%` : "0%" }}
               />
             </span>
             <span className="w-9 shrink-0 text-right font-mono text-[11px] font-semibold">
-              {Math.round(session.progress)}%
+              {Math.round(displayProgress ? displayProgress[sessIdx] : session.progress)}%
             </span>
           </div>
         ))}

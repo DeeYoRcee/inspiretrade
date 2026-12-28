@@ -2432,7 +2432,9 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   from { opacity: 0; transform: translateX(-14px); }
   to { opacity: 1; transform: translateX(0); }
 }
-.sess-enter { animation: sess-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* P284 — a longer, softer glide so the whole tracker reads as one smooth
+   motion on entry (bars fill 1.6s, rows land within the same window) */
+.sess-enter { animation: sess-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) {
   .sess-enter { animation: none; }
 }
