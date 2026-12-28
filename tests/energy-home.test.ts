@@ -63,16 +63,16 @@ test('requested branding, exact trading copy and supplied dashboard image are re
   assert.match(html, /Your complete trading ecosystem\. Trade global markets, unlock funded opportunities, track your progress and turn your trading potential into performance\./);
   assert.match(html, /src="\/images\/landing\/inspiretrade-wordmark.png"/);
   assert.match(html, /alt="InspireTrade"/);
-  assert.match(html, /src="\/images\/landing\/inspiretrade-dashboard.webp"/);
-  assert.match(html, /Screenshot, not live account data/);
+  assert.match(html, /Loading giveaway/);
+  assert.match(html, />Giveaway<\/button>/);
   assert.match(html, /class="energy-nav-login"[^>]*>Login<\/button>/);
   assert.ok(html.indexOf('class="energy-nav-login"') < html.indexOf('class="energy-nav-cta"'));
   assert.doesNotMatch(html, /Next-Generation|Energy Networks|Ambrel Grid|19,270|Request Payment/);
-  for (const asset of ['inspiretrade-wordmark.png', 'inspiretrade-dashboard.webp']) {
+  for (const asset of ['inspiretrade-wordmark.png']) {
     assert.ok(statSync(new URL(`../client/public/images/landing/${asset}`, import.meta.url)).size > 1000);
   }
   assert.match(html, /aria-label="Energy platform navigation"/);
-  assert.equal((html.match(/<img /g) || []).length, 2);
+  assert.equal((html.match(/<img /g) || []).length, 1);
   assert.doesNotMatch(html, /<video|<iframe|<audio/);
   assert.doesNotMatch(html, /href="\/pricing"|Request demo|GRID INTELLIGENCE|The Future of Clean Power|We unify generation/);
   assert.match(html, />Dashboard<\/button>/);
@@ -114,4 +114,15 @@ test('concept footer is removed, four CTAs are magnetic, first heading line is s
   const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
   assert.match(css, /\.energy-hero h1>\.energy-scramble:first-child\{font-weight:600\}/);
   assert.match(css, /#energy-track\{height:892vh/);
+});
+
+
+test('giveaway navigation precedes Dashboard and inline entry reuses the real server-backed component', () => {
+  const html = render();
+  assert.ok(html.indexOf('>Giveaway</button>') < html.indexOf('>Dashboard</button>'));
+  const source = readFileSync(new URL('../client/src/components/landing/LandingGiveaway.tsx', import.meta.url), 'utf8');
+  assert.match(source, /fetchGiveawayStatusAuthed/);
+  assert.match(source, /<GiveawayModal status=\{status\} onClose=\{stayOpen\} embedded onLogin=\{onLogin\}/);
+  const css = readFileSync(new URL('../client/src/components/landing/energy-home.css', import.meta.url), 'utf8');
+  assert.match(css, /nth-child\(2\)\{font-style:italic\}/);
 });

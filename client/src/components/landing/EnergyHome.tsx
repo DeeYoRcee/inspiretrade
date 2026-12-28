@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createFibreRenderer } from './energy-fibres-gl';
 import { clamp, follow, sampleStory, SCROLL_FACTOR, STORY_UNITS, storyScroll, storyTime } from './energy-story';
 import './energy-home.css';
@@ -17,12 +17,7 @@ function Scramble({ text, line = 0 }: { text: string; line?: number }) {
   return <span className="energy-scramble" data-copy={text} data-line={line} aria-label={text}><span aria-hidden="true">{text}</span></span>;
 }
 
-function Dashboard() {
-  return <figure className="energy-dashboard-preview">
-    <img src="/images/landing/inspiretrade-dashboard.webp" width="1920" height="1012" alt="InspireTrade dashboard preview showing the Forex Session Tracker, trading performance, community statistics and trade calendar." decoding="async" />
-    <figcaption>Dashboard preview · Screenshot, not live account data</figcaption>
-  </figure>;
-}
+const LandingGiveaway = lazy(() => import('./LandingGiveaway'));
 
 export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = false }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -154,7 +149,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
             {featuresOpen && <div className="energy-features-menu" id="energy-features" onKeyDown={e => { if (e.key === 'Escape') { setFeaturesOpen(false); (rootRef.current?.querySelector('[aria-controls="energy-features"]') as HTMLButtonElement)?.focus(); } }}><button type="button" onClick={() => scrollToTime(5.7)}>Generation & storage</button><button type="button" onClick={() => scrollToTime(14.7)}>Intelligent routing</button><button type="button" onClick={() => scrollToTime(22.6)}>Dashboard preview</button></div>}
           </div>
           <button type="button" onClick={() => scrollToTime(14.7)}>Solutions</button>
-          <button type="button" onClick={() => scrollToTime(22.6)}>Dashboard</button>
+          <button type="button" onClick={() => scrollToTime(22.6)}>Giveaway</button><button type="button" onClick={() => scrollToTime(22.6)}>Dashboard</button>
         </nav>
         <div className="energy-nav-auth"><Magnetic className="energy-magnetic"><button type="button" className="energy-nav-login" onClick={onLogin}>Login</button></Magnetic><Magnetic className="energy-magnetic"><button type="button" className="energy-nav-cta" onClick={onSignup}>Get started <span aria-hidden="true">↗</span></button></Magnetic></div>
       </header>
@@ -171,7 +166,7 @@ export default function EnergyHome({ reduced, onLogin, onSignup, overlayOpen = f
           <p className="energy-description">We bring trading tools, funded opportunities, performance tracking and trader rewards together in one powerful ecosystem — giving you everything you need to focus on what matters: becoming a better trader.</p>
         </section>
         <section className="energy-moment energy-solution" data-moment="solution" aria-hidden="true" aria-label="The solution"><Eyebrow>THE SOLUTION</Eyebrow><h2><Scramble text="Trade smarter. Grow stronger." /><Scramble text="Go further." line={1} /></h2><p className="energy-description">One connected ecosystem that removes barriers between market access, funded trading and continuous improvement.</p></section>
-        <section className="energy-dashboard-moment" data-moment="dashboard" aria-hidden="true"><Dashboard /></section>
+        <section className="energy-dashboard-moment" data-moment="dashboard" aria-hidden="true"><Suspense fallback={<p role="status">Loading giveaway…</p>}><LandingGiveaway onLogin={onLogin} /></Suspense></section>
       </main>
       <div className="energy-scroll-hint"><span className="energy-scroll-mouse" aria-hidden="true"><i /></span>Scroll to explore<span className="energy-hint-line" aria-hidden="true" /></div>
       <div className="energy-bottom"><div><button type="button" onClick={() => scrollToTime(3.2)}>01</button><button type="button" onClick={() => scrollToTime(5.7)}>02</button><button type="button" onClick={() => scrollToTime(14.7)}>03</button><button type="button" onClick={() => scrollToTime(22.6)}>04</button></div><button type="button" onClick={onLogin}>InspireTrade login ↗</button></div>
