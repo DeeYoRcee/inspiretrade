@@ -15030,7 +15030,13 @@ async function readConfig() {
   if (cfgCache && Date.now() - cfgCache.at < CFG_TTL_MS) return cfgCache.cfg;
   try {
     const snap = await configRef().get();
-    const cfg = snap.exists ? snap.data() : defaultConfig();
+    const stored = snap.exists ? snap.data() : null;
+    const cfg = { ...defaultConfig(), ...stored || {} };
+    const ms = Number(cfg.deadlineMs);
+    if (!Number.isFinite(ms) || ms <= 0) cfg.deadlineMs = DEFAULT_DEADLINE_MS;
+    cfg.entries = Number(cfg.entries) || 0;
+    cfg.closed = cfg.closed === true;
+    cfg.drawn = cfg.drawn === true;
     cfgCache = { at: Date.now(), cfg };
     return cfg;
   } catch (e) {
@@ -15122,7 +15128,12 @@ async function giveawayEnter(req, res, user) {
         source: "app"
       });
       const next = Number((cfgSnap?.data ? cfgSnap.data() : null)?.entries || 0) + 1;
-      tx.set(cfgRef, { entries: next, updatedAt: now }, { merge: true });
+      const storedDeadline = Number((cfgSnap?.data ? cfgSnap.data() : null)?.deadlineMs);
+      tx.set(cfgRef, {
+        entries: next,
+        updatedAt: now,
+        deadlineMs: Number.isFinite(storedDeadline) && storedDeadline > 0 ? storedDeadline : DEFAULT_DEADLINE_MS
+      }, { merge: true });
       return { firstTime: true, count: next };
     });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? void 0 });

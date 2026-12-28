@@ -69,7 +69,20 @@ async function readConfig(): Promise<any> {
   if (cfgCache && Date.now() - cfgCache.at < CFG_TTL_MS) return cfgCache.cfg;
   try {
     const snap = await configRef().get();
-    const cfg = snap.exists ? snap.data() : defaultConfig();
+    /* P293 FIX — production bug: the stored giveaway/main doc had NO deadlineMs
+       field (the first entry transaction created it via merge with only
+       entries+updatedAt), so every client received deadlineMs:null → JSON NaN
+       → the countdown froze at 00:00:00:00 and every days-left/counter surface
+       went dead. The DEFAULTS are now merged under the stored doc and the
+       deadline is coerced to a finite value, healing the config in memory on
+       every read (and the doc itself is healed on the next entry write). */
+    const stored = snap.exists ? snap.data() : null;
+    const cfg = { ...defaultConfig(), ...(stored || {}) };
+    const ms = Number(cfg.deadlineMs);
+    if (!Number.isFinite(ms) || ms <= 0) cfg.deadlineMs = DEFAULT_DEADLINE_MS;
+    cfg.entries = Number(cfg.entries) || 0;
+    cfg.closed = cfg.closed === true;
+    cfg.drawn = cfg.drawn === true;
     cfgCache = { at: Date.now(), cfg };
     return cfg;
   } catch (e: any) {
@@ -181,7 +194,15 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
       });
       // aggregate counter rides the same transaction (atomic, no double count)
       const next = Number((cfgSnap?.data ? cfgSnap.data() : null)?.entries || 0) + 1;
-      tx.set(cfgRef, { entries: next, updatedAt: now }, { merge: true });
+      /* P293 — the config write now carries a finite deadlineMs so the merged
+         doc can never regress to the missing-deadline state that froze the
+         countdown at 00:00:00:00 (reads stay before writes — unchanged). */
+      const storedDeadline = Number((cfgSnap?.data ? cfgSnap.data() : null)?.deadlineMs);
+      tx.set(cfgRef, {
+        entries: next,
+        updatedAt: now,
+        deadlineMs: Number.isFinite(storedDeadline) && storedDeadline > 0 ? storedDeadline : DEFAULT_DEADLINE_MS,
+      }, { merge: true });
       return { firstTime: true, count: next };
     });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? undefined });
