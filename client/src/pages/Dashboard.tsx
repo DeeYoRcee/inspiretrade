@@ -91,9 +91,12 @@ export default function Dashboard() {
   // red-accented themes (f1 = Formula 1, vader = the Skywalker-saga theme)
   // keep GREEN profits — their accent would read as a loss.
   /* P259 — fixed calendar day colors (owner spec): opaque fills, 1px solid
-     borders, bold colored PnL, white day numbers — same in every theme */
-  const calProfitCell = "cal-day border border-[#22c55e] bg-[#0f3320]/55";
-  const calLossCell = "cal-day border border-[#ef4444] bg-[#431416]/55";
+     borders, bold colored PnL, white day numbers — same in every theme.
+     P291 (owner) — the green/red STROKE reads less transparent: an inset
+     ring of the same color doubles its density (no layout shift) and the
+     fill sits a step more solid (55%→70%). */
+  const calProfitCell = "cal-day border border-[#22c55e] bg-[#0f3320]/70 shadow-[inset_0_0_0_1px_#22c55e]";
+  const calLossCell = "cal-day border border-[#ef4444] bg-[#431416]/70 shadow-[inset_0_0_0_1px_#ef4444]";
   // P75 — warm the chart data pipeline while the user is on the dashboard:
   // after a short idle, loadFeed the last symbol/timeframe so terminal entry
   // paints instantly, even in a completely fresh browser session
