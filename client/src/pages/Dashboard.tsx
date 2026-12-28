@@ -244,57 +244,51 @@ export default function Dashboard() {
         ];
         return (
           <div>
+            {/* P290 (owner spec) — ONLY this card is relaid out: the content
+                uses the FULL card width with equal 20px padding, the header
+                row is title left / tabs stretching to the right edge (each
+                tab the SAME width), and the three stats sit in three equal
+                1fr columns with thin dividers. Data, filter logic, colors
+                and the card's outer size are untouched. */}
             <Card className="rounded-2xl border border-border/25 bg-card/[0.08]">
               <CardHeader className="pb-3 pt-4 px-5">
-                {/* P143 — the five period pills sit directly RIGHT of the
-                    title (left-aligned wrap row) so the far end of the header
-                    stays free for more widgets later */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <div className="flex items-center gap-2 text-primary">
+                <div className="flex flex-nowrap items-center justify-between gap-3">
+                  <div className="flex shrink-0 items-center gap-2 text-primary">
                     <Globe className="w-5 h-5" />
                     <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>
                   </div>
-                  {/* Period selector — PHASE 103 (phone): one nowrap swipe
-                      strip instead of wrapping onto two rows. PHASE 104 fix:
-                      `flex` was missing from the strip (flex-nowrap alone
-                      never sets display:flex) so the pills wrapped anyway and
-                      "All Time" dropped under "Yearly" — all five pills now
-                      share ONE row, All Time right beside Yearly.
-                      P285 (owner) — the strip wrapper no longer paints its own
-                      filled plate (it used to stack under the FlowGroup's pill
-                      and read as one thick slab); it only keeps the swipe +
-                      overflow behaviour. */}
-                  <div className="flex flex-nowrap gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-x-visible">
-                    <FlowGroup
-                      className="sm:flex-wrap"
-                      items={PERIODS.map(({ key, label }) => ({ id: key, label }))}
-                      value={statsPeriod}
-                      onChange={(v) => setStatsPeriod(v)}
-                      itemClassName="px-2 sm:px-2.5 py-0.5 sm:text-xs text-[11px]"
-                    />
+                  {/* Period tabs — stretch to the right edge; on phones the
+                      strip scrolls horizontally (one nowrap swipe row). */}
+                  <div className="flex min-w-0 flex-1 justify-end">
+                    <div className="max-w-full flex flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                      <FlowGroup
+                        className="w-full"
+                        items={PERIODS.map(({ key, label }) => ({ id: key, label }))}
+                        value={statsPeriod}
+                        onChange={(v) => setStatsPeriod(v)}
+                        itemClassName="flex-1 justify-center text-center px-2 py-0.5 text-[11px] sm:text-xs"
+                      />
+                    </div>
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="px-4 pb-3 pt-0 sm:px-5 sm:pb-4">
-                {/* PHASE 103 (phone) — the three stats share ONE row in a
-                    3-column grid with compact numbers instead of stacking
-                    three tall blocks; sm+ keeps the old wide layout. */}
-                <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
+              <CardContent className="px-5 pb-5 pt-0">
+                {/* three equal columns with thin dividers between them
+                    (grid-template-columns: 1fr 1px 1fr 1px 1fr) */}
+                <div className="grid grid-cols-[1fr_1px_1fr_1px_1fr] items-stretch">
                   {/* Win Rate */}
-                  <div className="flex flex-col">
+                  <div className="flex min-w-0 flex-col">
                     <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("winRate")}</span>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className={cn(
-                        "text-lg font-bold font-number sm:text-2xl",
-                        !globalStats || globalStats.totalTrades === 0
-                          ? "text-muted-foreground"
-                          : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive"
-                      )}>
-                        {globalStats?.winRate ?? "—"}%
-                      </span>
-                    </div>
-                    {/* Win rate bar */}
-                    <div className="mt-1 h-1 w-full max-w-28 rounded-full bg-secondary overflow-hidden sm:mt-1.5 sm:h-1.5">
+                    <span className={cn(
+                      "font-number text-[20px] font-bold leading-none sm:text-[26px]",
+                      !globalStats || globalStats.totalTrades === 0
+                        ? "text-muted-foreground"
+                        : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive"
+                    )}>
+                      {globalStats?.winRate ?? "—"}%
+                    </span>
+                    {/* Win rate bar — fills its whole column */}
+                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-secondary overflow-hidden">
                       <div
                         className={cn(
                           "h-full rounded-full transition-all duration-500",
@@ -305,16 +299,14 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="hidden w-px bg-border/40 sm:block" />
+                  <div aria-hidden className="w-px bg-border/40" />
 
-                  {/* Total Trades — P185 R2 (owner): on phones the win/loss
-                      pair sits RIGHT of the number on the SAME row (it used
-                      to wrap below and read as two lonely "0" lines); the
-                      words stay desktop-only so the row always fits */}
-                  <div className="flex flex-col">
+                  {/* Total Trades — phones keep the compact ✓/✗ pair beside
+                      the number so the row always stays readable */}
+                  <div className="flex min-w-0 flex-col">
                     <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("totalTrades")}</span>
                     <span className="flex items-center gap-2">
-                      <span className="text-lg font-bold font-number sm:text-2xl">
+                      <span className="font-number text-[20px] font-bold leading-none sm:text-[26px]">
                         {globalStats?.totalTrades?.toLocaleString() ?? "—"}
                       </span>
                       <span className="flex flex-nowrap items-center gap-1.5 text-[10px] leading-tight sm:hidden">
@@ -322,24 +314,24 @@ export default function Dashboard() {
                         <span className="whitespace-nowrap font-number text-destructive">✗ {globalStats?.losses ?? 0}</span>
                       </span>
                     </span>
-                    <div className="mt-1 flex flex-col gap-0.5 text-[10px] leading-tight sm:mt-1.5 sm:flex-row sm:gap-2 sm:text-xs">
+                    <div className="mt-1.5 flex min-h-[10px] flex-col gap-0.5 text-[10px] leading-tight sm:min-h-[18px] sm:flex-row sm:gap-2 sm:text-xs">
                       <span className="hidden text-success font-number sm:inline">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
                       <span className="hidden text-destructive font-number sm:inline">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
                     </div>
                   </div>
 
-                  <div className="hidden w-px bg-border/40 sm:block" />
+                  <div aria-hidden className="w-px bg-border/40" />
 
                   {/* Active Traders */}
-                  <div className="flex flex-col">
+                  <div className="flex min-w-0 flex-col">
                     <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("activeTraders")}</span>
                     <div className="flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5 text-muted-foreground sm:h-4 sm:w-4" />
-                      <span className="text-lg font-bold font-number sm:text-2xl">
+                      <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="font-number text-[20px] font-bold leading-none sm:text-[26px]">
                         {globalStats?.totalUsers ?? "—"}
                       </span>
                     </div>
-                    <span className="text-[10px] leading-tight text-muted-foreground mt-1 sm:mt-1.5 sm:text-xs truncate">
+                    <span className="mt-1.5 min-h-[10px] text-[10px] leading-tight text-muted-foreground sm:min-h-[18px] sm:text-xs truncate">
                        {statsPeriod === "daily"   && t("today")}
                        {statsPeriod === "weekly"  && t("thisWeek")}
                        {statsPeriod === "monthly" && t("thisMonth")}
