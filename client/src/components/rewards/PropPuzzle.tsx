@@ -100,6 +100,12 @@ function piecePath(r: number, c: number): string {
 // Precompute all 9 outlines once (pure geometry, no state).
 const PIECE_PATHS = Array.from({ length: 9 }, (_, i) => piecePath(Math.floor(i / 3), i % 3));
 
+/* P288 — the fragment cards show the SAME interlocking outlines, each piece
+   clipping its own slice of one shared artwork (the pieces assemble into the
+   picture like a real puzzle). Exported so FragmentCard reuses the exact
+   geometry instead of a second divergent copy. */
+export const PUZZLE_PIECE_PATHS = PIECE_PATHS;
+
 /**
  * 9-piece jigsaw of a prop account. Each of the 9 fragment types
  * ("5k$ 1" … "5k$ 9" or "10k$ 1" … "10k$ 9") unlocks one interlocking
