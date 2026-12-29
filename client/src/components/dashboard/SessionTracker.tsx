@@ -86,6 +86,9 @@ function GiftBoxArt({ prizeLine }: { prizeLine: string }) {
       focusable="false"
     >
       <defs>
+        <clipPath id="gwbox-snow-clip">
+          <rect x="0" y="0" width="170" height="58" />
+        </clipPath>
         <linearGradient id="gwbox-body" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ef4444" />
           <stop offset="0.45" stopColor="#b91c1c" />
@@ -151,6 +154,24 @@ function GiftBoxArt({ prizeLine }: { prizeLine: string }) {
           <ellipse cx="111" cy="23" rx="9" ry="5" fill="#b45309" opacity="0.45" />
           <rect x="74" y="19" width="18" height="12" rx="4.5" fill="#fde68a" stroke="#b45309" strokeWidth="1.2" />
         </g>
+      </g>
+      {/* P305 — localized snowfall over the bow and lid, clipped above the
+          front-face copy so the small tracker box stays readable. */}
+      <g clipPath="url(#gwbox-snow-clip)" aria-hidden className="gw-gift-snow">
+        {Array.from({ length: 9 }, (_, i) => (
+          <circle
+            key={i}
+            className="gw-gift-flake"
+            cx={24 + ((i * 37) % 116)}
+            cy={-8 - ((i * 13) % 22)}
+            r={i % 3 === 0 ? 2 : 1.25}
+            fill="rgba(255,255,255,0.9)"
+            style={{
+              animationDelay: `${(i * 0.31) % 2.1}s`,
+              animationDuration: `${2.3 + (i % 4) * 0.45}s`,
+            }}
+          />
+        ))}
       </g>
     </svg>
   );

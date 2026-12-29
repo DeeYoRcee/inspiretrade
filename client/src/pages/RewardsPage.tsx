@@ -9,6 +9,7 @@ import { SubmitStateIcon } from "@/components/ui/motion-primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -58,6 +59,7 @@ export default function RewardsPage() {
   // grid, odds hidden); the roll fires only when the user presses Open there
   const [previewCase, setPreviewCase] = useState<CaseType | null>(null);
   const [openCaseType, setOpenCaseType] = useState<CaseType>("inspire");
+  const [fragmentTab, setFragmentTab] = useState<CaseType>("inspire");
   const [combineConfirm, setCombineConfirm] = useState<CaseType | null>(null);
   const [combineSuccess, setCombineSuccess] = useState<{ reference: string } | null>(null);
 
@@ -103,6 +105,13 @@ export default function RewardsPage() {
   );
   const canCombineGold = ownedGoldTypes === GOLD_FRAGMENTS.length;
   const canCombineTrading = ownedTradingTypes === TRADING_FRAGMENTS.length;
+  const fragmentCollections = [
+    { type: "inspire" as const, label: "5k$ Prop", fragments: FRAGMENTS, owned: ownedTypes, canCombine },
+    { type: "gold" as const, label: "10k$ Prop", fragments: GOLD_FRAGMENTS, owned: ownedGoldTypes, canCombine: canCombineGold },
+    { type: "trading" as const, label: "25k$ Prop", fragments: TRADING_FRAGMENTS, owned: ownedTradingTypes, canCombine: canCombineTrading },
+  ];
+  const selectedCollection = fragmentCollections.find((collection) => collection.type === fragmentTab) ?? fragmentCollections[0];
+  const fragmentTabIndex = fragmentCollections.findIndex((collection) => collection.type === fragmentTab);
 
   const claimMutation = useMutation({
     mutationFn: async () => authedFetch("/api/rewards/claim", {}) as Promise<ClaimResponse>,
@@ -480,48 +489,76 @@ export default function RewardsPage() {
       {/* P117 — REWARDS → TASKS: config-driven promo tasks (auto-claim XP) */}
       <TasksSection />
 
-      {/* P260 — ONE fragment collection (5k$); gold/trading tabs removed */}
-      <Card className="glass-panel border-border/50">
-        <CardHeader className="pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-lg"><Layers className="h-5 w-5 text-primary" />{t("inventoryTitle")} · 5k$ Prop</CardTitle>
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-semibold text-muted-foreground">{ownedTypes}/{FRAGMENTS.length}</span>
-              <Progress value={(ownedTypes / FRAGMENTS.length) * 100} className="h-1.5 w-28" />
+      <Tabs
+        value={fragmentTab}
+        onValueChange={(value) => {
+          if (value === "inspire" || value === "gold" || value === "trading") setFragmentTab(value);
+        }}
+      >
+        <Card className="glass-panel border-border/50">
+          <CardHeader className="pb-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Layers className="h-5 w-5 text-primary" />{t("inventoryTitle")} · {selectedCollection.label}
+              </CardTitle>
+              <div className="flex items-center justify-between gap-3 sm:justify-end">
+                <span className="text-sm font-semibold text-muted-foreground">{selectedCollection.owned}/{selectedCollection.fragments.length}</span>
+                <Progress value={(selectedCollection.owned / selectedCollection.fragments.length) * 100} className="h-1.5 w-28" />
+              </div>
             </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {FRAGMENTS.map((fragment) => {
-              const count = inventory?.[fragment.id] || 0;
-              return (
-                <FragmentCard
-                  key={fragment.id}
-                  fragmentId={fragment.id}
-                  count={count}
-                  highlight={count > 0 && fragment.rarity === "mythic"}
-                  className={inventory && count === 0 ? "opacity-45 grayscale" : undefined}
-                />
-              );
-            })}
-          </div>
-
-                  <div className="flex flex-col items-center gap-2">
-            <Button
-              size="lg"
-              className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
-              disabled={!canCombine || combineMutation.isPending}
-              onClick={() => setCombineConfirm("inspire")}
-            >
-              <Lock className="mr-2 h-5 w-5" />{t("combineButton")}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {canCombine ? t("combineReady") : t("missingFragmentsHint")}
-            </p>
-          </div>
-</CardContent>
-      </Card>
+            <TabsList className="market-water relative grid w-full grid-cols-3 rounded-full border border-white/25 p-1 sm:w-full">
+              <span
+                aria-hidden
+                className="market-droplet"
+                style={{
+                  left: 4,
+                  width: "calc((100% - 8px) / 3)",
+                  transform: `translateX(${Math.max(0, fragmentTabIndex) * 100}%)`,
+                }}
+              />
+              {fragmentCollections.map((collection) => (
+                <TabsTrigger
+                  key={collection.type}
+                  value={collection.type}
+                  className="h-9 min-w-0 flex-1 whitespace-nowrap rounded-full px-2 text-[11px] sm:text-sm"
+                >
+                  {collection.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </CardHeader>
+          <CardContent>
+            <TabsContent value={fragmentTab} className="mt-0 space-y-5 focus-visible:outline-none">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                {selectedCollection.fragments.map((fragment) => {
+                  const count = inventory?.[fragment.id] || 0;
+                  return (
+                    <FragmentCard
+                      key={fragment.id}
+                      fragmentId={fragment.id}
+                      count={count}
+                      highlight={fragment.rarity === "mythic"}
+                    />
+                  );
+                })}
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                <Button
+                  size="lg"
+                  className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
+                  disabled={!selectedCollection.canCombine || combineMutation.isPending}
+                  onClick={() => setCombineConfirm(fragmentTab)}
+                >
+                  <Lock className="mr-2 h-5 w-5" />{t("combineButton")}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {selectedCollection.canCombine ? t("combineReady") : t("missingFragmentsHint")}
+                </p>
+              </div>
+            </TabsContent>
+          </CardContent>
+        </Card>
+      </Tabs>
 
       {/* Claims */}
       {claims && claims.length > 0 && (

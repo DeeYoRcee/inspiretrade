@@ -41,9 +41,9 @@
  * explicit pointer-events-auto so a stuck body-level pointer-events lock
  * (P298 root cause) can never make the popup unclickable.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { PartyPopper, Ticket, X } from "lucide-react";
+import { PartyPopper, Sparkles, Ticket, UserRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   fetchGiveawayStatusAuthed,
@@ -116,8 +116,8 @@ function SnowGlobe() {
           <stop offset="1" stopColor="#03100b" />
         </radialGradient>
         <radialGradient id="gwgl-glow" cx="0.5" cy="0.52" r="0.5">
-          <stop offset="0" stopColor="#10b981" stopOpacity="0.34" />
-          <stop offset="0.6" stopColor="#10b981" stopOpacity="0.12" />
+          <stop offset="0" stopColor="#f5c86a" stopOpacity="0.34" />
+          <stop offset="0.55" stopColor="#10b981" stopOpacity="0.14" />
           <stop offset="1" stopColor="#10b981" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="gwgl-star" cx="0.5" cy="0.5" r="0.5">
@@ -128,17 +128,29 @@ function SnowGlobe() {
           <stop offset="0" stopColor="#ffffff" stopOpacity="0.95" />
           <stop offset="1" stopColor="#dbeafe" stopOpacity="0.55" />
         </linearGradient>
+        <linearGradient id="gwgl-bronze" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#b98b4d" />
+          <stop offset="0.35" stopColor="#6d4a28" />
+          <stop offset="1" stopColor="#291d14" />
+        </linearGradient>
+        <linearGradient id="gwgl-ribbon" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#9b6a22" />
+          <stop offset="0.5" stopColor="#ffe39a" />
+          <stop offset="1" stopColor="#b47b2f" />
+        </linearGradient>
         <clipPath id="gwgl-clip">
           <circle cx="125" cy="122" r="100" />
         </clipPath>
       </defs>
 
       {/* pedestal — solid dark base, gold-trimmed */}
-      <path d="M62 240 L188 240 L198 288 L52 288 Z" fill="#0b1411" stroke="rgba(245,200,106,0.3)" strokeWidth="1" />
-      <rect x="68" y="234" width="114" height="9" rx="4.5" fill="#13201a" stroke="rgba(245,200,106,0.32)" strokeWidth="1" />
+      <path d="M62 240 L188 240 L198 288 L52 288 Z" fill="url(#gwgl-bronze)" stroke="rgba(255,220,145,0.62)" strokeWidth="1.4" />
+      <rect x="68" y="234" width="114" height="9" rx="4.5" fill="#c0904d" stroke="rgba(255,230,165,0.8)" strokeWidth="1.2" />
       {/* neck under the globe so the sphere visibly SITS on the base */}
       <ellipse cx="125" cy="231" rx="42" ry="8" fill="#0b1411" />
-      <line x1="64" y1="266" x2="186" y2="266" stroke="rgba(245,200,106,0.18)" strokeWidth="1" />
+      <line x1="64" y1="266" x2="186" y2="266" stroke="rgba(255,224,157,0.5)" strokeWidth="1" />
+      <rect x="88" y="252" width="74" height="20" rx="4" fill="#4a321d" stroke="#e6bc70" strokeWidth="1" />
+      <text x="125" y="265" textAnchor="middle" fontSize="7" fontWeight="800" letterSpacing="1.2" fill="#ffe8ad">INSPIRETRADE</text>
 
       {/* snow accumulated around the globe base */}
       <ellipse cx="125" cy="236" rx="62" ry="9" fill="url(#gwgl-snow)" opacity="0.9" />
@@ -170,16 +182,16 @@ function SnowGlobe() {
           })}
         </g>
 
-        {/* black gift boxes with emerald ribbons */}
+        {/* emerald gift boxes with gold ribbons */}
         <g>
-          <rect x="46" y="160" width="40" height="30" rx="2" fill="#0a0a0d" stroke="rgba(16,185,129,0.45)" strokeWidth="1.2" />
-          <rect x="62" y="160" width="8" height="30" fill="#10b981" />
-          <rect x="46" y="172" width="40" height="6" fill="#10b981" opacity="0.85" />
-          <rect x="60" y="153" width="12" height="8" rx="2" fill="#059669" />
-          <rect x="152" y="164" width="52" height="26" rx="2" fill="#0a0a0d" stroke="rgba(16,185,129,0.45)" strokeWidth="1.2" />
-          <rect x="173" y="164" width="8" height="26" fill="#10b981" />
-          <rect x="152" y="173" width="52" height="6" fill="#10b981" opacity="0.85" />
-          <rect x="171" y="157" width="12" height="8" rx="2" fill="#059669" />
+          <rect x="46" y="160" width="40" height="30" rx="2" fill="#0b4535" stroke="rgba(255,218,137,0.7)" strokeWidth="1.2" />
+          <rect x="62" y="160" width="8" height="30" fill="url(#gwgl-ribbon)" />
+          <rect x="46" y="172" width="40" height="6" fill="url(#gwgl-ribbon)" />
+          <path d="M66 159 C55 148 52 153 60 160 M66 159 C76 148 80 153 71 160" fill="none" stroke="#ffe39a" strokeWidth="2.5" />
+          <rect x="152" y="164" width="52" height="26" rx="2" fill="#0b4535" stroke="rgba(255,218,137,0.7)" strokeWidth="1.2" />
+          <rect x="173" y="164" width="8" height="26" fill="url(#gwgl-ribbon)" />
+          <rect x="152" y="173" width="52" height="6" fill="url(#gwgl-ribbon)" />
+          <path d="M177 163 C165 152 163 157 171 164 M177 163 C188 152 192 157 183 164" fill="none" stroke="#ffe39a" strokeWidth="2.5" />
         </g>
 
         {/* snow ground inside the globe */}
@@ -206,9 +218,19 @@ function SnowGlobe() {
         <ellipse cx="176" cy="56" rx="14" ry="7" transform="rotate(28 176 56)" fill="rgba(255,255,255,0.2)" />
       </g>
 
-      {/* silver rim + glass edge */}
-      <circle cx="125" cy="122" r="104" fill="none" stroke="rgba(226,232,240,0.5)" strokeWidth="1.6" />
-      <circle cx="125" cy="122" r="107" fill="none" stroke="rgba(226,232,240,0.18)" strokeWidth="2.4" />
+      {/* golden ribbon tails and starbursts around the globe */}
+      <path d="M16 268 C52 250 63 286 99 276 C128 268 147 249 182 267 C201 277 215 278 235 267" fill="none" stroke="url(#gwgl-ribbon)" strokeWidth="5" strokeLinecap="round" />
+      <path d="M18 274 C52 259 65 294 101 283" fill="none" stroke="rgba(255,229,164,0.75)" strokeWidth="1.4" strokeLinecap="round" />
+      <g fill="#ffe39a" className="gw-gold-star">
+        <path d="M27 116 l2.5 7 7 2.5 -7 2.5 -2.5 7 -2.5-7 -7-2.5 7-2.5z" />
+        <path d="M219 92 l2 5.5 5.5 2 -5.5 2 -2 5.5 -2-5.5 -5.5-2 5.5-2z" />
+        <path d="M210 210 l1.8 4.5 4.5 1.8 -4.5 1.8 -1.8 4.5 -1.8-4.5 -4.5-1.8 4.5-1.8z" />
+        <path d="M43 202 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6-4 -4-1.6 4-1.6z" />
+      </g>
+
+      {/* gold rim + glass edge */}
+      <circle cx="125" cy="122" r="104" fill="none" stroke="rgba(255,226,160,0.78)" strokeWidth="1.8" />
+      <circle cx="125" cy="122" r="107" fill="none" stroke="rgba(245,200,106,0.3)" strokeWidth="2.4" />
     </svg>
   );
 }
@@ -344,11 +366,11 @@ export function GiveawayPopup({ onViewGiveaway }: {
       aria-modal="true"
       aria-label="Christmas Giveaway"
     >
-      <div className="gw-pop relative w-[calc(100%-16px)] max-w-[580px] overflow-hidden rounded-[30px] border border-white/20 bg-gradient-to-b from-[#0d1f16] via-[#071009] to-[#04080a] shadow-[0_40px_120px_-20px_rgba(0,0,0,0.9),0_0_90px_rgba(16,185,129,0.14),inset_0_1px_0_rgba(255,255,255,0.12)]">
+      <div className="gw-pop relative w-[calc(100%-16px)] max-w-[680px] overflow-hidden rounded-[30px] border border-amber-200/25 bg-gradient-to-b from-[#102019] via-[#08130f] to-[#04080a] shadow-[0_40px_120px_-20px_rgba(0,0,0,0.9),0_0_90px_rgba(245,200,106,0.12),inset_0_1px_0_rgba(255,255,255,0.12)]">
         {/* green neon glows behind the glass */}
-        <div aria-hidden className="pointer-events-none absolute -top-28 left-1/2 h-64 w-[130%] -translate-x-1/2 rounded-full bg-emerald-500/20 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -top-28 left-1/2 h-64 w-[130%] -translate-x-1/2 rounded-full bg-amber-300/10 blur-3xl" />
         <div aria-hidden className="pointer-events-none absolute inset-0 opacity-70"
-          style={{ background: "radial-gradient(circle at 14% 18%, rgba(16,185,129,0.16), transparent 44%), radial-gradient(circle at 88% 84%, rgba(16,185,129,0.12), transparent 46%)" }} />
+          style={{ background: "radial-gradient(circle at 14% 18%, rgba(16,185,129,0.15), transparent 44%), radial-gradient(circle at 88% 84%, rgba(245,200,106,0.12), transparent 46%)" }} />
         {/* diagonal glass reflections */}
         <div aria-hidden className="pointer-events-none absolute inset-0"
           style={{ background: "linear-gradient(115deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.02) 16%, transparent 26%, transparent 58%, rgba(255,255,255,0.05) 74%, transparent 88%)" }} />
@@ -383,10 +405,10 @@ export function GiveawayPopup({ onViewGiveaway }: {
           <X className="h-4 w-4" />
         </button>
 
-        <div className="relative grid sm:grid-cols-[236px_1fr]">
+        <div className="relative grid sm:grid-cols-[260px_minmax(0,1fr)]">
           {/* LEFT — the snow globe */}
           <div className="relative hidden px-4 pb-2 pt-4 sm:block">
-            <div className="h-[300px] w-full drop-shadow-[0_18px_30px_rgba(0,0,0,0.55)]">
+            <div className="h-[320px] w-full drop-shadow-[0_18px_30px_rgba(0,0,0,0.55)]">
               <SnowGlobe />
             </div>
           </div>
@@ -397,43 +419,61 @@ export function GiveawayPopup({ onViewGiveaway }: {
 
           {/* RIGHT — the giveaway information */}
           <div className="relative min-w-0 px-5 pb-6 pt-5 sm:px-6 sm:pb-7 sm:pt-7">
-            <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-emerald-300/85">InspireTrade</p>
-            <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-amber-300/90">Merry Christmas</p>
-            <h2 className="relative mt-1 inline-block whitespace-nowrap text-[27px] font-black leading-tight text-white sm:text-[30px]">
+            <p className="flex items-center gap-1.5 whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-200/85 sm:text-[10px] sm:tracking-[0.2em]">
+              <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
+              <span>INSPIRETRADE</span>
+              <span className="text-amber-300/80">•</span>
+              <span>MERRY CHRISTMAS</span>
+            </p>
+            <h2 className="relative mt-2 inline-block whitespace-nowrap bg-gradient-to-r from-[#fff4c8] via-[#efc66d] to-[#fff8df] bg-clip-text pl-1 text-[26px] font-black leading-tight text-transparent sm:text-[31px]">
               Christmas Giveaway
-              <SantaHat className="absolute -right-6 -top-4 h-8 w-8 rotate-[14deg] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
+              <SantaHat className="absolute -left-1 -top-2 h-7 w-7 -rotate-[12deg] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
             </h2>
             <p className="mt-2 font-number text-[22px] font-extrabold leading-none text-emerald-300 sm:text-2xl">
               ${poolFull}
-              <span className="ml-1.5 align-middle text-xs font-bold uppercase tracking-wider text-white/70">in prop accounts</span>
+              <span className="ml-1.5 align-middle text-[10px] font-bold uppercase tracking-[0.16em] text-amber-200 sm:text-xs">in prop accounts</span>
             </p>
             <p className="mt-1.5 text-xs text-white/55">Your next trading challenge could be on us.</p>
 
             {/* prizes — REAL server distribution */}
             <div className="mt-4 grid grid-cols-2 gap-1.5">
               {prizes.map((p) => (
-                <div key={p.size} className="flex items-center justify-between rounded-xl border border-emerald-400/20 bg-emerald-500/[0.08] px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
-                  <span className="font-number text-sm font-bold text-amber-200">${p.size >= 1000 ? `${Math.round(p.size / 1000)}K` : p.size}</span>
-                  <span className="text-[10px] font-semibold text-white/55">×{p.count}</span>
+                <div key={p.size} className="flex items-center justify-between rounded-xl border border-amber-200/20 bg-white/[0.045] px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
+                  <span className="font-number text-sm font-bold text-white">${p.size >= 1000 ? `${Math.round(p.size / 1000)}K` : p.size}</span>
+                  <span className="rounded-full border border-amber-300/20 bg-amber-300/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">×{p.count}</span>
                 </div>
               ))}
             </div>
 
             {/* countdown */}
             <div className="mt-3.5 flex items-center justify-center gap-1.5">
-              {[["Days", cd.d], ["Hrs", cd.h], ["Min", cd.m], ["Sec", cd.s]].map(([label, v]) => (
-                <div key={label as string} className="flex min-w-[56px] flex-col items-center rounded-xl border border-white/15 bg-black/40 px-2 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-                  <span className="font-number text-lg font-bold tabular-nums text-white">{String(v).padStart(2, "0")}</span>
-                  <span className="text-[9px] uppercase tracking-wider text-white/40">{label}</span>
-                </div>
+              {[["Days", cd.d], ["Hrs", cd.h], ["Min", cd.m], ["Sec", cd.s]].map(([label, v], i) => (
+                <Fragment key={label as string}>
+                  <div className="flex min-w-[50px] flex-col items-center rounded-xl border border-white/15 bg-black/40 px-2 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:min-w-[56px]">
+                    <span className="font-number text-lg font-bold tabular-nums text-white">{String(v).padStart(2, "0")}</span>
+                    <span className="text-[9px] uppercase tracking-wider text-white/40">{label}</span>
+                  </div>
+                  {i < 3 && <span aria-hidden className="font-number text-xl font-bold text-amber-300/90">:</span>}
+                </Fragment>
               ))}
             </div>
             {giveawayActive(status) && (
-              <p className="mt-1.5 text-center text-[10px] text-white/45">
-                {status.entrantCount > 0
-                  ? `${status.entrantCount} trader${status.entrantCount === 1 ? "" : "s"} already in`
-                  : "Be the first to join"}
-              </p>
+              <div className="mt-2 flex items-center justify-center gap-2">
+                {status.entrantCount > 0 && (
+                  <div className="flex -space-x-2" aria-hidden>
+                    {Array.from({ length: Math.min(3, status.entrantCount) }, (_, i) => (
+                      <span key={i} className="flex h-5 w-5 items-center justify-center rounded-full border border-[#0b1711] bg-gradient-to-br from-amber-200 to-emerald-500 text-[#102018]">
+                        <UserRound className="h-3 w-3" />
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <p className="text-[10px] text-white/55">
+                  {status.entrantCount > 0
+                    ? `${status.entrantCount} trader${status.entrantCount === 1 ? "" : "s"} already in`
+                    : "Be the first to join"}
+                </p>
+              </div>
             )}
 
             {/* action — handlers identical to P271/P287 */}
@@ -446,9 +486,9 @@ export function GiveawayPopup({ onViewGiveaway }: {
                 <div className="space-y-1.5">
                   <button
                     disabled
-                    className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 text-sm font-bold text-emerald-200"
+                    className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/45 bg-gradient-to-r from-emerald-600 to-emerald-400 text-sm font-bold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)]"
                   >
-                    <PartyPopper className="h-4 w-4" /> ✓ You are participating
+                    <PartyPopper className="h-4 w-4" /> ✓ Joined &amp; Registered
                   </button>
                   <button
                     onClick={() => { setOpen(false); onViewGiveaway?.(); }}
@@ -462,7 +502,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
                   onClick={() => void join()}
                   disabled={!statusReady || entering}
                   className={cn(
-                    "tr-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-bold text-[#03140c] transition-transform duration-150",
+                    "tr-btn-primary flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-emerald-400 text-sm font-bold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)] transition-transform duration-150",
                     !entering && "hover:scale-[1.02] active:scale-[0.98]",
                   )}
                 >
