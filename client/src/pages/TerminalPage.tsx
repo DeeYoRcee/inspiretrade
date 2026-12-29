@@ -171,9 +171,8 @@ export default function TerminalPage() {
     } catch { /* ignore */ }
   }, [mcTierKnown, mcTier]);
 
-  // user request: the terminal ALWAYS opens with no watchlist/ticket panel
-  // open (the reference screenshot state); the rail is one click away
-  const [rightPanel, setRightPanel] = useState<ShellPanel>(null);
+  // Keep the order ticket visible by default; users can still switch panels.
+  const [rightPanel, setRightPanel] = useState<ShellPanel>("ticket");
   const selectPanel = (p: ShellPanel) => {
     setRightPanel(p);
     try { if (p) localStorage.setItem(PANEL_KEY, p); else localStorage.removeItem(PANEL_KEY); } catch { /* private mode */ }

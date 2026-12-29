@@ -292,6 +292,16 @@
     ".write": false
    }
   },
+  "traderPass": {
+   "$uid": {
+    ".read": "$uid === auth.uid",
+    ".write": false
+   }
+  },
+  "traderPassSeasons": {
+   ".read": "auth !== null",
+   ".write": false
+  },
   "inventory": {
    "$uid": {
     ".read": "$uid === auth.uid",

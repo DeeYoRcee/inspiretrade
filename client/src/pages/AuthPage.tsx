@@ -821,7 +821,6 @@ export default function AuthPage() {
 
   // P256 (owner) — Login / Get Traded from the homepage: the auth card floats
   // OVER the homepage (dimmed + blurred backdrop). No navigation, no grids.
-  // Restore the Energy Fibres experience; existing auth handlers stay unchanged.
   if (overlayAuth) {
     return (
       <div className="relative">

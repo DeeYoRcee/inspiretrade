@@ -135,8 +135,8 @@ export default function Dashboard() {
      P291 (owner) — the green/red STROKE reads less transparent: an inset
      ring of the same color doubles its density (no layout shift) and the
      fill sits a step more solid (55%→70%). */
-  const calProfitCell = "cal-day border border-emerald-500/80 bg-emerald-950/55 shadow-[inset_0_0_0_1px_rgba(34,197,94,0.35),0_0_14px_rgba(16,185,129,0.12)]";
-  const calLossCell = "cal-day border border-rose-500/80 bg-rose-950/45 shadow-[inset_0_0_0_1px_rgba(239,68,68,0.3),0_0_14px_rgba(244,63,94,0.1)]";
+  const calProfitCell = "cal-day border border-emerald-500/80 bg-emerald-950/55 shadow-[inset_0_0_0_1px_rgba(34,197,94,0.35)]";
+  const calLossCell = "cal-day border border-rose-500/80 bg-rose-950/45 shadow-[inset_0_0_0_1px_rgba(239,68,68,0.3)]";
   // P75 — warm the chart data pipeline while the user is on the dashboard:
   // after a short idle, loadFeed the last symbol/timeframe so terminal entry
   // paints instantly, even in a completely fresh browser session
@@ -397,7 +397,7 @@ export default function Dashboard() {
           Net PnL / Win Rate / Total Trades stat cards (bg-card/[0.08],
           border-border/25) instead of the heavier glass-panel. */}
       <div className="mt-8">
-        <Card className="p253-enter p253-d4 w-full rounded-2xl border border-white/10 bg-[#131722]/85 shadow-[0_18px_50px_rgba(0,0,0,0.3)]">
+        <Card className="p253-enter p253-d4 w-full rounded-none border-0 bg-transparent shadow-none">
           <CardHeader className="gap-4 border-b border-white/[0.07] pb-4">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex items-center gap-2 text-white">
@@ -504,7 +504,7 @@ export default function Dashboard() {
                             : hasTrades && dayPnL < 0
                               ? calLossCell
                               : "border-white/[0.08] bg-white/[0.025] hover:border-white/20",
-                          todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45),0_0_16px_rgba(251,191,36,0.15)]",
+                          todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45)]",
                           isSelected && !todayDate && "ring-1 ring-sky-300/70",
                         )}
                       >
@@ -515,7 +515,6 @@ export default function Dashboard() {
                           )}>
                             {format(date, "d")}
                           </span>
-                          {hasTrades && <span className="text-[8px] text-white/45 sm:text-[10px]">{dayTrades.length}t</span>}
                         </div>
                         {hasTrades && (
                           <div className="mt-auto flex w-full flex-col items-center gap-0.5">
@@ -608,7 +607,7 @@ export default function Dashboard() {
                                 ? calLossCell
                                 : "border-white/[0.08] bg-white/[0.025] hover:border-white/20",
                             !inMonth && "opacity-45",
-                            todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.4),0_0_12px_rgba(251,191,36,0.12)]",
+                            todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.4)]",
                             isSelected && !todayDate && "ring-1 ring-sky-300/70",
                           )}
                         >
@@ -697,13 +696,12 @@ export default function Dashboard() {
                               ? calLossCell
                               : "border-white/[0.08] bg-white/[0.025]",
                           !inMonth && "opacity-45",
-                          todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45),0_0_16px_rgba(251,191,36,0.15)]",
+                          todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45)]",
                         )}>
                           <div className="flex w-full items-center justify-between">
                             <span className={cn("text-[10px] font-medium sm:text-xs", hasTrades && "font-bold text-white", todayDate && !hasTrades && "text-amber-200")}>
                               {format(date, "d")}
                             </span>
-                            {hasTrades && <span className="text-[8px] text-white/45 sm:text-[10px]">{dayTrades.length}t</span>}
                           </div>
                           {hasTrades && inMonth && (
                             <div className="mt-auto flex w-full flex-col items-center gap-0.5">

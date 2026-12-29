@@ -1204,6 +1204,8 @@ export interface CreateAccountOptions {
   kind?: "1step" | "2step" | "instant" | null;
   /** PHASE 91 — the purchased profit split (70–95; priced since P79) */
   profitSplitPct?: number | null;
+  /** Stable document key for server-granted rewards that may be retried. */
+  idempotencyKey?: string | null;
 }
 
 function sanitizeRules(raw: any): PropRules | null {
@@ -1232,6 +1234,23 @@ function sanitizeRules(raw: any): PropRules | null {
 }
 
 export async function createAccount(uid: string, label?: string, startingBalance?: number, opts: CreateAccountOptions = {}) {
+  const deterministicId = typeof opts.idempotencyKey === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(opts.idempotencyKey)
+    ? opts.idempotencyKey
+    : null;
+  const deterministicRef = deterministicId ? accountsCol(uid).doc(deterministicId) : null;
+  if (deterministicRef) {
+    const existingAccount = await deterministicRef.get();
+    if (existingAccount.exists) {
+      const account = existingAccount.data() as AccountDoc;
+      return {
+        id: existingAccount.id,
+        ...account,
+        metrics: computeMetrics(account.balance, [], {}, {}, account.leverage),
+        positions: [],
+        orders: [],
+      };
+    }
+  }
   const existing = await accountsCol(uid).get();
   if (existing.size >= MAX_ACCOUNTS) throw new HttpError(409, "TOO_MANY_ACCOUNTS", `Maximum ${MAX_ACCOUNTS} accounts`);
   const settings = await getPlatformSettings();
@@ -1271,6 +1290,21 @@ export async function createAccount(uid: string, label?: string, startingBalance
     createdAt: Date.now(),
     dayStart: { [today]: balance },
   };
+  if (deterministicRef) {
+    const stored = await db().runTransaction(async (tx: any) => {
+      const snap = await tx.get(deterministicRef);
+      if (snap.exists) return snap.data() as AccountDoc;
+      tx.create(deterministicRef, doc);
+      return doc;
+    });
+    return {
+      id: deterministicRef.id,
+      ...stored,
+      metrics: computeMetrics(stored.balance, [], {}, {}, stored.leverage),
+      positions: [],
+      orders: [],
+    };
+  }
   const ref = await accountsCol(uid).add(doc);
   return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
 }

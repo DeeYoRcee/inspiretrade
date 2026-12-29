@@ -16,8 +16,19 @@
  */
 import { levelForXp, XP_RULES, boostedXpByTier, propXpForSize, type XpSource } from "../../../shared/xp.ts";
 import { applyLevelBundles, type LevelRewardRow } from "../../../shared/level-rewards.ts";
+import {
+  applyTraderPassXp,
+  traderPassSeasonForDate,
+  traderPassSeasonStatus,
+  type TraderPassSeason,
+} from "../../../shared/trader-pass.ts";
 import { logLedger } from "./firebase.ts";
 import { vipTierEntitlement } from "./vip.ts";
+import {
+  notifyPendingTraderPassLevels,
+  resolveTraderPassSeason,
+  traderPassEventKey,
+} from "./trader-pass-xp.ts";
 
 type Rtdb = { ref: (p: string) => any };
 
@@ -94,6 +105,29 @@ export async function grantXpOnce(
   // legacy "monthly"/"yearly" plans map to the Pro tier).
   const gained = boostedXpByTier(xp, tier);
   const ref = db.ref(`economy/${uid}`);
+  let passSeason: TraderPassSeason = traderPassSeasonForDate(now);
+  try {
+    passSeason = await resolveTraderPassSeason(db, now);
+  } catch (error) {
+    console.error("[xp] Trader Pass season config read failed; using the monthly default", error);
+  }
+  const passSeasonActive = traderPassSeasonStatus(passSeason, now) === "active";
+  const passEventKey = traderPassEventKey(source, refKey);
+  const withTraderPassXp = (economy: any, amount: number, eventAt: number) => {
+    if (!passSeasonActive || amount <= 0 || eventAt < passSeason.startsAt || eventAt >= passSeason.endsAt) return economy;
+    const progressBySeason = economy.traderPassSeasons || {};
+    const nextProgress = applyTraderPassXp(
+      progressBySeason,
+      passSeason,
+      source,
+      passEventKey,
+      amount,
+      eventAt,
+    );
+    return nextProgress === progressBySeason
+      ? economy
+      : { ...economy, traderPassSeasons: nextProgress };
+  };
   // P244 ROOT-CAUSE FIX — this declaration used to sit BELOW the transaction
   // while the transaction callback assigned it (P226): a TDZ ReferenceError
   // fired EVERY time the callback ran, so grantXpOnce threw, and every
@@ -131,7 +165,7 @@ export async function grantXpOnce(
     if (gained > 0) nextGrants[source] = { ...(nextGrants[source] || {}), [refKey]: { xp: gained, at: now, mult } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
 
-    return {
+    return withTraderPassXp({
       ...e,
       coins: e.coins || 0,
       cases,
@@ -143,7 +177,7 @@ export async function grantXpOnce(
       updatedAt: now,
       __xpGained: gained,
       __levelUp: newLevel > prevLevel,
-    } as any;
+    }, gained, now) as any;
   });
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
@@ -159,6 +193,15 @@ export async function grantXpOnce(
     levelRewards: [],
     reason: gainedActual === 0 ? "already_granted" : undefined,
   };
+  if (passSeasonActive) {
+    await notifyPendingTraderPassLevels(
+      db,
+      uid,
+      passSeason,
+      raw.traderPassSeasons?.[passSeason.id],
+      now,
+    );
+  }
   // audit trail — the ledger entry lists crossed levels implicitly via level
   if (out.granted && log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {});

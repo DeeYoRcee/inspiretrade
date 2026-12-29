@@ -75,7 +75,7 @@ function aggregatedLevelRewards(from: number, to: number) {
 }
 
 /** short ascending chime — only when the user explicitly enabled sound */
-function playChime(): void {
+export function playLevelUpChime(): void {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
@@ -145,7 +145,7 @@ export function LevelUpWatcher() {
   useEffect(() => {
     if (celebrated === null || level <= celebrated) return;
     setShow({ from: celebrated, to: level });
-    if (soundOn) playChime();
+    if (soundOn) playLevelUpChime();
   }, [celebrated, level, soundOn]);
 
   const close = useCallback(() => {
@@ -160,7 +160,7 @@ export function LevelUpWatcher() {
     setSoundOn((v) => {
       const next = !v;
       try { localStorage.setItem("it_levelup_sound", next ? "1" : "0"); } catch { /* private mode */ }
-      if (next) playChime();
+      if (next) playLevelUpChime();
       return next;
     });
   };

@@ -22,6 +22,7 @@ import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
 import { TasksSection } from "@/components/rewards/TasksSection";
+import { TraderPassSection } from "@/components/rewards/TraderPassSection";
 import {
   FRAGMENTS, GOLD_FRAGMENTS, TRADING_FRAGMENTS, CASES, REWARD_CYCLE_DAYS, GOLD_CASE_DAY,
   cycleDayOf, caseTypeForCycleDay,
@@ -196,6 +197,8 @@ export default function RewardsPage() {
         {/* P77 — the balance badge shows USD (P76 currency switch); per-case counts live in the Cases card below */}
         </div>
       </div>
+
+      <TraderPassSection />
 
       {/* P78 — Trader Level card: progress bar, remaining XP and the planned
           reward unlocks (display-only — no automatic payouts) */}
