@@ -70,16 +70,18 @@ function formatCountdown(totalSeconds: number) {
  * then wiggle ±6° pivoting at the bottom, the lid hops up 8px once and
  * settles; hover stops the wiggle and opens the lid a little; the loop is
  * paused while the box is off-screen or the tab is hidden, and the whole
- * animation block never applies under prefers-reduced-motion. Click, data,
- * card height (the box stretches, never forces) and every other surface are
- * UNCHANGED from P294; phones show the same SVG at ~120px under the rows.
+ * animation block never applies under prefers-reduced-motion. Click, data
+ * and every other surface are UNCHANGED.
+ * P302 (owner) — the box renders PROPORTIONALLY at ~110×90 (the whole SVG
+ * scales, text included, via preserveAspectRatio meet inside the fixed
+ * 110×90 button), so "GIVEAWAY" stays readable at the smaller size.
  * ------------------------------------------------------------------------ */
 function GiftBoxArt({ prizeLine }: { prizeLine: string }) {
   return (
     <svg
       viewBox="0 0 170 128"
       preserveAspectRatio="xMidYMid meet"
-      className="block h-auto w-full font-sans sm:h-full"
+      className="block h-full w-full font-sans"
       aria-hidden
       focusable="false"
     >
@@ -156,39 +158,28 @@ function GiftBoxArt({ prizeLine }: { prizeLine: string }) {
 
 /**
  * P294 (owner) — Giveaway gift box INSIDE the Forex Session Tracker card.
- * P295 (owner) — the box is now a real SVG gift box (see GiftBoxArt) that
+ * P295 (owner) — the box is a real SVG gift box (see GiftBoxArt) that
  * wiggles + lid-hops on a 2.6s loop; hover opens the lid; the loop pauses
- * off-screen/hidden tab; reduced-motion stays static. Data, logic and the
- * card's height stay untouched: on sm+ the box occupies the right side
- * (170px wide) and STRETCHES to exactly the rows+footer column's natural
- * height (never forces the card taller); the session bars simply get shorter
- * because the rows column becomes flex-1. On phones it renders as the same
- * box at ~120px, centered BELOW the session rows. The whole box opens the
- * existing giveaway modal (the shared it-giveaway:open event); it hides
- * itself automatically when the giveaway ends or the admin closes entries
- * (server truth via shouldShowGiveaway) — then the bars return to full width.
- * Prize line reads the REAL server config: "$725K · 28 days"; joined users
- * see "✓ Joined" instead. Works on every theme (self-contained colors).
+ * off-screen/hidden tab; reduced-motion stays static.
+ * P302 (owner) — layout-only change: the box renders at ~110×90 (whole SVG
+ * scaled proportionally, text included), takes its OWN far-right column,
+ * vertically CENTERED in the card body with 16px of air from the percentage
+ * column — it no longer stretches, so the card returns to its natural
+ * ~133px height and the TraderLevelCard next to it is never stretched. The
+ * wiggle's bottom-pivot sweep stays inside that 16px gutter, so nothing is
+ * clipped and no text is touched. Phones keep the same small box centered
+ * UNDER the session rows. Status arrives from the parent (one shared
+ * fetch); data, logic, animation and the it-giveaway:open click are
+ * unchanged. The box hides itself when the giveaway ends or the admin
+ * closes entries (server truth via shouldShowGiveaway) — then the bars
+ * return to full width and the UTC badge re-aligns to the card edge.
  */
-function GiveawayGiftBox() {
-  const [status, setStatus] = useState<GiveawayStatus | null>(null);
-  const [ready, setReady] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; nowMs: number }) {
   /* P295 — pause the wiggle loop while off-screen or the tab is hidden */
   const [paused, setPaused] = useState(false);
   const boxRef = useRef<HTMLButtonElement | null>(null);
   const onVisibleRef = useRef(true);
-  useEffect(() => {
-    let on = true;
-    void fetchGiveawayStatusAuthed().then((s) => {
-      if (!on) return;
-      setStatus(s);
-      setReady(true);
-    });
-    /* days-left only needs minute resolution */
-    const t = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => { on = false; window.clearInterval(t); };
-  }, []);
+  const visible = shouldShowGiveaway(status);
   useEffect(() => {
     const el = boxRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -198,7 +189,7 @@ function GiveawayGiftBox() {
     }, { threshold: 0.05 });
     io.observe(el);
     return () => io.disconnect();
-  }, [ready]);
+  }, [visible]);
   useEffect(() => {
     const onVis = () => {
       onVisibleRef.current = !document.hidden;
@@ -208,11 +199,11 @@ function GiveawayGiftBox() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  if (!ready || !shouldShowGiveaway(status)) return null;
-  const s = status as GiveawayStatus;
+  if (!visible || !status) return null;
+  const s = status;
   const joined = s.entered === true;
   const daysLeft = Number.isFinite(s.deadlineMs) && s.deadlineMs > 0
-    ? Math.floor((s.deadlineMs - now) / 86_400_000)
+    ? Math.floor((s.deadlineMs - nowMs) / 86_400_000)
     : null;
   const prize = `$${Math.round(s.poolUsd / 1000)}K`;
   /* floor matches the owner's own example ("$725K · 28 days" on a 28d+13h
@@ -230,12 +221,13 @@ function GiveawayGiftBox() {
       onClick={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))}
       aria-label="Open the Christmas Giveaway"
       className={cn(
-        "gw-gift-btn group relative mt-1 block shrink-0 overflow-visible rounded-xl text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80",
-        /* phones: ONE ~120px box centered under the session rows; sm+: the
-           right-side column stretches to the rows column height — the SVG
-           letterboxes inside (preserveAspectRatio meet) so it can never
-           force the card taller than the rows+footer column defines */
-        "mx-auto w-[120px] sm:mx-0 sm:mt-0 sm:w-[170px] sm:self-stretch",
+        "gw-gift-btn group relative block shrink-0 overflow-visible rounded-xl text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80",
+        /* P302 (owner) — ~110×90 footprint, the SVG letterboxes inside
+           (meet) so it scales proportionally; phones: the same small box
+           centered under the session rows; sm+: its own far-right column,
+           vertically centered in the card body — never stretches, never
+           forces the card taller than the rows column defines */
+        "mx-auto h-[90px] w-[110px] sm:mx-0 sm:self-center",
         paused && "gw-paused",
       )}
     >
@@ -327,6 +319,25 @@ export function SessionTracker() {
   const allSessionsComplete = sessions.every((session) => session.isComplete);
   const utcTime = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}:${String(now.getUTCSeconds()).padStart(2, "0")}`;
 
+  /* P302 (owner) — ONE shared status fetch drives the box AND the UTC badge
+     alignment: while the box column exists, the badge's right edge lines up
+     with the percentage column's right edge (110px box + 16px gap = 126px
+     inset); when the giveaway ends the box disappears and the badge
+     re-aligns to the card edge. No extra fetches — the same 30s-cached
+     authed loader the modal host uses. */
+  const [gwStatus, setGwStatus] = useState<GiveawayStatus | null>(null);
+  const [gwReady, setGwReady] = useState(false);
+  useEffect(() => {
+    let on = true;
+    void fetchGiveawayStatusAuthed().then((s) => {
+      if (!on) return;
+      setGwStatus(s);
+      setGwReady(true);
+    });
+    return () => { on = false; };
+  }, []);
+  const boxVisible = gwReady && shouldShowGiveaway(gwStatus);
+
   const sessionLabel = (key: SessionKey) => t(SESSION_LABEL_KEYS[key]);
   const trackerStatus = primaryActiveSession
     ? `${sessionLabel(primaryActiveSession.key)} ${t("sessionActive")}`
@@ -365,17 +376,25 @@ export function SessionTracker() {
               {sessionLabel(nextSession.key)} → {formatCountdown(Math.max(0, Math.floor(secondsUntilNext)))}
             </span>
           )}
-          <span className="rounded bg-secondary/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          <span className={cn(
+            "rounded bg-secondary/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground",
+            /* P302 (owner) — while the gift box column exists, the badge's
+               right edge lines up with the percentage column above "100%" */
+            boxVisible && "sm:mr-[126px]",
+          )}>
             UTC {utcTime}
           </span>
         </span>
       </div>
 
       {/* P294 (owner) — the session rows + footer live in a flex-1 column and
-          the giveaway gift box (when active) takes the right side; the bars
-          simply get shorter, the card height never changes, and with the box
-          hidden this wrapper is layout-identical to the previous markup. */}
-      <div className="mt-1 flex flex-col gap-1.5 sm:mt-2 sm:flex-row sm:items-stretch sm:gap-2.5">
+          the giveaway gift box (when active) takes the right side. P302
+          (owner) — the box is a fixed ~110×90 column vertically centered in
+          the card body with a 16px gutter (gap-4) from the percentages; the
+          rows column keeps defining the card's ~133px height, so the
+          TraderLevelCard next to it is never stretched, and there is no
+          empty band at the bottom of the card. */}
+      <div className="mt-1 flex flex-col gap-1.5 sm:mt-2 sm:flex-row sm:items-stretch sm:gap-4">
         <div className="min-w-0 flex-1">
           {/* One slim row per session */}
           {/* P185 R2 (owner) — the card reads shorter top-to-bottom: tighter
@@ -440,7 +459,7 @@ export function SessionTracker() {
           </div>
         </div>
 
-        <GiveawayGiftBox />
+        <GiveawayGiftBox status={gwStatus} nowMs={now.getTime()} />
       </div>
     </div>
   );
