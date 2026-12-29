@@ -34,10 +34,10 @@ export default function GiveawayBanner({ onOpen }: { onOpen: () => void }) {
     const interval = window.setInterval(() => { setNow(Date.now()); refresh(); }, 30_000);
     return () => { active = false; clearInterval(interval); };
   }, []);
-  if (!status && loading) return <button type="button" className="energy-giveaway-banner energy-giveaway-pending" onClick={onOpen} aria-label="Check giveaway details"><span className="energy-giveaway-pending-title">GIVEAWAY</span><span role="status">Checking event details…</span></button>;
-  if (!shouldShowGiveaway(status) || !status || status.deadlineMs <= now) return null;
+  if (!status && !loading) return null;
+  if (status && (!shouldShowGiveaway(status) || status.deadlineMs <= now)) return null;
   return <button type="button" className="energy-giveaway-banner" onClick={onOpen} aria-label="View the Christmas giveaway">
     <img className="energy-giveaway-art" src="/images/landing/giveaway-realistic.webp" width="882" height="517" alt="" aria-hidden="true" decoding="async" loading="eager" fetchPriority="high" />
-    <span className="energy-giveaway-sign"><span className="energy-giveaway-kicker">Christmas</span><strong>GIVEAWAY</strong><span className="energy-giveaway-prize">${status.poolUsd.toLocaleString()} in prop accounts</span><span className="energy-giveaway-banner-cta">{status.entered ? 'View your entry' : 'Join the giveaway'} <span aria-hidden="true">↗</span></span></span>
+    <span className="energy-giveaway-sign"><span className="energy-giveaway-kicker">Christmas</span><strong>GIVEAWAY</strong><span className="energy-giveaway-prize">{status ? `$${status.poolUsd.toLocaleString()} in prop accounts` : "Explore the giveaway"}</span><span className="energy-giveaway-banner-cta">{status?.entered ? 'View your entry' : status ? 'Join the giveaway' : 'View giveaway'} <span aria-hidden="true">↗</span></span></span>
   </button>;
 }

@@ -72,7 +72,7 @@ test('requested branding, exact trading copy and supplied dashboard image are re
     assert.ok(statSync(new URL(`../client/public/images/landing/${asset}`, import.meta.url)).size > 1000);
   }
   assert.match(html, /aria-label="Energy platform navigation"/);
-  assert.equal((html.match(/<img /g) || []).length, 1);
+  assert.equal((html.match(/<img /g) || []).length, 2);
   assert.doesNotMatch(html, /<video|<iframe|<audio/);
   assert.doesNotMatch(html, /href="\/pricing"|Request demo|GRID INTELLIGENCE|The Future of Clean Power|We unify generation/);
   assert.match(html, />Dashboard<\/button>/);
@@ -162,10 +162,12 @@ test('restored homepage is wired into current auth and newer pointer-lock fixes 
 });
 
 
-test('first visit shows a checking CTA immediately without asserting a prize before server confirmation', () => {
+test('first visit shows regular artwork immediately without a loading box or unconfirmed prize', () => {
  const html = render();
- assert.match(html, /Check giveaway details/);
- assert.match(html, /Checking event details/);
+ assert.match(html, /View the Christmas giveaway/);
+ assert.match(html, /giveaway-realistic.webp/);
+ assert.match(html, /View giveaway/);
+ assert.doesNotMatch(html, /Checking event details|energy-giveaway-pending/);
  assert.doesNotMatch(html, /725,000/);
  const source = readFileSync(new URL('../client/src/components/landing/GiveawayBanner.tsx', import.meta.url), 'utf8');
  assert.match(source, /useState<GiveawayStatus \| null>\(readBannerStatus\)/);
