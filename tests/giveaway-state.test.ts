@@ -61,6 +61,6 @@ test('visit popup opens independently of status availability and joined state ke
  const auto=popup.slice(popup.indexOf('const tryOpen ='),popup.indexOf('/* second ticker'));
  assert.doesNotMatch(auto,/!statusReady|!status|!giveawayActive/);
  assert.match(popup,/if \(!status\) return <div/);
- assert.match(popup,/Siz giveaway’ga qo‘shilgansiz/);
+ assert.match(popup,/You’ve already joined the giveaway/);
  assert.match(popup,/disabled=\{!statusReady \|\| entering\}/);
 });

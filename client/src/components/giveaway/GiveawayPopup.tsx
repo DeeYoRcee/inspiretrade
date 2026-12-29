@@ -489,7 +489,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
                     disabled
                     className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/45 bg-gradient-to-r from-emerald-600 to-emerald-400 text-sm font-bold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)]"
                   >
-                    <PartyPopper className="h-4 w-4" /> Siz giveaway’ga qo‘shilgansiz
+                    <PartyPopper className="h-4 w-4" /> You’ve already joined the giveaway
                   </button>
                   <button
                     onClick={() => { setOpen(false); onViewGiveaway?.(); }}
