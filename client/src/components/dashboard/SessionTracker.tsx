@@ -248,7 +248,7 @@ function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; now
            centered under the session rows; sm+: its own far-right column,
            vertically centered in the card body — never stretches, never
            forces the card taller than the rows column defines */
-        "mx-auto h-[90px] w-[110px] sm:mx-0 sm:self-center",
+        "mx-auto h-[90px] w-[110px] -translate-y-1 sm:mx-0 sm:self-center",
         paused && "gw-paused",
       )}
     >

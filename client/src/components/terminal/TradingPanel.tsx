@@ -281,11 +281,7 @@ export function TradingPanel({
                 ? `Challenge FAILED — trading disabled. ${account.failedReason ?? ""}`
                 : "Challenge PASSED — target reached. Create a new challenge to keep trading."}
             </div>
-          ) : (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300">
-              ⚠ SIMULATED — server-side virtual execution, no broker, no real money
-            </div>
-          )}
+          ) : null}
           {marketClosed && (
             <div className="rounded-lg border border-slate-500/40 bg-slate-800/60 px-2 py-1.5">
               <p className="text-[11px] font-bold tracking-wide text-slate-200">MARKET CLOSED</p>

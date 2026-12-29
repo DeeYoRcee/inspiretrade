@@ -1509,6 +1509,156 @@ var init_level_rewards = __esm({
   }
 });
 
+// shared/trader-pass.ts
+function traderPassLevelForXp(xp) {
+  return Math.min(TRADER_PASS_MAX_LEVEL, Math.floor(Math.max(0, Number(xp) || 0) / TRADER_PASS_XP_PER_LEVEL));
+}
+function traderPassSeasonForDate(now) {
+  const base = new Date(TRADER_PASS_BASE_STARTS_AT);
+  const date = new Date(now);
+  const monthsFromBase = (date.getUTCFullYear() - base.getUTCFullYear()) * 12 + date.getUTCMonth() - base.getUTCMonth();
+  const number = Math.max(1, monthsFromBase + 1);
+  const monthIndex = number - 1;
+  const startsAt = Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + monthIndex, 1);
+  const endsAt = Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + monthIndex + 1, 1);
+  return {
+    id: `season-${number}`,
+    number,
+    name: `SEASON ${number}`,
+    startsAt,
+    endsAt
+  };
+}
+function traderPassSeasonStatus(season, now) {
+  if (now < season.startsAt) return "upcoming";
+  if (now >= season.endsAt) return "ended";
+  return "active";
+}
+function traderPassPaymentMatches(payment, checkout, variantId) {
+  const metadata = checkout.metadata || {};
+  return typeof payment.id === "string" && payment.id.length > 0 && payment.status === "paid" && String(payment.currency || "").toLowerCase() === "usd" && Number(payment.total) === TRADER_PASS_PRICE_USD && !(Number(payment.refunded_amount) > 0) && !payment.refunded_at && checkout.mode === "payment" && checkout.plan?.id === variantId && metadata.product === "trader_pass" && typeof metadata.firebaseUid === "string" && metadata.firebaseUid.length > 0 && metadata.firebaseUid.length <= 128 && typeof metadata.traderPassSeasonId === "string" && /^season-\d+$/.test(metadata.traderPassSeasonId);
+}
+function applyTraderPassXp(progressBySeason, season, source, eventKey, xp, now) {
+  if (traderPassSeasonStatus(season, now) !== "active" || !Number.isFinite(xp) || xp <= 0) return progressBySeason;
+  const previous = progressBySeason[season.id] || {
+    seasonId: season.id,
+    seasonName: season.name,
+    startsAt: season.startsAt,
+    endsAt: season.endsAt,
+    seasonXp: 0,
+    level: 0,
+    events: {},
+    notifications: {}
+  };
+  if (previous.events?.[eventKey]) return progressBySeason;
+  const amount = Math.floor(xp);
+  if (amount <= 0) return progressBySeason;
+  const seasonXp = Math.max(0, Number(previous.seasonXp) || 0) + amount;
+  const level = traderPassLevelForXp(seasonXp);
+  const notifications = { ...previous.notifications || {} };
+  const previousLevel = traderPassLevelForXp(Number(previous.seasonXp) || 0);
+  for (let unlocked = previousLevel + 1; unlocked <= level; unlocked += 1) {
+    notifications[String(unlocked)] = notifications[String(unlocked)] || { status: "pending", createdAt: now };
+  }
+  return {
+    ...progressBySeason,
+    [season.id]: {
+      ...previous,
+      seasonId: season.id,
+      seasonName: season.name,
+      startsAt: season.startsAt,
+      endsAt: season.endsAt,
+      seasonXp,
+      level,
+      events: { ...previous.events || {}, [eventKey]: { source, at: now, xp: amount } },
+      notifications
+    }
+  };
+}
+function traderPassRewardLabel(reward) {
+  if (reward.kind === "case") {
+    const names = {
+      trading: "Trading Case",
+      inspire: "Inspire Case",
+      gold: "Gold Case"
+    };
+    return `${reward.quantity} ${names[reward.caseType]}${reward.quantity === 1 ? "" : "s"}`;
+  }
+  if (reward.kind === "fragment") {
+    return `1/${reward.denominator} fragment of a $${reward.accountSize.toLocaleString("en-US")} Prop Account (2-Step)`;
+  }
+  return `Complete $${reward.accountSize.toLocaleString("en-US")} Prop Account \u2014 2-Step (Default Rules)`;
+}
+var caseReward, fragmentReward, propReward, TRADER_PASS_REWARDS, TRADER_PASS_MAX_LEVEL, TRADER_PASS_XP_PER_LEVEL, TRADER_PASS_PRICE_USD, TRADER_PASS_BASE_STARTS_AT;
+var init_trader_pass = __esm({
+  "shared/trader-pass.ts"() {
+    "use strict";
+    caseReward = (caseType, quantity = 1) => ({
+      kind: "case",
+      caseType,
+      quantity
+    });
+    fragmentReward = (accountSize, denominator) => ({ kind: "fragment", accountSize, denominator, quantity: 1 });
+    propReward = (accountSize) => ({ kind: "prop", accountSize });
+    TRADER_PASS_REWARDS = [
+      { level: 1, xp: 100, reward: caseReward("trading") },
+      { level: 2, xp: 200, reward: caseReward("inspire") },
+      { level: 3, xp: 300, reward: caseReward("gold") },
+      { level: 4, xp: 400, reward: caseReward("trading") },
+      { level: 5, xp: 500, reward: fragmentReward(5e3, 7) },
+      { level: 6, xp: 600, reward: caseReward("inspire") },
+      { level: 7, xp: 700, reward: caseReward("gold") },
+      { level: 8, xp: 800, reward: caseReward("trading") },
+      { level: 9, xp: 900, reward: caseReward("inspire") },
+      { level: 10, xp: 1e3, reward: fragmentReward(1e4, 7) },
+      { level: 11, xp: 1100, reward: caseReward("gold") },
+      { level: 12, xp: 1200, reward: caseReward("trading") },
+      { level: 13, xp: 1300, reward: caseReward("inspire") },
+      { level: 14, xp: 1400, reward: caseReward("gold") },
+      { level: 15, xp: 1500, reward: fragmentReward(25e3, 7) },
+      { level: 16, xp: 1600, reward: caseReward("trading", 2) },
+      { level: 17, xp: 1700, reward: caseReward("inspire", 2) },
+      { level: 18, xp: 1800, reward: caseReward("gold", 2) },
+      { level: 19, xp: 1900, reward: caseReward("trading", 2) },
+      { level: 20, xp: 2e3, reward: fragmentReward(5e3, 8) },
+      { level: 21, xp: 2100, reward: caseReward("inspire", 2) },
+      { level: 22, xp: 2200, reward: caseReward("gold", 2) },
+      { level: 23, xp: 2300, reward: caseReward("trading", 2) },
+      { level: 24, xp: 2400, reward: caseReward("inspire", 2) },
+      { level: 25, xp: 2500, reward: fragmentReward(1e4, 8) },
+      { level: 26, xp: 2600, reward: caseReward("gold", 3) },
+      { level: 27, xp: 2700, reward: caseReward("trading", 3) },
+      { level: 28, xp: 2800, reward: caseReward("inspire", 3) },
+      { level: 29, xp: 2900, reward: caseReward("gold", 3) },
+      { level: 30, xp: 3e3, reward: propReward(5e3) },
+      { level: 31, xp: 3100, reward: caseReward("trading", 3) },
+      { level: 32, xp: 3200, reward: caseReward("inspire", 3) },
+      { level: 33, xp: 3300, reward: caseReward("gold", 3) },
+      { level: 34, xp: 3400, reward: caseReward("trading", 3) },
+      { level: 35, xp: 3500, reward: fragmentReward(25e3, 8) },
+      { level: 36, xp: 3600, reward: caseReward("inspire", 4) },
+      { level: 37, xp: 3700, reward: caseReward("gold", 4) },
+      { level: 38, xp: 3800, reward: caseReward("trading", 4) },
+      { level: 39, xp: 3900, reward: caseReward("inspire", 4) },
+      { level: 40, xp: 4e3, reward: caseReward("inspire", 10) },
+      { level: 41, xp: 4100, reward: caseReward("gold", 4) },
+      { level: 42, xp: 4200, reward: caseReward("trading", 4) },
+      { level: 43, xp: 4300, reward: caseReward("inspire", 4) },
+      { level: 44, xp: 4400, reward: caseReward("gold", 4) },
+      { level: 45, xp: 4500, reward: caseReward("gold", 10) },
+      { level: 46, xp: 4600, reward: caseReward("trading", 5) },
+      { level: 47, xp: 4700, reward: caseReward("inspire", 5) },
+      { level: 48, xp: 4800, reward: caseReward("gold", 5) },
+      { level: 49, xp: 4900, reward: caseReward("trading", 5) },
+      { level: 50, xp: 5e3, reward: propReward(25e3) }
+    ];
+    TRADER_PASS_MAX_LEVEL = 50;
+    TRADER_PASS_XP_PER_LEVEL = 100;
+    TRADER_PASS_PRICE_USD = 9.99;
+    TRADER_PASS_BASE_STARTS_AT = Date.UTC(2027, 0, 1);
+  }
+});
+
 // api/_src/lib/vip.ts
 function isVipActive(p) {
   if (!p) return false;
@@ -1534,6 +1684,99 @@ async function vipTierEntitlement(uid) {
 var init_vip = __esm({
   "api/_src/lib/vip.ts"() {
     "use strict";
+  }
+});
+
+// api/_src/lib/notify.ts
+function notifRecord(p) {
+  return {
+    category: p.category,
+    title: String(p.title).slice(0, 200),
+    body: p.body ? String(p.body).slice(0, 400) : null,
+    url: p.url || null,
+    priority: p.priority || "normal",
+    at: p.at ?? Date.now(),
+    readAt: null
+  };
+}
+async function pushNotif(db2, uid, notifId, p) {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db2.ref(`notifications/${uid}/${key}`).update(notifRecord(p)).catch(() => {
+  });
+}
+async function pushTradeDigestNotif(db2, uid, notifId, addCount, addNetUsd, url = "/prop-firm") {
+  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
+  await db2.ref(`notifications/${uid}/${key}`).transaction((cur) => {
+    const base = notifRecord({ category: "trading", title: "", body: "", url, priority: "normal" });
+    const count = Math.max(0, Math.round(Number(cur?.count) || 0)) + Math.max(0, Math.round(Number(addCount) || 0));
+    const net3 = r2(Number(cur?.netUsd) || 0) + r2(Number(addNetUsd) || 0);
+    const sign = net3 >= 0 ? "+" : "-";
+    return {
+      ...base,
+      count,
+      netUsd: r2(net3),
+      title: `${count} trade${count === 1 ? "" : "s"} closed today`,
+      body: `Net PnL ${sign}$${Math.abs(net3).toFixed(2)} across ${count} closed trade${count === 1 ? "" : "s"} today (realized, prop account).`,
+      at: Date.now()
+    };
+  }).catch(() => {
+  });
+}
+function utcDayKey(now) {
+  return new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
+}
+function r2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+var init_notify = __esm({
+  "api/_src/lib/notify.ts"() {
+    "use strict";
+  }
+});
+
+// api/_src/lib/trader-pass-xp.ts
+import crypto3 from "crypto";
+function asSeason(raw, fallback) {
+  const startsAt = Number(raw?.startsAt);
+  const endsAt = Number(raw?.endsAt);
+  if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) return fallback;
+  return {
+    id: fallback.id,
+    number: fallback.number,
+    name: typeof raw?.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 40) : fallback.name,
+    startsAt,
+    endsAt
+  };
+}
+async function resolveTraderPassSeason(db2, now) {
+  const fallback = traderPassSeasonForDate(now);
+  const configured = (await db2.ref(`traderPassSeasons/${fallback.id}`).get()).val();
+  return asSeason(configured, fallback);
+}
+function traderPassEventKey(source, refKey) {
+  return crypto3.createHash("sha256").update(`${source}\0${refKey}`).digest("hex");
+}
+async function notifyPendingTraderPassLevels(db2, uid, season, progress, now) {
+  for (const [levelKey, notification] of Object.entries(progress?.notifications || {})) {
+    if (notification?.status !== "pending") continue;
+    const level = Number(levelKey);
+    const entry = TRADER_PASS_REWARDS[level - 1];
+    if (!entry) continue;
+    await pushNotif(db2, uid, `traderpass_${season.id}_level_${level}`, {
+      category: "levels",
+      priority: "important",
+      title: `TRADER PASS LEVEL ${level} UNLOCKED`,
+      body: `${traderPassRewardLabel(entry.reward)} is unlocked on your Premium reward track.`,
+      url: "/rewards",
+      at: Number(notification.createdAt) || now
+    });
+  }
+}
+var init_trader_pass_xp = __esm({
+  "api/_src/lib/trader-pass-xp.ts"() {
+    "use strict";
+    init_trader_pass();
+    init_notify();
   }
 });
 
@@ -7393,14 +7636,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer2 = require_safe_buffer().Buffer;
-    var crypto4 = __require("crypto");
+    var crypto6 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto4.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto6.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -7490,17 +7733,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac2 = crypto4.createHmac("sha" + bits, secret);
+        var hmac2 = crypto6.createHmac("sha" + bits, secret);
         var sig2 = (hmac2.update(thing), hmac2.digest("base64"));
         return fromBase64(sig2);
       };
     }
     var bufferEqual;
-    var timingSafeEqual3 = "timingSafeEqual" in crypto4 ? function timingSafeEqual4(a, b) {
+    var timingSafeEqual3 = "timingSafeEqual" in crypto6 ? function timingSafeEqual4(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto4.timingSafeEqual(a, b);
+      return crypto6.timingSafeEqual(a, b);
     } : function timingSafeEqual4(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -7517,7 +7760,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto4.createSign("RSA-SHA" + bits);
+        var signer = crypto6.createSign("RSA-SHA" + bits);
         var sig2 = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig2);
       };
@@ -7527,7 +7770,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto4.createVerify("RSA-SHA" + bits);
+        var verifier = crypto6.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -7536,11 +7779,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto4.createSign("RSA-SHA" + bits);
+        var signer = crypto6.createSign("RSA-SHA" + bits);
         var sig2 = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto4.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto4.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto6.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto6.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig2);
       };
@@ -7550,12 +7793,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto4.createVerify("RSA-SHA" + bits);
+        var verifier = crypto6.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto4.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto4.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto6.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto6.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -8037,7 +8280,7 @@ var init_vapid_helper = __esm({
 var require_ece = __commonJS({
   "node_modules/http_ece/ece.js"(exports, module) {
     "use strict";
-    var crypto4 = __require("crypto");
+    var crypto6 = __require("crypto");
     var AES_GCM = "aes-128-gcm";
     var PAD_SIZE = { "aes128gcm": 1, "aesgcm": 2 };
     var TAG_LENGTH = 16;
@@ -8064,7 +8307,7 @@ var require_ece = __commonJS({
       return b;
     }
     function HMAC_hash(key, input) {
-      var hmac2 = crypto4.createHmac("sha256", key);
+      var hmac2 = crypto6.createHmac("sha256", key);
       hmac2.update(input);
       return hmac2.digest();
     }
@@ -8332,7 +8575,7 @@ var require_ece = __commonJS({
     function decryptRecord(key, counter, buffer, header, last) {
       keylog("decrypt", buffer);
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto4.createDecipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto6.createDecipheriv(AES_GCM, key.key, nonce);
       gcm.setAuthTag(buffer.slice(buffer.length - TAG_LENGTH));
       var data = gcm.update(buffer.slice(0, buffer.length - TAG_LENGTH));
       data = Buffer.concat([data, gcm.final()]);
@@ -8380,7 +8623,7 @@ var require_ece = __commonJS({
       keylog("encrypt", buffer);
       pad = pad || 0;
       var nonce = generateNonce(key.nonce, counter);
-      var gcm = crypto4.createCipheriv(AES_GCM, key.key, nonce);
+      var gcm = crypto6.createCipheriv(AES_GCM, key.key, nonce);
       var ciphertext = [];
       var padSize = PAD_SIZE[header.version];
       var padding = Buffer.alloc(pad + padSize);
@@ -8423,7 +8666,7 @@ var require_ece = __commonJS({
       }
       var header = parseParams(params);
       if (!header.salt) {
-        header.salt = crypto4.randomBytes(KEY_LENGTH);
+        header.salt = crypto6.randomBytes(KEY_LENGTH);
       }
       var result;
       if (header.version === "aes128gcm") {
@@ -8485,7 +8728,7 @@ var require_ece = __commonJS({
 });
 
 // node_modules/web-push/src/encryption-helper.js
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 function encrypt(userPublicKey, userAuth, payload, contentEncoding) {
   if (!userPublicKey) {
     throw new Error("No user public key provided for encryption.");
@@ -8511,9 +8754,9 @@ function encrypt(userPublicKey, userAuth, payload, contentEncoding) {
   if (typeof payload === "string" || payload instanceof String) {
     payload = Buffer.from(payload);
   }
-  const localCurve = crypto3.createECDH("prime256v1");
+  const localCurve = crypto4.createECDH("prime256v1");
   const localPublicKey = localCurve.generateKeys();
-  const salt = crypto3.randomBytes(16).toString("base64url");
+  const salt = crypto4.randomBytes(16).toString("base64url");
   const cipherText = import_http_ece.default.encrypt(payload, {
     version: contentEncoding,
     dh: userPublicKey,
@@ -8928,53 +9171,6 @@ var init_webpush_server = __esm({
     init_src();
     init_firebase();
     VAPID_SUBJECT = "mailto:support@inspiretrade.app";
-  }
-});
-
-// api/_src/lib/notify.ts
-function notifRecord(p) {
-  return {
-    category: p.category,
-    title: String(p.title).slice(0, 200),
-    body: p.body ? String(p.body).slice(0, 400) : null,
-    url: p.url || null,
-    priority: p.priority || "normal",
-    at: p.at ?? Date.now(),
-    readAt: null
-  };
-}
-async function pushNotif(db2, uid, notifId, p) {
-  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
-  await db2.ref(`notifications/${uid}/${key}`).update(notifRecord(p)).catch(() => {
-  });
-}
-async function pushTradeDigestNotif(db2, uid, notifId, addCount, addNetUsd, url = "/prop-firm") {
-  const key = notifId.length > 700 ? notifId.slice(0, 700) : notifId;
-  await db2.ref(`notifications/${uid}/${key}`).transaction((cur) => {
-    const base = notifRecord({ category: "trading", title: "", body: "", url, priority: "normal" });
-    const count = Math.max(0, Math.round(Number(cur?.count) || 0)) + Math.max(0, Math.round(Number(addCount) || 0));
-    const net3 = r2(Number(cur?.netUsd) || 0) + r2(Number(addNetUsd) || 0);
-    const sign = net3 >= 0 ? "+" : "-";
-    return {
-      ...base,
-      count,
-      netUsd: r2(net3),
-      title: `${count} trade${count === 1 ? "" : "s"} closed today`,
-      body: `Net PnL ${sign}$${Math.abs(net3).toFixed(2)} across ${count} closed trade${count === 1 ? "" : "s"} today (realized, prop account).`,
-      at: Date.now()
-    };
-  }).catch(() => {
-  });
-}
-function utcDayKey(now) {
-  return new Date(now).toISOString().slice(0, 10).replace(/-/g, "");
-}
-function r2(v) {
-  return Math.round((Number(v) || 0) * 100) / 100;
-}
-var init_notify = __esm({
-  "api/_src/lib/notify.ts"() {
-    "use strict";
   }
 });
 
@@ -9805,7 +10001,7 @@ async function getMids(symbols) {
     else want.push(s);
   }
   if (want.length) {
-    const crypto4 = want.filter((s) => getInstrument(s)?.feed === "binance");
+    const crypto6 = want.filter((s) => getInstrument(s)?.feed === "binance");
     const spot = want.filter((s) => GOLD_CODES[s]);
     const yahoo = want.filter((s) => {
       const inst = getInstrument(s);
@@ -9813,13 +10009,13 @@ async function getMids(symbols) {
     });
     await Promise.all([
       (async () => {
-        if (!crypto4.length) return;
-        const binanceSyms = crypto4.map((s) => getInstrument(s).binance);
+        if (!crypto6.length) return;
+        const binanceSyms = crypto6.map((s) => getInstrument(s).binance);
         const futSyms = binanceSyms.filter((b) => b === "XAUUSDT" || getInstrument(b)?.underlier === "futures");
         const spotSyms = binanceSyms.filter((b) => !futSyms.includes(b));
         try {
           const byBinance = await cryptoPrices.fetchMids(futSyms, spotSyms);
-          for (const s of crypto4) {
+          for (const s of crypto6) {
             const p = byBinance[getInstrument(s).binance];
             if (Number.isFinite(p)) {
               out[s] = { mid: p, source: "binance", live: true, time: Date.now() };
@@ -9827,7 +10023,7 @@ async function getMids(symbols) {
             }
           }
         } catch {
-          for (const s of crypto4) {
+          for (const s of crypto6) {
             if (out[s]) continue;
             const last = cache4.get(s);
             if (last) out[s] = { ...last, live: false, stale: true };
@@ -11329,6 +11525,21 @@ function sanitizeRules(raw) {
   return hasAny ? rules : null;
 }
 async function createAccount(uid, label, startingBalance, opts = {}) {
+  const deterministicId = typeof opts.idempotencyKey === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(opts.idempotencyKey) ? opts.idempotencyKey : null;
+  const deterministicRef = deterministicId ? accountsCol(uid).doc(deterministicId) : null;
+  if (deterministicRef) {
+    const existingAccount = await deterministicRef.get();
+    if (existingAccount.exists) {
+      const account = existingAccount.data();
+      return {
+        id: existingAccount.id,
+        ...account,
+        metrics: computeMetrics(account.balance, [], {}, {}, account.leverage),
+        positions: [],
+        orders: []
+      };
+    }
+  }
   const existing = await accountsCol(uid).get();
   if (existing.size >= MAX_ACCOUNTS) throw new HttpError(409, "TOO_MANY_ACCOUNTS", `Maximum ${MAX_ACCOUNTS} accounts`);
   const settings = await getPlatformSettings();
@@ -11368,6 +11579,21 @@ async function createAccount(uid, label, startingBalance, opts = {}) {
     createdAt: Date.now(),
     dayStart: { [today]: balance }
   };
+  if (deterministicRef) {
+    const stored = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(deterministicRef);
+      if (snap.exists) return snap.data();
+      tx.create(deterministicRef, doc);
+      return doc;
+    });
+    return {
+      id: deterministicRef.id,
+      ...stored,
+      metrics: computeMetrics(stored.balance, [], {}, {}, stored.leverage),
+      positions: [],
+      orders: []
+    };
+  }
   const ref = await accountsCol(uid).add(doc);
   return { id: ref.id, ...doc, metrics: computeMetrics(balance, [], {}, {}, leverage), positions: [], orders: [] };
 }
@@ -11944,6 +12170,27 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
   }
   const gained = boostedXpByTier(xp, tier);
   const ref = db2.ref(`economy/${uid}`);
+  let passSeason = traderPassSeasonForDate(now);
+  try {
+    passSeason = await resolveTraderPassSeason(db2, now);
+  } catch (error) {
+    console.error("[xp] Trader Pass season config read failed; using the monthly default", error);
+  }
+  const passSeasonActive = traderPassSeasonStatus(passSeason, now) === "active";
+  const passEventKey = traderPassEventKey(source, refKey);
+  const withTraderPassXp = (economy, amount, eventAt) => {
+    if (!passSeasonActive || amount <= 0 || eventAt < passSeason.startsAt || eventAt >= passSeason.endsAt) return economy;
+    const progressBySeason = economy.traderPassSeasons || {};
+    const nextProgress = applyTraderPassXp(
+      progressBySeason,
+      passSeason,
+      source,
+      passEventKey,
+      amount,
+      eventAt
+    );
+    return nextProgress === progressBySeason ? economy : { ...economy, traderPassSeasons: nextProgress };
+  };
   let grantedRewardRows = [];
   const result = await ref.transaction((eco) => {
     const e = eco || {};
@@ -11965,7 +12212,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     const nextGrants = { ...grants };
     if (gained > 0) nextGrants[source] = { ...nextGrants[source] || {}, [refKey]: { xp: gained, at: now, mult } };
     if (levelRewards.length) nextGrants.levelRewards = levelRewardMarkers;
-    return {
+    return withTraderPassXp({
       ...e,
       coins: e.coins || 0,
       cases,
@@ -11977,7 +12224,7 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
       updatedAt: now,
       __xpGained: gained,
       __levelUp: newLevel > prevLevel
-    };
+    }, gained, now);
   });
   if (!result?.committed) {
     return { granted: false, gained: 0, xp: 0, level: 0, levelUp: false, levelRewards: [], reason: "conflict" };
@@ -11993,6 +12240,15 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
     levelRewards: [],
     reason: gainedActual === 0 ? "already_granted" : void 0
   };
+  if (passSeasonActive) {
+    await notifyPendingTraderPassLevels(
+      db2,
+      uid,
+      passSeason,
+      raw.traderPassSeasons?.[passSeason.id],
+      now
+    );
+  }
   if (out.granted && log) {
     await log({ type: `xp_${source}`, uid, refKey, xp: out.gained, level: out.level, levelUp: out.levelUp, at: now }).catch(() => {
     });
@@ -12086,8 +12342,10 @@ var init_xp_server = __esm({
     "use strict";
     init_xp();
     init_level_rewards();
+    init_trader_pass();
     init_firebase();
     init_vip();
+    init_trader_pass_xp();
     init_plan_benefits();
     FREE_PROP_LEVEL = 30;
   }
@@ -12113,13 +12371,13 @@ function __classPrivateFieldGet(receiver, state, kind, f) {
 
 // node_modules/@whop/sdk/internal/utils/uuid.mjs
 var uuid4 = function() {
-  const { crypto: crypto4 } = globalThis;
-  if (crypto4?.randomUUID) {
-    uuid4 = crypto4.randomUUID.bind(crypto4);
-    return crypto4.randomUUID();
+  const { crypto: crypto6 } = globalThis;
+  if (crypto6?.randomUUID) {
+    uuid4 = crypto6.randomUUID.bind(crypto6);
+    return crypto6.randomUUID();
   }
   const u8 = new Uint8Array(1);
-  const randomByte = crypto4 ? () => crypto4.getRandomValues(u8)[0] : () => Math.random() * 255 & 255;
+  const randomByte = crypto6 ? () => crypto6.getRandomValues(u8)[0] : () => Math.random() * 255 & 255;
   return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ randomByte() & 15 >> +c / 4).toString(16));
 };
 
@@ -19222,6 +19480,156 @@ async function handler2(req, res) {
 init_firebase();
 init_xp_server();
 init_plan_benefits();
+
+// api/_src/rewards/trader-pass.ts
+init_trader_pass();
+init_firebase();
+init_notify();
+init_trader_pass_xp();
+import crypto5 from "crypto";
+function safeKey(value) {
+  return crypto5.createHash("sha256").update(value).digest("hex");
+}
+function seasonPath(uid, seasonId) {
+  return `traderPass/${uid}/seasons/${seasonId}`;
+}
+function seasonForPaymentDate(season, paidAt) {
+  return Number.isFinite(paidAt) && paidAt >= season.startsAt && paidAt < season.endsAt;
+}
+function paidAtMs(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value < 1e12 ? value * 1e3 : value;
+  if (typeof value === "string") {
+    const n = Number(value);
+    if (Number.isFinite(n) && n > 0) return n < 1e12 ? n * 1e3 : n;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+function safePaymentKey(id) {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : safeKey(id);
+}
+async function createTraderPassCheckout(whop, uid, requestedSeasonId, now = Date.now()) {
+  const variantId = process.env.WHOP_TRADER_PASS_VARIANT_ID;
+  if (!variantId) throw new HttpError(503, "PASS_PAYMENT_NOT_CONFIGURED", "Trader Pass checkout is not configured in Whop");
+  const db2 = rtdb();
+  const season = await resolveTraderPassSeason(db2, now);
+  if (requestedSeasonId !== season.id || traderPassSeasonStatus(season, now) !== "active") {
+    throw new HttpError(409, "PASS_SEASON_CLOSED", "Trader Pass checkout is only available during the active season");
+  }
+  const passRef = db2.ref(seasonPath(uid, season.id));
+  const plan = await whop.plans.retrieve(variantId);
+  if (plan?.plan_type !== "one_time" || plan?.currency?.toLowerCase() !== "usd" || Number(plan?.initial_price) !== TRADER_PASS_PRICE_USD) {
+    throw new HttpError(503, "PASS_PAYMENT_CONFIGURATION_INVALID", "Whop Trader Pass variant must be a one-time USD plan priced at exactly $9.99");
+  }
+  const lockToken = crypto5.randomUUID();
+  let reserved = false;
+  const lockTx = await passRef.transaction((current) => {
+    const state = current || {};
+    reserved = false;
+    if (state.premium === true) return state;
+    const existing = state.checkout || {};
+    if (existing.status === "creating" && now - (Number(existing.createdAt) || now) < 10 * 6e4) return state;
+    if (existing.status === "pending" && typeof existing.purchaseUrl === "string") return state;
+    reserved = true;
+    return { ...state, checkout: { status: "creating", token: lockToken, createdAt: now } };
+  });
+  if (!reserved || !lockTx.committed) {
+    const current = lockTx.snapshot?.val?.() || {};
+    if (current.premium === true) {
+      throw new HttpError(409, "PASS_ALREADY_OWNED", "You already own this season's Premium Trader Pass");
+    }
+    if (current.checkout?.status === "pending" && typeof current.checkout.purchaseUrl === "string") {
+      return { checkoutUrl: current.checkout.purchaseUrl };
+    }
+    throw new HttpError(409, "PASS_CHECKOUT_IN_PROGRESS", "A Trader Pass checkout is already in progress");
+  }
+  try {
+    const appUrl = process.env.APP_URL;
+    const redirectUrl = appUrl?.startsWith("https://") ? `${appUrl.replace(/\/$/, "")}/rewards?traderPass=success` : void 0;
+    const checkout = await whop.checkoutConfigurations.create({
+      account_id: process.env.WHOP_COMPANY_ID || "biz_lYc5Z0SFSvie4m",
+      variant_id: variantId,
+      mode: "payment",
+      allow_promo_codes: false,
+      metadata: { product: "trader_pass", firebaseUid: uid, traderPassSeasonId: season.id },
+      ...redirectUrl ? { redirect_url: redirectUrl } : {}
+    });
+    if (!checkout?.purchase_url || !checkout?.id) {
+      throw new HttpError(502, "PASS_CHECKOUT_FAILED", "Whop did not return a valid Trader Pass checkout");
+    }
+    await passRef.transaction((current) => {
+      if (current?.checkout?.token !== lockToken) return current;
+      return { ...current, checkout: { status: "pending", token: lockToken, checkoutId: checkout.id, purchaseUrl: checkout.purchase_url, createdAt: now } };
+    });
+    return { checkoutUrl: checkout.purchase_url };
+  } catch (error) {
+    await passRef.transaction((current) => {
+      if (current?.checkout?.token !== lockToken) return current;
+      const { checkout: _checkout, ...rest } = current;
+      return rest;
+    }).catch(() => {
+    });
+    throw error;
+  }
+}
+async function verifyAndGrantTraderPassPayment(whop, paymentId, webhookEventId) {
+  const variantId = process.env.WHOP_TRADER_PASS_VARIANT_ID;
+  if (!variantId) return { handled: false, reason: "variant_not_configured" };
+  const payment = await whop.payments.retrieve(paymentId);
+  if (payment?.id !== paymentId || payment?.status !== "paid") return { handled: false, reason: "payment_not_paid" };
+  const checkoutId = String(payment.checkout_configuration_id || "");
+  if (!checkoutId) return { handled: false, reason: "checkout_configuration_missing" };
+  const checkout = await whop.checkoutConfigurations.retrieve(checkoutId);
+  if (!traderPassPaymentMatches(payment, checkout, variantId)) {
+    return { handled: false, reason: "payment_or_checkout_validation_failed" };
+  }
+  const metadata = checkout?.metadata || {};
+  const uid = typeof metadata.firebaseUid === "string" ? metadata.firebaseUid : "";
+  const seasonId = typeof metadata.traderPassSeasonId === "string" ? metadata.traderPassSeasonId : "";
+  const db2 = rtdb();
+  const paidAt = paidAtMs(payment.paid_at);
+  const season = await resolveTraderPassSeason(db2, paidAt);
+  if (season.id !== seasonId || !seasonForPaymentDate(season, paidAt)) {
+    return { handled: false, reason: "season_mismatch" };
+  }
+  const paymentKey = safePaymentKey(paymentId);
+  const ref = db2.ref(seasonPath(uid, seasonId));
+  let applied = false;
+  const tx = await ref.transaction((current) => {
+    const state = current || {};
+    applied = false;
+    if (state.payments?.[paymentKey]) return state;
+    applied = true;
+    return {
+      ...state,
+      seasonId,
+      seasonName: season.name,
+      startsAt: season.startsAt,
+      endsAt: season.endsAt,
+      premium: true,
+      premiumAt: paidAt || Date.now(),
+      premiumPaymentId: paymentId,
+      payments: { ...state.payments || {}, [paymentKey]: { webhookEventId, at: Date.now(), amount: payment.total, currency: payment.currency } },
+      checkout: { status: "purchased", checkoutId, paymentId, purchasedAt: paidAt || Date.now() },
+      updatedAt: Date.now()
+    };
+  });
+  if (!tx.committed) throw new HttpError(409, "PASS_PAYMENT_CONFLICT", "Could not record verified Trader Pass payment");
+  if (applied) {
+    await logLedger({ type: "trader_pass_purchase_verified", uid, seasonId, paymentId, webhookEventId, amount: payment.total, currency: payment.currency, at: Date.now() });
+    await pushNotif(db2, uid, `traderpass_purchase_${seasonId}`, {
+      category: "rewards",
+      priority: "important",
+      title: "Premium Trader Pass unlocked",
+      body: `${season.name} Premium rewards are now available to claim.`,
+      url: "/rewards"
+    });
+  }
+  return { handled: true, uid, seasonId, applied };
+}
+
+// api/_src/whop/webhook.ts
 var COMPANY_ID3 = process.env.WHOP_COMPANY_ID || "biz_lYc5Z0SFSvie4m";
 async function readRawBody(req) {
   try {
@@ -19436,6 +19844,19 @@ async function handler3(req, res) {
         }
       }
     } else if (type === "payment.succeeded" || type === "payment.failed" || type === "payment.pending" || type === "payment.canceled") {
+      if (type === "payment.succeeded" && typeof data?.id === "string") {
+        const passResult = await verifyAndGrantTraderPassPayment(whop, data.id, eventId);
+        if (!passResult.handled && data?.metadata?.product === "trader_pass") {
+          await logLedger({
+            type: "trader_pass_payment_rejected",
+            paymentId: data.id,
+            webhookEventId: eventId,
+            reason: passResult.reason || "not_verified",
+            at: Date.now()
+          }).catch(() => {
+          });
+        }
+      }
       const mid = data?.membership?.id;
       const productId = data?.product?.id;
       if (typeof mid === "string" && mid && (productId == null || productId === PREMIUM_PRODUCT_ID)) {
@@ -19660,8 +20081,22 @@ async function handler4(req, res) {
         if (status >= 500) console.error("[whop] balance-subscribe failed:", e?.message);
         return res.status(status).json({ error: e?.code || "SERVER_ERROR", message: e?.message || "unexpected" });
       }
+    case "trader-pass-checkout":
+      try {
+        const user = await requireUser(req);
+        const apiKey = process.env.WHOP_API_KEY;
+        if (!apiKey) return res.status(503).json({ error: "PASS_PAYMENT_NOT_CONFIGURED", message: "Whop is not configured for Trader Pass checkout" });
+        const whop = new Whop({ apiKey });
+        const body = typeof req.body === "string" ? safeParse(req.body) : req.body;
+        const result = await createTraderPassCheckout(whop, user.uid, String(body?.seasonId || ""));
+        return res.status(200).json(result);
+      } catch (e) {
+        const status = Number(e?.status) || 500;
+        if (status >= 500) console.error("[whop] trader-pass-checkout failed:", e?.message);
+        return res.status(status).json({ error: e?.code || "SERVER_ERROR", message: e?.message || "unexpected" });
+      }
     default:
-      return res.status(400).json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook|balance-subscribe)" });
+      return res.status(400).json({ error: "BAD_ACTION", message: "Unknown Whop action" });
   }
 }
 export {

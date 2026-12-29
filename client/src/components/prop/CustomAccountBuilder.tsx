@@ -212,13 +212,6 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
             <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {kind === "instant" ? "Instant Account Risk Rules" : "Optional Rules"}
             </p>
-            {/* P79 — custom rules MOVE the price: the builder's default rule
-                set prices at the fixed USD table; every deviating rule applies
-                a transparent factor (wider drawdowns and a higher split cost
-                more, a higher profit target costs less). */}
-            <p className="mb-3 text-[10px] leading-snug text-muted-foreground">
-              Rules shape your price: the default set prices at the standard table — wider drawdowns, a lower profit target or a higher split each adjust it.
-            </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {kind !== "instant" && (
                 <RuleSlider label="Profit Target" value={target} min={5} max={20} step={1} suffix="%" onChange={setTarget} />
@@ -231,9 +224,6 @@ export function CustomAccountBuilder({ onCreated }: { onCreated: (accountId: str
               {/* P181 (owner) — the leverage picker is removed from checkout;
                   accounts start at the platform default and the trader changes
                   leverage afterwards in the account settings (LeverageChip). */}
-              <p className="text-[10px] leading-snug text-muted-foreground">
-                Leverage is configured after purchase — open your account dashboard and adjust it any time (gear icon next to the balance).
-              </p>
             </div>
 
             {/* Phase 78 — REQUIRED Burn/Keep choice: two explicit cards, never

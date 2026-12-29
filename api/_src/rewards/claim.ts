@@ -32,6 +32,11 @@ import {
 import { prestigeUnlocked, syncPrestigeUnlocks } from "../lib/prestige.ts";
 import { prestigeTierByTitle } from "../../../shared/prestige.ts";
 import { tierForPlanValue, TIER_XP_MULTIPLIER } from "../../../shared/plan-benefits";
+import {
+  claimTraderPassReward,
+  getTraderPassState,
+  markTraderPassCelebrationSeen,
+} from "./trader-pass";
 
 /**
  * P84.1 + P101.4 — every LEVEL_REWARD prop account is AUTO-GRANTED, the
@@ -188,6 +193,26 @@ export default handle(async (req, res) => {
   assertPost(req);
   const body = (req.body && typeof req.body === "object") ? req.body : {};
   const action = String(body.action || req.query?.action || "claim");
+
+  if (action === "trader-pass") {
+    const user = await requireUser(req);
+    const operation = String(body.operation || "state");
+    if (operation === "state") {
+      return res.status(200).json({ ok: true, pass: await getTraderPassState(user.uid) });
+    }
+    if (operation === "claim") {
+      const level = Number(body.level);
+      return res.status(200).json(await claimTraderPassReward(user.uid, level));
+    }
+    if (operation === "celebration-seen") {
+      return res.status(200).json(await markTraderPassCelebrationSeen(
+        user.uid,
+        String(body.seasonId || ""),
+        Number(body.level),
+      ));
+    }
+    throw new HttpError(400, "BAD_PASS_ACTION", "Unknown Trader Pass operation");
+  }
 
   if (action === "xp") {
     // P77 — activity XP retired (see header). Stale clients fail loudly.

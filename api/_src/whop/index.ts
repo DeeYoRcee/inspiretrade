@@ -8,6 +8,7 @@
  *   ?action=verify   POST (Bearer ID token) — verify + sync premium entitlement
  *   ?action=webhook  POST (Whop servers, HMAC-signed) — P45 §4 lifecycle events
  */
+import Whop from "@whop/sdk";
 import checkout from "./checkout";
 import verify from "./verify";
 import webhook from "./webhook";
@@ -15,6 +16,7 @@ import webhook from "./webhook";
 import balanceSubscribe from "./balance-buy";
 import { requireUser } from "../lib/firebase";
 import { PUBLIC_PLANS } from "./plans";
+import { createTraderPassCheckout } from "../rewards/trader-pass";
 
 // P45 §1/§2 — official plans only (Monthly $4.99 / Yearly $49.99); lifetime
 // is no longer a public plan.
@@ -63,9 +65,23 @@ export default async function handler(req: any, res: any) {
         if (status >= 500) console.error("[whop] balance-subscribe failed:", e?.message);
         return res.status(status).json({ error: e?.code || "SERVER_ERROR", message: e?.message || "unexpected" });
       }
+    case "trader-pass-checkout":
+      try {
+        const user = await requireUser(req);
+        const apiKey = process.env.WHOP_API_KEY;
+        if (!apiKey) return res.status(503).json({ error: "PASS_PAYMENT_NOT_CONFIGURED", message: "Whop is not configured for Trader Pass checkout" });
+        const whop = new Whop({ apiKey });
+        const body = typeof req.body === "string" ? safeParse(req.body) : req.body;
+        const result = await createTraderPassCheckout(whop, user.uid, String(body?.seasonId || ""));
+        return res.status(200).json(result);
+      } catch (e: any) {
+        const status = Number(e?.status) || 500;
+        if (status >= 500) console.error("[whop] trader-pass-checkout failed:", e?.message);
+        return res.status(status).json({ error: e?.code || "SERVER_ERROR", message: e?.message || "unexpected" });
+      }
     default:
       return res
         .status(400)
-        .json({ error: "BAD_ACTION", message: "Unknown whop action (use ?action=plans|checkout|verify|webhook|balance-subscribe)" });
+        .json({ error: "BAD_ACTION", message: "Unknown Whop action" });
   }
 }

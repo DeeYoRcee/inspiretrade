@@ -30,6 +30,7 @@ import {
   extractUidCandidates, extractEmail, verifyWebhookSignature,
   type MembershipLike,
 } from "./webhook-core";
+import { verifyAndGrantTraderPassPayment } from "../rewards/trader-pass";
 
 const COMPANY_ID = process.env.WHOP_COMPANY_ID || "biz_lYc5Z0SFSvie4m";
 
@@ -276,6 +277,18 @@ export default async function handler(req: any, res: any) {
         }
       }
     } else if (type === "payment.succeeded" || type === "payment.failed" || type === "payment.pending" || type === "payment.canceled") {
+      if (type === "payment.succeeded" && typeof data?.id === "string") {
+        const passResult = await verifyAndGrantTraderPassPayment(whop, data.id, eventId);
+        if (!passResult.handled && data?.metadata?.product === "trader_pass") {
+          await logLedger({
+            type: "trader_pass_payment_rejected",
+            paymentId: data.id,
+            webhookEventId: eventId,
+            reason: passResult.reason || "not_verified",
+            at: Date.now(),
+          }).catch(() => {});
+        }
+      }
       const mid = data?.membership?.id;
       const productId = data?.product?.id;
       if (typeof mid === "string" && mid && (productId == null || productId === PREMIUM_PRODUCT_ID)) {
