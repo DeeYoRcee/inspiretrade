@@ -91,8 +91,9 @@ test("PHASE 76 XP rules: exact amounts for every listed activity", () => {
   // P188 (owner) — first VIP purchase now grants +2000 XP
   assert.equal(XP_RULES.vipFirst.xp, 2000);
   assert.equal(XP_RULES.referral.xp, 20);
-  // P188 (owner) — identical for all three account types, keyed by SIZE
-  assert.deepEqual(PROP_PURCHASE_XP, { 5000: 50, 10000: 100, 25000: 250, 50000: 500, 100000: 1000, 200000: 2000 });
+  // P188 (owner) — identical for all three account types, keyed by SIZE;
+  // P272-era expansion added the 250000/500000/1000000 tiers (shared/xp.ts)
+  assert.deepEqual(PROP_PURCHASE_XP, { 5000: 50, 10000: 100, 25000: 250, 50000: 500, 100000: 1000, 200000: 2000, 250000: 2500, 500000: 5000, 1000000: 10000 });
   // prop XP helper: exact per size, 0 for unlisted sizes (never invented)
   for (const [size, xp] of Object.entries(PROP_PURCHASE_XP)) {
     assert.equal(propXpForSize(Number(size)), xp);
