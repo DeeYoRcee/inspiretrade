@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useState } from 'react';
 import { fetchGiveawayStatusAuthed, shouldShowGiveaway, type GiveawayStatus } from '@/lib/giveaway';
 
@@ -13,6 +14,7 @@ export function readBannerStatus(): GiveawayStatus | null {
 
 /** User-supplied screenshot crop; event claims remain live server text. */
 export default function GiveawayBanner({ onOpen }: { onOpen: () => void }) {
+  const { user, loading: authLoading } = useAuth();
   const [status, setStatus] = useState<GiveawayStatus | null>(readBannerStatus);
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(Date.now);
@@ -31,13 +33,14 @@ export default function GiveawayBanner({ onOpen }: { onOpen: () => void }) {
       setLoading(false);
     }); };
     refresh();
+    window.addEventListener("it-giveaway:changed", refresh);
     const interval = window.setInterval(() => { setNow(Date.now()); refresh(); }, 30_000);
-    return () => { active = false; clearInterval(interval); };
-  }, []);
+    return () => { active = false; clearInterval(interval); window.removeEventListener("it-giveaway:changed", refresh); };
+  }, [user?.uid, authLoading]);
   if (!status && !loading) return null;
   if (status && (!shouldShowGiveaway(status) || status.deadlineMs <= now)) return null;
   return <button type="button" className="energy-giveaway-banner" onClick={onOpen} aria-label="View the Christmas giveaway">
     <img className="energy-giveaway-art" src="/images/landing/giveaway-realistic.webp" width="882" height="517" alt="" aria-hidden="true" decoding="async" loading="eager" fetchPriority="high" />
-    <span className="energy-giveaway-sign"><span className="energy-giveaway-kicker">Christmas</span><strong>GIVEAWAY</strong><span className="energy-giveaway-prize">{status ? `$${status.poolUsd.toLocaleString()} in prop accounts` : "Explore the giveaway"}</span><span className="energy-giveaway-banner-cta">{status?.entered ? 'View your entry' : status ? 'Join the giveaway' : 'View giveaway'} <span aria-hidden="true">↗</span></span></span>
+    <span className="energy-giveaway-sign"><span className="energy-giveaway-kicker">Christmas</span><strong>GIVEAWAY</strong><span className="energy-giveaway-prize">{status ? `$${status.poolUsd.toLocaleString()} in prop accounts` : "Explore the giveaway"}</span><span className="energy-giveaway-banner-cta">{status?.entered ? 'View your entry' : status?.entered === false ? 'Join the giveaway' : 'View giveaway'} <span aria-hidden="true">↗</span></span></span>
   </button>;
 }

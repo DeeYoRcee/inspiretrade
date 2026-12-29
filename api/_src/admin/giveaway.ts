@@ -108,7 +108,7 @@ export async function giveawayStatus(req: any, res: any) {
       try {
         const u = await requireUser(req);
         const hit = entryCache.get(u.uid);
-        if (hit && Date.now() - hit.at < ENTRY_TTL_MS) {
+        if (hit?.entered === true && Date.now() - hit.at < ENTRY_TTL_MS) {
           entered = hit.entered;
           username = hit.username || null;
         } else {
@@ -205,6 +205,7 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
       }, { merge: true });
       return { firstTime: true, count: next };
     });
+    entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? undefined });
   } catch (e: any) {
     return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });

@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 /**
  * P271 — CHRISTMAS GIVEAWAY POPUP (Daily-Reward styled, owner spec).
  *
@@ -239,6 +240,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
   /** opens the full Giveaway modal (the "View giveaway" link) */
   onViewGiveaway?: () => void;
 }) {
+  const { user, loading: authLoading } = useAuth();
   const [status, setStatus] = useState<GiveawayStatus | null>(() => {
     /* P287 — INSTANT OPEN: seed from this session's cached authed status so
        the popup appears right when the site opens (the Daily Reward timing),
@@ -265,16 +267,18 @@ export function GiveawayPopup({ onViewGiveaway }: {
      instantly-opened cached popup and updates the session cache */
   useEffect(() => {
     let on = true;
-    void fetchGiveawayStatusAuthed().then((s) => {
+    const refresh = () => { void fetchGiveawayStatusAuthed().then((s) => {
       if (!on) return;
       if (s) setStatus(s);
-      setStatusReady(true);
+      setStatusReady(s?.entered != null);
       /* the fresh truth overrules the cache: an event that ended/closed since
          the cached read closes the popup instead of showing stale data */
       if (s && !giveawayActive(s)) setOpen(false);
-    });
-    return () => { on = false; };
-  }, []);
+    }); };
+    refresh();
+    window.addEventListener("it-giveaway:changed", refresh);
+    return () => { on = false; window.removeEventListener("it-giveaway:changed", refresh); };
+  }, [user?.uid, authLoading]);
 
   /* auto-open ONCE per page load while the event is active — but NEVER on
      top of another dialog: if the Daily Reward popup (or any Radix dialog)

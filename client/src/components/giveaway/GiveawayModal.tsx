@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { BadgeCheck, Gift, TreePine, UserRound, Users, X } from "lucide-react";
@@ -75,6 +76,7 @@ function Tree({ lights = 22 }: { lights?: number }) {
 }
 
 export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { status: GiveawayStatus; onClose: () => void; embedded?: boolean; onLogin?: () => void }) {
+  const { user } = useAuth();
   const cd = useCountdown(status.deadlineMs);
   const [entering, setEntering] = useState(false);
   const [entered, setEntered] = useState(status.entered === true);
@@ -92,7 +94,9 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
     }, 6000);
     return () => window.clearInterval(id);
   }, [ended, status.username, embedded, status.entered]);
-  const guest = embedded && status.entered == null;
+  useEffect(() => { setEntered(status.entered === true); setUname(status.username ?? null); }, [status.entered, status.username]);
+  const guest = embedded && !user && status.entered == null;
+  const entryUnknown = !guest && status.entered == null;
   const needsUsername = !guest && !ended && !entered && !uname;
 
   /* P287 — the participants roster: how many traders are in + who (handles
@@ -248,14 +252,14 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
           ) : (
             <button
               onClick={() => guest ? onLogin?.() : void enter()}
-              disabled={entering || needsUsername}
+              disabled={entering || needsUsername || entryUnknown}
               className={cn(
                 "mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 py-3.5 font-sans text-base font-bold text-black shadow-[0_0_30px_rgba(245,200,106,0.35)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]",
                 entering && "opacity-70",
                 embedded && "energy-giveaway-join",
               )}
             >
-              {guest ? "LOG IN TO JOIN GIVEAWAY" : entering ? "Entering…" : "ENTER GIVEAWAY"}
+              {entryUnknown ? "Unable to verify entry — reopen to retry" : guest ? "LOG IN TO JOIN GIVEAWAY" : entering ? "Entering…" : "ENTER GIVEAWAY"}
             </button>
           )}
           {/* P263 — mandatory username notice */}

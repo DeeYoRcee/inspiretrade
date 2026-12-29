@@ -8,9 +8,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { track, storyTime, storyScroll, sampleStory, follow, SCROLL_FACTOR, STORY_UNITS } from '../client/src/components/landing/energy-story.ts';
 
 const require = createRequire(import.meta.url);
-const result = buildSync({ entryPoints: [new URL('../client/src/components/landing/EnergyHome.tsx', import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime', '@/lib/giveaway'], loader: { '.css': 'empty' } });
+const result = buildSync({ entryPoints: [new URL('../client/src/components/landing/EnergyHome.tsx', import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime', '@/lib/giveaway', '@/hooks/use-auth'], loader: { '.css': 'empty' } });
 const mod = { exports: {} as { default?: React.ComponentType<any> } };
-new Function('require', 'module', 'exports', result.outputFiles[0].text)((id: string) => id === '@/lib/giveaway' ? { fetchGiveawayStatusAuthed: async () => null, shouldShowGiveaway: (s: any) => !!s?.ok && !s.ended && !s.closed } : require(id), mod, mod.exports);
+new Function('require', 'module', 'exports', result.outputFiles[0].text)((id: string) => id === '@/hooks/use-auth' ? { useAuth: () => ({ user: null, loading: false }) } : id === '@/lib/giveaway' ? { fetchGiveawayStatusAuthed: async () => null, shouldShowGiveaway: (s: any) => !!s?.ok && !s.ended && !s.closed } : require(id), mod, mod.exports);
 const Home = mod.exports.default!;
 const render = (props = {}) => renderToStaticMarkup(createElement(Home, { reduced: false, onLogin() {}, onSignup() {}, ...props }));
 
