@@ -28,14 +28,16 @@ interface FragmentCardProps {
 }
 
 /* ------------------------------------------------------------------ */
-/* P288 — the fragment art IS its puzzle slice                          */
+/* P303 (owner) — the fragment card shows a PLAIN puzzle piece          */
 /*                                                                      */
-/* The nine fragments of a set cut ONE shared 300×300 prop-account      */
-/* artwork into the SAME interlocking 3×3 jigsaw the assembled puzzle   */
-/* uses (PUZZLE_PIECE_PATHS): piece 1 carries the top-left slice,       */
-/* piece 5 the center of the "$5,000" plate, piece 9 the bottom-right   */
-/* slice — laid together the cards rebuild the picture. Rarity colors   */
-/* stay on the border/label; the slice itself is the shared art.        */
+/* The owner asked for the cards 'rasmsiz, oddiy puzzle holatida' —      */
+/* WITHOUT the shared prop-account artwork, each card just a plain       */
+/* jigsaw piece carrying ITS number: 5k$ 1…9, 10k$ 1…9, 25k$ 1…9. The    */
+/* piece KEEPS its real interlocking shape (PUZZLE_PIECE_PATHS — piece   */
+/* 1 is the top-left cell of the 3×3 board, piece 9 the bottom-right),   */
+/* filled with the tier's own quiet gradient and the big piece number    */
+/* printed on the fill. Rarity identity stays on the border/badge/name   */
+/* and the subtle rarity-tinted edge light, per P297.                    */
 /* ------------------------------------------------------------------ */
 
 /** tier from the name: "5k$ 3" → { size: "5k$", num: 3 } */
@@ -51,89 +53,25 @@ const TIER_THEME = {
   "25k$": { deep: "#04110c", mid: "#0b2b22", line: "#34d399", gold: "#a7f3d0", label: "$25,000" },
 } as const;
 
-/** the ONE artwork every card of a tier slices — positioned by the piece's
-    translate; skyId links the per-card gradient defs */
-function SliceArtwork({ tier, skyId }: { tier: "5k$" | "10k$" | "25k$"; skyId: string }) {
-  const th = TIER_THEME[tier];
-  return (
-    <g>
-      {/* backdrop wash */}
-      <rect width={300} height={300} fill={th.deep} />
-      <rect width={300} height={300} fill={`url(#${skyId})`} />
-      {/* faint quote grid */}
-      <g stroke="rgba(255,255,255,0.05)" strokeWidth={1}>
-        {[75, 150, 225].map((v) => (
-          <g key={v}>
-            <line x1={v} y1={0} x2={v} y2={300} />
-            <line x1={0} y1={v} x2={300} y2={v} />
-          </g>
-        ))}
-      </g>
-      {/* candlestick field across the bottom two rows */}
-      <g>
-        {[
-          [30, 240, 26, "#2ce08a"], [58, 252, 20, "#ff5563"], [86, 234, 34, "#2ce08a"],
-          [114, 244, 22, "#ff5563"], [142, 226, 40, "#2ce08a"], [170, 238, 26, "#2ce08a"],
-          [198, 250, 18, "#ff5563"], [226, 230, 36, "#2ce08a"], [254, 236, 30, "#2ce08a"],
-        ].map(([x, y, h, c], i) => (
-          <g key={i}>
-            <rect x={(x as number) - 5} y={y as number} width={10} height={h as number} rx={2} fill={c as string} opacity={0.85} />
-            <line x1={x as number} y1={(y as number) - 8} x2={x as number} y2={(y as number) + (h as number) + 8} stroke={c as string} strokeWidth={1.4} opacity={0.7} />
-          </g>
-        ))}
-      </g>
-      {/* rising trend line crossing all three columns */}
-      <path d="M 0 258 L 60 246 L 120 252 L 180 216 L 240 190 L 300 148" fill="none" stroke={th.line} strokeWidth={3} strokeLinecap="round" opacity={0.9} />
-      <path d="M 0 258 L 60 246 L 120 252 L 180 216 L 240 190 L 300 148" fill="none" stroke={th.line} strokeWidth={9} strokeLinecap="round" opacity={0.18} />
-      {/* account-size plate in the exact center — slice 5 carries "$" and the
-          core digits, 2/4/6/8 the outer glyphs, like a photo cut into 9 */}
-      <g>
-        <rect x={54} y={116} width={192} height={68} rx={14} fill={th.mid} opacity={0.92} />
-        <rect x={54} y={116} width={192} height={68} rx={14} fill="none" stroke={th.gold} strokeWidth={1.6} opacity={0.8} />
-        <text x={150} y={162} textAnchor="middle" fontSize={40} fontWeight={800} fill={th.gold} letterSpacing="1" style={{ paintOrder: "stroke", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
-          {th.label}
-        </text>
-      </g>
-      {/* eyebrow caption across the top row */}
-      <text x={150} y={52} textAnchor="middle" fontSize={15} fontWeight={700} fill="rgba(255,255,255,0.72)" letterSpacing="6" style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
-        PROP ACCOUNT
-      </text>
-      <text x={150} y={78} textAnchor="middle" fontSize={10} fontWeight={600} fill="rgba(255,255,255,0.42)" letterSpacing="4" style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
-        CHRISTMAS FRAGMENT SET
-      </text>
-      {/* sparkle field so even corner slices carry real art */}
-      {[[24, 96], [64, 140], [236, 104], [272, 148], [104, 268], [214, 272], [40, 176], [262, 208]].map(([x, y], i) => (
-        <g key={i} opacity={0.5}>
-          <circle cx={x} cy={y} r={2.2} fill={th.gold} />
-          <circle cx={x} cy={y} r={6} fill={th.gold} opacity={0.18} />
-        </g>
-      ))}
-      {/* laurel dots on the left/right edges (slices 1/4/7 · 3/6/9) */}
-      {[[14, 210], [14, 238], [14, 266], [286, 210], [286, 238], [286, 266]].map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={3.4} fill={th.line} opacity={0.55} />
-      ))}
-    </g>
-  );
-}
-
-/** one interlocking puzzle piece clipping its slice of the shared artwork.
-    The piece outlines live in BOARD coordinates (piece i sits at c*100, r*100
-    on a 300×300 board), so the whole group translates by (-c*100, -r*100) —
-    the clip, the artwork and both outline strokes move together, and the
-    piece's own slice of the picture lands centered at the origin. */
-function PuzzleSlice({ tier, num, rarityColor }: { tier: "5k$" | "10k$" | "25k$"; num: number; rarityColor: string }) {
+/** one PLAIN interlocking puzzle piece (no artwork): the tier gradient
+    fills the piece's own 100×100 cell of the 3×3 board and the big piece
+    number sits at its center. The piece outlines live in BOARD coordinates
+    (piece i sits at c*100, r*100 on a 300×300 board), so the whole group
+    translates by (-c*100, -r*100) — fill, number and outlines move
+    together and the piece lands centered at the origin. */
+function PlainPiece({ tier, num, rarityColor }: { tier: "5k$" | "10k$" | "25k$"; num: number; rarityColor: string }) {
   const idx = num - 1;
   const r = Math.floor(idx / 3);
   const c = idx % 3;
   const tierKey = tier.replace("$", "");
   // per-card ids: SVG defs ids must stay unique across the whole document
-  const skyId = `frag-sky-${tierKey}-${num}`;
+  const fillId = `frag-fill-${tierKey}-${num}`;
   const clipId = `frag-clip-${tierKey}-${num}`;
   return (
     /* the 22px knobs poke out of every side → the viewport pads 26 units */
     <svg viewBox="-27 -27 154 154" width={92} height={92} aria-hidden className="shrink-0">
       <defs>
-        <linearGradient id={skyId} x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={TIER_THEME[tier].mid} />
           <stop offset="100%" stopColor={TIER_THEME[tier].deep} />
         </linearGradient>
@@ -143,7 +81,23 @@ function PuzzleSlice({ tier, num, rarityColor }: { tier: "5k$" | "10k$" | "25k$"
       </defs>
       <g transform={`translate(${-c * 100} ${-r * 100})`}>
         <g clipPath={`url(#${clipId})`}>
-          <SliceArtwork tier={tier} skyId={skyId} />
+          <rect x={c * 100} y={r * 100} width={100} height={100} fill={`url(#${fillId})`} />
+          {/* a faint inner sheen so the fill does not read flat */}
+          <rect x={c * 100} y={r * 100} width={100} height={26} fill="rgba(255,255,255,0.07)" />
+          {/* the piece number — 'which puzzle piece this is' */}
+          <text
+            x={c * 100 + 50}
+            y={r * 100 + 61}
+            textAnchor="middle"
+            fontSize={34}
+            fontWeight={800}
+            fill="rgba(255,255,255,0.94)"
+            style={{ paintOrder: "stroke", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+            stroke="rgba(0,0,0,0.4)"
+            strokeWidth={1.2}
+          >
+            {num}
+          </text>
         </g>
         {/* interlocking outline + rarity-tinted edge light */}
         <path d={PUZZLE_PIECE_PATHS[idx]} fill="none" stroke="rgba(0,0,0,0.55)" strokeWidth={2} />
@@ -182,8 +136,10 @@ function PuzzleArt({ color, sizeLabel, num }: { color: string; sizeLabel: string
    (the old 160° gradient flooded the whole card in blue/purple/red): it is
    now a deep dark glass panel that only TINTS toward the rarity color at
    the top edge — the rarity identity stays on the border hairline, the
-   badge, the piece outline and the CS2-style bottom bar, and the jigsaw
-   slice art reads at full contrast on every rarity. */
+   badge, the piece outline and the CS2-style bottom bar.
+   P303 (owner) — the piece itself is now PLAIN (no prop-account artwork):
+   each card shows its own interlocking jigsaw silhouette with the big
+   piece number on the fill — 5k$ 1…9 / 10k$ 1…9 / 25k$ 1…9. */
 export function FragmentCard({ fragmentId, count, className, footer, highlight }: FragmentCardProps) {
   const fragment = useMemo<FragmentDef>(() => getFragment(fragmentId) || FRAGMENTS_FALLBACK, [fragmentId]);
   const meta = RARITY_META[fragment.rarity];
@@ -215,9 +171,9 @@ export function FragmentCard({ fragmentId, count, className, footer, highlight }
         </span>
       )}
       {parsed ? (
-        /* P288 — the fragment shows ITS OWN puzzle slice of the shared
-           set artwork (piece 1 = top-left … piece 9 = bottom-right) */
-        <PuzzleSlice tier={parsed.tier} num={parsed.num} rarityColor={c} />
+        /* P303 (owner) — the fragment is a PLAIN jigsaw piece (no artwork)
+           carrying its own number: piece 1 = top-left … piece 9 = bottom-right */
+        <PlainPiece tier={parsed.tier} num={parsed.num} rarityColor={c} />
       ) : (
         <PuzzleArt color={c} sizeLabel={sizeLabel} num={num} />
       )}
