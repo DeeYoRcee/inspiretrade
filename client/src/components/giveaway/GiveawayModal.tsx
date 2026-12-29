@@ -16,7 +16,12 @@ import { cn } from "@/lib/utils";
    Shows right after registration/login (before Daily Reward interactions) and
    via the persistent dashboard entry point. One entry per user (server
    enforced); the countdown reads the single server-provided absolute deadline
-   every second and never goes negative. */
+   every second and never goes negative. P298 — the overlay and the card
+   carry explicit pointer-events-auto: a body-level pointer-events lock left
+   behind by an abruptly-unmounting Radix dialog (the P298 root cause) is
+   inherited by everything otherwise — the explicit value re-enables the
+   popup subtree so X / Join stay clickable while the App-shell heal loop
+   (300ms) restores the body. */
 
 function useCountdown(deadlineMs: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -139,12 +144,12 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
   );
 
   return (
-    <div className="fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="pointer-events-auto fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <motion.div
         initial={{ opacity: 0, y: 26, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 90, damping: 18 }}
-        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-500/30 bg-[#04110c] shadow-[0_40px_120px_rgba(0,0,0,0.8),0_0_80px_rgba(16,185,129,0.12)]"
+        className="pointer-events-auto relative w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-500/30 bg-[#04110c] shadow-[0_40px_120px_rgba(0,0,0,0.8),0_0_80px_rgba(16,185,129,0.12)]"
       >
         {/* glow layers */}
         <div aria-hidden className="pointer-events-none absolute -top-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />

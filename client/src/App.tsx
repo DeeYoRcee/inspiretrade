@@ -298,6 +298,14 @@ function AppLayout({ children }: { children: ReactNode }) {
   // a reload — the intermittent "dashboard is stuck" reports. If NO dialog
   // content is actually mounted, a stale lock is always wrong: clear it.
   // Genuinely open dialogs keep their lock (the guard below never fires).
+  // P298 (owner) — the watchdog now runs every 300ms (was 1500ms): the
+  // Christmas Giveaway popup opens INSTANTLY on site entry (P287), so a
+  // body-level pointer-events lock left behind by an abruptly-unmounting
+  // dialog made the popup's X/Join AND the whole dashboard dead for up to
+  // 1.5s — the "popup bosilmayapti, keyin bosilyapti" report. 300ms bounds
+  // the dead window to one watchdog tick; the popup/modal also carry
+  // explicit pointer-events-auto so their own buttons work even while the
+  // body is still locked.
   useEffect(() => {
     const heal = () => {
       const dialogOpen = document.querySelector(
@@ -311,7 +319,7 @@ function AppLayout({ children }: { children: ReactNode }) {
         document.body.style.pointerEvents = "";
       }
     };
-    const id = window.setInterval(heal, 1500);
+    const id = window.setInterval(heal, 300);
     window.addEventListener("popstate", heal);
     document.addEventListener("visibilitychange", heal);
     return () => {
