@@ -221,15 +221,17 @@ test("P183 — theme switching: the full-page snapshot freeze is eliminated", ()
 
 // ─────────────────────── calendar + levels (owner §2/§7) ──────────────────
 
-test("P183 — mobile calendar: fixed 6 rows + profit/loss visible", () => {
+test("P306 — trade calendar is Sunday-first, dynamic and shows daily trade details", () => {
   const dash = read("../client/src/pages/Dashboard.tsx");
-  assert.ok(dash.includes("fixedWeeks"), "the month grid is always 6 week rows");
-  // P184 (owner) — phones see exactly SIX rows: the weekday header is hidden
-  // and cells grew to h-14 so the compact P/L value is always visible
-  assert.ok(dash.includes("head_row: \"hidden sm:flex w-full gap-1\""), "the 7th row (weekday header) is hidden on phones");
-  assert.ok(dash.includes("h-14 sm:h-20"), "phone cells grew to h-14 — the PnL line is not clipped");
+  assert.ok(!dash.includes("fixedWeeks"), "months use their natural 4–6 week row count");
+  assert.ok(dash.includes("weekStartsOn: 0"), "the calendar starts weeks on Sunday");
+  assert.ok(dash.includes('const DAY_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]'), "the weekday labels match the Sunday-first grid");
+  assert.ok(dash.includes("grid grid-cols-7 gap-1"), "the mobile calendar keeps all seven weekdays aligned");
+  assert.ok(dash.includes("month={gridMonth}"), "desktop and mobile share the same month navigation");
   assert.ok(dash.includes("compactPnl"), "compact money format keeps every value inside the cell");
-  assert.ok((dash.match(/hidden sm:block absolute bottom-0\.5/g) || []).length >= 2, "emotion/source dots hide on phones (they crowded out the PnL)");
+  assert.ok(dash.includes("<TradeSparkline trades={dayTrades}"), "trade days include a sparkline from actual trades");
+  assert.ok(dash.includes("{dayTrades.length}t"), "trade count is visible in the day cell");
+  assert.ok(dash.includes("border-amber-300/90"), "today receives the gold highlight");
 });
 
 test("P183 — level rewards: 'Level X' labels + smart scroll window", () => {

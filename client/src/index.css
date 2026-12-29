@@ -2377,6 +2377,16 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
     0 14px 30px rgba(0, 0, 0, 0.5),
     0 0 26px var(--frag-c, rgba(255, 255, 255, 0.3));
 }
+@media (prefers-reduced-motion: no-preference) {
+  .frag-particle {
+    transform-box: fill-box;
+    animation: frag-float 2.8s ease-in-out infinite alternate;
+  }
+}
+@keyframes frag-float {
+  from { transform: translateY(1px); opacity: 0.45; }
+  to { transform: translateY(-3px); opacity: 0.95; }
+}
 .glass-btn {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06)) !important;
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -2467,6 +2477,17 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
 @keyframes tr-snow {
   0% { transform: translateY(-6vh); }
   100% { transform: translateY(104vh); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gw-gold-star {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: gw-star-twinkle 2.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes gw-star-twinkle {
+  from { opacity: 0.55; transform: scale(0.88); }
+  to { opacity: 1; transform: scale(1.12); }
 }
 @media (prefers-reduced-motion: reduce) {
   .tr-shimmer, .tr-shimmer * { animation: none !important; }
@@ -2598,6 +2619,10 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
    IntersectionObserver + visibilitychange wiring; the animation block never
    applies under prefers-reduced-motion (the box then sits static). */
 @media (prefers-reduced-motion: no-preference) {
+  .gw-gift-flake {
+    transform-box: fill-box;
+    animation: gw-box-snowfall 2.8s linear infinite;
+  }
   .gw-wiggler {
     transform-box: fill-box;
     transform-origin: 50% 100%;
@@ -2634,8 +2659,22 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   to { transform: translateY(-5px) rotate(-6deg); }
 }
 .gw-paused .gw-wiggler,
-.gw-paused .gw-lid {
+.gw-paused .gw-lid,
+.gw-paused .gw-gift-flake {
   animation-play-state: paused !important;
+}
+.gw-gift-btn:hover .gw-gift-flake,
+.gw-gift-btn:focus-visible .gw-gift-flake {
+  animation-play-state: paused !important;
+}
+@keyframes gw-box-snowfall {
+  0% { transform: translateY(-4px); opacity: 0; }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.8; }
+  100% { transform: translateY(68px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gw-gift-snow { display: none; }
 }
 
 /* P272 — Facet glass hero: invisible selectable text layers mapped onto the

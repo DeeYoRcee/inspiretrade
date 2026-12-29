@@ -13,18 +13,18 @@ import { Calendar } from "@/components/ui/calendar";
 import { useTheme } from "@/lib/theme-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FlowGroup } from "@/components/ui/flow-tabs";
-import { useTrades, useGlobalStats, useSyncUserStats, StatsPeriod } from "@/hooks/use-trades";
+import { useTrades, useGlobalStats, useSyncUserStats, type StatsPeriod, type Trade } from "@/hooks/use-trades";
 import { computeSourceStats, sourceFilterPredicate, tradeSource, type JournalSourceStats } from "@/lib/trade-source";
 import { SourceDots } from "@/components/trades/SourceBadge";
 import {
   startOfWeek, endOfWeek, startOfMonth, endOfMonth,
   isWithinInterval, isSameDay, format, addDays, isToday,
-  eachDayOfInterval, addMonths, isSameMonth, isSameYear
+  eachDayOfInterval, addMonths, isSameMonth
 } from "date-fns";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Users, Gift } from "lucide-react";
+import { CalendarDays, Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Users, Gift } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { scheduleChartWarmup } from "@/lib/chart-warmup";
 import { useDeferredMount, DeferredSlot } from "@/lib/use-deferred-mount";
@@ -82,7 +82,47 @@ function RotatingQuote() {
   );
 }
 
-const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+function formatCalendarPnl(value: number, fractionDigits = 0) {
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  const amount = Math.abs(value).toLocaleString("en-US", {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  return `${sign}$${amount}`;
+}
+
+function TradeSparkline({ trades, positive }: { trades: Trade[]; positive: boolean }) {
+  if (!trades.length) return null;
+  const ordered = [...trades].sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+  const values = [0];
+  for (const trade of ordered) values.push(values[values.length - 1] + trade.profit);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const spread = high - low || 1;
+  const points = values.map((value, index) => {
+    const x = values.length === 1 ? 0 : (index / (values.length - 1)) * 40;
+    const y = 11 - ((value - low) / spread) * 9;
+    return `${x},${y}`;
+  }).join(" ");
+
+  return (
+    <svg viewBox="0 0 40 12" className="h-2.5 w-8 overflow-visible sm:h-3 sm:w-10" aria-hidden="true">
+      <polyline
+        points={points}
+        fill="none"
+        stroke={positive ? "#4ade80" : "#f87171"}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
 
 export default function Dashboard() {
   const { t } = useLanguage();
@@ -95,8 +135,8 @@ export default function Dashboard() {
      P291 (owner) — the green/red STROKE reads less transparent: an inset
      ring of the same color doubles its density (no layout shift) and the
      fill sits a step more solid (55%→70%). */
-  const calProfitCell = "cal-day border border-[#22c55e] bg-[#0f3320]/70 shadow-[inset_0_0_0_1px_#22c55e]";
-  const calLossCell = "cal-day border border-[#ef4444] bg-[#431416]/70 shadow-[inset_0_0_0_1px_#ef4444]";
+  const calProfitCell = "cal-day border border-emerald-500/80 bg-emerald-950/55 shadow-[inset_0_0_0_1px_rgba(34,197,94,0.35),0_0_14px_rgba(16,185,129,0.12)]";
+  const calLossCell = "cal-day border border-rose-500/80 bg-rose-950/45 shadow-[inset_0_0_0_1px_rgba(239,68,68,0.3),0_0_14px_rgba(244,63,94,0.1)]";
   // P75 — warm the chart data pipeline while the user is on the dashboard:
   // after a short idle, loadFeed the last symbol/timeframe so terminal entry
   // paints instantly, even in a completely fresh browser session
@@ -134,8 +174,8 @@ export default function Dashboard() {
 
   const weeklyTrades = filteredTrades.filter(t =>
     isWithinInterval(new Date(t.timestamp), {
-      start: startOfWeek(new Date(), { weekStartsOn: 1 }),
-      end: endOfWeek(new Date(), { weekStartsOn: 1 })
+      start: startOfWeek(new Date(), { weekStartsOn: 0 }),
+      end: endOfWeek(new Date(), { weekStartsOn: 0 })
     })
   );
 
@@ -152,17 +192,17 @@ export default function Dashboard() {
   // value clipped to nothing ("profit/loss numbers invisible"). Compact
   // money keeps every value inside the cell on phones; sm+ keeps the full
   // number via the existing renderer below.
-  const compactPnl = (v: number) => {
-    const a = Math.abs(v);
-    const sign = v > 0 ? "+" : v < 0 ? "-" : "";
-    if (a >= 1_000_000) return `${sign}${(a / 1_000_000).toFixed(1)}M$`;
-    if (a >= 10_000) return `${sign}${(a / 1_000).toFixed(0)}k$`;
-    if (a >= 1_000) return `${sign}${(a / 1_000).toFixed(1)}k$`;
-    return `${sign}${a.toFixed(0)}$`;
+  const compactPnl = (value: number) => {
+    const amount = Math.abs(value);
+    const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+    if (amount >= 1_000_000) return `${sign}$${(amount / 1_000_000).toFixed(1)}M`;
+    if (amount >= 10_000) return `${sign}$${(amount / 1_000).toFixed(0)}k`;
+    if (amount >= 1_000) return `${sign}$${(amount / 1_000).toFixed(1)}k`;
+    return `${sign}$${amount.toFixed(0)}`;
   };
 
 
-  const weekStart = addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), weekOffset * 7);
+  const weekStart = addDays(startOfWeek(new Date(), { weekStartsOn: 0 }), weekOffset * 7);
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
   const handleDayClick = (date: Date | undefined) => {
@@ -172,11 +212,12 @@ export default function Dashboard() {
     setGridMonth(startOfMonth(date));
   };
 
-  // P185 R2 — the phone compact month: the month's own days re-flowed into a
-  // 6-column grid (no week alignment, no leading blanks). 30-day months are
-  // exactly 5 rows; 31-day months wrap a single cell onto row 6; 28/29 fit 5.
+  // The compact month stays aligned to Sunday and includes adjacent-month days
+  // so every row matches the desktop seven-column calendar.
+  const phoneMonthStart = startOfWeek(startOfMonth(gridMonth), { weekStartsOn: 0 });
+  const phoneMonthEnd = endOfWeek(endOfMonth(gridMonth), { weekStartsOn: 0 });
   const phoneMonthDays: Date[] = eachDayOfInterval(
-    { start: startOfMonth(gridMonth), end: endOfMonth(gridMonth) },
+    { start: phoneMonthStart, end: phoneMonthEnd },
   );
 
   return (
@@ -356,32 +397,49 @@ export default function Dashboard() {
           Net PnL / Win Rate / Total Trades stat cards (bg-card/[0.08],
           border-border/25) instead of the heavier glass-panel. */}
       <div className="mt-8">
-        <Card className="p253-enter p253-d4 w-full rounded-2xl border border-border/25 bg-card/[0.08] shadow-none">
-          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-             <CardTitle className="text-2xl">{t("tradeCalendar")}</CardTitle>
-            <div className="flex items-center gap-4 flex-wrap">
-              <FlowGroup
-                items={[{ id: "monthly", label: t("monthlyView") }, { id: "weekly", label: t("weeklyView") }]}
-                value={calendarView}
-                onChange={(v) => setCalendarView(v)}
-              />
-              <div className="flex gap-4">
-                <div className="text-right">
-                   <p className="text-xs text-muted-foreground">{t("weeklyPnl")}</p>
-                  <p className={`text-base font-bold ${weeklyPnL >= 0 ? 'text-success' : 'text-destructive'}`}>
-                    {weeklyPnL >= 0 ? '+' : ''}${weeklyPnL.toLocaleString()}
-                  </p>
+        <Card className="p253-enter p253-d4 w-full rounded-2xl border border-white/10 bg-[#131722]/85 shadow-[0_18px_50px_rgba(0,0,0,0.3)]">
+          <CardHeader className="gap-4 border-b border-white/[0.07] pb-4">
+            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex items-center gap-2 text-white">
+                <CalendarDays className="h-5 w-5 text-sky-300" />
+                <CardTitle className="text-xl font-bold">{t("tradeCalendar")}</CardTitle>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+                <div className="flex rounded-full border border-white/10 bg-black/30 p-1">
+                  {(["monthly", "weekly"] as const).map((view) => (
+                    <button
+                      key={view}
+                      type="button"
+                      onClick={() => setCalendarView(view)}
+                      className={cn(
+                        "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
+                        calendarView === view
+                          ? "bg-[#6b2634] text-white shadow-[0_0_16px_rgba(190,24,93,0.18)]"
+                          : "text-white/55 hover:text-white/85",
+                      )}
+                    >
+                      {view === "monthly" ? t("monthlyView") : t("weeklyView")}
+                    </button>
+                  ))}
                 </div>
-                <div className="text-right">
-                   <p className="text-xs text-muted-foreground">{t("monthlyPnl")}</p>
-                  <p className={`text-base font-bold ${monthlyPnL >= 0 ? 'text-success' : 'text-destructive'}`}>
-                    {monthlyPnL >= 0 ? '+' : ''}${monthlyPnL.toLocaleString()}
-                  </p>
+                <div className="flex min-w-0 flex-1 gap-3 sm:flex-none sm:gap-5">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-medium text-white/45 sm:text-xs">{t("weeklyPnl")}</p>
+                    <p className={cn("whitespace-nowrap text-sm font-bold tabular-nums sm:text-base", weeklyPnL < 0 ? "text-rose-400" : "text-emerald-400")}>
+                      {formatCalendarPnl(weeklyPnL, 2)}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-medium text-white/45 sm:text-xs">{t("monthlyPnl")}</p>
+                    <p className={cn("whitespace-nowrap text-sm font-bold tabular-nums sm:text-base", monthlyPnL < 0 ? "text-rose-400" : "text-emerald-400")}>
+                      {formatCalendarPnl(monthlyPnL, 2)}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
           </CardHeader>
-          <CardContent className="p-4 sm:p-6">
+          <CardContent className="p-3 sm:p-5">
             {calendarView === "weekly" ? (
               /* ── Custom Weekly View ── */
               <div>
@@ -440,40 +498,44 @@ export default function Dashboard() {
                         key={date.toISOString()}
                         onClick={() => handleDayClick(date)}
                         className={cn(
-                          "relative h-14 sm:h-24 rounded-lg flex flex-col items-center justify-start p-1.5 sm:p-2 transition-all text-left",
-                          isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
+                          "relative flex h-[62px] flex-col items-center justify-start rounded-xl border p-1.5 text-left transition-all sm:h-[112px] sm:p-2",
                           hasTrades && dayPnL > 0
                             ? calProfitCell
                             : hasTrades && dayPnL < 0
                               ? calLossCell
-                              : "border border-border/30 hover:border-border/60"
+                              : "border-white/[0.08] bg-white/[0.025] hover:border-white/20",
+                          todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45),0_0_16px_rgba(251,191,36,0.15)]",
+                          isSelected && !todayDate && "ring-1 ring-sky-300/70",
                         )}
                       >
-                        <div className="flex flex-col items-center gap-0.5 w-full">
+                        <div className="flex w-full items-center justify-between">
                           <span className={cn(
-                            "text-[10px] font-medium",
-                            hasTrades ? "font-semibold text-white" : todayDate ? "text-primary" : "text-muted-foreground"
+                            "text-[10px] font-medium sm:text-xs",
+                            hasTrades ? "font-semibold text-white" : todayDate ? "text-amber-200" : "text-white/55"
                           )}>
                             {format(date, "d")}
                           </span>
-
+                          {hasTrades && <span className="text-[8px] text-white/45 sm:text-[10px]">{dayTrades.length}t</span>}
                         </div>
                         {hasTrades && (
-                          /* P/L amount: finer font, vertically centred — the
-                             mono/col-bold combo used to sink it to the bottom */
-                          <span className={cn(
-                            "flex flex-1 items-end justify-center pb-0.5 text-[11px] sm:text-[13px] font-bold leading-none tracking-tight tabular-nums",
-                            dayPnL > 0 ? "text-[#4ade80]" : dayPnL < 0 ? "text-[#fca5a5]" : "text-muted-foreground"
-                          )}>
-                            {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
-                          </span>
+                          <div className="mt-auto flex w-full flex-col items-center gap-0.5">
+                            <TradeSparkline trades={dayTrades} positive={dayPnL >= 0} />
+                            <span className={cn(
+                              "text-[9px] font-bold leading-none tracking-tight tabular-nums sm:text-[13px]",
+                              dayPnL > 0 ? "text-emerald-300" : dayPnL < 0 ? "text-rose-300" : "text-white/55"
+                            )}>
+                              <span className="sm:hidden">{compactPnl(dayPnL)}</span>
+                              <span className="hidden sm:inline">{formatCalendarPnl(dayPnL)}</span>
+                            </span>
+                            <span className="hidden text-[9px] text-white/40 sm:block">
+                              {dayTrades.length} {dayTrades.length === 1 ? "trade" : "trades"}
+                            </span>
+                          </div>
                         )}
                         {hasTrades && (
-                          /* Phase 57: source presence dots (prop/external/manual) */
-                          <span className="pb-1"><SourceDots sources={dayTrades.map(t => tradeSource(t)).filter(src => src !== "prop")} /></span>
-                        )}
-                        {!hasTrades && (
-                          <span className="text-[8px] text-muted-foreground/40">{format(date, "MMM")}</span>
+                          <span className="absolute bottom-1 left-1 hidden sm:block">
+                            <SourceDots sources={dayTrades.map(t => tradeSource(t)).filter(src => src !== "prop")} />
+                          </span>
                         )}
                       </button>
                     );
@@ -506,11 +568,8 @@ export default function Dashboard() {
             ) : (
               /* ── Monthly Calendar View ── */
               <>
-                {/* P185 R2 (owner) — PHONE compact month grid: 6 columns
-                    across, ~5 rows down. The 7-col react-day-picker table
-                    stays desktop-only. Same day-click, selection and today
-                    treatment as the weekly view; a mini PnL rides each day
-                    with trades (compactPnl keeps it inside the cell). */}
+                {/* Mobile month grid uses the same Sunday-first seven columns
+                    as desktop, including dimmed adjacent-month dates. */}
                 <div className="sm:hidden">
                   {/* month nav — same caption role as the desktop picker */}
                   <div className="mb-3 flex items-center justify-between">
@@ -518,47 +577,57 @@ export default function Dashboard() {
                       <ChevronLeft className="h-4 w-4" />
                     </Button>
                     <p className="text-sm font-semibold">
-                      {isSameYear(gridMonth, new Date()) ? format(gridMonth, "MMMM") : format(gridMonth, "MMM yyyy")}
+                      {format(gridMonth, "MMMM")} <span className="text-white/45">{format(gridMonth, "yyyy")}</span>
                     </p>
                     <Button variant="outline" size="sm" className="h-8 gap-1 border-border/50 px-2" aria-label="Next month" onClick={() => setGridMonth(m => addMonths(m, 1))}>
                       <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>
-                  {/* P202 (owner) — 5 day-cells per row on the phone (was 6):
-                      wider cells, amounts like +670 no longer truncate */}
-                  <div className="grid grid-cols-5 gap-1">
+                  <div className="mb-1 grid grid-cols-7 gap-1">
+                    {DAY_LABELS.map((day) => (
+                      <span key={day} className="py-1 text-center text-[9px] font-medium text-white/45">{day}</span>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1">
                     {phoneMonthDays.map(date => {
                       const dayTrades = filteredTrades.filter(t => isSameDay(new Date(t.timestamp), date));
                       const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
                       const hasTrades = dayTrades.length > 0;
                       const todayDate = isToday(date);
+                      const inMonth = isSameMonth(date, gridMonth);
                       const isSelected = selectedDate && isSameDay(date, selectedDate);
                       return (
                         <button
                           key={date.toISOString()}
                           onClick={() => handleDayClick(date)}
                           className={cn(
-                            "relative flex h-14 flex-col items-center justify-start rounded-lg border p-1 transition-all",
-                            isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background",
+                            "relative flex h-[58px] min-w-0 flex-col items-center justify-start rounded-lg border p-1 transition-all",
                             hasTrades && dayPnL > 0
                               ? calProfitCell
                               : hasTrades && dayPnL < 0
                                 ? calLossCell
-                                : "border-border/30 hover:border-border/60"
+                                : "border-white/[0.08] bg-white/[0.025] hover:border-white/20",
+                            !inMonth && "opacity-45",
+                            todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.4),0_0_12px_rgba(251,191,36,0.12)]",
+                            isSelected && !todayDate && "ring-1 ring-sky-300/70",
                           )}
                         >
                           <span className={cn(
-                            "text-[10px] font-medium",
-                            hasTrades ? "font-semibold text-white" : todayDate ? "text-primary" : "text-muted-foreground"
+                            "text-[9px] font-medium leading-none",
+                            hasTrades ? "font-semibold text-white" : todayDate ? "text-amber-200" : "text-white/55"
                           )}>
                             {format(date, "d")}
                           </span>
-                          {hasTrades && (
-                            <span className={cn(
-                              "compactPnl mt-auto w-full truncate text-center text-[10px] font-bold leading-none tabular-nums",
-                              dayPnL > 0 ? "text-[#4ade80]" : dayPnL < 0 ? "text-[#fca5a5]" : "text-muted-foreground"
-                            )}>
-                              {dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$
+                          {hasTrades && inMonth && (
+                            <span className="mt-auto flex w-full flex-col items-center gap-0.5">
+                              <TradeSparkline trades={dayTrades} positive={dayPnL >= 0} />
+                              <span className={cn(
+                                "w-full truncate text-center text-[7px] font-bold leading-none tabular-nums",
+                                dayPnL > 0 ? "text-emerald-300" : dayPnL < 0 ? "text-rose-300" : "text-white/55"
+                              )}>
+                                {compactPnl(dayPnL)}
+                              </span>
+                              <span className="text-[7px] leading-none text-white/40">{dayTrades.length}t</span>
                             </span>
                           )}
 
@@ -571,7 +640,9 @@ export default function Dashboard() {
                   mode="single"
                   selected={selectedDate}
                   onSelect={handleDayClick}
-                  fixedWeeks
+                  month={gridMonth}
+                  onMonthChange={setGridMonth}
+                  weekStartsOn={0}
                   className="hidden w-full rounded-md border-none sm:flex justify-center"
                   classNames={{
                     months: "w-full space-y-4",
@@ -584,14 +655,9 @@ export default function Dashboard() {
                     // rows (header + 6 fixed weeks) and squeezed every cell;
                     // phones now see exactly the 6 week rows
                     head_row: "hidden sm:flex w-full gap-1",
-                    head_cell: "text-muted-foreground rounded-md w-full font-normal text-[0.8rem]",
+                    head_cell: "text-white/45 rounded-md w-full font-medium text-[0.7rem]",
                     row: "flex w-full min-w-0 mt-2 gap-1",
-                    // P172 (owner) — phone cells are small; md+ keeps the
-                    // roomy h-20 cells. P183 (owner) — with fixedWeeks the
-                    // month is ALWAYS 6 rows, and phone cells are h-11 so the
-                    // profit/loss value fits under the day number (the old
-                    // h-10 clipped it, which read as "profit and loss invisible")
-                    cell: "relative min-w-0 overflow-hidden p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-14 sm:h-20",
+                    cell: "relative min-w-0 overflow-visible p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-[62px] sm:h-[112px]",
                     day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
                     day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
                     day_today: "", /* P259 — white outline comes from .cal-today */
@@ -620,32 +686,40 @@ export default function Dashboard() {
                       const dayPnL = dayTrades.reduce((acc, t) => acc + t.profit, 0);
                       const hasTrades = dayTrades.length > 0;
                       const todayDate = isToday(date);
+                      const inMonth = isSameMonth(date, gridMonth);
   
                       return (
                         <div className={cn(
-                          "flex flex-col items-center justify-start h-full w-full py-1 rounded-md transition-colors relative",
+                          "relative flex h-full w-full flex-col items-center justify-start rounded-xl border p-1.5 transition-colors sm:p-2",
                           hasTrades && dayPnL > 0
                             ? calProfitCell
                             : hasTrades && dayPnL < 0
                               ? calLossCell
-                              : "border border-border/20"
+                              : "border-white/[0.08] bg-white/[0.025]",
+                          !inMonth && "opacity-45",
+                          todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45),0_0_16px_rgba(251,191,36,0.15)]",
                         )}>
-                          <span className={cn(
-                            "font-medium text-[10px] sm:text-sm",
-                            hasTrades && "font-semibold text-white"
-                          )}>{format(date, "d")}</span>
-                          {hasTrades && (
-                            <span className={cn(
-                              "flex w-full min-w-0 flex-1 items-end justify-center overflow-hidden px-0.5 pb-0.5 text-[9px] sm:text-[13px] font-bold leading-none tracking-tight tabular-nums",
-                              dayPnL > 0 ? "text-[#4ade80]" : dayPnL < 0 ? "text-[#fca5a5]" : "text-muted-foreground"
-                            )}>
-                              <span className="sm:hidden">{compactPnl(dayPnL)}</span>
-                              <span className="hidden sm:inline">{dayPnL > 0 ? "+" : ""}{dayPnL.toFixed(0)}$</span>
+                          <div className="flex w-full items-center justify-between">
+                            <span className={cn("text-[10px] font-medium sm:text-xs", hasTrades && "font-bold text-white", todayDate && !hasTrades && "text-amber-200")}>
+                              {format(date, "d")}
                             </span>
+                            {hasTrades && <span className="text-[8px] text-white/45 sm:text-[10px]">{dayTrades.length}t</span>}
+                          </div>
+                          {hasTrades && inMonth && (
+                            <div className="mt-auto flex w-full flex-col items-center gap-0.5">
+                              <TradeSparkline trades={dayTrades} positive={dayPnL >= 0} />
+                              <span className={cn(
+                                "text-[9px] font-bold leading-none tabular-nums sm:text-[13px]",
+                                dayPnL > 0 ? "text-emerald-300" : dayPnL < 0 ? "text-rose-300" : "text-white/55"
+                              )}>
+                                {formatCalendarPnl(dayPnL)}
+                              </span>
+                              <span className="hidden text-[9px] text-white/40 sm:block">
+                                {dayTrades.length} {dayTrades.length === 1 ? "trade" : "trades"}
+                              </span>
+                            </div>
                           )}
-                          {hasTrades && (
-                            <span className="hidden sm:block absolute bottom-0.5 left-0.5"><SourceDots sources={dayTrades.map(t => tradeSource(t)).filter(src => src !== "prop")} /></span>
-                          )}
+                          {hasTrades && <span className="absolute bottom-1 left-1 hidden sm:block"><SourceDots sources={dayTrades.map(t => tradeSource(t)).filter(src => src !== "prop")} /></span>}
                         </div>
                       );
                     },
