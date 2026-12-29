@@ -46,3 +46,21 @@ test('server never reuses a negative entry cache and writes positive cache after
  assert.match(source,/hit\?\.entered === true && Date\.now\(\) - hit\.at < ENTRY_TTL_MS/);
  assert.match(source,/entryCache\.set\(user\.uid, \{ at: Date\.now\(\), entered: true, username: uname \}\);\s+return json\(res, 200/);
 });
+
+test('session gift box never returns null for missing/closed event and refreshes status', () => {
+ const tracker=readFileSync(new URL('../client/src/components/dashboard/SessionTracker.tsx',import.meta.url),'utf8');
+ const box=tracker.slice(tracker.indexOf('function GiveawayGiftBox'),tracker.indexOf('export function SessionTracker'));
+ assert.doesNotMatch(box,/return null/);
+ assert.match(tracker,/const boxVisible = true/);
+ assert.match(tracker,/it-giveaway:changed/);
+ assert.match(box,/View giveaway/);
+});
+
+test('visit popup opens independently of status availability and joined state keeps its confirmation', () => {
+ const popup=readFileSync(new URL('../client/src/components/giveaway/GiveawayPopup.tsx',import.meta.url),'utf8');
+ const auto=popup.slice(popup.indexOf('const tryOpen ='),popup.indexOf('/* second ticker'));
+ assert.doesNotMatch(auto,/!statusReady|!status|!giveawayActive/);
+ assert.match(popup,/if \(!status\) return <div/);
+ assert.match(popup,/Siz giveaway’ga qo‘shilgansiz/);
+ assert.match(popup,/disabled=\{!statusReady \|\| entering\}/);
+});
