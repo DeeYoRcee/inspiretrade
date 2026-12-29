@@ -58,35 +58,112 @@ function formatCountdown(totalSeconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-/* P294 — golden ribbon bow (inline SVG, no assets). The sway animation is a
-   SEPARATE inner element from the positioning wrapper so the rotate keyframes
-   never fight Tailwind's translate on the same node; transform-only, and the
-   CSS disables itself under prefers-reduced-motion. */
-function GiftBow({ className }: { className?: string }) {
+/* ---------------------------------------------------------------------------
+ * P295 (owner) — the giveaway box is now a REAL gift box drawn as ONE inline
+ * SVG (natural 170×128 units): a red-gradient body (#ef4444 → #b91c1c →
+ * #7f1d1d) with a darker right-side face for depth, a separate slightly
+ * wider lid with a lighter top face, a golden ribbon (#b45309 → #fde68a →
+ * #d97706) running down the body and over the lid, a big golden bow (two
+ * loops + tails + knot) on top, a soft shadow underneath, and the text on
+ * the FRONT face ("GIVEAWAY" bold white; "✓ Joined" / "$NNGK · N days" in
+ * #fde68a below). Idle animation (2.6s loop, transform-only): ~half rest,
+ * then wiggle ±6° pivoting at the bottom, the lid hops up 8px once and
+ * settles; hover stops the wiggle and opens the lid a little; the loop is
+ * paused while the box is off-screen or the tab is hidden, and the whole
+ * animation block never applies under prefers-reduced-motion. Click, data,
+ * card height (the box stretches, never forces) and every other surface are
+ * UNCHANGED from P294; phones show the same SVG at ~120px under the rows.
+ * ------------------------------------------------------------------------ */
+function GiftBoxArt({ prizeLine }: { prizeLine: string }) {
   return (
-    <svg viewBox="0 0 48 26" className={className} aria-hidden focusable="false">
+    <svg
+      viewBox="0 0 170 128"
+      preserveAspectRatio="xMidYMid meet"
+      className="block h-auto w-full font-sans sm:h-full"
+      aria-hidden
+      focusable="false"
+    >
       <defs>
-        <linearGradient id="gw-bow-g" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f7dc9a" />
-          <stop offset="1" stopColor="#c8913f" />
+        <linearGradient id="gwbox-body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ef4444" />
+          <stop offset="0.45" stopColor="#b91c1c" />
+          <stop offset="1" stopColor="#7f1d1d" />
         </linearGradient>
+        <linearGradient id="gwbox-side" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8a1616" />
+          <stop offset="1" stopColor="#5a0f0f" />
+        </linearGradient>
+        <linearGradient id="gwbox-lidtop" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fb8a8a" />
+          <stop offset="1" stopColor="#ef4444" />
+        </linearGradient>
+        <linearGradient id="gwbox-ribbon" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#b45309" />
+          <stop offset="0.5" stopColor="#fde68a" />
+          <stop offset="1" stopColor="#d97706" />
+        </linearGradient>
+        <linearGradient id="gwbox-bow" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fde68a" />
+          <stop offset="1" stopColor="#d97706" />
+        </linearGradient>
+        <radialGradient id="gwbox-shadow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#000" stopOpacity="0.5" />
+          <stop offset="0.7" stopColor="#000" stopOpacity="0.22" />
+          <stop offset="1" stopColor="#000" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <path d="M24 13 L14 25 L20 25 L24 17 Z" fill="#b9832f" />
-      <path d="M24 13 L34 25 L28 25 L24 17 Z" fill="#a97426" />
-      <path d="M24 12 C14 2, 2 4, 3 12 C4 20, 16 20, 24 12 Z" fill="url(#gw-bow-g)" stroke="#8a5a22" strokeWidth="1" />
-      <path d="M24 12 C34 2, 46 4, 45 12 C44 20, 32 20, 24 12 Z" fill="url(#gw-bow-g)" stroke="#8a5a22" strokeWidth="1" />
-      <rect x="21" y="9" width="6" height="7" rx="2" fill="#f4d898" stroke="#8a5a22" strokeWidth="1" />
+
+      {/* soft shadow under the box — never wiggles */}
+      <ellipse cx="84" cy="121" rx="56" ry="6" fill="url(#gwbox-shadow)" />
+
+      <g className="gw-wiggler">
+        {/* ---- box body: front face + darker right side face (depth) ---- */}
+        <path d="M120 52 L134 58 L134 114 L120 120 Z" fill="url(#gwbox-side)" />
+        <rect x="24" y="52" width="96" height="68" rx="3" fill="url(#gwbox-body)" />
+        {/* ribbon running down the front */}
+        <rect x="64" y="52" width="16" height="68" fill="url(#gwbox-ribbon)" />
+        {/* dark scrim so the face text stays readable where the ribbon
+            crosses it (P295.1) */}
+        <rect x="30" y="76" width="84" height="34" rx="6" fill="rgba(0,0,0,0.36)" />
+        {/* face text */}
+        <text x="72" y="89" textAnchor="middle" fontSize="15.5" fontWeight="800" fill="#ffffff" letterSpacing="1.6" style={{ paintOrder: "stroke" }} stroke="rgba(0,0,0,0.25)" strokeWidth="0.6">
+          GIVEAWAY
+        </text>
+        <text x="72" y="104" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fde68a" letterSpacing="0.4">
+          {prizeLine}
+        </text>
+
+        <g className="gw-lid">
+          {/* ---- separate lid, slightly wider, lighter top face ---- */}
+          <path d="M128 42 L138 46.5 L138 54 L128 54 Z" fill="#8f1616" />
+          <rect x="18" y="34" width="110" height="9" rx="3" fill="url(#gwbox-lidtop)" />
+          <rect x="18" y="42" width="110" height="12" rx="2.5" fill="#cc2b2b" />
+          {/* ribbon over the lid (top + lip) */}
+          <rect x="64" y="34" width="16" height="20" fill="url(#gwbox-ribbon)" />
+          {/* ---- big golden bow: tails, two loops, knot ---- */}
+          <path d="M78 30 C 70 34, 61 36, 52 47 L 61 49.5 C 67 41, 73 36.5, 80 33 Z" fill="#d97706" stroke="#b45309" strokeWidth="0.8" />
+          <path d="M84 30 C 92 34, 101 36, 110 47 L 101 49.5 C 95 41, 89 36.5, 82 33 Z" fill="#b45309" stroke="#92610a" strokeWidth="0.8" />
+          <path d="M76 25 C 60 8, 33 10, 35 24 C 36.5 34, 58 34.5, 76 27 Z" fill="url(#gwbox-bow)" stroke="#8a5a22" strokeWidth="1.2" />
+          <path d="M86 25 C 102 8, 129 10, 127 24 C 125.5 34, 104 34.5, 86 27 Z" fill="url(#gwbox-bow)" stroke="#8a5a22" strokeWidth="1.2" />
+          <ellipse cx="51" cy="23" rx="9" ry="5" fill="#b45309" opacity="0.45" />
+          <ellipse cx="111" cy="23" rx="9" ry="5" fill="#b45309" opacity="0.45" />
+          <rect x="74" y="19" width="18" height="12" rx="4.5" fill="#fde68a" stroke="#b45309" strokeWidth="1.2" />
+        </g>
+      </g>
     </svg>
   );
 }
 
 /**
  * P294 (owner) — Giveaway gift box INSIDE the Forex Session Tracker card.
- * Data, logic and the card's height stay untouched: on sm+ the box occupies the
- * right side (150px wide) and STRETCHES to exactly the rows+footer column's
- * natural height (never forces the card taller); the session bars simply get
- * shorter because the rows column becomes flex-1. On phones it renders as a
- * full-width slim strip BELOW the session rows. The whole box opens the
+ * P295 (owner) — the box is now a real SVG gift box (see GiftBoxArt) that
+ * wiggles + lid-hops on a 2.6s loop; hover opens the lid; the loop pauses
+ * off-screen/hidden tab; reduced-motion stays static. Data, logic and the
+ * card's height stay untouched: on sm+ the box occupies the right side
+ * (170px wide) and STRETCHES to exactly the rows+footer column's natural
+ * height (never forces the card taller); the session bars simply get shorter
+ * because the rows column becomes flex-1. On phones it renders as the same
+ * box at ~120px, centered BELOW the session rows. The whole box opens the
  * existing giveaway modal (the shared it-giveaway:open event); it hides
  * itself automatically when the giveaway ends or the admin closes entries
  * (server truth via shouldShowGiveaway) — then the bars return to full width.
@@ -97,6 +174,10 @@ function GiveawayGiftBox() {
   const [status, setStatus] = useState<GiveawayStatus | null>(null);
   const [ready, setReady] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  /* P295 — pause the wiggle loop while off-screen or the tab is hidden */
+  const [paused, setPaused] = useState(false);
+  const boxRef = useRef<HTMLButtonElement | null>(null);
+  const onVisibleRef = useRef(true);
   useEffect(() => {
     let on = true;
     void fetchGiveawayStatusAuthed().then((s) => {
@@ -107,6 +188,24 @@ function GiveawayGiftBox() {
     /* days-left only needs minute resolution */
     const t = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => { on = false; window.clearInterval(t); };
+  }, []);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      if (!onVisibleRef.current) return;
+      setPaused(!entries.some((e) => e.isIntersecting));
+    }, { threshold: 0.05 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ready]);
+  useEffect(() => {
+    const onVis = () => {
+      onVisibleRef.current = !document.hidden;
+      setPaused(document.hidden);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
   if (!ready || !shouldShowGiveaway(status)) return null;
@@ -126,32 +225,21 @@ function GiveawayGiftBox() {
 
   return (
     <button
+      ref={boxRef}
       type="button"
       onClick={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))}
       aria-label="Open the Christmas Giveaway"
-      className="group relative mt-1 w-full shrink-0 overflow-visible rounded-xl bg-gradient-to-b from-[#b91c1c] to-[#7f1d1d] text-left shadow-[0_6px_18px_-6px_rgba(0,0,0,0.55)] ring-1 ring-black/25 transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80 sm:mt-0 sm:w-[150px] sm:self-stretch"
+      className={cn(
+        "gw-gift-btn group relative mt-1 block shrink-0 overflow-visible rounded-xl text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80",
+        /* phones: ONE ~120px box centered under the session rows; sm+: the
+           right-side column stretches to the rows column height — the SVG
+           letterboxes inside (preserveAspectRatio meet) so it can never
+           force the card taller than the rows+footer column defines */
+        "mx-auto w-[120px] sm:mx-0 sm:mt-0 sm:w-[170px] sm:self-stretch",
+        paused && "gw-paused",
+      )}
     >
-      {/* bow: positioned wrapper (translate) + inner swaying svg (rotate) */}
-      <span className="absolute -top-2.5 left-1/2 z-[1] hidden -translate-x-1/2 sm:block">
-        <GiftBow className="gw-bow-sway h-[26px] w-[46px] drop-shadow-[0_2px_3px_rgba(0,0,0,0.4)]" />
-      </span>
-      <span className="pointer-events-none absolute inset-y-0 left-1/2 hidden w-[9px] -translate-x-1/2 bg-gradient-to-b from-amber-200/45 via-amber-400/40 to-amber-600/45 sm:block" aria-hidden />
-      {/* phones: ONE slim full-width row (bow · GIVEAWAY · prize); sm+:
-          the vertical 150px gift card */}
-      <span className="flex h-full w-full items-center gap-2.5 px-3 py-2 sm:flex-col sm:justify-center sm:gap-1 sm:px-2 sm:pb-2 sm:pt-[22px]">
-        <GiftBow className="gw-bow-sway h-5 w-9 shrink-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.4)] sm:hidden" />
-        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-white sm:text-center">
-          GIVEAWAY
-        </span>
-        <span
-          className={cn(
-            "ml-auto font-number text-[10px] font-semibold sm:ml-0 sm:text-center",
-            joined ? "text-emerald-200" : "text-[#fde68a]",
-          )}
-        >
-          {prizeLine}
-        </span>
-      </span>
+      <GiftBoxArt prizeLine={prizeLine} />
     </button>
   );
 }
