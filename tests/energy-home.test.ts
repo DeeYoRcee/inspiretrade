@@ -8,9 +8,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { track, storyTime, storyScroll, sampleStory, follow, SCROLL_FACTOR, STORY_UNITS } from '../client/src/components/landing/energy-story.ts';
 
 const require = createRequire(import.meta.url);
-const result = buildSync({ entryPoints: [new URL('../client/src/components/landing/EnergyHome.tsx', import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime'], loader: { '.css': 'empty' } });
+const result = buildSync({ entryPoints: [new URL('../client/src/components/landing/EnergyHome.tsx', import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime', '@/lib/giveaway'], loader: { '.css': 'empty' } });
 const mod = { exports: {} as { default?: React.ComponentType<any> } };
-new Function('require', 'module', 'exports', result.outputFiles[0].text)(require, mod, mod.exports);
+new Function('require', 'module', 'exports', result.outputFiles[0].text)((id: string) => id === '@/lib/giveaway' ? { fetchGiveawayStatusAuthed: async () => null, shouldShowGiveaway: (s: any) => !!s?.ok && !s.ended && !s.closed } : require(id), mod, mod.exports);
 const Home = mod.exports.default!;
 const render = (props = {}) => renderToStaticMarkup(createElement(Home, { reduced: false, onLogin() {}, onSignup() {}, ...props }));
 
@@ -159,4 +159,16 @@ test('restored homepage is wired into current auth and newer pointer-lock fixes 
  const modal = readFileSync(new URL('../client/src/components/giveaway/GiveawayModal.tsx', import.meta.url), 'utf8');
  assert.match(modal, /energy-giveaway-content pointer-events-auto/);
  assert.match(modal, /className="pointer-events-auto relative/);
+});
+
+
+test('first visit shows a checking CTA immediately without asserting a prize before server confirmation', () => {
+ const html = render();
+ assert.match(html, /Check giveaway details/);
+ assert.match(html, /Checking event details/);
+ assert.doesNotMatch(html, /725,000/);
+ const source = readFileSync(new URL('../client/src/components/landing/GiveawayBanner.tsx', import.meta.url), 'utf8');
+ assert.match(source, /useState<GiveawayStatus \| null>\(readBannerStatus\)/);
+ assert.match(source, /const CACHE_MS = 60_000/);
+ assert.match(source, /fetchPriority="high"/);
 });
