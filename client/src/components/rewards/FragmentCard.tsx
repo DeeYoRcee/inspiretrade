@@ -177,7 +177,13 @@ function PuzzleArt({ color, sizeLabel, num }: { color: string; sizeLabel: string
 
 /* P259 — "liquid glass" listing/inventory card. Rarity colors come from the
    ONE shared mapping (RARITY_META) — never invented here. Hover lifts 3px
-   with a soft glow in the rarity color (transform-only animation). */
+   with a soft glow in the rarity color (transform-only animation).
+   P297 (owner) — the card BACKGROUND is no longer a loud rarity-color slab
+   (the old 160° gradient flooded the whole card in blue/purple/red): it is
+   now a deep dark glass panel that only TINTS toward the rarity color at
+   the top edge — the rarity identity stays on the border hairline, the
+   badge, the piece outline and the CS2-style bottom bar, and the jigsaw
+   slice art reads at full contrast on every rarity. */
 export function FragmentCard({ fragmentId, count, className, footer, highlight }: FragmentCardProps) {
   const fragment = useMemo<FragmentDef>(() => getFragment(fragmentId) || FRAGMENTS_FALLBACK, [fragmentId]);
   const meta = RARITY_META[fragment.rarity];
@@ -196,9 +202,9 @@ export function FragmentCard({ fragmentId, count, className, footer, highlight }
         className,
       )}
       style={{
-        borderColor: c,
-        background: `linear-gradient(160deg, ${c}66, ${c}14 45%, ${c}40)`,
-        boxShadow: `inset 0 1px 1px rgba(255,255,255,.6), 0 14px 30px rgba(0,0,0,.55)${highlight ? `, 0 0 26px ${c}59` : ""}`,
+        borderColor: `${c}40`,
+        background: `linear-gradient(180deg, ${c}26, ${c}0f 42%, rgba(3,7,5,0.55) 100%)`,
+        boxShadow: `inset 0 1px 1px rgba(255,255,255,0.35), 0 14px 30px rgba(0,0,0,0.5)${highlight ? `, 0 0 26px ${c}59` : ""}`,
         // @ts-expect-error CSS custom property
         "--frag-c": c,
       }}
