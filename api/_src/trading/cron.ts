@@ -497,7 +497,15 @@ export async function runTradingChain(budgetMs = 50_000, maxPasses = 4): Promise
   if (watch && watch.groups.length) {
     const deadline = t0 + budgetMs - 3_000;
     let ticks = 0;
-    while (Date.now() < deadline && ticks < 12 && watch.groups.length) {
+    /* P299 (owner, "SL/TPni tezlashtir") — the tail previously stopped after
+       12 ticks (~18s) even when the invocation still had budget left, so a
+       quiet platform's per-invocation coverage was a fraction of the window
+       it already pays for. The tick CAP rises to 26 (~39s) while the SAME
+       deadline guard stays authoritative — the loop still exits at
+       t0+budget-3s no matter what, and getQuotes is cache-served (upstream
+       TTLs 3-5s), so the extra ticks cost only cached reads, not provider
+       calls. Detection coverage per invocation roughly doubles. */
+    while (Date.now() < deadline && ticks < 26 && watch.groups.length) {
       await new Promise((r) => setTimeout(r, 1_500));
       ticks++;
       const quotes = await getQuotes(watch.symbols).catch(() => ({} as Record<string, Quote>));

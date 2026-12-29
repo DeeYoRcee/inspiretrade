@@ -687,19 +687,19 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/agent-base/dist/helpers.js
+// node_modules/web-push/node_modules/agent-base/dist/helpers.js
 var init_helpers = __esm({
-  "node_modules/agent-base/dist/helpers.js"() {
+  "node_modules/web-push/node_modules/agent-base/dist/helpers.js"() {
   }
 });
 
-// node_modules/agent-base/dist/index.js
+// node_modules/web-push/node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
 var INTERNAL, Agent2;
 var init_dist = __esm({
-  "node_modules/agent-base/dist/index.js"() {
+  "node_modules/web-push/node_modules/agent-base/dist/index.js"() {
     init_helpers();
     INTERNAL = Symbol("AgentBaseInternalState");
     Agent2 = class extends http.Agent {
@@ -816,7 +816,7 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 function parseProxyResponse(socket) {
   return new Promise((resolve, reject) => {
     let buffersLength = 0;
@@ -900,7 +900,7 @@ function parseProxyResponse(socket) {
 }
 var import_debug, debug;
 var init_parse_proxy_response = __esm({
-  "node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
+  "node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
     import_debug = __toESM(require_src(), 1);
     debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
   }
@@ -940,7 +940,7 @@ var init_dist2 = __esm({
   }
 });
 
-// node_modules/https-proxy-agent/dist/index.js
+// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
@@ -962,7 +962,7 @@ function omit(obj, ...keys) {
 }
 var import_debug2, debug2, setServernameFromNonIpHost, HttpsProxyAgent;
 var init_dist3 = __esm({
-  "node_modules/https-proxy-agent/dist/index.js"() {
+  "node_modules/web-push/node_modules/https-proxy-agent/dist/index.js"() {
     import_debug2 = __toESM(require_src(), 1);
     init_dist();
     init_parse_proxy_response();
@@ -11691,7 +11691,7 @@ async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
   if (watch && watch.groups.length) {
     const deadline = t0 + budgetMs - 3e3;
     let ticks = 0;
-    while (Date.now() < deadline && ticks < 12 && watch.groups.length) {
+    while (Date.now() < deadline && ticks < 26 && watch.groups.length) {
       await new Promise((r) => setTimeout(r, 1500));
       ticks++;
       const quotes = await getQuotes(watch.symbols).catch(() => ({}));

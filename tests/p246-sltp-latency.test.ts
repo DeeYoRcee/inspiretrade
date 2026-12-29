@@ -58,7 +58,10 @@ test("P246 — mid-level crossing between bid/ask still trips the superset check
 test("P246 — structural: capture is free, the tail is bounded, only evaluate settles", () => {
   const cron = readFileSync(new URL("../api/_src/trading/cron.ts", import.meta.url), "utf8");
   assert.ok(cron.includes('if (col === "positions")'), "SL/TP captured from the SAME positions snapshot");
-  assert.ok(cron.includes("ticks < 12") && cron.includes("budgetMs - 3_000"), "tail bounded inside maxDuration");
+  // P299 (owner) — the tick CAP rose 12 → 26 (~39s coverage per invocation);
+  // the DEADLINE guard (budgetMs - 3_000) stays the authoritative bound, so
+  // the tail is still bounded inside maxDuration whatever the cap says.
+  assert.ok(cron.includes("ticks < 26") && cron.includes("budgetMs - 3_000"), "tail bounded inside maxDuration");
   assert.ok(cron.includes("await store.evaluate(g.uid, g.aid)"), "only the authoritative engine settles");
   assert.ok(!/balance\s*=/.test(cron.split("sltpTriggered")[1] ?? ""), "the tail never touches balances itself");
   assert.ok(cron.includes("setTimeout(r, 1_500)"), "1.5s tick cadence");

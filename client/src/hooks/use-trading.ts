@@ -14,6 +14,7 @@ import { tradingApi, type ServerAccount, type ServerTrade, type TradingMetrics, 
 import { queryClient } from "@/lib/queryClient";
 import { checkExitTrigger, type Side, type OrderKind } from "@shared/trading-engine";
 import { subscribeServerQuote, peekServerQuote } from "@/hooks/use-server-quote";
+import { binanceProviderFor } from "@/lib/market-data";
 import { useAuth } from "./use-auth";
 
 export interface TradingState {
@@ -82,6 +83,45 @@ let urgencyCooldown: ReturnType<typeof setTimeout> | null = null;
 let urgencyPendTimer: ReturnType<typeof setTimeout> | null = null;
 const urgencySubs = new Map<string, () => void>();
 
+/* P299 (owner, "SL/TPni tezlashtir") — tighter reaction constants: the
+   burst-coalesce drops 120ms → 60ms and the post-fire cooldown 2500ms →
+   1200ms, so a second armed level (TP on one position, SL on another) can
+   fire its own evaluate ~1.3s after the first instead of ~2.6s. The server
+   settle path (transactional, idempotent) is untouched. */
+const URGENCY_COALESCE_MS = 60;
+const URGENCY_COOLDOWN_MS = 1200;
+
+/* P299 — GOLD PROXY DETECTOR. XAUUSD is spot-fed (gold-api) and its browser
+   quote only refreshes on the 3s server poll, so a crossing could sit
+   undetected for up to ~3s even with the terminal open. The Binance
+   XAUUSDT perpetual (a catalog instrument, 24/7 WS kline updates, moves
+   in lockstep with spot) now acts as a FAST DETECTOR ONLY: on every proxy
+   tick the SAME shared trigger semantics (checkExitTrigger) run against
+   the perp LAST price for every armed XAUUSD position, and a crossing
+   fires the ORDINARY server evaluate immediately. The perp price is never
+   sent to the server and never settles anything — the transactional
+   engine re-validates the crossing against fresh server-side gold quotes
+   inside its transaction (a not-quite-crossed proxy hit is a harmless
+   no-op evaluate), so exactly-once settlement, stale-quote gating and
+   market-hours rules all stay intact. */
+let goldProxyUnsub: (() => void) | null = null;
+
+/** the coalesced, throttled evaluate both detector paths funnel into */
+function requestUrgencyEvaluate() {
+  if (document.hidden || urgencyBusy || urgencyCooldown || urgencyPendTimer) return;
+  urgencyPendTimer = setTimeout(() => {
+    urgencyPendTimer = null;
+    urgencyBusy = true;
+    const acc = activeAccount();
+    void (acc ? tradingApi.evaluate(acc.id, true) : Promise.resolve(null))
+      .catch(() => { /* transient — the heartbeat and the cron chain still cover it */ })
+      .finally(() => {
+        urgencyBusy = false;
+        urgencyCooldown = setTimeout(() => { urgencyCooldown = null; }, URGENCY_COOLDOWN_MS);
+      });
+  }, URGENCY_COALESCE_MS);
+}
+
 function onUrgencyTick(symbol: string) {
   if (document.hidden || urgencyBusy || urgencyCooldown || urgencyPendTimer) return;
   const acc = activeAccount();
@@ -99,23 +139,40 @@ function onUrgencyTick(symbol: string) {
   });
   if (!hit) return;
   // trailing-coalesce: a burst of WS ticks costs ONE evaluate round trip
-  urgencyPendTimer = setTimeout(() => {
-    urgencyPendTimer = null;
-    urgencyBusy = true;
-    void tradingApi.evaluate(acc.id, true)
-      .catch(() => { /* transient — the heartbeat and the cron chain still cover it */ })
-      .finally(() => {
-        urgencyBusy = false;
-        urgencyCooldown = setTimeout(() => { urgencyCooldown = null; }, 2500);
-      });
-  }, 120);
+  requestUrgencyEvaluate();
+}
+
+/* P299 — the gold proxy tick: checkExitTrigger against the perp LAST for
+   every armed XAUUSD position; the first hit schedules the evaluate. */
+function onGoldProxyTick(u: { lastBar?: { close?: unknown } } | null | undefined) {
+  if (document.hidden || urgencyBusy || urgencyCooldown || urgencyPendTimer) return;
+  const last = Number(u?.lastBar?.close);
+  if (!Number.isFinite(last) || last <= 0) return;
+  const acc = activeAccount();
+  if (!acc) return;
+  const armed = asArray<ServerAccount["positions"][number]>(acc.positions)
+    .filter((p) => p.symbol === "XAUUSD" && (p.sl != null || p.tp != null));
+  if (!armed.length) return;
+  const now = Date.now();
+  const proxyQuote = { bid: last, ask: last, mid: last, time: now, source: "binance-futures-ws", live: true };
+  for (const pos of armed) {
+    const hit = checkExitTrigger({
+      id: pos.id, symbol: pos.symbol, side: pos.side, lots: pos.lots, entry: pos.entry,
+      openedAt: pos.openedAt, sl: pos.sl ?? null, tp: pos.tp ?? null,
+    }, proxyQuote);
+    if (hit) { requestUrgencyEvaluate(); return; }
+  }
 }
 
 function syncUrgencySubscriptions() {
   const acc = activeAccount();
   const wanted = new Set<string>();
+  let goldArmed = false;
   for (const p of asArray<ServerAccount["positions"][number]>(acc?.positions)) {
-    if (p.sl != null || p.tp != null) wanted.add(String(p.symbol));
+    if (p.sl != null || p.tp != null) {
+      wanted.add(String(p.symbol));
+      if (p.symbol === "XAUUSD") goldArmed = true; // P299 — gold proxy needed
+    }
   }
   for (const [sym, unsub] of [...urgencySubs]) {
     if (!wanted.has(sym)) { unsub(); urgencySubs.delete(sym); }
@@ -123,11 +180,22 @@ function syncUrgencySubscriptions() {
   for (const sym of wanted) {
     if (!urgencySubs.has(sym)) urgencySubs.set(sym, subscribeServerQuote(sym, () => onUrgencyTick(sym)));
   }
+  /* P299 — ONE shared XAUUSDT perp WS subscription while ANY XAUUSD
+     position carries an SL/TP; dropped the moment none do. */
+  if (goldArmed && !goldProxyUnsub) {
+    try {
+      goldProxyUnsub = binanceProviderFor("XAUUSDT").subscribe("XAUUSDT", "1m", onGoldProxyTick);
+    } catch { goldProxyUnsub = null; }
+  } else if (!goldArmed && goldProxyUnsub) {
+    try { goldProxyUnsub(); } catch { /* already gone */ }
+    goldProxyUnsub = null;
+  }
 }
 
 function stopUrgencySubscriptions() {
   for (const [, unsub] of [...urgencySubs]) unsub();
   urgencySubs.clear();
+  if (goldProxyUnsub) { try { goldProxyUnsub(); } catch { /* already gone */ } goldProxyUnsub = null; } // P299
   if (urgencyPendTimer) { clearTimeout(urgencyPendTimer); urgencyPendTimer = null; }
   if (urgencyCooldown) { clearTimeout(urgencyCooldown); urgencyCooldown = null; }
   urgencyBusy = false;
