@@ -67,8 +67,10 @@ test("R2 — mobile fixes + VIP balance purchase", () => {
   const caseDlg = read("../client/src/components/rewards/CaseOpeningDialog.tsx");
   assert.ok(caseDlg.includes("max-h-[86dvh]"), "case dialog capped on phones");
   const rewards = read("../client/src/pages/RewardsPage.tsx");
-  assert.ok((rewards.match(/grid grid-cols-3 gap-2 sm:gap-3/g) || []).length >= 3, "fragments 3 per row");
-  assert.ok(rewards.includes("max-w-[17.5rem]"), "compact glass milestone tabs");
+  // P312 (owner) — the fragment section is now ONE assembled 3×3 interlocking board, not a card grid
+  assert.ok(rewards.includes("FragmentBoard") && rewards.includes("fragmentTab"), "fragments render as ONE assembled board with the 3 collection tabs");
+  // the milestone-tab width went with P257; the current compact strip is the market-water fragment tabs
+  assert.ok(rewards.includes("market-water relative grid w-full grid-cols-3"), "compact fragment tab strip");
   const prop = read("../client/src/pages/PropFirmPage.tsx");
   assert.ok(prop.includes("grid w-full max-w-full grid-cols-3"), "prop capsule bar: no scroll, no overflow");
   const builder = read("../client/src/components/prop/CustomAccountBuilder.tsx");

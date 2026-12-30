@@ -20,7 +20,7 @@ import {
 } from "@/hooks/use-economy";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
-import { FragmentCard } from "@/components/rewards/FragmentCard";
+import { FragmentBoard } from "@/components/rewards/FragmentBoard";
 import { TasksSection } from "@/components/rewards/TasksSection";
 import { TraderPassSection } from "@/components/rewards/TraderPassSection";
 import {
@@ -532,19 +532,18 @@ export default function RewardsPage() {
           </CardHeader>
           <CardContent>
             <TabsContent value={fragmentTab} className="mt-0 space-y-5 focus-visible:outline-none">
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                {selectedCollection.fragments.map((fragment) => {
-                  const count = inventory?.[fragment.id] || 0;
-                  return (
-                    <FragmentCard
-                      key={fragment.id}
-                      fragmentId={fragment.id}
-                      count={count}
-                      highlight={fragment.rarity === "mythic"}
-                    />
-                  );
-                })}
-              </div>
+              {/* P312 (owner) — the Fragment Collection is ONE assembled 3×3
+                  interlocking jigsaw (no more nine rectangular cards):
+                  collected pieces lock into place, missing positions show a
+                  subtle dark outline, identifiers are text ("5k$ 1" …), and
+                  rarity is a small subtle dot. Ownership/counts/combine logic
+                  are the REAL existing data — untouched. */}
+              <FragmentBoard
+                fragments={selectedCollection.fragments}
+                inventory={inventory}
+                set={fragmentTab}
+                complete={selectedCollection.canCombine}
+              />
               <div className="flex flex-col items-center gap-2">
                 <Button
                   size="lg"
