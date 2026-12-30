@@ -8,12 +8,16 @@ import type { CaseType } from "@shared/fragments";
  * case name engraved on a plate. No more gift/diamond generic icons.
  *
  * One skeleton, three identities (shared with the Case3D opening dialog):
- *   · Inspire  — dark graphite + emerald green, futuristic circuit traces,
- *     green metallic highlights, InspireTrade branding.
- *   · Gold     — luxurious metallic gold construction, black-and-gold
- *     identity, richest reflections — reads as the highest-value tier.
- *   · Trading  — graphite + brushed silver, subtle emerald accents,
- *     engraved market-chart details, tactical professional look.
+ *   · Inspire  — dark tactical stealth case, glowing cyber cyan/neon-blue
+ *     LED trims + circuit traces, metallic latches, a rugged top carry
+ *     handle and digital tech branding (IT-5K // SYS.01 readout).
+ *   · Gold     — luxurious armored military crate of brushed gold + heavy
+ *     brass: reinforced metallic corner brackets, a brass band, a golden
+ *     industrial padlock on the hasp and the richest warm amber-gold glow —
+ *     reads as the highest-value tier.
+ *   · Trading  — high-tier heavy tactical case with carbon-fiber weave
+ *     side plating, glowing emerald cybernetic circuit lines and a
+ *     dual-lock reinforced structure (twin vertical lock bars).
  *
  * The same art (scaled) drives the Rewards page rows, the Trader Pass
  * reward track and any other surface — pure SVG, no assets, no logic.
@@ -37,24 +41,37 @@ interface Identity {
   plateBg: string;
   label: string;
   emblem: "gem" | "crown" | "chart";
-  extra?: "circuit" | "sweep" | "chart-lines";
+  /* P318 (owner CS2 brief) — per-case physical add-ons:
+     circuit  = glowing cyber circuit traces
+     sweep    = brushed-gold light sweep
+     carbon   = carbon-fiber weave plating
+     handle   = rugged top carry handle
+     tech     = digital tech branding (hex digits + LED dots)
+     brackets = reinforced metallic corner brackets + brass band
+     padlock  = golden industrial padlock on the hasp
+     dualLock = twin vertical lock bars (dual-lock structure) */
+  extra?: "circuit" | "sweep" | "carbon";
+  handle?: boolean; tech?: boolean; brackets?: boolean;
+  padlock?: boolean; dualLock?: boolean;
 }
 
 const IDENTITIES: Record<string, Identity> = {
   inspire: {
     bodyTop: "#2a3138", bodyMid: "#171c21", bodyBottom: "#0b0e11",
     lidTop: "#39424b", lidMid: "#20262c", lidBottom: "#12161a",
-    panel: "#0d1116", panelEdge: "rgba(52,211,153,0.28)",
-    accent: "#34d399", accentSoft: "rgba(52,211,153,0.16)", metal: "#9aa4b2", metalDark: "#3c4552",
-    textColor: "#c7f5e2",
-    plateBg: "rgba(4,10,8,0.72)",
+    panel: "#0d1116", panelEdge: "rgba(34,211,238,0.30)",
+    accent: "#22d3ee", accentSoft: "rgba(34,211,238,0.16)", metal: "#9aa4b2", metalDark: "#3c4552",
+    textColor: "#c9f2ff",
+    plateBg: "rgba(4,10,12,0.72)",
     label: "INSPIRE",
     emblem: "gem",
     extra: "circuit",
+    handle: true,
+    tech: true,
   },
   gold: {
-    bodyTop: "#f6d783", bodyMid: "#c9962f", bodyBottom: "#7d5510",
-    lidTop: "#fbe9a8", lidMid: "#d9a939", lidBottom: "#9a6c17",
+    bodyTop: "#f2cf7e", bodyMid: "#c08a24", bodyBottom: "#6b4a0c",
+    lidTop: "#f9e6a3", lidMid: "#d1a02f", lidBottom: "#8a5f14",
     panel: "#1c1108", panelEdge: "rgba(253,230,138,0.45)",
     accent: "#fbbf24", accentSoft: "rgba(251,191,36,0.22)", metal: "#ffe9a8", metalDark: "#8a5f14",
     textColor: "#2b1a04",
@@ -62,17 +79,20 @@ const IDENTITIES: Record<string, Identity> = {
     label: "GOLD",
     emblem: "crown",
     extra: "sweep",
+    brackets: true,
+    padlock: true,
   },
   trading: {
-    bodyTop: "#313947", bodyMid: "#1b212b", bodyBottom: "#0e1218",
-    lidTop: "#455061", lidMid: "#272f3c", lidBottom: "#151a22",
-    panel: "#0e1218", panelEdge: "rgba(148,163,184,0.35)",
-    accent: "#7dd3fc", accentSoft: "rgba(148,163,184,0.14)", metal: "#cbd5e1", metalDark: "#465061",
-    textColor: "#dbe4ee",
+    bodyTop: "#2b333d", bodyMid: "#171d25", bodyBottom: "#0c1016",
+    lidTop: "#3d4854", lidMid: "#232b35", lidBottom: "#131820",
+    panel: "#0d1117", panelEdge: "rgba(52,211,153,0.32)",
+    accent: "#34d399", accentSoft: "rgba(52,211,153,0.14)", metal: "#b9c4d4", metalDark: "#414c5c",
+    textColor: "#c8f5dd",
     plateBg: "rgba(6,9,13,0.72)",
     label: "TRADING",
     emblem: "chart",
-    extra: "chart-lines",
+    extra: "carbon",
+    dualLock: true,
   },
 };
 
@@ -80,7 +100,7 @@ export function CaseArt({ type, className, bare = false, glow = 0.55 }: CaseArtP
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const I = IDENTITIES[type] ?? IDENTITIES.inspire;
   const g = (name: string) => `url(#${id}-${name})`;
-  const showChart = I.extra === "chart-lines";
+  const isCarbon = I.extra === "carbon";
 
   return (
     <svg
@@ -120,6 +140,14 @@ export function CaseArt({ type, className, bare = false, glow = 0.55 }: CaseArtP
           <stop offset="0.7" stopColor="#000" stopOpacity="0.25" />
           <stop offset="1" stopColor="#000" stopOpacity="0" />
         </radialGradient>
+        {/* P318 — carbon-fiber weave for the Trading case plating */}
+        {isCarbon && (
+          <pattern id={`${id}-carbon`} width="6" height="6" patternUnits="userSpaceOnUse">
+            <rect width="6" height="6" fill="#12171e" />
+            <path d="M0 3 L3 0 M3 6 L6 3" stroke="#1e2731" strokeWidth="1.6" />
+            <path d="M0 3 L3 6 M3 0 L6 3" stroke="#0a0e13" strokeWidth="1.6" />
+          </pattern>
+        )}
       </defs>
 
       {/* ground shadow + accent aura */}
@@ -151,6 +179,15 @@ export function CaseArt({ type, className, bare = false, glow = 0.55 }: CaseArtP
         <circle cx="35" cy="12.7" r="1" fill={I.metal} />
         <circle cx="85" cy="12.7" r="1" fill={I.metal} />
       </g>
+      {/* P318 — rugged top carry handle (Inspire) */}
+      {I.handle && (
+        <g>
+          <path d="M44 10 q16 -11 32 0" fill="none" stroke={I.metalDark} strokeWidth="4.6" strokeLinecap="round" />
+          <path d="M44 10 q16 -11 32 0" fill="none" stroke={I.accent} strokeOpacity="0.35" strokeWidth="1.4" strokeLinecap="round" />
+          <rect x="40.5" y="7.5" width="8" height="6" rx="1.6" fill={I.metalDark} stroke="#000" strokeOpacity="0.55" strokeWidth="0.6" />
+          <rect x="71.5" y="7.5" width="8" height="6" rx="1.6" fill={I.metalDark} stroke="#000" strokeOpacity="0.55" strokeWidth="0.6" />
+        </g>
+      )}
       {/* twin latches on the lid lip + center hasp */}
       <g>
         <rect x="24" y="29" width="9" height="7.5" rx="1.6" fill={I.metalDark} stroke="#000" strokeOpacity="0.55" strokeWidth="0.7" />
@@ -164,6 +201,19 @@ export function CaseArt({ type, className, bare = false, glow = 0.55 }: CaseArtP
       </g>
 
       {/* ═══ RECESSED FRONT PANEL ═══ */}
+      {/* P318 — carbon-fiber side rails + rails bolts (Trading) */}
+      {isCarbon && (
+        <g>
+          <rect x="15" y="31" width="10" height="58" fill={`url(#${id}-carbon)`} />
+          <rect x="95" y="31" width="10" height="58" fill={`url(#${id}-carbon)`} />
+          <rect x="15" y="31" width="10" height="58" fill="none" stroke="#000" strokeOpacity="0.4" strokeWidth="0.8" />
+          <rect x="95" y="31" width="10" height="58" fill="none" stroke="#000" strokeOpacity="0.4" strokeWidth="0.8" />
+          <circle cx="20" cy="36" r="1.1" fill={I.metal} opacity="0.8" />
+          <circle cx="100" cy="36" r="1.1" fill={I.metal} opacity="0.8" />
+          <circle cx="20" cy="83" r="1.1" fill={I.metal} opacity="0.8" />
+          <circle cx="100" cy="83" r="1.1" fill={I.metal} opacity="0.8" />
+        </g>
+      )}
       <rect x="22" y="41" width="76" height="40" rx="4" fill={I.panel} />
       <rect x="22" y="41" width="76" height="40" rx="4" fill="none" stroke={I.panelEdge} strokeWidth="1" />
       <rect x="22" y="41" width="76" height="40" rx="4" fill="#000" opacity="0.18" />
@@ -191,17 +241,28 @@ export function CaseArt({ type, className, bare = false, glow = 0.55 }: CaseArtP
           <circle cx="81" cy="57" r="1.3" fill={I.accent} stroke="none" />
         </g>
       )}
-      {showChart && (
-        <g opacity="0.75">
-          {/* engraved market chart: two candles + trend line */}
-          <line x1="34" y1="49" x2="34" y2="60" stroke={I.accent} strokeOpacity="0.65" strokeWidth="1" />
-          <rect x="31.5" y="51.5" width="5" height="6" rx="0.8" fill="#34d399" fillOpacity="0.8" />
-          <line x1="42" y1="53" x2="42" y2="65" stroke="#f43f5e" strokeOpacity="0.6" strokeWidth="1" />
-          <rect x="39.5" y="55" width="5" height="6.5" rx="0.8" fill="#f43f5e" fillOpacity="0.7" />
-          <polyline points="31,64 38,60 45,63 52,56 59,59 66,52 73,55 80,48 87,50" fill="none" stroke="#9fb2c8" strokeOpacity="0.55" strokeWidth="1.1" strokeLinejoin="round" strokeLinecap="round" />
+      {/* P318 — glowing cybernetic circuit lines (Trading) */}
+      {isCarbon && (
+        <g stroke={I.accent} strokeWidth="0.9" fill="none" opacity="0.62">
+          <path d="M30 45 h5 l3.5 3.5 v5" />
+          <path d="M90 45 h-5 l-3.5 3.5 v5" />
+          <path d="M32 77 h6 v-5" />
+          <path d="M88 77 h-6 v-5" />
+          <circle cx="38.5" cy="55.5" r="1.2" fill={I.accent} stroke="none" />
+          <circle cx="81.5" cy="55.5" r="1.2" fill={I.accent} stroke="none" />
         </g>
       )}
-
+      {/* P318 — digital tech branding (Inspire): hex readout + LED dots */}
+      {I.tech && (
+        <g>
+          <text x="60" y="46.8" textAnchor="middle" fontSize="4.6" fontWeight="700" letterSpacing="1.1" fill={I.accent} opacity="0.85" style={{ fontFamily: "'JetBrains Mono', ui-monospace, monospace" }}>
+            IT-5K // SYS.01
+          </text>
+          <circle cx="28" cy="79" r="1" fill={I.accent} />
+          <circle cx="32" cy="79" r="1" fill={I.accent} opacity="0.55" />
+          <circle cx="36" cy="79" r="1" fill={I.accent} opacity="0.3" />
+        </g>
+      )}
       {/* ═══ EMBLEM: metal ring + emblem on a dark disc ═══ */}
       <g>
         <circle cx="60" cy="60" r="14.5" fill="#0a0d12" opacity="0.92" />
@@ -245,6 +306,41 @@ export function CaseArt({ type, className, bare = false, glow = 0.55 }: CaseArtP
           >
             {I.label}
           </text>
+        </g>
+      )}
+
+      {/* P318 — reinforced metallic corner brackets + brass band (Gold) */}
+      {I.brackets && (
+        <g>
+          <path d="M16 34 v-3.5 h7" fill="none" stroke="#8a5f14" strokeWidth="3" />
+          <path d="M104 34 v-3.5 h-7" fill="none" stroke="#8a5f14" strokeWidth="3" />
+          <path d="M16 86 v3.5 h7" fill="none" stroke="#8a5f14" strokeWidth="3" />
+          <path d="M104 86 v3.5 h-7" fill="none" stroke="#8a5f14" strokeWidth="3" />
+          <rect x="14" y="70" width="92" height="2.4" fill="#9a6c17" opacity="0.55" />
+          <circle cx="17.5" cy="32" r="1" fill={I.metal} />
+          <circle cx="102.5" cy="32" r="1" fill={I.metal} />
+          <circle cx="17.5" cy="88" r="1" fill={I.metal} />
+          <circle cx="102.5" cy="88" r="1" fill={I.metal} />
+        </g>
+      )}
+      {/* P318 — golden industrial padlock on the hasp (Gold) */}
+      {I.padlock && (
+        <g>
+          <path d="M55.5 27.5 v-2.6 a4.5 4.5 0 0 1 9 0 v2.6" fill="none" stroke="#92610a" strokeWidth="2" />
+          <rect x="52.5" y="27" width="15" height="11" rx="2.2" fill="#d9a939" stroke="#7a4f08" strokeWidth="1" />
+          <circle cx="60" cy="32" r="2.1" fill="#7a4f08" />
+          <rect x="59" y="32" width="2" height="4" rx="1" fill="#7a4f08" />
+        </g>
+      )}
+      {/* P318 — dual-lock reinforced structure (Trading): twin vertical bars */}
+      {I.dualLock && (
+        <g>
+          <rect x="33" y="41" width="5" height="40" rx="1.6" fill={I.metalDark} stroke="#000" strokeOpacity="0.5" strokeWidth="0.7" />
+          <rect x="34.2" y="43" width="2.6" height="36" rx="1.2" fill={I.metal} opacity="0.55" />
+          <rect x="82" y="41" width="5" height="40" rx="1.6" fill={I.metalDark} stroke="#000" strokeOpacity="0.5" strokeWidth="0.7" />
+          <rect x="83.2" y="43" width="2.6" height="36" rx="1.2" fill={I.metal} opacity="0.55" />
+          <circle cx="35.5" cy="45.5" r="1.4" fill={I.accent} opacity="0.9" />
+          <circle cx="84.5" cy="45.5" r="1.4" fill={I.accent} opacity="0.9" />
         </g>
       )}
 

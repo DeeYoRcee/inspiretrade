@@ -135,7 +135,7 @@ const FOUNDATION: Array<[string, string, string, number, string | undefined]> = 
   ["skilled", "Skilled Trader", "#ef4444", 10, undefined],
   ["elite", "Elite Trader", "#3b82f6", 20, undefined],
   ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
-  ["expert", "Expert Trader", "#a855f7", 40, undefined],
+  ["expert", "Expert", "#a855f7", 40, undefined],
   ["master", "Master Trader", "#ea580c", 50, undefined],
   ["senior", "Senior Trader", "#16a34a", 60, undefined],
   ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],

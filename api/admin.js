@@ -1759,7 +1759,7 @@ var init_xp = __esm({
       ["skilled", "Skilled Trader", "#ef4444", 10, void 0],
       ["elite", "Elite Trader", "#3b82f6", 20, void 0],
       ["professional", "Professional Trader", "#facc15", 30, "#1c1917"],
-      ["expert", "Expert Trader", "#a855f7", 40, void 0],
+      ["expert", "Expert", "#a855f7", 40, void 0],
       ["master", "Master Trader", "#ea580c", 50, void 0],
       ["senior", "Senior Trader", "#16a34a", 60, void 0],
       ["grandmaster", "Grandmaster Trader", "#22d3ee", 70, "#083344"],

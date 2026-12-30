@@ -270,12 +270,31 @@ export default function RewardsPage() {
                         !isClaimed && !isNext && "bg-card/50",
                       )}
                     >
+                      {/* P318 (owner CS2 brief) — the slots show MINIATURE
+                          3D CASE MODELS of what each day actually grants
+                          (real cycle data: day 1-6 → Inspire Case, day 7 →
+                          Gold Case with a subtle crown above), not flat
+                          icons. Claimed days keep the ✓. */}
                       {isClaimed ? (
                         <Check className={cn("h-5 w-5", isGold ? "text-amber-400/80" : "text-primary/80")} />
-                      ) : isGold ? (
-                        <Crown className={cn("h-5 w-5", isNext ? "text-amber-400" : "text-amber-400/60")} />
                       ) : (
-                        <Gem className={cn("h-5 w-5", isNext ? "text-primary" : "text-muted-foreground/60")} />
+                        <span className="relative inline-flex">
+                          <CaseArt
+                            type={isGold ? "gold" : "inspire"}
+                            bare
+                            glow={isGold ? 0.8 : 0.55}
+                            className={cn(
+                              "h-7 w-7 drop-shadow-[0_3px_7px_rgba(0,0,0,0.4)]",
+                              isGold ? "drop-shadow-[0_0_9px_rgba(251,191,36,0.5)]" : isNext && "drop-shadow-[0_0_9px_rgba(34,211,238,0.55)]",
+                            )}
+                          />
+                          {isGold && (
+                            <Crown className={cn(
+                              "pointer-events-none absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2",
+                              isNext ? "text-amber-400" : "text-amber-400/60",
+                            )} />
+                          )}
+                        </span>
                       )}
                       <span className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                         {t("dayN").replace("{n}", String(day))}
@@ -442,10 +461,27 @@ export default function RewardsPage() {
                             <span className={cn("flex h-7 w-7 items-center justify-center rounded-full", isTradingDay ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400")}>
                               <Check className="h-5 w-5" />
                             </span>
-                          ) : isTradingDay ? (
-                            <Briefcase className="h-6 w-6 text-emerald-400" />
                           ) : (
-                            <Crown className={cn("h-6 w-6", vipNext ? "text-amber-400" : "text-amber-400/60")} />
+                            /* P318 (owner CS2 brief) — miniature 3D case models:
+                               day 1-6 → Gold Case (subtle crown above), day 7 →
+                               the emerald Trading Case (real VIP cycle data) */
+                            <span className="relative inline-flex">
+                              <CaseArt
+                                type={isTradingDay ? "trading" : "gold"}
+                                bare
+                                glow={isTradingDay ? 0.8 : 0.85}
+                                className={cn(
+                                  "h-7 w-7",
+                                  isTradingDay ? "drop-shadow-[0_0_9px_rgba(16,185,129,0.5)]" : "drop-shadow-[0_0_9px_rgba(251,191,36,0.55)]",
+                                )}
+                              />
+                              {!isTradingDay && (
+                                <Crown className={cn(
+                                  "pointer-events-none absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2",
+                                  vipNext ? "text-amber-400" : "text-amber-400/60",
+                                )} />
+                              )}
+                            </span>
                           )}
                           <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">{t("dayN").replace("{n}", String(day))}</span>
                           <span className={cn("max-w-full truncate px-1 text-[9px] font-semibold leading-tight", isTradingDay ? "text-emerald-400" : "text-amber-400")}>

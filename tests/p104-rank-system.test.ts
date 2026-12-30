@@ -79,7 +79,9 @@ test("P104 §4 — prestige progress + milestones (within-tier evolution)", () =
 test("P104 §2 — foundation names exactly as specified", () => {
   const NAMES = [
     "Rookie", "Skilled Trader", "Elite Trader", "Professional Trader",
-    "Expert Trader", "Master Trader", "Senior Trader", "Grandmaster Trader",
+    // P318 (owner) — the 40+ tier is shortened to just "Expert"
+    // ('40-leveldan keyin expert trader ekan shuni qisqartirib expert deb nomla')
+    "Expert", "Master Trader", "Senior Trader", "Grandmaster Trader",
     "Legendary Trader", "Elite Grandmaster",
   ];
   NAMES.forEach((n, i) => assert.equal(LEVEL_STYLES[i].name, n, `band ${i} is ${n}`));
