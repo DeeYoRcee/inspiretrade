@@ -15278,8 +15278,18 @@ var entryCache = /* @__PURE__ */ new Map();
 function defaultConfig() {
   return { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
 }
+var configRead = null;
 async function readConfig() {
   if (cfgCache && Date.now() - cfgCache.at < CFG_TTL_MS) return cfgCache.cfg;
+  if (configRead) return configRead;
+  configRead = loadConfig();
+  try {
+    return await configRead;
+  } finally {
+    configRead = null;
+  }
+}
+async function loadConfig() {
   try {
     const snap = await configRef().get();
     const stored = snap.exists ? snap.data() : null;
@@ -15292,9 +15302,8 @@ async function readConfig() {
     cfgCache = { at: Date.now(), cfg };
     return cfg;
   } catch (e) {
-    if (cfgCache) return { ...cfgCache.cfg, degraded: true };
     console.error("[giveaway] config read failed:", e?.code || e?.message);
-    return { ...defaultConfig(), degraded: true };
+    throw e;
   }
 }
 async function giveawayStatus(req, res) {
@@ -15339,7 +15348,8 @@ async function giveawayStatus(req, res) {
       usernameRequired: entered === false && !username
     });
   } catch (e) {
-    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+    const quota = e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e));
+    return json(res, quota ? 503 : 500, { ok: false, error: quota ? "QUOTA_EXHAUSTED" : "INTERNAL", message: quota ? "Giveaway data is temporarily unavailable because database quota is exhausted. Please try again later." : "Giveaway data could not be verified. Please retry." });
   }
 }
 var USERNAME_RE4 = /^[a-zA-Z0-9_]{3,20}$/;
@@ -15391,7 +15401,8 @@ async function giveawayEnter(req, res, user) {
     entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? void 0 });
   } catch (e) {
-    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+    const quota = e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e));
+    return json(res, quota ? 503 : 500, { ok: false, error: quota ? "QUOTA_EXHAUSTED" : "INTERNAL", message: quota ? "Giveaway data is temporarily unavailable because database quota is exhausted. Please try again later." : "Giveaway data could not be verified. Please retry." });
   }
 }
 async function giveawayEntrants(req, res, user) {
@@ -15410,7 +15421,8 @@ async function giveawayEntrants(req, res, user) {
       entrants
     });
   } catch (e) {
-    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+    const quota = e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e));
+    return json(res, quota ? 503 : 500, { ok: false, error: quota ? "QUOTA_EXHAUSTED" : "INTERNAL", message: quota ? "Giveaway data is temporarily unavailable because database quota is exhausted. Please try again later." : "Giveaway data could not be verified. Please retry." });
   }
 }
 function prizePool() {

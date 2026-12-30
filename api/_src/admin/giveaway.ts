@@ -53,9 +53,9 @@ function entriesCol(): any {
 /* P271 — the free-tier Firestore quota went RESOURCE_EXHAUSTED because the
    giveaway status was read on EVERY page view (gate + landing + retry).
    The status endpoint is now served from MEMORY: config cached 60s per
-   instance, the per-user entered flag cached 10 min. On a Firestore
-   failure the cached/DEFAULT config is returned with degraded:true so the
-   countdown keeps rendering instead of 500-ing on every visitor. */
+   instance, the per-user entered flag cached 10 min. Concurrent config
+   reads share one request. Expired/unreadable config must fail explicitly;
+   default active-event data is not evidence of a successful database read. */
 const CFG_TTL_MS = 60_000;
 const ENTRY_TTL_MS = 10 * 60_000;
 let cfgCache: { at: number; cfg: any } | null = null;
@@ -65,8 +65,15 @@ function defaultConfig(): any {
   return { deadlineMs: DEFAULT_DEADLINE_MS, tzLabel: DEFAULT_TZ_LABEL, closed: false, drawn: false, approved: false, granted: false, entries: 0 };
 }
 
+let configRead: Promise<any> | null = null;
 async function readConfig(): Promise<any> {
   if (cfgCache && Date.now() - cfgCache.at < CFG_TTL_MS) return cfgCache.cfg;
+  if (configRead) return configRead;
+  configRead = loadConfig();
+  try { return await configRead; } finally { configRead = null; }
+}
+
+async function loadConfig(): Promise<any> {
   try {
     const snap = await configRef().get();
     /* P293 FIX — production bug: the stored giveaway/main doc had NO deadlineMs
@@ -86,10 +93,8 @@ async function readConfig(): Promise<any> {
     cfgCache = { at: Date.now(), cfg };
     return cfg;
   } catch (e: any) {
-    // quota / outage → serve the last known config (or defaults) degraded
-    if (cfgCache) return { ...cfgCache.cfg, degraded: true };
     console.error("[giveaway] config read failed:", e?.code || e?.message);
-    return { ...defaultConfig(), degraded: true };
+    throw e;
   }
 }
 
@@ -138,7 +143,8 @@ export async function giveawayStatus(req: any, res: any) {
       usernameRequired: entered === false && !username,
     });
   } catch (e: any) {
-    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+    const quota = e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e));
+    return json(res, quota ? 503 : 500, { ok: false, error: quota ? "QUOTA_EXHAUSTED" : "INTERNAL", message: quota ? "Giveaway data is temporarily unavailable because database quota is exhausted. Please try again later." : "Giveaway data could not be verified. Please retry." });
   }
 }
 
@@ -208,7 +214,8 @@ export async function giveawayEnter(req: any, res: any, user: AuthedUser) {
     entryCache.set(user.uid, { at: Date.now(), entered: true, username: uname });
     return json(res, 200, { ok: true, entered: true, firstTime: result.firstTime, entrantCount: result.count ?? undefined });
   } catch (e: any) {
-    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+    const quota = e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e));
+    return json(res, quota ? 503 : 500, { ok: false, error: quota ? "QUOTA_EXHAUSTED" : "INTERNAL", message: quota ? "Giveaway data is temporarily unavailable because database quota is exhausted. Please try again later." : "Giveaway data could not be verified. Please retry." });
   }
 }
 
@@ -232,7 +239,8 @@ export async function giveawayEntrants(req: any, res: any, user: AuthedUser) {
       entrants,
     });
   } catch (e: any) {
-    return json(res, 500, { ok: false, error: "INTERNAL", message: e?.message || "server error" });
+    const quota = e?.code === 8 || /RESOURCE_EXHAUSTED|Quota exceeded/i.test(String(e?.message || e));
+    return json(res, quota ? 503 : 500, { ok: false, error: quota ? "QUOTA_EXHAUSTED" : "INTERNAL", message: quota ? "Giveaway data is temporarily unavailable because database quota is exhausted. Please try again later." : "Giveaway data could not be verified. Please retry." });
   }
 }
 

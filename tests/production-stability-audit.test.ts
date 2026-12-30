@@ -5,10 +5,10 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-function load(entry: string, mocks: Record<string, unknown>) {
+function load(entry: string, mocks: Record<string, unknown>, fetchImpl = fetch) {
   const result = buildSync({ entryPoints: [new URL(`../${entry}`, import.meta.url).pathname], bundle: true, write: false, platform: 'node', format: 'cjs', external: Object.keys(mocks) });
   const module = { exports: {} as any };
-  new Function('require', 'module', 'exports', result.outputFiles[0].text)((id: string) => id in mocks ? mocks[id] : require(id), module, module.exports);
+  new Function('require', 'module', 'exports', 'fetch', result.outputFiles[0].text)((id: string) => id in mocks ? mocks[id] : require(id), module, module.exports, fetchImpl);
   return module.exports;
 }
 function rejectUndefined(value: unknown, path = 'value') {
@@ -86,4 +86,38 @@ test('quota abort remains classified for backoff rather than losing its code in 
  assert.ok(start>=0);
  const block=source.slice(start,source.indexOf('\n        }',start));
  assert.ok(block.indexOf('quotaFatal = true;')>=0 && block.indexOf('quotaFatal = true;')<block.indexOf('throw new Error'));
+});
+
+test('giveaway config quota failure returns retryable failure, not invented active event data', async () => {
+ let configReads=0;
+ const messages: string[]=[];
+ const original=console.error;
+ console.error=(...args: any[])=>{messages.push(args.map(String).join(' '));};
+ try {
+  const {giveawayStatus}=load('api/_src/admin/giveaway.ts', {
+   '../lib/firebase': { firestore:()=>({collection:()=>({doc:()=>({get:async()=>{configReads++;throw Object.assign(Error('Quota exceeded.'),{code:8});}})})}), json:(res:any,status:number,body:any)=>{res.code=status;res.body=body;} },
+   '../trading/store': { createAccount:async()=>{throw Error('must not create account');} },
+  });
+  const res:any={};
+  const second:any={};
+  await Promise.all([giveawayStatus({headers:{}},res),giveawayStatus({headers:{}},second)]);
+  assert.equal(configReads,1,"concurrent failures share a single database read");
+  assert.equal(second.code,503);
+  assert.equal(res.code,503);
+  assert.equal(res.body.ok,false);
+  assert.equal(res.body.error,'QUOTA_EXHAUSTED');
+  assert.equal('entrantCount' in res.body,false);
+  assert.ok(messages.some(message=>message.includes('config read failed')),'failure remains logged');
+ } finally {console.error=original;}
+});
+
+
+test('authenticated giveaway quota failure does not issue a redundant anonymous fallback request', async () => {
+ let publicRequests=0;
+ const {fetchGiveawayStatusAuthed}=load('client/src/lib/giveaway.ts', {
+  '@/lib/firebase': {auth:{currentUser:{uid:'test-user'}}},
+  '@/lib/api': {authedFetch:async()=>{throw Object.assign(Error('quota exhausted'),{code:'QUOTA_EXHAUSTED'});}},
+ }, async()=>{publicRequests++;throw Error('must not retry quota as guest');});
+ assert.equal(await fetchGiveawayStatusAuthed(),null);
+ assert.equal(publicRequests,0);
 });

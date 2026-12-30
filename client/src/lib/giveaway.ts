@@ -88,7 +88,8 @@ export function fetchGiveawayStatusAuthed(force = false): Promise<GiveawayStatus
       if ((auth.currentUser?.uid ?? null) !== uid || gen !== statusGen) return null;
       if (s?.ok) writeStatusCache(s);
       return s;
-    } catch {
+    } catch (error: any) {
+      if (error?.code === "QUOTA_EXHAUSTED") return null;
       if ((auth.currentUser?.uid ?? null) !== uid || gen !== statusGen) return null;
       const publicStatus = await fetchGiveawayStatus();
       return (auth.currentUser?.uid ?? null) === uid && gen === statusGen ? publicStatus : null;
