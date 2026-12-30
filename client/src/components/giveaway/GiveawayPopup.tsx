@@ -400,7 +400,13 @@ export function GiveawayPopup({ onViewGiveaway }: {
      state. The loading card can never stick: the fetch is timeout-bounded
      (15s) and every failure flips this to the English error + Retry. */
   if (!status) return (
-    <div className="pointer-events-auto fixed inset-0 z-[93] overflow-y-auto bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway">
+    /* P320 (owner fix) — the overlay is a FLEX scroll container and the card
+       carries margin:auto: flex auto-margins center the card on BOTH axes
+       when it fits (desktop) and collapse to zero when it is taller than
+       the viewport, so the card starts at the top and scrolls — the old
+       non-flex wrapper left `my-auto` a no-op and glued the card to the
+       top edge on desktop. */
+    <div className="pointer-events-auto fixed inset-0 z-[93] flex overflow-y-auto bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway">
       <div className="relative mx-auto my-auto w-full max-w-md rounded-3xl border border-emerald-400/30 bg-[#08130f] p-8 text-center text-white">
         <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute right-4 top-3 p-2 text-white/60 transition-colors hover:text-white">×</button>
         <h2 className="text-xl font-semibold">Christmas Giveaway</h2>
@@ -429,14 +435,16 @@ export function GiveawayPopup({ onViewGiveaway }: {
     /* P318 (owner) — MOBILE-FIXED: the old `flex items-center justify-center
        + overflow-y-auto` wrapper cut the TOP of the card off on phones (a
        centered flex child taller than the viewport overflows above the
-       scroll origin and can never be scrolled to). The wrapper is now a
-       plain scroll container and the card carries `my-auto` — perfectly
-       centered when it fits, fully scrollable top-to-bottom when it does
-       not, on every phone (incl. in-app/Telegram browsers). Safe-area
-       insets respected; the card's compact mobile sizes keep the whole
-       giveaway readable on small screens. Desktop is unchanged. */
+       scroll origin and can never be scrolled to). P320 (owner fix): the
+       wrapper is a FLEX scroll container and the card carries margin:auto —
+       flex auto-margins center the card when it fits AND collapse to zero
+       when it is taller, so phones scroll top-to-bottom while desktop gets
+       true vertical centering (the interim non-flex wrapper glued the card
+       to the top edge on desktop). Safe-area insets respected; the card's
+       compact mobile sizes keep the whole giveaway readable on small
+       screens. */
     <div
-      className="pointer-events-auto fixed inset-0 z-[93] overflow-y-auto bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md"
+      className="pointer-events-auto fixed inset-0 z-[93] flex overflow-y-auto bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md"
       onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
       role="dialog"
       aria-modal="true"

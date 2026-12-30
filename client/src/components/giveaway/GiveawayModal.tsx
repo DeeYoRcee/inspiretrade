@@ -173,11 +173,14 @@ export function GiveawayModal({ status, statusPhase = "ready", onRetry, onClose,
   );
 
   return (
-    /* P318 (owner) — the overlay is a plain scroll container and the card
-       carries `my-auto` (never a flex-centered child inside an
-       overflow-y-auto wrapper — that exact pattern cut the card's TOP off on
-       phones). Safe-area insets respected; desktop unchanged. */
-    <div className={embedded ? "energy-giveaway-content pointer-events-auto" : "pointer-events-auto fixed inset-0 z-[95] overflow-y-auto bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md"} onClick={(e) => { if (!embedded && e.target === e.currentTarget) onClose(); }}>
+    /* P318 — the old `flex items-center justify-center + overflow-y-auto`
+       wrapper cut the card's TOP off on phones (a centered flex child taller
+       than the viewport overflows above the scroll origin and can never be
+       scrolled to). P320 (owner fix): the overlay is a FLEX scroll container
+       and the card carries margin:auto — flex auto-margins center the card
+       when it fits (desktop) and collapse to zero when it is taller (phones
+       scroll top-to-bottom); safe-area insets respected. */
+    <div className={embedded ? "energy-giveaway-content pointer-events-auto" : "pointer-events-auto fixed inset-0 z-[95] flex overflow-y-auto bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md"} onClick={(e) => { if (!embedded && e.target === e.currentTarget) onClose(); }}>
       <motion.div
         initial={embedded ? false : { opacity: 0, y: 26, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}

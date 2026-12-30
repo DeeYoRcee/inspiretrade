@@ -1,4 +1,7 @@
-const CACHE_NAME = "inspiretrade-v8";
+/* v9 — purge every v8 cache: v8 may hold a stale index.html referencing
+   hashed assets that no longer exist on the server after redeploys (the
+   P320 unstyled-page report). Bumping the name makes activate() delete it. */
+const CACHE_NAME = "inspiretrade-v9";
 const APP_SHELL = ["/", "/index.html", "/favicon.png"];
 // the alert state lives in its own cache so the background sync can diff
 // fresh news/calendar events even when every tab of the site is closed
@@ -184,6 +187,32 @@ self.addEventListener("notificationclick", (event) => {
   );
 });
 
+/* P320 (owner report: "sayt ochilganda stillarsiz oq sahifa — faqat sher
+   shari") — after a publish the OLD hashed asset files are deleted from the
+   server, so serving a cached index.html whose hashed CSS/JS are missing
+   produced the unstyled white page. An offline (or transiently-failed)
+   navigation may now fall back to the cached shell ONLY when it is
+   SELF-CONSISTENT: every hashed /assets/*.css|js URL referenced by the
+   cached index.html must itself be present in the cache. A consistent shell
+   keeps real offline support; anything missing → the navigation fails like
+   a normal offline load (browser error page) and a plain reload self-heals. */
+async function consistentOfflineShell() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const html = await cache.match("/index.html");
+    if (!html) return null;
+    const text = await html.text();
+    const refs = [...new Set(text.match(/\/assets\/[^"'\s)]+?\.(?:css|js)/g) || [])];
+    if (refs.length === 0) return null;
+    for (const ref of refs) {
+      if (!(await cache.match(ref))) return null;
+    }
+    return html;
+  } catch {
+    return null;
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") {
     return;
@@ -213,7 +242,12 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match("/index.html")),
+        .catch(() => consistentOfflineShell().then((shell) => {
+          if (shell) return shell;
+          /* no consistent shell — reject so the browser shows its own clean
+             offline error (never a half-loaded unstyled page) */
+          throw new Error("offline, no consistent shell");
+        })),
     );
     return;
   }

@@ -64,6 +64,39 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Outfit:wght@100..900&family=Orbitron:wght@500..900&family=Playfair+Display:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
+    <!-- P320 (owner report: "sayt ochilganda stillarsiz oq sahifa") — SELF-HEAL
+         guard. If a stale cached document references a hashed stylesheet that
+         no longer exists on the server (a just-published deploy removed it),
+         the page would render with ZERO styling (raw DOM, giant SVGs). On
+         load we check that every hashed /assets/*.css <link> actually parsed
+         a stylesheet; if not, reload ONCE (sessionStorage-guarded so a
+         genuinely offline visitor is never trapped in a reload loop). A
+         fresh navigation fetches the current document with valid hashes.
+         Dev/harness pages have no hashed CSS links and are never touched. -->
+    <script>
+      (function () {
+        try {
+          window.addEventListener("load", function () {
+            var links = document.querySelectorAll('link[rel="stylesheet"]');
+            var hashed = 0, loaded = 0;
+            for (var i = 0; i < links.length; i++) {
+              var href = links[i].getAttribute("href") || "";
+              if (href.indexOf("/assets/") !== 0) continue;
+              hashed++;
+              if (links[i].sheet) loaded++;
+            }
+            if (hashed === 0 || loaded === hashed) return;
+            var key = "it-css-reload";
+            var already = false;
+            try {
+              already = window.sessionStorage.getItem(key) === "1";
+              window.sessionStorage.setItem(key, "1");
+            } catch (e) { /* storage blocked */ }
+            if (!already) window.location.reload();
+          });
+        } catch (e) { /* never block boot */ }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
