@@ -66,32 +66,52 @@ export async function fetchGiveawayStatus(): Promise<GiveawayStatus | null> {
 /** Signed-in status (adds the entered flag) + entry.
  *  P271 — ONE status call per page load for every caller (popup, gate,
  *  sections): a 30s module-level promise cache. This was the Firestore
- *  quota burner — every mount used to re-read the config + entry docs. */
+ *  quota burner — every mount used to re-read the config + entry docs.
+ *  P310 — STALE-RESPONSE GUARD: every fetch carries a monotonically
+ *  increasing generation. A response that arrives after a newer fetch
+ *  started (login switch, forced retry, invalidated cache) resolves to
+ *  null instead of its data, so an out-of-order answer can NEVER
+ *  overwrite the newer participation state, and a guest/other-account
+ *  answer can never leak into a signed-in session. */
 let statusCache: { uid: string | null; at: number; p: Promise<GiveawayStatus | null> } | null = null;
+let statusGen = 0;
 const STATUS_TTL_MS = 30_000;
 
-export function fetchGiveawayStatusAuthed(): Promise<GiveawayStatus | null> {
+export function fetchGiveawayStatusAuthed(force = false): Promise<GiveawayStatus | null> {
+  if (force) statusCache = null;
   const uid = auth.currentUser?.uid ?? null;
   if (statusCache && statusCache.uid === uid && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.p;
+  const gen = ++statusGen;
   const p = (async () => {
     try {
       const s = await authedFetch<GiveawayStatus>("/api/admin?action=giveaway-status");
-      if ((auth.currentUser?.uid ?? null) !== uid) return null;
+      if ((auth.currentUser?.uid ?? null) !== uid || gen !== statusGen) return null;
       if (s?.ok) writeStatusCache(s);
       return s;
     } catch {
-      if ((auth.currentUser?.uid ?? null) !== uid) return null;
+      if ((auth.currentUser?.uid ?? null) !== uid || gen !== statusGen) return null;
       const publicStatus = await fetchGiveawayStatus();
-      return (auth.currentUser?.uid ?? null) === uid ? publicStatus : null;
+      return (auth.currentUser?.uid ?? null) === uid && gen === statusGen ? publicStatus : null;
     }
   })();
   statusCache = { uid, at: Date.now(), p };
   return p;
 }
 
-/** P287 — drop the shared cache after an entry (so the joined state reads fresh). */
+/** P310 — true when `p` is still the CURRENT status fetch. Callers treat a
+ *  null result as an ERROR only when this returns true; a null from a
+ *  superseded fetch is ignored (the newer fetch owns the UI state). */
+export function isLatestStatusFetch(p: Promise<GiveawayStatus | null>): boolean {
+  return !!statusCache && statusCache.p === p;
+}
+
+/** P287 — drop the shared cache after an entry (so the joined state reads fresh).
+ *  P310 — the invalidation also bumps the generation: any in-flight status
+ *  fetch launched before the entry becomes stale and can no longer paint a
+ *  pre-join state over the post-join truth. */
 export function invalidateGiveawayStatus() {
   statusCache = null;
+  statusGen += 1;
   try { localStorage.removeItem(STATUS_CACHE_KEY); } catch { /* optional storage */ }
 }
 

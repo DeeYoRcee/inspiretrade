@@ -10,9 +10,17 @@ import { createRoot } from "react-dom/client";
 import { LanguageProvider } from "@/lib/language-context";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
 import { GiveawayPopup } from "@/components/giveaway/GiveawayPopup";
+import { GiveawayModalHost } from "@/components/giveaway/GiveawayModalHost";
+import { AuthProvider } from "@/hooks/use-auth";
 import "./index.css";
 
-/* ---- network stubs: the giveaway surfaces read REAL server config ---- */
+/* ---- network stubs: the giveaway surfaces read REAL server config ----
+   P310 — URL params drive the state-machine scenarios across reloads:
+     ?joined=1 → the server answers entered:true AND the cache seeds joined
+     ?fail=1   → the status endpoint fails like a cold-start 5xx */
+const HARNESS_GW = new URLSearchParams(window.location.search);
+if (HARNESS_GW.get("joined") === "1") (window as any).__gwEntered = true;
+if (HARNESS_GW.get("fail") === "1") (window as any).__gwFail = true;
 const STATUS = {
   ok: true,
   event: "christmas-giveaway-2026",
@@ -39,7 +47,14 @@ const realFetch = window.fetch.bind(window);
 window.fetch = async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : String(input?.url ?? "");
   if (url.includes("giveaway-status")) {
-    return new Response(JSON.stringify(STATUS), { status: 200, headers: { "Content-Type": "application/json" } });
+    /* P310 — runtime failure toggle for the error-state verification:
+       `window.__gwFail = true` → the status endpoint fails like a cold-start
+       5xx, so the popup/modal must land in the English error + Retry state.
+       `window.__gwEntered = true/false` overrides the participation flag to
+       verify both server-truth states of the state machine. */
+    const s = { ...STATUS, entered: (window as any).__gwEntered ?? STATUS.entered };
+    if ((window as any).__gwFail) return new Response(JSON.stringify({ ok: false, error: "INTERNAL" }), { status: 500, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(s), { status: 200, headers: { "Content-Type": "application/json" } });
   }
   if (url.includes("giveaway-entrants")) {
     return new Response(JSON.stringify({
@@ -59,7 +74,9 @@ window.fetch = async (input: any, init?: any) => {
 
 /* seed the P287 instant-open cache so the popup opens like on real site entry */
 try {
-  localStorage.setItem("it-giveaway-status-cache", JSON.stringify({ at: Date.now(), status: STATUS }));
+  /* seeded WITH the mock uid (P310: the cache is uid-scoped) so the popup
+     opens instantly exactly like on a real signed-in site entry */
+  localStorage.setItem("it-giveaway-status-cache", JSON.stringify({ at: Date.now(), uid: "testuid", status: { ...STATUS, entered: (window as any).__gwEntered ?? STATUS.entered } }));
 } catch { /* private mode */ }
 
 function Harness() {
@@ -67,18 +84,22 @@ function Harness() {
     document.documentElement.classList.add("dark");
   }, []);
   return (
-    <LanguageProvider>
-      <div className="min-h-screen bg-background p-4 text-foreground" style={{ maxWidth: 1100 }}>
-        <h1 className="mb-3 text-lg font-bold text-white">P295 — Session Tracker + gift box (desktop)</h1>
-        <SessionTracker />
-        <h1 className="mb-3 mt-8 text-lg font-bold text-white">P295 — phone width (390)</h1>
-        <div style={{ width: 390 }}>
+    <AuthProvider>
+      <LanguageProvider>
+        <div className="min-h-screen bg-background p-4 text-foreground" style={{ maxWidth: 1100 }}>
+          <h1 className="mb-3 text-lg font-bold text-white">P310 — Session Tracker + gift box + state machine (desktop)</h1>
           <SessionTracker />
+          <h1 className="mb-3 mt-8 text-lg font-bold text-white">P295 — phone width (390)</h1>
+          <div style={{ width: 390 }}>
+            <SessionTracker />
+          </div>
+          {/* the REAL popup auto-opens on mount from the seeded cache */}
+          <GiveawayPopup />
+          {/* the REAL modal host: the gift box click / any it-giveaway:open mounts the shell INSTANTLY */}
+          <GiveawayModalHost />
         </div>
-        {/* the REAL popup auto-opens on mount from the seeded cache */}
-        <GiveawayPopup />
-      </div>
-    </LanguageProvider>
+      </LanguageProvider>
+    </AuthProvider>
   );
 }
 

@@ -34,7 +34,12 @@ export default function GiveawayBanner({ onOpen }: { onOpen: () => void }) {
     }); };
     refresh();
     window.addEventListener("it-giveaway:changed", refresh);
-    const interval = window.setInterval(() => { setNow(Date.now()); refresh(); }, 30_000);
+    /* P310 — the 30s ticker only advances the local clock for the ended-check
+       (the banner carries no live countdown); the STATUS refetch happens once
+       on mount/identity change + after a join event, not on a loop, so the
+       public homepage no longer doubles the giveaway-status request volume
+       every 30 seconds per visitor. */
+    const interval = window.setInterval(() => { setNow(Date.now()); }, 30_000);
     return () => { active = false; clearInterval(interval); window.removeEventListener("it-giveaway:changed", refresh); };
   }, [user?.uid, authLoading]);
   if (!status && !loading) return null;

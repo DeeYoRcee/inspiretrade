@@ -22,7 +22,20 @@ import { cn } from "@/lib/utils";
    behind by an abruptly-unmounting Radix dialog (the P298 root cause) is
    inherited by everything otherwise — the explicit value re-enables the
    popup subtree so X / Join stay clickable while the App-shell heal loop
-   (300ms) restores the body. */
+   (300ms) restores the body.
+
+   P310 — PARTICIPATION STATE MACHINE (owner spec): the modal accepts
+   `status: GiveawayStatus | null` + `statusPhase` and renders
+     loading → a lightweight skeleton + spinner INSIDE the visible shell —
+               NEVER a Join button (an already-joined user can never be
+               offered another entry, not even while the request is in
+               flight);
+     ready   → entered=true → "✓ You are participating"; entered=false →
+               ENTER GIVEAWAY;
+     error   → a clear English error + working Retry inside the shell.
+   The shell itself is mounted by the host IMMEDIATELY on it-giveaway:open —
+   the network wait happens inside the modal, not before it opens. Stale
+   answers can never overwrite newer state (generation guard in lib). */
 
 function useCountdown(deadlineMs: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -75,41 +88,51 @@ function Tree({ lights = 22 }: { lights?: number }) {
   );
 }
 
-export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { status: GiveawayStatus; onClose: () => void; embedded?: boolean; onLogin?: () => void }) {
+export function GiveawayModal({ status, statusPhase = "ready", onRetry, onClose, embedded = false, onLogin }: {
+  status: GiveawayStatus | null;
+  statusPhase?: "loading" | "ready" | "error";
+  onRetry?: () => void;
+  onClose: () => void;
+  embedded?: boolean;
+  onLogin?: () => void;
+}) {
   const { user } = useAuth();
-  const cd = useCountdown(status.deadlineMs);
+  const cd = useCountdown(status?.deadlineMs ?? 0);
   const [entering, setEntering] = useState(false);
-  const [entered, setEntered] = useState(status.entered === true);
+  const [entered, setEntered] = useState(status?.entered === true);
   const [err, setErr] = useState<string | null>(null);
-  const ended = status.ended || status.closed || cd.ended;
+  const ended = !!status && (status.ended || status.closed || cd.ended);
   /* P263 — username eligibility: the server validates it for every entry
      request; the modal mirrors it and rechecks every 6s while open so
      returning from the profile flow unlocks entry WITHOUT a logout. */
-  const [uname, setUname] = useState<string | null>(status.username ?? null);
+  const [uname, setUname] = useState<string | null>(status?.username ?? null);
+  useEffect(() => { setEntered(status?.entered === true); setUname(status?.username ?? null); }, [status?.entered, status?.username]);
   useEffect(() => {
-    if (ended || status.username || (embedded && status.entered == null)) return;
+    if (!status || ended || status.username || (embedded && status.entered == null)) return;
     const id = window.setInterval(async () => {
       const fresh = await fetchGiveawayStatusAuthed();
       if (fresh?.username) setUname(fresh.username);
     }, 6000);
     return () => window.clearInterval(id);
-  }, [ended, status.username, embedded, status.entered]);
-  useEffect(() => { setEntered(status.entered === true); setUname(status.username ?? null); }, [status.entered, status.username]);
-  const guest = embedded && !user && status.entered == null;
-  const entryUnknown = !guest && status.entered == null;
-  const needsUsername = !guest && !ended && !entered && !uname;
+  }, [status, ended, embedded]);
+  const guest = embedded && !user && status?.entered == null;
+  const entryUnknown = !guest && !!status && status.entered == null;
+  const needsUsername = !guest && !!status && !ended && !entered && !uname;
 
   /* P287 — the participants roster: how many traders are in + who (handles
-     only). Loads when the modal opens and refreshes right after a successful
-     join, so the new participant sees themselves in the list immediately. */
+     only). Loads once the status is present (never fires during the loading
+     skeleton) and refreshes right after a successful join, so the new
+     participant sees themselves in the list immediately. */
   const [roster, setRoster] = useState<{ count: number; entrants: GiveawayEntrant[] } | null>(null);
+  const hasStatus = status != null;
   useEffect(() => {
+    if (!hasStatus) return;
     let on = true;
     void fetchGiveawayEntrants().then((r) => {
       if (on && r?.ok) setRoster({ count: r.count, entrants: r.entrants });
     });
     return () => { on = false; };
-  }, []);
+  }, [hasStatus]);
   const refreshRoster = () => {
     invalidateGiveawayEntrants();
     void fetchGiveawayEntrants().then((r) => { if (r?.ok) setRoster({ count: r.count, entrants: r.entrants }); });
@@ -178,10 +201,43 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
             </span>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-amber-300/90">Christmas Giveaway 2026</p>
-              <p className="font-sans text-xl font-semibold text-white">${status.poolUsd.toLocaleString()} in prop account balances</p>
+              {status ? (
+                <p className="font-sans text-xl font-semibold text-white">${status.poolUsd.toLocaleString()} in prop account balances</p>
+              ) : (
+                <p className="font-sans text-xl font-semibold text-white"><span className="inline-block h-6 w-44 animate-pulse rounded-md bg-white/10 align-middle" aria-hidden /></p>
+              )}
             </div>
           </div>
 
+          {!status ? (
+            /* P310 — lightweight loading / error INSIDE the visible shell:
+               the modal is open instantly; the data resolves here. The
+               loading state can never stick (bounded fetch → error + Retry). */
+            statusPhase === "error" ? (
+              <div className="mt-6 rounded-2xl border border-red-400/30 bg-red-500/10 p-6 text-center">
+                <p className="text-sm font-medium text-red-200" role="alert">Couldn't load your participation status.</p>
+                <p className="mt-1 text-xs text-white/50">Check your connection and try again.</p>
+                {onRetry && (
+                  <button
+                    onClick={onRetry}
+                    className="mt-3 rounded-full border border-red-300/40 bg-red-400/10 px-6 py-2 text-sm font-semibold text-red-100 transition-colors hover:bg-red-400/20"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="mt-6 flex flex-col items-center gap-3 py-6" role="status">
+                <span className="h-7 w-7 animate-spin rounded-full border-2 border-emerald-300/30 border-t-emerald-300" />
+                <p className="text-sm text-white/60">Loading giveaway details…</p>
+                <div aria-hidden className="mt-1 w-full space-y-2">
+                  <div className="h-12 animate-pulse rounded-2xl bg-white/[0.06]" />
+                  <div className="h-12 animate-pulse rounded-2xl bg-white/[0.06]" />
+                </div>
+              </div>
+            )
+          ) : (
+            <>
           {/* countdown */}
           {!ended && (
             <div className="mt-6 grid grid-cols-4 gap-2">
@@ -244,22 +300,36 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
 
           <p className="mt-3 text-center text-xs text-white/50">{status.winners} winners · one entry per trader · winners drawn server-side after the deadline</p>
 
-          {/* CTA */}
+          {/* CTA — P310: participating shows the English confirmation; an
+              unverifiable entry (auth hiccup server-side) is an explicit
+              error + Retry, never a disabled join. */}
           {ended ? null : entered ? (
             <div className="mt-5 flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/50 bg-emerald-500/15 py-3.5 font-semibold text-emerald-200">
-              <BadgeCheck className="h-5 w-5" /> You are in — good luck!
+              <BadgeCheck className="h-5 w-5" /> ✓ You are participating
+            </div>
+          ) : entryUnknown ? (
+            <div className="mt-5 rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-center">
+              <p className="text-sm font-medium text-red-200" role="alert">Couldn't verify your participation status.</p>
+              {onRetry && (
+                <button
+                  onClick={onRetry}
+                  className="mt-2 rounded-full border border-red-300/40 bg-red-400/10 px-5 py-1.5 text-xs font-semibold text-red-100 transition-colors hover:bg-red-400/20"
+                >
+                  Retry
+                </button>
+              )}
             </div>
           ) : (
             <button
               onClick={() => guest ? onLogin?.() : void enter()}
-              disabled={entering || needsUsername || entryUnknown}
+              disabled={entering || needsUsername}
               className={cn(
                 "mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 py-3.5 font-sans text-base font-bold text-black shadow-[0_0_30px_rgba(245,200,106,0.35)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]",
                 entering && "opacity-70",
                 embedded && "energy-giveaway-join",
               )}
             >
-              {entryUnknown ? "Unable to verify entry — reopen to retry" : guest ? "LOG IN TO JOIN GIVEAWAY" : entering ? "Entering…" : "ENTER GIVEAWAY"}
+              {guest ? "LOG IN TO JOIN GIVEAWAY" : entering ? "Entering…" : "ENTER GIVEAWAY"}
             </button>
           )}
           {/* P263 — mandatory username notice */}
@@ -279,6 +349,8 @@ export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { 
             <p className="mt-2 text-center text-[11px] text-emerald-300/80">Participating as <span className="font-mono font-semibold">@{uname}</span></p>
           )}
           {err && <p className="mt-3 text-center text-xs font-semibold text-red-400">{err}</p>}
+            </>
+          )}
 
           <div className="mt-5 flex items-center justify-center gap-2 text-white/40">
             <TreePine className="h-3.5 w-3.5" />

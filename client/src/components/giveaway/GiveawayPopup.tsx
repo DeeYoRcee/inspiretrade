@@ -51,6 +51,7 @@ import {
   enterGiveaway,
   invalidateGiveawayStatus,
   invalidateGiveawayEntrants,
+  isLatestStatusFetch,
   readCachedGiveawayStatus,
   type GiveawayStatus,
 } from "@/lib/giveaway";
@@ -245,18 +246,28 @@ export function GiveawayPopup({ onViewGiveaway }: {
     /* P287 — INSTANT OPEN: seed from this session's cached authed status so
        the popup appears right when the site opens (the Daily Reward timing),
        not seconds later when the serverless status call lands. The fresh
-       fetch below swaps in the real values (and closes the popup if the
-       event ended since the cache was written). `open` itself stays false —
+       fetch below swaps in the real values. `open` itself stays false —
        the auto-open effect below still owns WHEN it shows, so the
        one-after-another rule (never stacked over the Daily Reward dialog)
-       keeps working even with a cached seed. */
+       keeps working even with a cached seed. The cache is UID-SCOPED (P310:
+       a previous account's participation can never seed another user's
+       popup), so a cached entered=true is a genuine prior server truth for
+       THIS user and may safely render "✓ You are participating" instantly. */
     const cached = readCachedGiveawayStatus();
     return cached && giveawayActive(cached) ? cached : null;
   });
-  const [statusReady, setStatusReady] = useState(() => {
-    const cached = readCachedGiveawayStatus();
-    return !!(cached && giveawayActive(cached));
-  });
+  /* P310 — the participation state machine (owner spec):
+     loading → a lightweight spinner, NEVER a Join button (an already-joined
+               user can never be offered another entry, not even briefly);
+     ready   → server truth for THIS uid: entered=true → "✓ You are
+               participating"; entered=false → Join Giveaway;
+     error   → a clear English error with a WORKING Retry button.
+     There is no permanent loading: every fetch is timeout-bounded and every
+     failure lands in the error state. No background polling — the fresh
+     values arrive with the popup open, and `it-giveaway:changed` (a join
+     from any surface) plus the explicit Retry are the only refresh
+     triggers, so opening/closing never fires duplicate requests. */
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [open, setOpen] = useState(false);
   const shownForVisit = useRef(false);
   const [entering, setEntering] = useState(false);
@@ -264,23 +275,30 @@ export function GiveawayPopup({ onViewGiveaway }: {
   const [now, setNow] = useState(() => Date.now());
   const [, navigate] = useLocation();
 
-  /* one status call per load (shared 30s cache in lib) — refreshes the
-     instantly-opened cached popup and updates the session cache */
+  /* P310 — sequence-guarded status loader: only the LATEST load may paint
+     state, and a null answer is an error only when the lib's generation
+     guard confirms this fetch was not superseded by a newer one. */
+  const statusSeq = useRef(0);
+  const loadStatus = useCallback((force: boolean) => {
+    const seq = ++statusSeq.current;
+    const p = fetchGiveawayStatusAuthed(force);
+    void p.then((s) => {
+      if (seq !== statusSeq.current) return; // a newer load owns the state
+      if (s) { setStatus(s); setPhase("ready"); }
+      else if (isLatestStatusFetch(p)) setPhase("error");
+      /* else: superseded by a newer fetch — that fetch owns the state */
+    });
+  }, []);
   useEffect(() => {
-    let on = true;
-    const refresh = () => { void fetchGiveawayStatusAuthed().then((s) => {
-      if (!on) return;
-      if (s) setStatus(s);
-      setStatusReady(s?.entered != null);
-      /* the fresh truth overrules the cache: an event that ended/closed since
-         the cached read closes the popup instead of showing stale data */
-      // Keep the visit popup visible for joined/closed events; CTA owns eligibility.
-    }); };
-    refresh();
-    const retry = window.setInterval(refresh, 30_000);
-    window.addEventListener("it-giveaway:changed", refresh);
-    return () => { on = false; clearInterval(retry); window.removeEventListener("it-giveaway:changed", refresh); };
-  }, [user?.uid, authLoading]);
+    if (authLoading) return;
+    /* a uid switch resets to loading so the PREVIOUS account's participation
+       can never be offered to the new one while the fresh fetch runs */
+    setPhase("loading");
+    loadStatus(false);
+    const onChanged = () => loadStatus(false);
+    window.addEventListener("it-giveaway:changed", onChanged);
+    return () => { statusSeq.current += 1; window.removeEventListener("it-giveaway:changed", onChanged); };
+  }, [authLoading, user?.uid, loadStatus]);
 
   /* auto-open ONCE per page load while the event is active — but NEVER on
      top of another dialog: if the Daily Reward popup (or any Radix dialog)
@@ -341,8 +359,11 @@ export function GiveawayPopup({ onViewGiveaway }: {
       invalidateGiveawayStatus();
       invalidateGiveawayEntrants();
       /* P287 — the count comes back from the server's atomic increment: the
-         "N traders already in" line updates the moment you join. */
+         "N traders already in" line updates the moment you join. P310 — the
+         state machine moves to ready/participating locally; the server truth
+         arrives with the `it-giveaway:changed` refresh (single request). */
       setStatus((s) => (s ? { ...s, entered: true, entrantCount: r.entrantCount ?? (s.entrantCount || 0) + 1 } : s));
+      setPhase("ready");
     } else if (r.error === "USERNAME_REQUIRED") {
       setEntryError(r.message || "Set your username first.");
     } else if (r.error === "EVENT_ENDED" || r.error === "ENTRIES_CLOSED") {
@@ -356,12 +377,45 @@ export function GiveawayPopup({ onViewGiveaway }: {
   const msLeft = (status?.deadlineMs ?? 0) - now;
   const cd = countdownParts(msLeft);
   const ended = !status || status.ended || status.closed || msLeft <= 0;
+  /* P310 — Join renders ONLY after the server answered entered=false for the
+     current uid; a cached entered=true is a prior server truth and shows the
+     confirmation instantly; everything else is loading or error. */
+  const statusReady = !!status && status.entered != null;
+  const canJoin = phase === "ready" && status?.entered === false;
+  const statusError = phase === "error";
 
   const prizes = useMemo(() => status?.distribution ?? [], [status]);
   const poolFull = status ? status.poolUsd.toLocaleString("en-US") : "";
 
   if (!open) return null;
-  if (!status) return <div className="pointer-events-auto fixed inset-0 z-[93] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway"><div className="relative w-full max-w-md rounded-3xl border border-emerald-400/30 bg-[#08130f] p-8 text-center text-white"><button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute right-4 top-3 p-2">×</button><h2 className="text-xl font-semibold">Christmas Giveaway</h2><p className="mt-4 text-sm text-white/70" role="status">Qatnashganlik holatingiz tekshirilmoqda…</p><button type="button" className="mt-5 rounded-full border border-emerald-300/40 px-5 py-2" onClick={() => { invalidateGiveawayStatus(); void fetchGiveawayStatusAuthed().then(s => { if (s) { setStatus(s); setStatusReady(s.entered != null); } }); }}>Qayta tekshirish</button></div></div>;
+  /* P310 — no status yet → a compact shell card in the loading or ERROR
+     state. The loading card can never stick: the fetch is timeout-bounded
+     (15s) and every failure flips this to the English error + Retry. */
+  if (!status) return (
+    <div className="pointer-events-auto fixed inset-0 z-[93] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway">
+      <div className="relative w-full max-w-md rounded-3xl border border-emerald-400/30 bg-[#08130f] p-8 text-center text-white">
+        <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute right-4 top-3 p-2 text-white/60 transition-colors hover:text-white">×</button>
+        <h2 className="text-xl font-semibold">Christmas Giveaway</h2>
+        {statusError ? (
+          <>
+            <p className="mt-4 text-sm text-white/70" role="alert">Couldn't load your participation status.</p>
+            <button
+              type="button"
+              onClick={() => { setPhase("loading"); loadStatus(true); }}
+              className="mt-5 rounded-full border border-emerald-300/40 bg-emerald-500/10 px-6 py-2 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20"
+            >
+              Retry
+            </button>
+          </>
+        ) : (
+          <div className="mt-6 flex flex-col items-center gap-3" role="status">
+            <span className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-300/30 border-t-emerald-300" />
+            <p className="text-sm text-white/60">Loading the giveaway…</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -481,7 +535,10 @@ export function GiveawayPopup({ onViewGiveaway }: {
               </div>
             )}
 
-            {/* action — handlers identical to P271/P287 */}
+            {/* action — P310 state machine: participating → English
+                confirmation; loading → spinner, NEVER a Join button; ready
+                with server entered=false → Join; error → English error +
+                working Retry (with cached content still visible). */}
             <div className="mt-3.5">
               {entered ? (
                 <div className="space-y-1.5">
@@ -489,7 +546,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
                     disabled
                     className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/45 bg-gradient-to-r from-emerald-600 to-emerald-400 text-sm font-bold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)]"
                   >
-                    <PartyPopper className="h-4 w-4" /> You’ve already joined the giveaway
+                    <PartyPopper className="h-4 w-4" /> ✓ You are participating
                   </button>
                   <button
                     onClick={() => { setOpen(false); onViewGiveaway?.(); }}
@@ -500,7 +557,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
                 </div>
               ) : ended ? (
                 <button disabled className="h-12 w-full rounded-2xl bg-white/10 text-sm text-white/60">Giveaway ended</button>
-              ) : (
+              ) : canJoin ? (
                 <button
                   onClick={() => void join()}
                   disabled={!statusReady || entering}
@@ -512,9 +569,25 @@ export function GiveawayPopup({ onViewGiveaway }: {
                   {entering ? (
                     <><span className="h-4 w-4 animate-spin rounded-full border-2 border-[#03140c]/30 border-t-[#03140c]" /> Joining…</>
                   ) : (
-                    <>{statusReady ? "Join the Giveaway" : "Qatnashganlik holati tekshirilmoqda…"}</>
+                    <>Join the Giveaway</>
                   )}
                 </button>
+              ) : statusError ? (
+                <div className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4 text-center">
+                  <p className="text-sm font-medium text-red-200" role="alert">Couldn't load your participation status.</p>
+                  <button
+                    type="button"
+                    onClick={() => { setPhase("loading"); loadStatus(true); }}
+                    className="mt-2 rounded-full border border-red-300/40 bg-red-400/10 px-5 py-1.5 text-xs font-semibold text-red-100 transition-colors hover:bg-red-400/20"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : (
+                <div className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04]" role="status">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
+                  <span className="text-sm text-white/55">Checking your entry…</span>
+                </div>
               )}
               <p className="mt-2 text-center text-[10px] text-white/40">
                 {status.winners} winners · free entry · drawn server-side after the deadline

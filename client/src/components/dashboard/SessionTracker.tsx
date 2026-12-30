@@ -354,7 +354,12 @@ export function SessionTracker() {
       if (s) setGwStatus(s);
     }); };
     refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    /* P310 — the box only displays the prize line / joined state, so a 60s
+       cadence is plenty (was 30s); the shared 30s lib cache means this timer
+       costs at most one real request per minute while the dashboard is open,
+       and the `it-giveaway:changed` event still updates the box instantly
+       after a join from any surface. */
+    const timer = window.setInterval(refresh, 60_000);
     window.addEventListener("it-giveaway:changed", refresh);
     return () => { on = false; clearInterval(timer); window.removeEventListener("it-giveaway:changed", refresh); };
   }, [user?.uid]);
