@@ -405,23 +405,21 @@ export default function Dashboard() {
                 <CardTitle className="text-xl font-bold">{t("tradeCalendar")}</CardTitle>
               </div>
               <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-                <div className="flex rounded-full border border-white/10 bg-black/30 p-1">
-                  {(["monthly", "weekly"] as const).map((view) => (
-                    <button
-                      key={view}
-                      type="button"
-                      onClick={() => setCalendarView(view)}
-                      className={cn(
-                        "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
-                        calendarView === view
-                          ? "bg-[#6b2634] text-white shadow-[0_0_16px_rgba(190,24,93,0.18)]"
-                          : "text-white/55 hover:text-white/85",
-                      )}
-                    >
-                      {view === "monthly" ? t("monthlyView") : t("weeklyView")}
-                    </button>
-                  ))}
-                </div>
+                {/* P309 (owner) — the Monthly/Weekly switch is the SITE'S OWN
+                    pill group again (the same FlowGroup droplet used by
+                    ALL/FOREX/CRYPTO above and the Community Stats
+                    Daily…All Time tabs): the P304 redesign introduced an
+                    off-palette maroon plate (#6b2634 + pink glow) that stood
+                    out from every other toggle on the dashboard. */}
+                <FlowGroup
+                  items={[
+                    { id: "monthly" as CalendarView, label: t("monthlyView") },
+                    { id: "weekly" as CalendarView, label: t("weeklyView") },
+                  ]}
+                  value={calendarView}
+                  onChange={(v) => setCalendarView(v)}
+                  itemClassName="px-3.5 py-1.5"
+                />
                 <div className="flex min-w-0 flex-1 gap-3 sm:flex-none sm:gap-5">
                   <div className="min-w-0">
                     <p className="text-[10px] font-medium text-white/45 sm:text-xs">{t("weeklyPnl")}</p>
