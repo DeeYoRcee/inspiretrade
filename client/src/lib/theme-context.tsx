@@ -66,17 +66,34 @@ function isTheme(value: string | null): value is Theme {
   return value !== null && THEMES.includes(value as Theme);
 }
 
+/* P322 — set by getSavedTheme() when the one-time vader→dark default
+   migration fires; the RTDB sync skips its next push so the migration (a
+   DEFAULT change, not a user choice) never overwrites another device's
+   explicit theme in users/{uid}/prefs/theme. */
+let themeMigratedFromVader = false;
+
 function getSavedTheme(): Theme {
   try {
-    // P77 — legacy "christmas" saved keys migrate to "snow"
-    return normalizeTheme(localStorage.getItem("tj-theme")) ?? "vader";
+    // P322 (owner: "dark theme default qilib belgilansin — oldin skywalker edi
+    // default/asosiy theme") — "dark" becomes the site default. "vader" was
+    // the OLD default and was written to storage on every visit, so for
+    // almost nobody was it an explicit choice: an existing "vader" entry that
+    // was never re-confirmed by the user migrates ONCE to the new default
+    // (any later explicit pick — including picking vader again — sets the
+    // tj-theme-chosen flag and is respected forever).
+    const saved = normalizeTheme(localStorage.getItem("tj-theme"));
+    if (saved === "vader" && !localStorage.getItem("tj-theme-chosen")) {
+      themeMigratedFromVader = true;
+      return "dark";
+    }
+    return saved ?? "dark";
   } catch {
-    return "vader";
+    return "dark";
   }
 }
 
 const ThemeContext = createContext<{ theme: Theme; setTheme: (theme: Theme) => void; toggleTheme: () => void; isVip: boolean; level: number; themeAccess: (t: Theme) => CosmeticAccess }>({
-  theme: "vader",
+  theme: "dark",
   setTheme: () => {},
   toggleTheme: () => {},
   isVip: false,
@@ -115,7 +132,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // needs Premium, level gifts need the level (shared/cosmetics.ts)
     if (!dashboardThemeAccess(t, { isVip, level }).allowed) return;
     if (t === theme) return;
-    try { localStorage.setItem("tj-theme-at", String(Date.now())); } catch { /* private mode */ }
+    try {
+      localStorage.setItem("tj-theme-at", String(Date.now()));
+      // P322 — an explicit pick (also synced from another device) is marked
+      // so the vader→dark default migration never touches it again
+      localStorage.setItem("tj-theme-chosen", "1");
+    } catch { /* private mode */ }
     // P184 (owner) — NO transition animation at all. The previous P182/P183
     // spread wave was still the measured freeze source on animation-heavy
     // themes, so the entire transition machinery is removed: picking a theme
@@ -130,8 +152,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    // P322 — the migration's first theme write stays LOCAL (no RTDB push)
+    const migrated = themeMigratedFromVader;
+    themeMigratedFromVader = false;
     const u = auth.currentUser;
-    if (!u) return;
+    if (!u || migrated) return;
     void import("firebase/database").then(({ getDatabase, ref, set }) => {
       void set(ref(getDatabase(), `users/${u.uid}/prefs/theme`), { theme, updatedAt: Date.now() }).catch(() => { /* offline → LS only */ });
     }).catch(() => { /* firebase unavailable */ });
@@ -146,10 +171,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           const remote = snap.val() as { theme?: string; updatedAt?: number };
           const migrated = normalizeTheme(remote?.theme ?? null);
           if (!migrated) return;
+          // P322 — a remote "vader" that was never re-chosen explicitly is
+          // the old default too: it must not drag the migrated device back
+          if (migrated === "vader" && !localStorage.getItem("tj-theme-chosen")) return;
           let localStamp = 0;
           try { localStamp = Number(localStorage.getItem("tj-theme-at") ?? 0); } catch { /* private mode */ }
           if ((remote.updatedAt ?? 0) <= localStamp) return;
-          try { localStorage.setItem("tj-theme-at", String(remote.updatedAt ?? Date.now())); } catch { /* private mode */ }
+          try {
+            localStorage.setItem("tj-theme-at", String(remote.updatedAt ?? Date.now()));
+            localStorage.setItem("tj-theme-chosen", "1");
+          } catch { /* private mode */ }
           setTheme(migrated);
         }).catch(() => { /* offline → local choice stays */ });
       }).catch(() => { /* firebase unavailable */ });
