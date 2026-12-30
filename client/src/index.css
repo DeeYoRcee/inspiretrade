@@ -2694,3 +2694,37 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 20px 60px -30px rgba(0, 0, 0, 0.8);
 }
+
+/* ── P311 — Trader Pass premium Royale-pass presentation ─────────────────
+   All motion is transform/opacity only; reduced-motion renders everything
+   static. The XP bar fill transitions its width (one tiny element, no
+   layout thrash); the shimmer is a masked translate sweep. */
+.tp-bar-fill {
+  transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tp-bar-shimmer {
+  background: linear-gradient(
+    105deg,
+    transparent 0 30%,
+    rgba(255, 255, 255, 0.16) 46%,
+    rgba(245, 200, 106, 0.18) 52%,
+    transparent 68%
+  );
+  transform: translateX(-100%);
+  animation: tp-shimmer 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+@keyframes tp-shimmer {
+  0% { transform: translateX(-100%); }
+  55%, 100% { transform: translateX(220%); }
+}
+/* soft edge fade on the reward track so cards dissolve into the card edges */
+.tp-track {
+  mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  scrollbar-color: rgba(245, 200, 106, 0.4) transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-bar-shimmer { animation: none; opacity: 0; }
+  .tp-bar-fill { transition: none; }
+  .tp-card, .tp-card:hover { transform: none; }
+}
