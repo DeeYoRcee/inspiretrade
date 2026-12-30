@@ -353,6 +353,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
         // into 300s timeouts and consumed the daily free quota). The outer
         // catch releases the lease and records the fatal.
         if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+          quotaFatal = true;
           throw new Error(`firestore quota exhausted — trading sweep aborted (${t.aid})`);
         }
       }
@@ -375,7 +376,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
     const remaining = Math.max(0, ordered.length - processed - failed);
     await monRef.set({
       lastRunAt: started,
-      lastOkRunAt: started,
+      ...(failed === 0 ? { lastOkRunAt: started } : {}),
       lastError: errors.length ? errors.slice(0, 3).join(" | ") : null,
       runMs, processed, failed, remaining,
       staleSkipped, delayedExec,
@@ -442,7 +443,7 @@ export async function runTradingCron(budgetMs = CHAIN_BUDGET_MS): Promise<Tradin
   const watch = watchGroups.size
     ? { groups: [...watchGroups.values()], symbols: [...new Set(watchCapture.map((w) => w.symbol))] }
     : undefined;
-  return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, watch, skipped: fatal ? `error: ${fatal}` : undefined };
+  return { ok: !fatal && failed === 0, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, watch, skipped: fatal ? `error: ${fatal}` : undefined };
 }
 
 /** P229 (owner forensic audit) — THE IN-PROCESS CHAIN RUNNER.
@@ -473,11 +474,13 @@ export async function runTradingChain(budgetMs = 50_000, maxPasses = 4): Promise
   const t0 = Date.now();
   let passes = 0;
   let last: TradingCronResult | null = null;
+  let ok = true;
   while (passes < maxPasses) {
     const left = budgetMs - (Date.now() - t0);
     if (left < 5_000) break;
     last = await runTradingCron(Math.min(45_000, left));
     passes++;
+    ok = ok && last.ok;
     if (last.skipped) break; // idle-backoff gate or busy lease — do not spin
     if (last.processed + last.failed === 0) break; // nothing found — the gate closes next
   }
@@ -516,5 +519,5 @@ export async function runTradingChain(budgetMs = 50_000, maxPasses = 4): Promise
       }
     }
   }
-  return { ok: true, passes, last };
+  return { ok, passes, last };
 }

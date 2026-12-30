@@ -228,7 +228,6 @@ export async function grantXpOnce(
         : source === "prop_purchase" ? "XP from your prop account purchase was credited to your level progress."
         : "Reward claim credited to your level progress.",
       url: "/profile",
-      priorityFallback: undefined,
       at: now,
       readAt: null,
     }).catch(() => {});

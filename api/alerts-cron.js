@@ -9457,7 +9457,6 @@ async function grantXpOnce(db2, uid, source, refKey, xp, now, log) {
       title: `+${out.gained} XP earned`,
       body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : source === "prop_purchase" ? "XP from your prop account purchase was credited to your level progress." : "Reward claim credited to your level progress.",
       url: "/profile",
-      priorityFallback: void 0,
       at: now,
       readAt: null
     }).catch(() => {
@@ -11856,6 +11855,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
         const msg = e instanceof Error ? e.message : String(e);
         if (errors.length < 5) errors.push(`${t.aid}: ${msg}`);
         if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(msg)) {
+          quotaFatal = true;
           throw new Error(`firestore quota exhausted \u2014 trading sweep aborted (${t.aid})`);
         }
       }
@@ -11869,7 +11869,7 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
     const remaining = Math.max(0, ordered.length - processed - failed);
     await monRef.set({
       lastRunAt: started,
-      lastOkRunAt: started,
+      ...failed === 0 ? { lastOkRunAt: started } : {},
       lastError: errors.length ? errors.slice(0, 3).join(" | ") : null,
       runMs: runMs2,
       processed,
@@ -11926,17 +11926,19 @@ async function runTradingCron(budgetMs = CHAIN_BUDGET_MS) {
     watchGroups.set(k, g);
   }
   const watch = watchGroups.size ? { groups: [...watchGroups.values()], symbols: [...new Set(watchCapture.map((w) => w.symbol))] } : void 0;
-  return { ok: true, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, watch, skipped: fatal ? `error: ${fatal}` : void 0 };
+  return { ok: !fatal && failed === 0, targets: ordered.length, processed, failed, remaining: Math.max(0, ordered.length - processed - failed), runMs, errors, watch, skipped: fatal ? `error: ${fatal}` : void 0 };
 }
 async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
   const t0 = Date.now();
   let passes = 0;
   let last = null;
+  let ok = true;
   while (passes < maxPasses) {
     const left = budgetMs - (Date.now() - t0);
     if (left < 5e3) break;
     last = await runTradingCron(Math.min(45e3, left));
     passes++;
+    ok = ok && last.ok;
     if (last.skipped) break;
     if (last.processed + last.failed === 0) break;
   }
@@ -11958,7 +11960,7 @@ async function runTradingChain(budgetMs = 5e4, maxPasses = 4) {
       }
     }
   }
-  return { ok: true, passes, last };
+  return { ok, passes, last };
 }
 
 // api/_src/lib/rate-limit.ts

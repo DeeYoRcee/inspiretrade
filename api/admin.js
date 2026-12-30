@@ -9569,7 +9569,6 @@ async function grantXpOnce(db3, uid, source, refKey, xp, now, log) {
       title: `+${out.gained} XP earned`,
       body: source === "vip_first" ? "VIP activity credited to your level progress." : source === "trade_profit" ? "You earned this XP from your prop trading profit." : source === "prop_purchase" ? "XP from your prop account purchase was credited to your level progress." : "Reward claim credited to your level progress.",
       url: "/profile",
-      priorityFallback: void 0,
       at: now,
       readAt: null
     }).catch(() => {

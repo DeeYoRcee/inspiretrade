@@ -622,7 +622,7 @@ export default handle(async (req, res) => {
       const asked = Number((req.body as { passes?: number } | undefined)?.passes) || 3;
       const passes = Math.max(1, Math.min(10, Math.floor(asked)));
       const result = await runTradingChain(50_000, passes);
-      return json(res, 200, result);
+      return json(res, result.ok ? 200 : 503, result);
     } catch (e) {
       return json(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) });
     }

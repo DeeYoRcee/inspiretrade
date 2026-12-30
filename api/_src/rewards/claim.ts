@@ -474,8 +474,8 @@ export default handle(async (req, res) => {
   const vipCycleDay = isVip ? cycleDayOf(Math.floor(Number(economy.vipStreak) || 1)) : 0;
   await logLedger({
     type: "daily_claim", uid: user.uid, streak: economy.streak, day: today, cycleDay, caseType,
-    vip: isVip, vipCycleDay: vipCycleDay || undefined,
-    vipCaseType: isVip ? (vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold") : undefined,
+    vip: isVip,
+    ...(isVip ? { vipCycleDay, vipCaseType: vipCycleDay >= REWARD_CYCLE_DAYS ? "trading" : "gold" } : {}),
     xpGained: __xpGained,
   });
 
