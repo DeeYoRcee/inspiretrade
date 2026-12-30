@@ -21,6 +21,59 @@ const MAX_BYTES = 6 * 1024 * 1024;
 const MIME_ALLOWED = new Set(["video/mp4", "image/png", "image/jpeg", "image/webp", "image/gif"]);
 const DATAURL_RE = /^data:([a-z0-9/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/i;
 
+// Public content-addressed media only. Never cache profiles or private receipts.
+// Browser caching already exists below; this bounds repeat RTDB downloads from
+// concurrent/new visitors hitting the same warm function instance.
+const MEDIA_CACHE_BYTES = 24 * 1024 * 1024;
+const MEDIA_CACHE_TTL = 5 * 60_000;
+type CachedMedia = { mime: string; buf: Buffer; etag: string; expires: number };
+const mediaCache = new Map<string, CachedMedia>();
+const mediaPending = new Map<string, Promise<CachedMedia | null>>();
+let mediaCacheBytes = 0;
+
+function pruneMediaCache() {
+  for (const [key, item] of mediaCache) {
+    if (item.expires <= Date.now()) {
+      mediaCacheBytes -= item.buf.length;
+      mediaCache.delete(key);
+    }
+  }
+}
+
+async function readPublicMedia(id: string): Promise<CachedMedia | null> {
+  pruneMediaCache();
+  const hit = mediaCache.get(id);
+  if (hit) {
+    mediaCache.delete(id);
+    mediaCache.set(id, hit);
+    return hit;
+  }
+  const pending = mediaPending.get(id);
+  if (pending) return pending;
+  const read = (async () => {
+    const dataUrl = (await rtdb().ref(`publicMedia/${id}`).once("value")).val();
+    if (typeof dataUrl !== "string") return null;
+    const m = DATAURL_RE.exec(dataUrl);
+    if (!m) throw new HttpError(500, "CORRUPT", "Invalid stored media");
+    const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+    const item = { mime: m[1], buf, etag: `"${createHash("sha256").update(buf).digest("hex")}"`, expires: Date.now() + MEDIA_CACHE_TTL };
+    // Existing oversized assets still work; they are not retained in memory.
+    if (buf.length <= MEDIA_CACHE_BYTES) {
+      pruneMediaCache();
+      while (mediaCacheBytes + buf.length > MEDIA_CACHE_BYTES && mediaCache.size) {
+        const oldest = mediaCache.keys().next().value!;
+        mediaCacheBytes -= mediaCache.get(oldest)!.buf.length;
+        mediaCache.delete(oldest);
+      }
+      mediaCache.set(id, item);
+      mediaCacheBytes += buf.length;
+    }
+    return item;
+  })();
+  mediaPending.set(id, read);
+  try { return await read; } finally { mediaPending.delete(id); }
+}
+
 function safeParse(raw: string): any {
   try { return JSON.parse(raw); } catch { return {}; }
 }
@@ -72,14 +125,24 @@ export async function mediaUpload(req: any, res: any): Promise<void> {
 export async function mediaGet(req: any, res: any): Promise<void> {
   const id = String(new URL(req.url || "/", "http://localhost").searchParams.get("id") || "");
   if (!/^[a-f0-9]{8,64}$/.test(id)) return res.status(400).json({ ok: false, error: "BAD_ID" });
-  const dataUrl = (await rtdb().ref(`publicMedia/${id}`).once("value")).val();
-  if (typeof dataUrl !== "string") return res.status(404).json({ ok: false, error: "NOT_FOUND" });
-  const m = DATAURL_RE.exec(dataUrl);
-  if (!m) return res.status(500).json({ ok: false, error: "CORRUPT" });
-  const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
-  res.setHeader("Content-Type", m[1]);
-  res.setHeader("Content-Length", String(buf.length));
-  // content-addressed — safe to cache hard
+  let media: CachedMedia | null;
+  try { media = await readPublicMedia(id); } catch (error: any) {
+    if (error?.code === "CORRUPT") return res.status(500).json({ ok: false, error: "CORRUPT" });
+    throw error;
+  }
+  if (!media) return res.status(404).json({ ok: false, error: "NOT_FOUND" });
+  res.setHeader("Content-Type", media.mime);
+  // content-addressed — preserve the existing browser cache policy and URLs
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-  res.status(200).send(buf);
+  res.setHeader("ETag", media.etag);
+  const validator = String(req.headers?.["if-none-match"] || "");
+  if (validator.split(",").some((value: string) => {
+    const tag = value.trim().replace(/^W\//, "");
+    return tag === media.etag || tag === "*";
+  })) {
+    res.status(304).end();
+    return;
+  }
+  res.setHeader("Content-Length", String(media.buf.length));
+  res.status(200).send(media.buf);
 }

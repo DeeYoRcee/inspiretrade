@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, ref, update } from "firebase/database";
 import { db, auth } from "@/lib/firebase";
+import { readProfileHandles } from "@/lib/profile-media-reads";
 import { authedFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { levelForXp } from "@shared/xp";
@@ -83,8 +84,7 @@ export function usePublicProfile(username: string) {
         const uidSnap = await get(ref(db, `usernames/${usernameKey}`));
         const uid = uidSnap.val();
         if (typeof uid === "string") {
-          const profSnap = await get(ref(db, `users/${uid}/profile`));
-          const p = (profSnap.val() || {}) as { username?: unknown; usernames?: Record<string, unknown> };
+          const p = await readProfileHandles(uid) as { username?: unknown; usernames?: Record<string, unknown> };
           const handles = new Set<string>();
           if (typeof p.username === "string" && USERNAME_PATTERN.test(p.username)) handles.add(p.username.toLowerCase());
           for (const h of Object.keys(p.usernames || {})) {

@@ -177,7 +177,7 @@ export function ProfilePresentation({ profile }: { profile: PublicProfileSnapsho
                 {m.kind === "video" ? (
                   <video src={resolveProfileMediaSrc(m.src) || undefined} muted playsInline preload="metadata" className="h-full w-full object-cover" />
                 ) : (
-                  <img src={m.src} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                  <img src={m.src} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                 )}
               </div>
             ))}

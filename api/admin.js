@@ -13091,6 +13091,55 @@ import { createHash } from "crypto";
 var MAX_BYTES = 6 * 1024 * 1024;
 var MIME_ALLOWED = /* @__PURE__ */ new Set(["video/mp4", "image/png", "image/jpeg", "image/webp", "image/gif"]);
 var DATAURL_RE = /^data:([a-z0-9/+.-]+);base64,([A-Za-z0-9+/=\s]+)$/i;
+var MEDIA_CACHE_BYTES = 24 * 1024 * 1024;
+var MEDIA_CACHE_TTL = 5 * 6e4;
+var mediaCache = /* @__PURE__ */ new Map();
+var mediaPending = /* @__PURE__ */ new Map();
+var mediaCacheBytes = 0;
+function pruneMediaCache() {
+  for (const [key, item] of mediaCache) {
+    if (item.expires <= Date.now()) {
+      mediaCacheBytes -= item.buf.length;
+      mediaCache.delete(key);
+    }
+  }
+}
+async function readPublicMedia(id) {
+  pruneMediaCache();
+  const hit = mediaCache.get(id);
+  if (hit) {
+    mediaCache.delete(id);
+    mediaCache.set(id, hit);
+    return hit;
+  }
+  const pending = mediaPending.get(id);
+  if (pending) return pending;
+  const read = (async () => {
+    const dataUrl = (await rtdb().ref(`publicMedia/${id}`).once("value")).val();
+    if (typeof dataUrl !== "string") return null;
+    const m = DATAURL_RE.exec(dataUrl);
+    if (!m) throw new HttpError(500, "CORRUPT", "Invalid stored media");
+    const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+    const item = { mime: m[1], buf, etag: `"${createHash("sha256").update(buf).digest("hex")}"`, expires: Date.now() + MEDIA_CACHE_TTL };
+    if (buf.length <= MEDIA_CACHE_BYTES) {
+      pruneMediaCache();
+      while (mediaCacheBytes + buf.length > MEDIA_CACHE_BYTES && mediaCache.size) {
+        const oldest = mediaCache.keys().next().value;
+        mediaCacheBytes -= mediaCache.get(oldest).buf.length;
+        mediaCache.delete(oldest);
+      }
+      mediaCache.set(id, item);
+      mediaCacheBytes += buf.length;
+    }
+    return item;
+  })();
+  mediaPending.set(id, read);
+  try {
+    return await read;
+  } finally {
+    mediaPending.delete(id);
+  }
+}
 function safeParse10(raw) {
   try {
     return JSON.parse(raw);
@@ -13137,15 +13186,27 @@ async function mediaUpload(req, res) {
 async function mediaGet(req, res) {
   const id = String(new URL(req.url || "/", "http://localhost").searchParams.get("id") || "");
   if (!/^[a-f0-9]{8,64}$/.test(id)) return res.status(400).json({ ok: false, error: "BAD_ID" });
-  const dataUrl = (await rtdb().ref(`publicMedia/${id}`).once("value")).val();
-  if (typeof dataUrl !== "string") return res.status(404).json({ ok: false, error: "NOT_FOUND" });
-  const m = DATAURL_RE.exec(dataUrl);
-  if (!m) return res.status(500).json({ ok: false, error: "CORRUPT" });
-  const buf = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
-  res.setHeader("Content-Type", m[1]);
-  res.setHeader("Content-Length", String(buf.length));
+  let media;
+  try {
+    media = await readPublicMedia(id);
+  } catch (error) {
+    if (error?.code === "CORRUPT") return res.status(500).json({ ok: false, error: "CORRUPT" });
+    throw error;
+  }
+  if (!media) return res.status(404).json({ ok: false, error: "NOT_FOUND" });
+  res.setHeader("Content-Type", media.mime);
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-  res.status(200).send(buf);
+  res.setHeader("ETag", media.etag);
+  const validator = String(req.headers?.["if-none-match"] || "");
+  if (validator.split(",").some((value) => {
+    const tag = value.trim().replace(/^W\//, "");
+    return tag === media.etag || tag === "*";
+  })) {
+    res.status(304).end();
+    return;
+  }
+  res.setHeader("Content-Length", String(media.buf.length));
+  res.status(200).send(media.buf);
 }
 
 // api/_src/admin/publish-profile.ts

@@ -8,6 +8,7 @@ import { useLanguage } from "@/lib/language-context";
 import { useUserProfile } from "@/hooks/use-premium";
 import { authedFetch } from "@/lib/api";
 import { db, auth } from "@/lib/firebase";
+import { readAuthorMedia } from "@/lib/profile-media-reads";
 import { ref, push, get, onValue, query, limitToLast, remove, serverTimestamp } from "firebase/database";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -60,9 +61,8 @@ const authorPending = new Map<string, Promise<AuthorMedia>>();
 function fetchAuthor(uid: string): Promise<AuthorMedia> {
   let pending = authorPending.get(uid);
   if (!pending) {
-    pending = get(ref(db, `users/${uid}/profile`))
-      .then((snap) => {
-        const v = (snap.val() || {}) as AuthorMedia;
+    pending = readAuthorMedia(uid)
+      .then((v) => {
         const media: AuthorMedia = {
           avatar: typeof v.avatar === "string" ? v.avatar : null,
           avatarVideo: typeof v.avatarVideo === "string" ? v.avatarVideo : null,
@@ -122,7 +122,7 @@ function ChatAvatar({ m, onOpen }: { m: ChatMessage; onOpen: () => void }) {
       {videoSrc ? (
         <video src={videoSrc} autoPlay loop muted playsInline preload="metadata" className="h-full w-full object-cover" />
       ) : photoSrc ? (
-        <img src={photoSrc} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+        <img src={photoSrc} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
       ) : m.ceo ? (
         <Crown className="h-3.5 w-3.5" />
       ) : m.vip ? (
