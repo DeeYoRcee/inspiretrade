@@ -61,31 +61,55 @@ function blackAsItem(black: BlackResult): FragmentDef {
   return { id: "__prop_black__", name: black.label, icon: "Crown", rarity: "black", dropPercent: 0 };
 }
 
-/** Per-case skin: inspire = primary/blue, gold = amber, trading = emerald. */
-const CASE_SKIN: Record<CaseType, { border: string; glow: string; iconTint: string; badge: string; lid: string; body: string }> = {
+/** P313 — per-case REAL materials for the 3D container: each case now has
+ *  its own metal (graphite+emerald / full gold / graphite+brushed silver),
+ *  its own panel and ring — the case the user inspects in the preview is the
+ *  same physical object the CaseArt tiles show on the Rewards page. */
+const grain = (over: string) =>
+  `repeating-linear-gradient(180deg, rgba(255,255,255,0.05) 0 1px, rgba(0,0,0,0.07) 1px 3px), ${over}`;
+
+const CASE_SKIN: Record<CaseType, {
+  border: string; glow: string; iconTint: string; badge: string; lid: string; body: string;
+  metal: (dark: boolean) => string; panelBg: string; ringA: string; ringB: string;
+}> = {
   inspire: {
-    border: "border-primary/50",
-    glow: "hsl(var(--primary))",
-    iconTint: "text-primary",
-    badge: "text-primary/90",
-    lid: "border-primary/50 bg-gradient-to-b from-primary/40 to-primary/10",
-    body: "from-primary/25 via-primary/10",
+    border: "border-emerald-500/50",
+    glow: "rgba(52,211,153,0.75)",
+    iconTint: "text-emerald-300",
+    badge: "text-emerald-200/90",
+    lid: "border-emerald-500/50 bg-gradient-to-b from-emerald-400/45 to-emerald-500/10",
+    body: "from-emerald-500/25 via-emerald-500/10",
+    metal: (dark) => grain(dark
+      ? "linear-gradient(180deg, #1b2126 0%, #12171b 52%, #0a0d10 100%)"
+      : "linear-gradient(180deg, #2b323a 0%, #1b2127 52%, #10141a 100%)"),
+    panelBg: "radial-gradient(ellipse at 50% 40%, rgba(4,20,14,0.85), rgba(2,8,6,0.92) 75%)",
+    ringA: "#3f4a55", ringB: "#1a2026",
   },
   gold: {
     border: "border-amber-500/60",
     glow: "rgba(245,158,11,0.75)",
-    iconTint: "text-amber-400",
-    badge: "text-amber-400/90",
-    lid: "border-amber-500/60 bg-gradient-to-b from-amber-400/50 to-amber-500/10",
-    body: "from-amber-500/30 via-amber-600/10",
+    iconTint: "text-amber-300",
+    badge: "text-amber-200/90",
+    lid: "border-amber-400/60 bg-gradient-to-b from-amber-300/60 to-amber-600/15",
+    body: "from-amber-500/35 via-amber-600/12",
+    metal: (dark) => grain(dark
+      ? "linear-gradient(180deg, #b98c2a 0%, #8a641a 52%, #563c0c 100%)"
+      : "linear-gradient(180deg, #f0cd7c 0%, #cb9c34 52%, #8a6018 100%)"),
+    panelBg: "radial-gradient(ellipse at 50% 40%, rgba(28,16,4,0.9), rgba(12,7,2,0.94) 75%)",
+    ringA: "#ffe9a8", ringB: "#7d5510",
   },
   trading: {
     border: "border-emerald-500/60",
     glow: "rgba(16,185,129,0.7)",
-    iconTint: "text-emerald-400",
-    badge: "text-emerald-400/90",
+    iconTint: "text-emerald-300",
+    badge: "text-emerald-200/90",
     lid: "border-emerald-500/60 bg-gradient-to-b from-emerald-400/50 to-emerald-500/10",
     body: "from-emerald-500/25 via-emerald-600/10",
+    metal: (dark) => grain(dark
+      ? "linear-gradient(180deg, #20262f 0%, #161b22 52%, #0c0f14 100%)"
+      : "linear-gradient(180deg, #3d4553 0%, #29303c 52%, #171c24 100%)"),
+    panelBg: "radial-gradient(ellipse at 50% 40%, rgba(3,10,8,0.85), rgba(4,7,10,0.92) 75%)",
+    ringA: "#c9d3e0", ringB: "#2a323d",
   },
 };
 
@@ -133,7 +157,7 @@ function CaseBurst({ accent }: { accent: string }) {
  * case the user inspects is the case that opens.
  */
 function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
-  skin: { border: string; lid: string; body: string; glow: string; iconTint: string; badge: string };
+  skin: { border: string; lid: string; body: string; glow: string; iconTint: string; badge: string; metal: (dark: boolean) => string; panelBg: string; ringA: string; ringB: string };
   kind: CaseType | string;
   name: string;
   open: boolean;
@@ -152,9 +176,8 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
   const idleMotion = reduced
     ? { x: 0, rotateY: -14, rotateX: 0, y: 0 }
     : { x: 0, rotateY: [-14, -8, -14], rotateX: [0, 2.2, 0], y: [0, -3.5, 0] };
-  // brushed steel — fine horizontal grain bands over a dark metal ramp
-  const steel = (dark: boolean) =>
-    `repeating-linear-gradient(180deg, rgba(255,255,255,0.05) 0 1px, rgba(0,0,0,0.06) 1px 3px), linear-gradient(180deg, ${dark ? "#262c38" : "#333a48"} 0%, ${dark ? "#1b2029" : "#272d39"} 52%, ${dark ? "#10141b" : "#1a1f28"} 100%)`;
+  // P313 — per-case metal (was one shared steel ramp for every case)
+  const steel = skin.metal;
   const Rivet = ({ className, style }: { className?: string; style?: React.CSSProperties }) => (
     <span className={cn("absolute h-1.5 w-1.5 rounded-full", className)} style={{ background: "radial-gradient(circle at 35% 30%, #8a93a5, #3a4150 65%, #161a22)", boxShadow: "0 1px 1px rgba(0,0,0,0.6)", ...style }} />
   );
@@ -263,10 +286,10 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
         >
           {/* accent seam under the lid */}
           <div className="absolute left-0 right-0 top-0 h-[3px]" style={{ background: `linear-gradient(90deg, transparent, ${accent}aa 30%, ${accent}aa 70%, transparent)` }} />
-          {/* recessed panel */}
-          <div className="absolute left-3 right-3 top-4 bottom-7 rounded-lg" style={{ background: "radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0.42), rgba(0,0,0,0.16) 75%)", boxShadow: "inset 0 2px 8px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(255,255,255,0.08)", border: `1px solid ${accent}2e` }}>
+          {/* recessed panel — per-case interior */}
+          <div className="absolute left-3 right-3 top-4 bottom-7 rounded-lg" style={{ background: skin.panelBg, boxShadow: "inset 0 2px 8px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(255,255,255,0.08)", border: `1px solid ${accent}2e` }}>
             {/* metal emblem ring + icon */}
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full p-[3px]" style={{ background: "conic-gradient(from 210deg, #565f72, #232833 25%, #78829a 50%, #232833 75%, #565f72)", boxShadow: `0 0 16px -3px ${accent}` }}>
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full p-[3px]" style={{ background: `conic-gradient(from 210deg, ${skin.ringA}, ${skin.ringB} 25%, ${skin.ringA} 50%, ${skin.ringB} 75%, ${skin.ringA})`, boxShadow: `0 0 16px -3px ${accent}` }}>
               <div className="flex items-center justify-center rounded-full border border-black/50" style={{ width: h * 0.42, height: h * 0.42, background: "radial-gradient(circle at 38% 30%, #2e3542, #14181f 70%)", boxShadow: `inset 0 0 12px ${accent}33` }}>
                 <Emblem className={cn("h-[46%] w-[46%]", skin.iconTint)} style={{ filter: `drop-shadow(0 0 6px ${accent})` }} />
               </div>

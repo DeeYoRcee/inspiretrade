@@ -512,7 +512,12 @@ img[src="/logo.png"] {
   to { opacity: 1; }
 }
 @keyframes it-vader-breathe {
-  from { transform: scale(1); opacity: 0.72; }
+  /* P313 (owner) — the artwork's own shoulder/chest shadows (lum 6-18/255)
+     sat below the visibility floor at the old 0.72 rest opacity over the
+     #050505 page, so the shoulder read as a hole. The asset got an exposure
+     lift (scripts/vader_lift.py, shadows only, alpha untouched) and the rest
+     opacity floor rises 0.72 -> 0.82 so the whole figure stays continuous. */
+  from { transform: scale(1); opacity: 0.82; }
   to { transform: scale(1.05); opacity: 0.95; }
 }
 /* P191 R5 (owner) — on PHONES the CR7 cut-out poster is clearly larger
@@ -2677,6 +2682,23 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   .gw-gift-snow { display: none; }
 }
 
+/* P313 — mobile Giveaway strip: the 40px mini gift gently wiggles around
+   its bottom-center pivot (transform-only); static under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .gw-strip-gift {
+    transform-box: fill-box;
+    transform-origin: 50% 95%;
+    animation: gw-strip-wiggle 2.8s ease-in-out infinite;
+  }
+}
+@keyframes gw-strip-wiggle {
+  0%, 55%, 78%, 100% { transform: rotate(0deg); }
+  60% { transform: rotate(-5deg); }
+  66% { transform: rotate(4deg); }
+  72% { transform: rotate(-2deg); }
+}
+
+
 /* P272 — Facet glass hero: invisible selectable text layers mapped onto the
    tilted glass panel via matrix3d; hit areas stay interactive */
 .facet-layer { pointer-events: none; }
@@ -2698,7 +2720,9 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
 /* ── P311 — Trader Pass premium Royale-pass presentation ─────────────────
    All motion is transform/opacity only; reduced-motion renders everything
    static. The XP bar fill transitions its width (one tiny element, no
-   layout thrash); the shimmer is a masked translate sweep. */
+   layout thrash); the shimmer is a masked translate sweep.
+   P313 — the pass is now the WINTER royale pass: same motion discipline,
+   the featured showcase's rotating light rays are a transform-only spin. */
 .tp-bar-fill {
   transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -2718,10 +2742,14 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   0% { transform: translateX(-100%); }
   55%, 100% { transform: translateX(220%); }
 }
+/* P313 — slow rotating light rays behind the featured level-50 reward */
+@keyframes tp-rays-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
 /* soft edge fade on the reward track so cards dissolve into the card edges */
 .tp-track {
-  mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
-  scrollbar-color: rgba(245, 200, 106, 0.4) transparent;
+  scrollbar-color: rgba(103, 232, 249, 0.4) transparent;
 }
 @media (prefers-reduced-motion: reduce) {
   .tp-bar-shimmer { animation: none; opacity: 0; }

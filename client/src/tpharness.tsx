@@ -1,5 +1,5 @@
 /**
- * tp-harness (P311, dev-only, NOT routed) — mounts the REAL TraderPassSection
+ * tp-harness (P311/P313, dev-only, NOT routed) — mounts the REAL TraderPassSection
  * with the /api/rewards/claim endpoint stubbed at the network level, so the
  * premium redesign can be inspected at desktop and phone widths with
  * realistic state (level 7, 742 season XP, premium not owned, some claims).
@@ -10,7 +10,18 @@ import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { TraderPassSection } from "@/components/rewards/TraderPassSection";
 import { Toaster } from "@/components/ui/toaster";
+import { auth } from "@/lib/firebase";
 import "./index.css";
+
+/* dev-only: shadow auth.currentUser so authedFetch reaches the fetch stub
+   (locally Firebase runs on dummy config and can never sign in) */
+try {
+  Object.defineProperty(auth, "currentUser", {
+    configurable: true,
+    get: () => ({ uid: "testuid", getIdToken: async () => "harness-token" }),
+  });
+} catch { /* real session wins */ }
+
 
 const PASS = {
   ok: true,
@@ -30,7 +41,9 @@ const PASS = {
     fragmentProgress: {
       "5000/7": { count: 1, denominator: 7, label: "$5,000 Prop Account (2-Step)" },
     },
-    purchaseConfigured: true,
+    /* P313 — ?nopurchase=1 exercises the checkout-not-configured state
+       (disabled "Coming soon" button, no technical message) */
+    purchaseConfigured: !new URLSearchParams(window.location.search).has("nopurchase"),
   },
 };
 

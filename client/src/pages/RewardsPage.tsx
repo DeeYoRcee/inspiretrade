@@ -20,6 +20,7 @@ import {
 } from "@/hooks/use-economy";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
+import { CaseArt } from "@/components/rewards/CaseArt";
 import { FragmentBoard } from "@/components/rewards/FragmentBoard";
 import { TasksSection } from "@/components/rewards/TasksSection";
 import { TraderPassSection } from "@/components/rewards/TraderPassSection";
@@ -323,11 +324,20 @@ export default function RewardsPage() {
               <CardTitle className="flex items-center gap-2 text-lg"><PackageOpen className="h-5 w-5 text-primary" />{t("casesTitle")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
+              {/* P313 (owner) — the three cases are REAL CS2-STYLE CONTAINERS
+                  now (CaseArt: lid, seams, rivets, latches, hasp, recessed
+                  panel, engraved name plate). The old icon tiles are gone;
+                  the case art itself carries the identity + a hover lift.
+                  Counts, names, disable rules and the open buttons are
+                  untouched. */}
               {/* Inspire Case */}
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-primary/30 bg-gradient-to-br from-primary/20 via-primary/5 to-transparent shadow-[0_0_24px_-6px_hsl(var(--primary)/0.5)]">
-                  <Gem className="h-7 w-7 text-primary" />
-                  <span className="absolute -right-2 -top-2 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">{cases}</span>
+              <div className="group/case flex items-center gap-4">
+                <div className="relative shrink-0">
+                  <CaseArt
+                    type="inspire"
+                    className="h-16 w-16 drop-shadow-[0_6px_14px_rgba(52,211,153,0.35)] transition-transform duration-300 ease-out group-hover/case:-translate-y-1 group-hover/case:-rotate-2 motion-reduce:transition-none motion-reduce:group-hover/case:translate-y-0"
+                  />
+                  <span className="absolute -right-2 -top-2 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground shadow-[0_0_10px_hsl(var(--primary)/0.6)]">{cases}</span>
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{t("inspireCase")} · 5k$ Prop</p>
@@ -343,10 +353,13 @@ export default function RewardsPage() {
               </div>
 
               {/* Gold Case */}
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/25 via-amber-500/5 to-transparent shadow-[0_0_24px_-6px_rgba(245,158,11,0.6)]">
-                  <Crown className="h-7 w-7 text-amber-400" />
-                  <span className="absolute -right-2 -top-2 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-black">{goldCases}</span>
+              <div className="group/case flex items-center gap-4">
+                <div className="relative shrink-0">
+                  <CaseArt
+                    type="gold"
+                    className="h-16 w-16 drop-shadow-[0_6px_14px_rgba(245,158,11,0.4)] transition-transform duration-300 ease-out group-hover/case:-translate-y-1 group-hover/case:-rotate-2 motion-reduce:transition-none motion-reduce:group-hover/case:translate-y-0"
+                  />
+                  <span className="absolute -right-2 -top-2 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-black shadow-[0_0_10px_rgba(245,158,11,0.6)]">{goldCases}</span>
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{t("goldCase")} · 10k$ Prop</p>
@@ -360,11 +373,15 @@ export default function RewardsPage() {
                   <ChevronRight className="mr-1 h-4 w-4" />{t("openCase")}
                 </Button>
               </div>
-{/* Trading Case — Phase 32: the $25,000 account puzzle (VIP day 7) */}
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/25 via-emerald-500/5 to-transparent shadow-[0_0_24px_-6px_rgba(16,185,129,0.6)]">
-                  <Briefcase className="h-7 w-7 text-emerald-400" />
-                  <span className="absolute -right-2 -top-2 rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-bold text-black">{tradingCases}</span>
+
+              {/* Trading Case — Phase 32: the $25,000 account puzzle (VIP day 7) */}
+              <div className="group/case flex items-center gap-4">
+                <div className="relative shrink-0">
+                  <CaseArt
+                    type="trading"
+                    className="h-16 w-16 drop-shadow-[0_6px_14px_rgba(16,185,129,0.35)] transition-transform duration-300 ease-out group-hover/case:-translate-y-1 group-hover/case:-rotate-2 motion-reduce:transition-none motion-reduce:group-hover/case:translate-y-0"
+                  />
+                  <span className="absolute -right-2 -top-2 rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-bold text-black shadow-[0_0_10px_rgba(16,185,129,0.6)]">{tradingCases}</span>
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">Trading Case · 25k$ Prop</p>

@@ -6,6 +6,7 @@ import { DayScreenshotDialog } from "@/components/dashboard/DayScreenshotDialog"
 import { Leaderboard } from "@/components/dashboard/Leaderboard";
 import { SessionTracker } from "@/components/dashboard/SessionTracker";
 import { TraderLevelCard } from "@/components/dashboard/TraderLevelCard";
+import { GiveawayStrip } from "@/components/dashboard/GiveawayStrip";
 import { PrestigeUnlockWatcher } from "@/components/prestige/PrestigeUnlock";
 import PayoutCounter from "@/components/PayoutCounter";
 import { useState, useEffect } from "react";
@@ -24,7 +25,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Users, Gift } from "lucide-react";
+import { CalendarDays, Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Gift } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { scheduleChartWarmup } from "@/lib/chart-warmup";
 import { useDeferredMount, DeferredSlot } from "@/lib/use-deferred-mount";
@@ -237,6 +238,14 @@ export default function Dashboard() {
       {/* P185 R2 (owner) — the tracker stretches slightly MORE to the right
           and the level card shrinks to match (60/40 → 8/12 on phones,
           80/20 → 10/12 on desktop); both cards also lost a little height. */}
+      {/* P313 (owner) — MOBILE: a slim Giveaway strip sits ABOVE the row
+          (full width, same edges as the two cards together) and the big gift
+          box leaves the tracker card on phones; sm+ keeps the exact current
+          layout. The strip opens the same giveaway popup and hides itself
+          once the giveaway ends. */}
+      <div className="mb-2 sm:hidden">
+        <GiveawayStrip />
+      </div>
       <div className="p253-enter p253-d0 mb-6 grid grid-cols-12 gap-2 sm:gap-4 items-stretch">
         <div className="min-w-0 col-span-8 lg:col-span-10">
           <SessionTracker />
@@ -317,65 +326,61 @@ export default function Dashboard() {
                 </div>
               </CardHeader>
               <CardContent className="px-5 pb-5 pt-0">
-                {/* three equal columns with thin dividers between them
-                    (grid-template-columns: 1fr 1px 1fr 1px 1fr) */}
-                <div className="grid grid-cols-[1fr_1px_1fr_1px_1fr] items-stretch">
+                {/* P313 (owner spec) — the three stats are three EQUAL soft
+                    cells: the divider columns are gone, the grid is
+                    `1fr 1fr 1fr` with a 12px gap across the full card width,
+                    each cell 8px/14px padding, 12px radius, soft theme-tinted
+                    background (bg-secondary/50 — reads #1b1416-like in the red
+                    Skywalker theme) and NO border. Content left-aligned:
+                    12px muted label, 26px bold value, detail line; the
+                    win-rate gauge is a short 90×5px bar, not a full-width
+                    strip. Cells stack on phones when there is not enough
+                    width. Data, tabs and the card's outer size unchanged. */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {/* Win Rate */}
-                  <div className="flex min-w-0 flex-col">
-                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("winRate")}</span>
+                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-3.5">
+                    <span className="text-xs text-muted-foreground">{t("winRate")}</span>
                     <span className={cn(
-                      "font-number text-[20px] font-bold leading-none sm:text-[26px]",
+                      "mt-1 font-number text-[26px] font-bold leading-none",
                       !globalStats || globalStats.totalTrades === 0
                         ? "text-muted-foreground"
                         : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive"
                     )}>
                       {globalStats?.winRate ?? "—"}%
                     </span>
-                    {/* Win rate bar — fills its whole column */}
-                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-secondary overflow-hidden">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all duration-500",
-                          parseFloat(globalStats?.winRate ?? "0") >= 50 ? "bg-success" : "bg-destructive"
-                        )}
-                        style={{ width: `${globalStats?.winRate ?? 0}%` }}
-                      />
+                    {/* short gauge — 90px wide, 5px high */}
+                    <div className="mt-2.5 flex min-h-[18px] items-center">
+                      <div className="h-[5px] w-[90px] max-w-full overflow-hidden rounded-full bg-secondary">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all duration-500",
+                            parseFloat(globalStats?.winRate ?? "0") >= 50 ? "bg-success" : "bg-destructive"
+                          )}
+                          style={{ width: `${globalStats?.winRate ?? 0}%` }}
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  <div aria-hidden className="w-px bg-border/40" />
-
-                  {/* Total Trades — phones keep the compact ✓/✗ pair beside
-                      the number so the row always stays readable */}
-                  <div className="flex min-w-0 flex-col">
-                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("totalTrades")}</span>
-                    <span className="flex items-center gap-2">
-                      <span className="font-number text-[20px] font-bold leading-none sm:text-[26px]">
-                        {globalStats?.totalTrades?.toLocaleString() ?? "—"}
-                      </span>
-                      <span className="flex flex-nowrap items-center gap-1.5 text-[10px] leading-tight sm:hidden">
-                        <span className="whitespace-nowrap font-number text-success">✓ {globalStats?.wins ?? 0}</span>
-                        <span className="whitespace-nowrap font-number text-destructive">✗ {globalStats?.losses ?? 0}</span>
-                      </span>
+                  {/* Total Trades */}
+                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-3.5">
+                    <span className="text-xs text-muted-foreground">{t("totalTrades")}</span>
+                    <span className="mt-1 font-number text-[26px] font-bold leading-none">
+                      {globalStats?.totalTrades?.toLocaleString() ?? "—"}
                     </span>
-                    <div className="mt-1.5 flex min-h-[10px] flex-col gap-0.5 text-[10px] leading-tight sm:min-h-[18px] sm:flex-row sm:gap-2 sm:text-xs">
-                      <span className="hidden text-success font-number sm:inline">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
-                      <span className="hidden text-destructive font-number sm:inline">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
-                    </div>
+                    <span className="mt-2.5 flex min-h-[18px] flex-wrap items-center gap-x-2 gap-y-0 text-xs leading-tight">
+                      <span className="text-success font-number">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
+                      <span className="text-destructive font-number">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
+                    </span>
                   </div>
-
-                  <div aria-hidden className="w-px bg-border/40" />
 
                   {/* Active Traders */}
-                  <div className="flex min-w-0 flex-col">
-                    <span className="text-[10px] text-muted-foreground mb-0.5 sm:text-xs">{t("activeTraders")}</span>
-                    <div className="flex items-center gap-1">
-                      <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <span className="font-number text-[20px] font-bold leading-none sm:text-[26px]">
-                        {globalStats?.totalUsers ?? "—"}
-                      </span>
-                    </div>
-                    <span className="mt-1.5 min-h-[10px] text-[10px] leading-tight text-muted-foreground sm:min-h-[18px] sm:text-xs truncate">
+                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-3.5">
+                    <span className="text-xs text-muted-foreground">{t("activeTraders")}</span>
+                    <span className="mt-1 font-number text-[26px] font-bold leading-none">
+                      {globalStats?.totalUsers ?? "—"}
+                    </span>
+                    <span className="mt-2.5 flex min-h-[18px] items-center text-xs leading-tight text-muted-foreground truncate">
                        {statsPeriod === "daily"   && t("today")}
                        {statsPeriod === "weekly"  && t("thisWeek")}
                        {statsPeriod === "monthly" && t("thisMonth")}
@@ -655,8 +660,18 @@ export default function Dashboard() {
                     head_cell: "text-white/45 rounded-md w-full font-medium text-[0.7rem]",
                     row: "flex w-full min-w-0 mt-2 gap-1",
                     cell: "relative min-w-0 overflow-visible p-0 text-center text-[11px] sm:text-sm focus-within:relative focus-within:z-20 w-full h-[62px] sm:h-[112px]",
-                    day: "h-full w-full p-0 font-normal aria-selected:opacity-100 hover:bg-accent rounded-md transition-colors flex flex-col items-center justify-start py-1",
-                    day_selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground",
+                    /* P313 (owner) — selected-day OVERFLOW FIX: the white plate
+                       used to paint the invisible react-day-picker BUTTON behind
+                       the visible day card. The button kept a py-1 inset and a
+                       rounded-md radius while the card is rounded-xl, so the
+                       white bled out around the card on every side (4px strips
+                       + corner wedges) and read as an inner background
+                       overflowing the cell borders. The plate now paints the
+                       CARD itself — the same element that owns the border and
+                       radius — and the button chrome is fully transparent, so
+                       nothing can ever peek out again. Cell sizes untouched. */
+                    day: "group h-full w-full p-0 font-normal aria-selected:opacity-100 rounded-md transition-colors flex flex-col items-center justify-start",
+                    day_selected: "bg-transparent text-inherit hover:bg-transparent focus:bg-transparent",
                     day_today: "", /* P259 — white outline comes from .cal-today */
                     day_outside: "text-muted-foreground/70", /* no opacity: outside days with trades stay vivid/opaque */
                     day_disabled: "text-muted-foreground opacity-50",
@@ -684,20 +699,31 @@ export default function Dashboard() {
                       const hasTrades = dayTrades.length > 0;
                       const todayDate = isToday(date);
                       const inMonth = isSameMonth(date, gridMonth);
+                      const isSelected = selectedDate && isSameDay(date, selectedDate);
   
                       return (
+                        /* P313 — border-box + max-w/h 100% + overflow-hidden:
+                           the card IS the selected plate now, clamped to the
+                           parent cell on every axis (the fix applies to every
+                           selected date, not just December 30). */
                         <div className={cn(
-                          "relative flex h-full w-full flex-col items-center justify-start rounded-xl border p-1.5 transition-colors sm:p-2",
+                          "relative box-border flex h-full max-h-full w-full max-w-full flex-col items-center justify-start overflow-hidden rounded-xl border p-1.5 transition-colors sm:p-2",
                           hasTrades && dayPnL > 0
                             ? calProfitCell
                             : hasTrades && dayPnL < 0
                               ? calLossCell
                               : "border-white/[0.08] bg-white/[0.025]",
                           !inMonth && "opacity-45",
+                          isSelected && "border-transparent bg-primary text-primary-foreground",
                           todayDate && "!border-amber-300/90 shadow-[inset_0_0_0_1px_rgba(251,191,36,0.45)]",
                         )}>
                           <div className="flex w-full items-center justify-between">
-                            <span className={cn("text-[10px] font-medium sm:text-xs", hasTrades && "font-bold text-white", todayDate && !hasTrades && "text-amber-200")}>
+                            <span className={cn(
+                              "text-[10px] font-medium sm:text-xs",
+                              isSelected
+                                ? todayDate ? "font-bold text-amber-600" : "font-bold text-primary-foreground"
+                                : hasTrades ? "font-bold text-white" : todayDate ? "text-amber-200" : "text-white/55",
+                            )}>
                               {format(date, "d")}
                             </span>
                           </div>
@@ -706,11 +732,13 @@ export default function Dashboard() {
                               <TradeSparkline trades={dayTrades} positive={dayPnL >= 0} />
                               <span className={cn(
                                 "text-[9px] font-bold leading-none tabular-nums sm:text-[13px]",
-                                dayPnL > 0 ? "text-emerald-300" : dayPnL < 0 ? "text-rose-300" : "text-white/55"
+                                isSelected
+                                  ? dayPnL > 0 ? "text-emerald-600" : dayPnL < 0 ? "text-rose-600" : "text-primary-foreground/60"
+                                  : dayPnL > 0 ? "text-emerald-300" : dayPnL < 0 ? "text-rose-300" : "text-white/55",
                               )}>
                                 {formatCalendarPnl(dayPnL)}
                               </span>
-                              <span className="hidden text-[9px] text-white/40 sm:block">
+                              <span className={cn("hidden text-[9px] sm:block", isSelected ? "text-primary-foreground/50" : "text-white/40")}>
                                 {dayTrades.length} {dayTrades.length === 1 ? "trade" : "trades"}
                               </span>
                             </div>

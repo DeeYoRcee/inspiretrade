@@ -631,21 +631,47 @@ export default function AuthPage() {
   // auth panel is open, the public homepage IS the reference clone. The
   // P256 — auth panel rebuilt as a standalone node (the same handlers and
   // state as before — handleSubmit / handleGoogleSignIn / mode — reused).
+  // P313 (owner) — MOBILE (<640px): the panel is a FULL-SCREEN SHEET —
+  // fixed inset-0 / 100dvh with its own scroll, a sticky logo+X top bar,
+  // and margin:auto centering so the top of the card can never be cut off
+  // when the content is taller than the screen. No card inside another
+  // scrolling box, no visible side scrollbar. Desktop is unchanged.
+  const closeAuth = () => { setAuthOpen(null); setOverlayAuth(false); };
   const authPanelNode = (
     <motion.div
       id="auth-panel"
       initial={{ opacity: 0, x: 44 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-      className={overlayAuth ? "authc-neutral relative flex max-h-[calc(100dvh-24px)] w-full items-center justify-center overflow-y-auto overscroll-contain rounded-2xl lg:max-h-none lg:overflow-visible" : "authc-neutral relative flex scroll-mt-16 items-center justify-center overflow-hidden bg-[#101112] p-4 pt-24 sm:p-8 sm:pt-[104px] min-h-dvh"}
+      className={cn(
+        "authc-neutral fixed inset-0 z-[80] flex flex-col overflow-y-auto overscroll-contain bg-[#101112] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        "sm:relative sm:inset-auto sm:z-auto sm:scroll-mt-16 sm:items-center sm:justify-center",
+        overlayAuth
+          ? "sm:max-h-[calc(100dvh-24px)] sm:w-full sm:overflow-y-auto sm:overscroll-contain sm:rounded-2xl sm:bg-transparent lg:max-h-none lg:overflow-visible"
+          : "sm:min-h-dvh sm:overflow-hidden sm:p-4 sm:pt-24 sm:p-8 sm:pt-[104px]",
+      )}
     >
+      {/* P313 — MOBILE top bar: logo left (22px) · X right, ONE row, sticky
+          over the scrolling sheet; replaces the old floating X that used to
+          overlap the headline. sm+ keeps the original floating close. */}
+      <div className="sticky top-0 z-30 flex shrink-0 items-center justify-between gap-3 bg-[#101112]/95 px-4 pb-2 pt-[calc(env(safe-area-inset-top)+10px)] backdrop-blur sm:hidden">
+        <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-[22px] w-auto select-none object-contain" />
+        <button
+          type="button"
+          onClick={closeAuth}
+          aria-label="Close"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-background/60 text-muted-foreground backdrop-blur transition-colors hover:border-primary/50 hover:text-primary"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
       {!overlayAuth && <AuthCineBackdrop reduced={reduced} />}
       {!overlayAuth && <Particles reduced={reduced} />}
       <button
         type="button"
-        onClick={() => { setAuthOpen(null); setOverlayAuth(false); }}
+        onClick={closeAuth}
         aria-label="Close"
-        className={`absolute ${overlayAuth ? "right-3 top-3" : "right-4 top-16"} z-20 flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-background/60 text-muted-foreground backdrop-blur transition-colors hover:border-primary/50 hover:text-primary ${overlayAuth ? "" : "sm:right-8"}`}
+        className={`absolute ${overlayAuth ? "right-3 top-3" : "right-4 top-16"} z-20 hidden h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-background/60 text-muted-foreground backdrop-blur transition-colors hover:border-primary/50 hover:text-primary sm:flex ${overlayAuth ? "" : "sm:right-8"}`}
       >
         <X className="h-4 w-4" />
       </button>
@@ -653,9 +679,14 @@ export default function AuthPage() {
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, ease: "easeOut" }}
-        className="relative z-10 w-full max-w-md"
+        /* P313 — margin:auto centering inside the flex-column sheet: when
+           the content is taller than the screen the margins collapse and
+           the card scrolls from the very top — never clipped. */
+        className="relative z-10 mx-auto my-auto w-full max-w-md px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 sm:px-0 sm:pb-0 sm:pt-0"
       >
-        <div className="mb-6 flex flex-col items-center lg:hidden">
+        {/* the big mobile headline is hidden on phones (the top bar logo
+            replaces it); sm-md keeps it, lg+ uses the desktop logo row */}
+        <div className="mb-6 hidden flex-col items-center sm:flex lg:hidden">
           <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="mb-2 h-6 w-auto select-none object-contain" />
           <h2 className="font-display text-[20px] font-semibold leading-snug text-center">
             Everything About Trading.<br /><span className="text-muted-foreground">All in One Place.</span>
@@ -664,7 +695,7 @@ export default function AuthPage() {
         <AuthTiltCard reduced={reduced}>
           <div className="authc-frame shadow-2xl">
             <div className="authc-inner">
-              <div className="relative p-5 sm:p-6 lg:p-10">
+              <div className="relative p-4 sm:p-6 lg:p-10">
                 <div className="hidden lg:flex items-center gap-2.5 mb-6">
                   <img src="/logo.png" alt="InspireTrade" draggable={false} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} className="h-8 w-auto select-none object-contain" />
                 </div>
@@ -692,7 +723,7 @@ export default function AuthPage() {
                       </p>
                     )}
                     <form
-                      className="mt-6 space-y-4"
+                      className="mt-4 space-y-3 sm:mt-6 sm:space-y-4"
                       onSubmit={(e) => { e.preventDefault(); void handleSubmit(e); }}
                     >
                       <div className="space-y-1.5">
@@ -708,7 +739,7 @@ export default function AuthPage() {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
-                            className="h-11 pl-9 text-base"
+                            className="h-[46px] pl-9 text-base sm:h-11"
                           />
                         </div>
                       </div>
@@ -736,7 +767,7 @@ export default function AuthPage() {
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
                               onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
-                              className="h-11 pl-9 pr-10 text-base"
+                              className="h-[46px] pl-9 pr-10 text-base sm:h-11"
                             />
                             <button
                               type="button"
@@ -761,7 +792,7 @@ export default function AuthPage() {
                               value={promoCode}
                               onChange={(e) => setPromoCode(e.target.value)}
                               onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
-                              className="h-11 pl-9 text-base"
+                              className="h-[46px] pl-9 text-base sm:h-11"
                             />
                           </div>
                           {promoState.kind === "valid" && promoState.name && (
@@ -772,16 +803,16 @@ export default function AuthPage() {
                           )}
                         </div>
                       )}
-                      <Button type="submit" disabled={loading} className="h-11 w-full gap-2 text-base">
+                      <Button type="submit" disabled={loading} className="h-[46px] w-full gap-2 text-base sm:h-11">
                         {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />}
                         {mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send Reset Link"}
                         <ArrowRight className="h-4 w-4" />
                       </Button>
                     </form>
-                    <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+                    <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground sm:my-5">
                       <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
                     </div>
-                    <Button type="button" variant="outline" disabled={googleLoading} onClick={handleGoogleSignIn} className="h-11 w-full gap-2.5">
+                    <Button type="button" variant="outline" disabled={googleLoading} onClick={handleGoogleSignIn} className="h-[46px] w-full gap-2.5 sm:h-11">
                       {googleLoading ? (
                         <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
                       ) : (
@@ -794,7 +825,7 @@ export default function AuthPage() {
                       )}
                       Continue with Google
                     </Button>
-                    <div className="mt-6 text-center text-sm">
+                    <div className="mt-4 text-center text-sm sm:mt-6">
                       <span className="text-muted-foreground">
                         {mode === "signin" ? "New to InspireTrade? " : "Already have an account? "}
                       </span>
@@ -806,7 +837,7 @@ export default function AuthPage() {
                         {mode === "signin" ? "Create an account" : "Sign in"}
                       </button>
                     </div>
-                    <p className="mt-5 text-center text-[11px] text-muted-foreground/70">
+                    <p className="mt-3 text-center text-[11px] text-muted-foreground/70 sm:mt-5">
                       By continuing you agree to the InspireTrade terms of service and privacy policy.
                     </p>
                   </motion.div>

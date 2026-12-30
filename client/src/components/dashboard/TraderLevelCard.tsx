@@ -202,14 +202,17 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
               <span className="block h-2 w-full overflow-hidden rounded-full bg-secondary/60">
                 <span ref={barRef} className="block h-full w-full origin-left rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ transform: "scaleX(0.08)" }} />
               </span>
-              <p ref={xpRef} className="mt-1 truncate text-[10px] text-muted-foreground">
+              <p ref={xpRef} className="mt-1 text-[10px] leading-snug text-muted-foreground">
                 XP 0
               </p>
             </>
           ) : (
             <>
               <Progress value={pct} className="h-2" />
-              <p className="mt-1 truncate text-[10px] text-muted-foreground">
+              {/* P313 (owner) — "100 XP to level 1" must never clip to
+                  "to le…" on phones: the line wraps to two lines instead of
+                  truncating (smaller card padding keeps the row compact). */}
+              <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
                 {isMax
                   ? t("dashLevelMax")
                   : t("dashLevelNext").replace("{n}", Math.max(0, need - into).toLocaleString()).replace("{m}", String(level + 1))}

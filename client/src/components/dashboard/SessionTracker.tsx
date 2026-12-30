@@ -240,13 +240,14 @@ function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; now
       onClick={() => window.dispatchEvent(new CustomEvent("it-giveaway:open"))}
       aria-label="Open the Christmas Giveaway"
       className={cn(
-        "gw-gift-btn group relative block shrink-0 overflow-visible rounded-xl text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80",
+        "gw-gift-btn group relative hidden shrink-0 overflow-visible rounded-xl text-left transition-transform duration-200 ease-out hover:-translate-y-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80",
         /* P302 (owner) — ~110×90 footprint, the SVG letterboxes inside
-           (meet) so it scales proportionally; phones: the same small box
-           centered under the session rows; sm+: its own far-right column,
-           vertically centered in the card body — never stretches, never
-           forces the card taller than the rows column defines */
-        "mx-auto h-[90px] w-[110px] -translate-y-1 sm:mx-0 sm:self-center",
+           (meet) so it scales proportionally.
+           P313 (owner) — PHONES NO LONGER SEE THE BOX: the strip above the
+           row is the mobile giveaway entry point now, so the box renders
+           sm+ only (its own far-right column, vertically centered in the
+           card body) and the tracker card returns to its compact height. */
+        "h-[90px] w-[110px] sm:block sm:self-center",
         paused && "gw-paused",
       )}
     >
@@ -431,7 +432,11 @@ export function SessionTracker() {
               <div key={session.key} className="sess-enter flex items-center gap-1.5 sm:gap-3" style={{ animationDelay: `${sessIdx * 110}ms` }}>
                 <span
                   className={cn(
-                    "w-11 shrink-0 truncate text-[10px] font-semibold sm:w-20 sm:text-xs",
+                    /* P313 (owner) — "New York" must never clip to
+                       "New Y…": the phone label is 52px wide (was 44px
+                       with truncate) and WRAPS to two lines when a locale
+                       needs it, instead of ellipsizing. */
+                    "w-[52px] shrink-0 text-[10px] font-semibold leading-tight sm:w-20 sm:text-xs",
                     // P157 — session colors ride the site THEME (owner: all three
                     // sessions share one theme-consistent accent), not three
                     // hardcoded hues. Active = primary, others stay muted.
