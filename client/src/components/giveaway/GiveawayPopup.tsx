@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 /**
  * P271 — CHRISTMAS GIVEAWAY POPUP (Daily-Reward styled, owner spec).
  *
@@ -59,7 +60,7 @@ const SKIP_PREFIXES = ["/auth", "/wallet", "/admin", "/premium"];
 
 /* once per page load — StrictMode double-mounts and shell re-renders never
    re-trigger the auto-open; a reload creates a fresh module → opens again */
-let openedThisLoad = false;
+
 
 const DAY = 86_400_000, HOUR = 3_600_000, MIN = 60_000;
 
@@ -239,6 +240,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
   /** opens the full Giveaway modal (the "View giveaway" link) */
   onViewGiveaway?: () => void;
 }) {
+  const { user, loading: authLoading } = useAuth();
   const [status, setStatus] = useState<GiveawayStatus | null>(() => {
     /* P287 — INSTANT OPEN: seed from this session's cached authed status so
        the popup appears right when the site opens (the Daily Reward timing),
@@ -256,6 +258,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
     return !!(cached && giveawayActive(cached));
   });
   const [open, setOpen] = useState(false);
+  const shownForVisit = useRef(false);
   const [entering, setEntering] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -265,16 +268,19 @@ export function GiveawayPopup({ onViewGiveaway }: {
      instantly-opened cached popup and updates the session cache */
   useEffect(() => {
     let on = true;
-    void fetchGiveawayStatusAuthed().then((s) => {
+    const refresh = () => { void fetchGiveawayStatusAuthed().then((s) => {
       if (!on) return;
       if (s) setStatus(s);
-      setStatusReady(true);
+      setStatusReady(s?.entered != null);
       /* the fresh truth overrules the cache: an event that ended/closed since
          the cached read closes the popup instead of showing stale data */
-      if (s && !giveawayActive(s)) setOpen(false);
-    });
-    return () => { on = false; };
-  }, []);
+      // Keep the visit popup visible for joined/closed events; CTA owns eligibility.
+    }); };
+    refresh();
+    const retry = window.setInterval(refresh, 30_000);
+    window.addEventListener("it-giveaway:changed", refresh);
+    return () => { on = false; clearInterval(retry); window.removeEventListener("it-giveaway:changed", refresh); };
+  }, [user?.uid, authLoading]);
 
   /* auto-open ONCE per page load while the event is active — but NEVER on
      top of another dialog: if the Daily Reward popup (or any Radix dialog)
@@ -286,23 +292,21 @@ export function GiveawayPopup({ onViewGiveaway }: {
     const dialogBusy = () => !!document.querySelector('[role="dialog"][data-state="open"]');
     const cancelWait = () => { if (busyRef.current.t) { clearInterval(busyRef.current.t); busyRef.current.t = null; } };
     const doOpen = () => {
-      if (openedThisLoad) { setOpen(true); return; }
-      openedThisLoad = true;
+      if (shownForVisit.current) return;
+      shownForVisit.current = true;
       setOpen(true);
     };
     const tryOpen = () => {
-      if (!statusReady || !status) return;
-      if (!giveawayActive(status)) { cancelWait(); return; }
+      if (authLoading || !user || shownForVisit.current) return;
       if (SKIP_PREFIXES.some((p) => window.location.pathname.startsWith(p))) { cancelWait(); return; }
-      if (window.location.hash === "#giveaway") { cancelWait(); return; } // already on the giveaway view
       if (dialogBusy()) {
         // Daily Reward (or another dialog) is showing — queue behind it
         if (busyRef.current.t) return;
         busyRef.current.tries = 0;
         busyRef.current.t = setInterval(() => {
           busyRef.current.tries += 1;
-          if (!dialogBusy() && busyRef.current.tries < 120) { cancelWait(); doOpen(); }
-          else if (busyRef.current.tries >= 120) cancelWait(); // ~60s stuck dialog → give up, never stack
+          if (!dialogBusy()) { cancelWait(); doOpen(); }
+          // Keep waiting while another dialog is open; never stack or silently abandon the visit popup.
         }, 500);
         return;
       }
@@ -310,7 +314,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
     };
     tryOpen();
     return cancelWait;
-  }, [statusReady, status]);
+  }, [authLoading, user?.uid]);
 
   /* second ticker for the countdown */
   useEffect(() => {
@@ -351,12 +355,13 @@ export function GiveawayPopup({ onViewGiveaway }: {
   const entered = status?.entered === true;
   const msLeft = (status?.deadlineMs ?? 0) - now;
   const cd = countdownParts(msLeft);
-  const ended = !status || msLeft <= 0;
+  const ended = !status || status.ended || status.closed || msLeft <= 0;
 
   const prizes = useMemo(() => status?.distribution ?? [], [status]);
   const poolFull = status ? status.poolUsd.toLocaleString("en-US") : "";
 
-  if (!open || !status) return null;
+  if (!open) return null;
+  if (!status) return <div className="pointer-events-auto fixed inset-0 z-[93] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway"><div className="relative w-full max-w-md rounded-3xl border border-emerald-400/30 bg-[#08130f] p-8 text-center text-white"><button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute right-4 top-3 p-2">×</button><h2 className="text-xl font-semibold">Christmas Giveaway</h2><p className="mt-4 text-sm text-white/70" role="status">Qatnashganlik holatingiz tekshirilmoqda…</p><button type="button" className="mt-5 rounded-full border border-emerald-300/40 px-5 py-2" onClick={() => { invalidateGiveawayStatus(); void fetchGiveawayStatusAuthed().then(s => { if (s) { setStatus(s); setStatusReady(s.entered != null); } }); }}>Qayta tekshirish</button></div></div>;
 
   return (
     <div
@@ -478,17 +483,13 @@ export function GiveawayPopup({ onViewGiveaway }: {
 
             {/* action — handlers identical to P271/P287 */}
             <div className="mt-3.5">
-              {ended ? (
-                <button disabled className="flex h-12 w-full items-center justify-center rounded-2xl bg-white/10 text-sm font-semibold text-white/60">
-                  Giveaway ended
-                </button>
-              ) : entered ? (
+              {entered ? (
                 <div className="space-y-1.5">
                   <button
                     disabled
                     className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-300/45 bg-gradient-to-r from-emerald-600 to-emerald-400 text-sm font-bold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)]"
                   >
-                    <PartyPopper className="h-4 w-4" /> ✓ Joined &amp; Registered
+                    <PartyPopper className="h-4 w-4" /> You’ve already joined the giveaway
                   </button>
                   <button
                     onClick={() => { setOpen(false); onViewGiveaway?.(); }}
@@ -497,6 +498,8 @@ export function GiveawayPopup({ onViewGiveaway }: {
                     <Ticket className="h-3.5 w-3.5" /> View giveaway
                   </button>
                 </div>
+              ) : ended ? (
+                <button disabled className="h-12 w-full rounded-2xl bg-white/10 text-sm text-white/60">Giveaway ended</button>
               ) : (
                 <button
                   onClick={() => void join()}
@@ -509,7 +512,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
                   {entering ? (
                     <><span className="h-4 w-4 animate-spin rounded-full border-2 border-[#03140c]/30 border-t-[#03140c]" /> Joining…</>
                   ) : (
-                    <>Join the Giveaway</>
+                    <>{statusReady ? "Join the Giveaway" : "Qatnashganlik holati tekshirilmoqda…"}</>
                   )}
                 </button>
               )}

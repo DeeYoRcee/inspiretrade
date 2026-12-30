@@ -2,6 +2,7 @@
    from the server (absolute epoch ms — survives refresh/login, survives clock
    differences as far as the display goes, and entries are validated
    server-side against the same value). */
+import { auth } from "@/lib/firebase";
 import { authedFetch } from "@/lib/api";
 
 export interface GiveawayStatus {
@@ -33,7 +34,7 @@ const STATUS_CACHE_MAX_AGE_MS = 10 * 60_000;
 function writeStatusCache(s: GiveawayStatus) {
   try {
     if (s.entered == null) return; // guest-fallback reads never seed the popup
-    localStorage.setItem(STATUS_CACHE_KEY, JSON.stringify({ at: Date.now(), status: s }));
+    localStorage.setItem(STATUS_CACHE_KEY, JSON.stringify({ at: Date.now(), uid: auth.currentUser?.uid, status: s }));
   } catch { /* private mode */ }
 }
 
@@ -41,7 +42,8 @@ export function readCachedGiveawayStatus(): GiveawayStatus | null {
   try {
     const raw = localStorage.getItem(STATUS_CACHE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { at: number; status: GiveawayStatus };
+    const parsed = JSON.parse(raw) as { at: number; uid?: string; status: GiveawayStatus };
+    if (!auth.currentUser || parsed?.uid !== auth.currentUser.uid) return null;
     if (!parsed?.status || typeof parsed.at !== "number") return null;
     if (Date.now() - parsed.at > STATUS_CACHE_MAX_AGE_MS) return null;
     return parsed.status;
@@ -65,27 +67,32 @@ export async function fetchGiveawayStatus(): Promise<GiveawayStatus | null> {
  *  P271 — ONE status call per page load for every caller (popup, gate,
  *  sections): a 30s module-level promise cache. This was the Firestore
  *  quota burner — every mount used to re-read the config + entry docs. */
-let statusCache: { at: number; p: Promise<GiveawayStatus | null> } | null = null;
+let statusCache: { uid: string | null; at: number; p: Promise<GiveawayStatus | null> } | null = null;
 const STATUS_TTL_MS = 30_000;
 
 export function fetchGiveawayStatusAuthed(): Promise<GiveawayStatus | null> {
-  if (statusCache && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.p;
+  const uid = auth.currentUser?.uid ?? null;
+  if (statusCache && statusCache.uid === uid && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.p;
   const p = (async () => {
     try {
       const s = await authedFetch<GiveawayStatus>("/api/admin?action=giveaway-status");
+      if ((auth.currentUser?.uid ?? null) !== uid) return null;
       if (s?.ok) writeStatusCache(s);
       return s;
     } catch {
-      return fetchGiveawayStatus();
+      if ((auth.currentUser?.uid ?? null) !== uid) return null;
+      const publicStatus = await fetchGiveawayStatus();
+      return (auth.currentUser?.uid ?? null) === uid ? publicStatus : null;
     }
   })();
-  statusCache = { at: Date.now(), p };
+  statusCache = { uid, at: Date.now(), p };
   return p;
 }
 
 /** P287 — drop the shared cache after an entry (so the joined state reads fresh). */
 export function invalidateGiveawayStatus() {
   statusCache = null;
+  try { localStorage.removeItem(STATUS_CACHE_KEY); } catch { /* optional storage */ }
 }
 
 /* P287 — the participant roster behind the Giveaway modal: the live count
@@ -93,10 +100,11 @@ export function invalidateGiveawayStatus() {
 export interface GiveawayEntrant { username: string | null; enteredAt: number }
 export interface GiveawayEntrantsResponse { ok: boolean; count: number; entrants: GiveawayEntrant[] }
 
-let entrantsCache: { at: number; p: Promise<GiveawayEntrantsResponse | null> } | null = null;
+let entrantsCache: { uid: string | null; at: number; p: Promise<GiveawayEntrantsResponse | null> } | null = null;
 
 export function fetchGiveawayEntrants(): Promise<GiveawayEntrantsResponse | null> {
-  if (entrantsCache && Date.now() - entrantsCache.at < 60_000) return entrantsCache.p;
+  const uid = auth.currentUser?.uid ?? null;
+  if (entrantsCache && entrantsCache.uid === uid && Date.now() - entrantsCache.at < 60_000) return entrantsCache.p;
   const p = (async () => {
     try {
       return await authedFetch<GiveawayEntrantsResponse>("/api/admin?action=giveaway-entrants");
@@ -104,7 +112,7 @@ export function fetchGiveawayEntrants(): Promise<GiveawayEntrantsResponse | null
       return null;
     }
   })();
-  entrantsCache = { at: Date.now(), p };
+  entrantsCache = { uid, at: Date.now(), p };
   return p;
 }
 
@@ -114,7 +122,13 @@ export function invalidateGiveawayEntrants() {
 
 export async function enterGiveaway(): Promise<{ ok: boolean; firstTime?: boolean; entrantCount?: number; error?: string; message?: string }> {
   try {
-    return await authedFetch("/api/admin?action=giveaway-enter", {});
+    const result = await authedFetch<{ ok: boolean; firstTime?: boolean; entrantCount?: number; error?: string; message?: string }>("/api/admin?action=giveaway-enter", {});
+    if (result.ok) {
+      invalidateGiveawayStatus();
+      invalidateGiveawayEntrants();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('it-giveaway:changed'));
+    }
+    return result;
   } catch (e: any) {
     return { ok: false, error: e?.code || "ERROR", message: e?.message || String(e) };
   }

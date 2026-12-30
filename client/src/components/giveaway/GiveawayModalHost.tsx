@@ -4,13 +4,17 @@
  * CTA), the authed shell and the popup's "View giveaway" link all share this
  * single instance — one modal, one status fetch (the lib caches it).
  */
+import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useState } from "react";
 import { GiveawayModal } from "@/components/giveaway/GiveawayModal";
 import { fetchGiveawayStatusAuthed, type GiveawayStatus } from "@/lib/giveaway";
 
 export function GiveawayModalHost() {
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<GiveawayStatus | null>(null);
+
+  useEffect(() => { setOpen(false); setStatus(null); }, [user?.uid]);
 
   useEffect(() => {
     let on = true;
@@ -23,8 +27,8 @@ export function GiveawayModalHost() {
     };
     window.addEventListener("it-giveaway:open", openReq);
     return () => { on = false; window.removeEventListener("it-giveaway:open", openReq); };
-  }, []);
+  }, [user?.uid]);
 
   if (!open || !status) return null;
-  return <GiveawayModal status={status} onClose={() => setOpen(false)} />;
+  return <GiveawayModal key={user?.uid ?? "guest"} status={status} onClose={() => setOpen(false)} />;
 }

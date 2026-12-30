@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { BadgeCheck, Gift, TreePine, UserRound, Users, X } from "lucide-react";
@@ -74,7 +75,8 @@ function Tree({ lights = 22 }: { lights?: number }) {
   );
 }
 
-export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onClose: () => void }) {
+export function GiveawayModal({ status, onClose, embedded = false, onLogin }: { status: GiveawayStatus; onClose: () => void; embedded?: boolean; onLogin?: () => void }) {
+  const { user } = useAuth();
   const cd = useCountdown(status.deadlineMs);
   const [entering, setEntering] = useState(false);
   const [entered, setEntered] = useState(status.entered === true);
@@ -85,14 +87,17 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
      returning from the profile flow unlocks entry WITHOUT a logout. */
   const [uname, setUname] = useState<string | null>(status.username ?? null);
   useEffect(() => {
-    if (ended || status.username) return;
+    if (ended || status.username || (embedded && status.entered == null)) return;
     const id = window.setInterval(async () => {
       const fresh = await fetchGiveawayStatusAuthed();
       if (fresh?.username) setUname(fresh.username);
     }, 6000);
     return () => window.clearInterval(id);
-  }, [ended, status.username]);
-  const needsUsername = !ended && !entered && !uname;
+  }, [ended, status.username, embedded, status.entered]);
+  useEffect(() => { setEntered(status.entered === true); setUname(status.username ?? null); }, [status.entered, status.username]);
+  const guest = embedded && !user && status.entered == null;
+  const entryUnknown = !guest && status.entered == null;
+  const needsUsername = !guest && !ended && !entered && !uname;
 
   /* P287 — the participants roster: how many traders are in + who (handles
      only). Loads when the modal opens and refreshes right after a successful
@@ -111,10 +116,11 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
   };
 
   useEffect(() => {
+    if (embedded) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, embedded]);
 
   const enter = async () => {
     if (entered || entering) return;
@@ -127,7 +133,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
       setEntered(true);
       markGiveawaySeen();
       refreshRoster(); // P287 — the roster now includes the new participant
-      window.setTimeout(onClose, 1800);
+      if (!embedded) window.setTimeout(onClose, 1800);
     } else {
       setErr(r.message || r.error || "Entry failed — try again.");
     }
@@ -144,9 +150,9 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
   );
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={embedded ? "energy-giveaway-content pointer-events-auto" : "pointer-events-auto fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md"} onClick={(e) => { if (!embedded && e.target === e.currentTarget) onClose(); }}>
       <motion.div
-        initial={{ opacity: 0, y: 26, scale: 0.96 }}
+        initial={embedded ? false : { opacity: 0, y: 26, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 90, damping: 18 }}
         className="pointer-events-auto relative w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-500/30 bg-[#04110c] shadow-[0_40px_120px_rgba(0,0,0,0.8),0_0_80px_rgba(16,185,129,0.12)]"
@@ -161,9 +167,9 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
             style={{ left: `${(i * 89) % 100}%`, top: 0, animation: `tr-snow ${11 + (i % 4) * 3}s linear ${(i % 5) * 2}s infinite` }} />
         ))}
 
-        <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/70 transition-colors hover:text-white">
+        {!embedded && <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white/70 transition-colors hover:text-white">
           <X className="h-4 w-4" />
-        </button>
+        </button>}
 
         <div className="relative z-[1] p-6 sm:p-8">
           <div className="flex items-center gap-3">
@@ -172,7 +178,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
             </span>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-amber-300/90">Christmas Giveaway 2026</p>
-              <p className="font-sans text-xl font-semibold text-white">$725,000 in prop account balances</p>
+              <p className="font-sans text-xl font-semibold text-white">${status.poolUsd.toLocaleString()} in prop account balances</p>
             </div>
           </div>
 
@@ -228,7 +234,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
               </ul>
             ) : (
               <p className="mt-2 text-center text-[11px] text-white/45">
-                {ended ? "The participant list is closed." : "No participants yet — be the first to join."}
+                {ended ? "The participant list is closed." : (roster?.count ?? status.entrantCount) > 0 ? "Participants are registered. Sign in to view the latest list." : "No participants yet — be the first to join."}
               </p>
             )}
             {roster && roster.count > roster.entrants.length && (
@@ -236,7 +242,7 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
             )}
           </div>
 
-          <p className="mt-3 text-center text-xs text-white/50">50 winners · one entry per trader · winners drawn server-side after the deadline</p>
+          <p className="mt-3 text-center text-xs text-white/50">{status.winners} winners · one entry per trader · winners drawn server-side after the deadline</p>
 
           {/* CTA */}
           {ended ? null : entered ? (
@@ -245,14 +251,15 @@ export function GiveawayModal({ status, onClose }: { status: GiveawayStatus; onC
             </div>
           ) : (
             <button
-              onClick={() => void enter()}
-              disabled={entering || needsUsername}
+              onClick={() => guest ? onLogin?.() : void enter()}
+              disabled={entering || needsUsername || entryUnknown}
               className={cn(
                 "mt-5 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-emerald-400 py-3.5 font-sans text-base font-bold text-black shadow-[0_0_30px_rgba(245,200,106,0.35)] transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]",
                 entering && "opacity-70",
+                embedded && "energy-giveaway-join",
               )}
             >
-              {entering ? "Entering…" : "ENTER GIVEAWAY"}
+              {entryUnknown ? "Unable to verify entry — reopen to retry" : guest ? "LOG IN TO JOIN GIVEAWAY" : entering ? "Entering…" : "ENTER GIVEAWAY"}
             </button>
           )}
           {/* P263 — mandatory username notice */}

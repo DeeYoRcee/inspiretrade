@@ -1,7 +1,8 @@
+import { useAuth } from "@/hooks/use-auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CircleCheck as CheckCircle2, Clock3 } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
-import { fetchGiveawayStatusAuthed, shouldShowGiveaway, type GiveawayStatus } from "@/lib/giveaway";
+import { fetchGiveawayStatusAuthed, readCachedGiveawayStatus, type GiveawayStatus } from "@/lib/giveaway";
 import { cn } from "@/lib/utils";
 
 type SessionKey = "asia" | "london" | "newYork";
@@ -191,16 +192,14 @@ function GiftBoxArt({ prizeLine }: { prizeLine: string }) {
  * clipped and no text is touched. Phones keep the same small box centered
  * UNDER the session rows. Status arrives from the parent (one shared
  * fetch); data, logic, animation and the it-giveaway:open click are
- * unchanged. The box hides itself when the giveaway ends or the admin
- * closes entries (server truth via shouldShowGiveaway) — then the bars
- * return to full width and the UTC badge re-aligns to the card edge.
+ * unchanged. The gift entry point stays visible even when status is unavailable or entries close.
  */
 function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; nowMs: number }) {
   /* P295 — pause the wiggle loop while off-screen or the tab is hidden */
   const [paused, setPaused] = useState(false);
   const boxRef = useRef<HTMLButtonElement | null>(null);
   const onVisibleRef = useRef(true);
-  const visible = shouldShowGiveaway(status);
+  // The gift entry point is intentionally permanent, even while offline.
   useEffect(() => {
     const el = boxRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -210,7 +209,7 @@ function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; now
     }, { threshold: 0.05 });
     io.observe(el);
     return () => io.disconnect();
-  }, [visible]);
+  }, []);
   useEffect(() => {
     const onVis = () => {
       onVisibleRef.current = !document.hidden;
@@ -220,20 +219,19 @@ function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; now
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  if (!visible || !status) return null;
   const s = status;
-  const joined = s.entered === true;
-  const daysLeft = Number.isFinite(s.deadlineMs) && s.deadlineMs > 0
+  const joined = s?.entered === true;
+  const daysLeft = s && Number.isFinite(s.deadlineMs) && s.deadlineMs > 0
     ? Math.floor((s.deadlineMs - nowMs) / 86_400_000)
     : null;
-  const prize = `$${Math.round(s.poolUsd / 1000)}K`;
+  const prize = `$${Math.round((s?.poolUsd ?? 0) / 1000)}K`;
   /* floor matches the owner's own example ("$725K · 28 days" on a 28d+13h
      remainder); the final partial day reads as "ends soon" instead of 0. */
   const prizeLine = joined
     ? "✓ Joined"
     : daysLeft != null && daysLeft > 0
       ? `${prize} · ${daysLeft} day${daysLeft === 1 ? "" : "s"}`
-      : prize;
+      : s ? (s.ended || s.closed ? "View results" : prize) : "View giveaway";
 
   return (
     <button
@@ -263,6 +261,7 @@ function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; now
  * does not push the dashboard content below the fold.
  */
 export function SessionTracker() {
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [now, setNow] = useState(() => new Date());
   /* P284 — entrance: on page load each bar starts at 0 and GLIDES to the
@@ -346,18 +345,20 @@ export function SessionTracker() {
      inset); when the giveaway ends the box disappears and the badge
      re-aligns to the card edge. No extra fetches — the same 30s-cached
      authed loader the modal host uses. */
-  const [gwStatus, setGwStatus] = useState<GiveawayStatus | null>(null);
-  const [gwReady, setGwReady] = useState(false);
+  const [gwStatus, setGwStatus] = useState<GiveawayStatus | null>(readCachedGiveawayStatus);
   useEffect(() => {
     let on = true;
-    void fetchGiveawayStatusAuthed().then((s) => {
+    setGwStatus(readCachedGiveawayStatus());
+    const refresh = () => { void fetchGiveawayStatusAuthed().then((s) => {
       if (!on) return;
-      setGwStatus(s);
-      setGwReady(true);
-    });
-    return () => { on = false; };
-  }, []);
-  const boxVisible = gwReady && shouldShowGiveaway(gwStatus);
+      if (s) setGwStatus(s);
+    }); };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener("it-giveaway:changed", refresh);
+    return () => { on = false; clearInterval(timer); window.removeEventListener("it-giveaway:changed", refresh); };
+  }, [user?.uid]);
+  const boxVisible = true;
 
   const sessionLabel = (key: SessionKey) => t(SESSION_LABEL_KEYS[key]);
   const trackerStatus = primaryActiveSession
