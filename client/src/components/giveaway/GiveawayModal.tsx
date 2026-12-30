@@ -173,12 +173,16 @@ export function GiveawayModal({ status, statusPhase = "ready", onRetry, onClose,
   );
 
   return (
-    <div className={embedded ? "energy-giveaway-content pointer-events-auto" : "pointer-events-auto fixed inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md"} onClick={(e) => { if (!embedded && e.target === e.currentTarget) onClose(); }}>
+    /* P318 (owner) — the overlay is a plain scroll container and the card
+       carries `my-auto` (never a flex-centered child inside an
+       overflow-y-auto wrapper — that exact pattern cut the card's TOP off on
+       phones). Safe-area insets respected; desktop unchanged. */
+    <div className={embedded ? "energy-giveaway-content pointer-events-auto" : "pointer-events-auto fixed inset-0 z-[95] overflow-y-auto bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md"} onClick={(e) => { if (!embedded && e.target === e.currentTarget) onClose(); }}>
       <motion.div
         initial={embedded ? false : { opacity: 0, y: 26, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 90, damping: 18 }}
-        className="pointer-events-auto relative w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-500/30 bg-[#04110c] shadow-[0_40px_120px_rgba(0,0,0,0.8),0_0_80px_rgba(16,185,129,0.12)]"
+        className="pointer-events-auto relative mx-auto my-auto w-full max-w-lg overflow-hidden rounded-3xl border border-emerald-500/30 bg-[#04110c] shadow-[0_40px_120px_rgba(0,0,0,0.8),0_0_80px_rgba(16,185,129,0.12)]"
       >
         {/* glow layers */}
         <div aria-hidden className="pointer-events-none absolute -top-24 left-1/2 h-56 w-[120%] -translate-x-1/2 rounded-full bg-emerald-500/15 blur-3xl" />
@@ -194,7 +198,7 @@ export function GiveawayModal({ status, statusPhase = "ready", onRetry, onClose,
           <X className="h-4 w-4" />
         </button>}
 
-        <div className="relative z-[1] p-6 sm:p-8">
+        <div className="relative z-[1] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-8">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-400/10 text-amber-300 shadow-[0_0_20px_rgba(245,200,106,0.25)]">
               <Gift className="h-5 w-5" />

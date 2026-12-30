@@ -309,6 +309,14 @@ export function GiveawayPopup({ onViewGiveaway }: {
   useEffect(() => {
     const dialogBusy = () => !!document.querySelector('[role="dialog"][data-state="open"]');
     const cancelWait = () => { if (busyRef.current.t) { clearInterval(busyRef.current.t); busyRef.current.t = null; } };
+    /* dev-only visual-harness aid (?popup=1 on the gw harness) — stripped
+       from production bundles by import.meta.env.DEV; the popup opens
+       without a signed-in user so the mobile layout can be screenshot-
+       verified in the harness. */
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("popup")) {
+      setOpen(true);
+      return cancelWait;
+    }
     const doOpen = () => {
       if (shownForVisit.current) return;
       shownForVisit.current = true;
@@ -392,8 +400,8 @@ export function GiveawayPopup({ onViewGiveaway }: {
      state. The loading card can never stick: the fetch is timeout-bounded
      (15s) and every failure flips this to the English error + Retry. */
   if (!status) return (
-    <div className="pointer-events-auto fixed inset-0 z-[93] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway">
-      <div className="relative w-full max-w-md rounded-3xl border border-emerald-400/30 bg-[#08130f] p-8 text-center text-white">
+    <div className="pointer-events-auto fixed inset-0 z-[93] overflow-y-auto bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Christmas Giveaway">
+      <div className="relative mx-auto my-auto w-full max-w-md rounded-3xl border border-emerald-400/30 bg-[#08130f] p-8 text-center text-white">
         <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute right-4 top-3 p-2 text-white/60 transition-colors hover:text-white">×</button>
         <h2 className="text-xl font-semibold">Christmas Giveaway</h2>
         {statusError ? (
@@ -418,14 +426,23 @@ export function GiveawayPopup({ onViewGiveaway }: {
   );
 
   return (
+    /* P318 (owner) — MOBILE-FIXED: the old `flex items-center justify-center
+       + overflow-y-auto` wrapper cut the TOP of the card off on phones (a
+       centered flex child taller than the viewport overflows above the
+       scroll origin and can never be scrolled to). The wrapper is now a
+       plain scroll container and the card carries `my-auto` — perfectly
+       centered when it fits, fully scrollable top-to-bottom when it does
+       not, on every phone (incl. in-app/Telegram browsers). Safe-area
+       insets respected; the card's compact mobile sizes keep the whole
+       giveaway readable on small screens. Desktop is unchanged. */
     <div
-      className="pointer-events-auto fixed inset-0 z-[93] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-md"
+      className="pointer-events-auto fixed inset-0 z-[93] overflow-y-auto bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-md"
       onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
       role="dialog"
       aria-modal="true"
       aria-label="Christmas Giveaway"
     >
-      <div className="gw-pop relative w-[calc(100%-16px)] max-w-[680px] overflow-hidden rounded-[30px] border border-amber-200/25 bg-gradient-to-b from-[#102019] via-[#08130f] to-[#04080a] shadow-[0_40px_120px_-20px_rgba(0,0,0,0.9),0_0_90px_rgba(245,200,106,0.12),inset_0_1px_0_rgba(255,255,255,0.12)]">
+      <div className="gw-pop relative mx-auto my-auto w-full max-w-[680px] overflow-hidden rounded-[30px] border border-amber-200/25 bg-gradient-to-b from-[#102019] via-[#08130f] to-[#04080a] shadow-[0_40px_120px_-20px_rgba(0,0,0,0.9),0_0_90px_rgba(245,200,106,0.12),inset_0_1px_0_rgba(255,255,255,0.12)]">
         {/* green neon glows behind the glass */}
         <div aria-hidden className="pointer-events-none absolute -top-28 left-1/2 h-64 w-[130%] -translate-x-1/2 rounded-full bg-amber-300/10 blur-3xl" />
         <div aria-hidden className="pointer-events-none absolute inset-0 opacity-70"
@@ -472,23 +489,23 @@ export function GiveawayPopup({ onViewGiveaway }: {
             </div>
           </div>
           {/* phones: a compact globe above the info */}
-          <div className="relative mx-auto h-[148px] w-[124px] sm:hidden">
+          <div className="relative mx-auto h-[118px] w-[100px] sm:hidden">
             <SnowGlobe />
           </div>
 
           {/* RIGHT — the giveaway information */}
-          <div className="relative min-w-0 px-5 pb-6 pt-5 sm:px-6 sm:pb-7 sm:pt-7">
+          <div className="relative min-w-0 px-4 pb-5 pt-4 sm:px-6 sm:pb-7 sm:pt-7">
             <p className="flex items-center gap-1.5 whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-200/85 sm:text-[10px] sm:tracking-[0.2em]">
               <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
               <span>INSPIRETRADE</span>
               <span className="text-amber-300/80">•</span>
               <span>MERRY CHRISTMAS</span>
             </p>
-            <h2 className="relative mt-2 inline-block whitespace-nowrap bg-gradient-to-r from-[#fff4c8] via-[#efc66d] to-[#fff8df] bg-clip-text pl-1 text-[26px] font-black leading-tight text-transparent sm:text-[31px]">
+            <h2 className="relative mt-2 inline-block whitespace-nowrap bg-gradient-to-r from-[#fff4c8] via-[#efc66d] to-[#fff8df] bg-clip-text pl-1 text-[23px] font-black leading-tight text-transparent sm:text-[31px]">
               Christmas Giveaway
               <SantaHat className="absolute -left-1 -top-2 h-7 w-7 -rotate-[12deg] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
             </h2>
-            <p className="mt-2 font-number text-[22px] font-extrabold leading-none text-emerald-300 sm:text-2xl">
+            <p className="mt-2 font-number text-[20px] font-extrabold leading-none text-emerald-300 sm:text-2xl">
               ${poolFull}
               <span className="ml-1.5 align-middle text-[10px] font-bold uppercase tracking-[0.16em] text-amber-200 sm:text-xs">in prop accounts</span>
             </p>
@@ -497,7 +514,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
             {/* prizes — REAL server distribution */}
             <div className="mt-4 grid grid-cols-2 gap-1.5">
               {prizes.map((p) => (
-                <div key={p.size} className="flex items-center justify-between rounded-xl border border-amber-200/20 bg-white/[0.045] px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
+                <div key={p.size} className="flex items-center justify-between rounded-xl border border-amber-200/20 bg-white/[0.045] px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] sm:py-2">
                   <span className="font-number text-sm font-bold text-white">${p.size >= 1000 ? `${Math.round(p.size / 1000)}K` : p.size}</span>
                   <span className="rounded-full border border-amber-300/20 bg-amber-300/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">×{p.count}</span>
                 </div>
@@ -508,7 +525,7 @@ export function GiveawayPopup({ onViewGiveaway }: {
             <div className="mt-3.5 flex items-center justify-center gap-1.5">
               {[["Days", cd.d], ["Hrs", cd.h], ["Min", cd.m], ["Sec", cd.s]].map(([label, v], i) => (
                 <Fragment key={label as string}>
-                  <div className="flex min-w-[50px] flex-col items-center rounded-xl border border-white/15 bg-black/40 px-2 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:min-w-[56px]">
+                  <div className="flex min-w-[46px] flex-col items-center rounded-xl border border-white/15 bg-black/40 px-2 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:min-w-[56px] sm:py-2">
                     <span className="font-number text-lg font-bold tabular-nums text-white">{String(v).padStart(2, "0")}</span>
                     <span className="text-[9px] uppercase tracking-wider text-white/40">{label}</span>
                   </div>

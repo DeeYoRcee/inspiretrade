@@ -251,6 +251,20 @@ function GiveawayGiftBox({ status, nowMs }: { status: GiveawayStatus | null; now
         paused && "gw-paused",
       )}
     >
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-[38px] z-[1] flex justify-center">
+        {/* P318 (owner) — the 3D holiday topper (santa hat + snow-dusted fir
+            twigs, gold/red baubles, star, ribbon bow, fairy lights — an
+            alpha-keyed PNG asset, client/public/gift-decor-topper.png) sits
+            ON the red gift box, covering the engraved bow. It sways WITH the
+            box (same 2.6s wiggle cadence, its own bottom pivot) and pauses
+            with the box's .gw-paused gate; static under reduced motion. */}
+        <img
+          src="/gift-decor-topper.png"
+          alt=""
+          draggable={false}
+          className="gw-topper w-[76px] -rotate-[3deg] drop-shadow-[0_5px_10px_rgba(0,0,0,0.45)]"
+        />
+      </span>
       <GiftBoxArt prizeLine={prizeLine} />
     </button>
   );

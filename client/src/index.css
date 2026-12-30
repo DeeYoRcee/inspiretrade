@@ -2686,6 +2686,23 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
     animation: gw-strip-wiggle 2.8s ease-in-out infinite;
   }
 }
+/* P318 — the 3D holiday topper on the tracker gift box sways with the
+   same 2.6s cadence (its own bottom pivot); the box's hover stills it and
+   the .gw-paused gate pauses it; static under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .gw-topper {
+    animation: gw-wiggle 2.6s ease-in-out infinite;
+    transform-origin: 50% 94%;
+  }
+}
+.gw-gift-btn:hover .gw-topper,
+.gw-gift-btn:focus-visible .gw-topper {
+  animation: none;
+}
+.gw-paused .gw-topper {
+  animation-play-state: paused !important;
+}
+
 @keyframes gw-strip-wiggle {
   0%, 55%, 78%, 100% { transform: rotate(0deg); }
   60% { transform: rotate(-5deg); }
