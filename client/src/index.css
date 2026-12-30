@@ -2751,3 +2751,65 @@ body.tg-liquid [class*="hover:bg-slate-800"]:hover {
   .tp-bar-fill { transition: none; }
   .tp-card, .tp-card:hover { transform: none; }
 }
+
+/* ── P317 (owner) — clean horizontal UNDERLINE tab bar ("Option 2" style)
+   shared by the Prop Firm Hub tabs (Custom / My challenges / Rankings), the
+   Marketplace tabs (Marketplace / Usernames / My listings) and the News
+   symbol filter row (XAUUSD / EURUSD / GBPUSD / NASDAQ / USD / BTC):
+   one row on a full-width hairline divider, NO pill/box backgrounds,
+   active tab = bright text + emerald icon tint + a 2px emerald indicator
+   sitting flush on the divider, inactive = muted with hover brightening;
+   phones swipe horizontally with a hidden scrollbar. Color transitions
+   only (no layout thrash). ─────────────────────────────────────────── */
+.ut-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.ut-tabs::-webkit-scrollbar { display: none; }
+.ut-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  padding: 0.625rem 0.125rem 0.6875rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: hsl(var(--muted-foreground));
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.ut-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.ut-tab:hover { color: hsl(var(--foreground)); }
+.ut-tab[data-state="active"],
+.ut-tab[aria-selected="true"] {
+  color: hsl(var(--foreground));
+  font-weight: 600;
+}
+.ut-tab[data-state="active"]::after,
+.ut-tab[aria-selected="true"]::after {
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
+}
+.ut-tab[data-state="active"] svg,
+.ut-tab[aria-selected="true"] svg {
+  color: #34d399;
+}

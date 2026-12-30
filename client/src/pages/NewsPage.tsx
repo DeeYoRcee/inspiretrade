@@ -262,39 +262,31 @@ function MarketNewsPanel() {
             </button>
           </div>
         </div>
-            {/* P259 — liquid glass symbol filter bar */}
-              {/* P286 (owner) — the chips are a notch SMALLER top-to-bottom
-                  (30px tall, 18px icons) and the glass BAR's back is more
-                  opaque: a solid dark base sits under the white glass gradient
-                  so the page no longer shows through the pill row. */}
-              <div className="relative inline-block max-w-full">
-                <div aria-hidden className="pointer-events-none absolute -inset-x-6 -inset-y-4 -z-10 flex items-center justify-between opacity-70 blur-2xl">
-                  <span className="h-10 w-28 rounded-full bg-red-900/60" />
-                  <span className="h-10 w-24 rounded-full bg-purple-900/60" />
-                  <span className="h-10 w-24 rounded-full bg-amber-800/60" />
-                </div>
-                <div className="news-glass-bar relative flex gap-1 overflow-x-auto rounded-[24px] p-[4px]">
-                  {SYMBOLS.map((sym) => {
-                    const active = filter === sym;
-                    const color = SYMBOL_COLOR[sym];
-                    return (
-                      <button
-                        key={sym}
-                        onClick={() => { setFilter(sym); setLimit(30); }}
-                        aria-pressed={active}
-                        className={cn(
-                          "flex h-[30px] min-w-fit shrink-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[15px] px-2.5 text-[11px] font-bold text-white transition-colors",
-                          !active && "hover:bg-white/10",
-                        )}
-                        style={active ? { backgroundColor: `${color}4D`, boxShadow: `inset 0 1px 1px rgba(255,255,255,.75), inset 0 -2px 6px ${color}73, 0 4px 16px ${color}59` } : undefined}
-                      >
-                        <span className="h-[18px] w-[18px] shrink-0 overflow-hidden rounded-full">{SYMBOL_ICONS[sym]}</span>
-                        {sym}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+            {/* P317 (owner) — the P286 liquid-glass symbol pill row is now
+                the clean horizontal UNDERLINE tab bar (ut-tabs, the same
+                style as the Prop Firm Hub and Marketplace tabs): one row on
+                a hairline divider, no pill backgrounds, active symbol =
+                white text + 2px emerald indicator flush with the divider,
+                each chip keeps its own small round instrument icon. Phones
+                swipe horizontally with a hidden scrollbar. The filter state,
+                SYMBOLS list and story list are untouched. */}
+            <div className="ut-tabs mt-1 w-full">
+              {SYMBOLS.map((sym) => {
+                const active = filter === sym;
+                return (
+                  <button
+                    key={sym}
+                    onClick={() => { setFilter(sym); setLimit(30); }}
+                    aria-pressed={active}
+                    data-state={active ? "active" : "inactive"}
+                    className="ut-tab"
+                  >
+                    <span className="h-[18px] w-[18px] shrink-0 overflow-hidden rounded-full">{SYMBOL_ICONS[sym]}</span>
+                    <span className="font-bold">{sym}</span>
+                  </button>
+                );
+              })}
+            </div>
       </CardHeader>
       <CardContent className="p-2 sm:p-4">
         {isLoading ? (

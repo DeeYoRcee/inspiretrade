@@ -1019,26 +1019,14 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
   /* P260 — water droplet tab switcher (cloned from the Marketplace): a clear
      droplet flows to the active tab, springy transform-only + micro-wobble
      SVG turbulence on the droplet layer only (text stays sharp). */
-  const pfTabRefs = useRef<Record<string, HTMLElement | null>>({ custom: null, accounts: null, leaderboard: null });
-  const [pfDrop, setPfDrop] = useState({ x: 0, w: 0 });
-  const [pfRipple, setPfRipple] = useState<{ x: number; id: number } | null>(null);
-  useEffect(() => {
-    const el = pfTabRefs.current[tab];
-    if (el) setPfDrop({ x: el.offsetLeft, w: el.offsetWidth });
-  }, [tab]);
-  const pfWaterFilter = (
-    <svg aria-hidden width="0" height="0" style={{ position: "absolute" }}>
-      <filter id="water-wobble-pf" x="-20%" y="-20%" width="140%" height="140%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" result="n">
-          <animate attributeName="baseFrequency" values="0.9;1.05;0.9" dur="6s" repeatCount="indefinite" />
-        </feTurbulence>
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="5" />
-      </filter>
-    </svg>
-  );
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /* P317 (owner) — the water-droplet pill switcher is replaced by the clean
+     horizontal UNDERLINE tab bar (ut-tabs): one row on a full-width hairline
+     divider, no pill backgrounds, active = bright text + emerald icon + 2px
+     emerald indicator flush with the divider; phones swipe horizontally. The
+     tabs array, icons, role/aria wiring and all content below are untouched. */
   // evaluated account ids — evaluate is idempotent but we run it once per mount
   const evaluatedRef = useRef<Set<string>>(new Set());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // P159B — the catalog is owner-managed and near-static: a 5-minute shared
   // react-query cache replaces a refetch on every mount/remount. Invalidation
@@ -1123,14 +1111,11 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
           </div>
         </div>
 
-        {pfWaterFilter}
         <div
           role="tablist"
           aria-label="Prop Firm sections"
-          className="market-water relative mb-5 grid w-full max-w-full grid-cols-3 items-center gap-1 overflow-hidden rounded-full border border-white/25 p-1 shadow-[0_12px_32px_-14px_rgba(0,0,0,0.75)] backdrop-blur-[18px] sm:w-fit sm:grid-flow-col sm:grid-cols-none"
+          className="ut-tabs mb-5 w-full max-w-full"
         >
-          <span aria-hidden className="market-droplet" style={{ transform: `translateX(${pfDrop.x}px)`, width: pfDrop.w }} />
-          {pfRipple && <span key={pfRipple.id} aria-hidden className="market-ripple" style={{ left: pfRipple.x }} onAnimationEnd={() => setPfRipple(null)} />}
           {tabs.map((item) => {
             const active = tab === item.id;
             const Icon = item.id === "custom" ? Target : item.id === "accounts" ? Wallet : Trophy;
@@ -1140,16 +1125,11 @@ export default function PropFirmPage({ params }: { params?: { challengeId?: stri
                 role="tab"
                 data-state={active ? "active" : "inactive"}
                 aria-selected={active}
-                ref={(el) => { pfTabRefs.current[item.id] = el; }}
-                onClick={(e) => {
-                  setTab(item.id);
-                  const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect();
-                  if (r) setPfRipple({ x: e.clientX - r.left, id: Date.now() });
-                }}
-                className="relative flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-[11px] transition-colors sm:px-4 sm:text-sm"
+                onClick={() => setTab(item.id)}
+                className="ut-tab"
               >
-                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                <span className="truncate">{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
               </button>
             );
           })}

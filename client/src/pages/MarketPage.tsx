@@ -26,28 +26,14 @@ import { levelForXp } from "@shared/xp";
 import { SELL_UNLOCK_LEVEL } from "@shared/market-gate";
 
 export default function MarketPage() {
-  /* P259 — turbulence/displacement filter for the water droplet (the droplet
-     layer only; tab text never passes through it, so text stays sharp). */
-  const waterFilter = (
-    <svg aria-hidden width="0" height="0" style={{ position: "absolute" }}>
-      <filter id="water-wobble" x="-20%" y="-20%" width="140%" height="140%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" result="n">
-          <animate attributeName="baseFrequency" values="0.9;1.05;0.9" dur="6s" repeatCount="indefinite" />
-        </feTurbulence>
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="5" />
-      </filter>
-    </svg>
-  );
-
-  /* P259 — droplet position + ripple for the water tab switcher */
+  /* P317 (owner) — the P259 water-droplet pill switcher is replaced by the
+     clean horizontal UNDERLINE tab bar (ut-tabs): one row on a full-width
+     hairline divider, NO pill/box backgrounds, active tab = crisp bright
+     text + emerald icon tint + a 2px emerald indicator sitting flush on the
+     bottom divider, inactive tabs muted with hover brightening; phones swipe
+     horizontally (hidden scrollbar). The Tabs/TabsTrigger value wiring and
+     all three tab contents below are completely untouched. */
   const [tab, setTab] = useState("market");
-  const tabRefs = useRef<Record<string, HTMLElement | null>>({ market: null, usernames: null, mine: null });
-  const [drop, setDrop] = useState({ x: 0, w: 0 });
-  const [ripple, setRipple] = useState<{ x: number; id: number } | null>(null);
-  useEffect(() => {
-    const el = tabRefs.current[tab];
-    if (el) setDrop({ x: el.offsetLeft, w: el.offsetWidth });
-  }, [tab]);
   const { t } = useLanguage();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -192,7 +178,6 @@ export default function MarketPage() {
 
   return (
     <div className="container mx-auto max-w-5xl space-y-6 p-4 sm:px-6">
-      {waterFilter}
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -208,15 +193,10 @@ export default function MarketPage() {
       </div>
 
         <Tabs value={tab} onValueChange={setTab}>
-  {/* P259 — water droplet tab switcher: a clear droplet flows to the active
-      tab (springy, transform-only), idle micro-wobble via SVG turbulence on
-      the droplet layer only — text stays sharp. Reduced motion: no wobble/flow. */}
-  <TabsList className="market-water relative grid w-full grid-cols-3 rounded-full border border-white/25 sm:inline-flex sm:w-auto">
-    <span aria-hidden className="market-droplet" style={{ transform: `translateX(${drop.x}px)`, width: drop.w }} />
-    {ripple && <span key={ripple.id} aria-hidden className="market-ripple" style={{ left: ripple.x }} onAnimationEnd={() => setRipple(null)} />}
-    <TabsTrigger ref={(el) => { tabRefs.current.market = el as HTMLButtonElement | null; }} onClick={(e) => { const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect(); if (r) setRipple({ x: e.clientX - r.left, id: Date.now() }); }} value="market" className="gap-1.5 rounded-full"><Store className="h-4 w-4" />{t("marketTab")}</TabsTrigger>
-    <TabsTrigger ref={(el) => { tabRefs.current.usernames = el as HTMLButtonElement | null; }} onClick={(e) => { const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect(); if (r) setRipple({ x: e.clientX - r.left, id: Date.now() }); }} value="usernames" className="gap-1.5 rounded-full"><AtSign className="h-4 w-4" />{t("usernamesTab")}</TabsTrigger>
-    <TabsTrigger ref={(el) => { tabRefs.current.mine = el as HTMLButtonElement | null; }} onClick={(e) => { const r = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect(); if (r) setRipple({ x: e.clientX - r.left, id: Date.now() }); }} value="mine" className="gap-1.5 rounded-full"><ShoppingBag className="h-4 w-4" />{t("myListings")}</TabsTrigger>
+  <TabsList className="ut-tabs h-auto w-full justify-start gap-6 rounded-none border-white/10 bg-transparent p-0">
+    <TabsTrigger value="market" className="ut-tab rounded-none bg-transparent px-0.5 shadow-none data-[state=active]:bg-transparent data-[state=active]:shadow-none"><Store className="h-4 w-4" />{t("marketTab")}</TabsTrigger>
+    <TabsTrigger value="usernames" className="ut-tab rounded-none bg-transparent px-0.5 shadow-none data-[state=active]:bg-transparent data-[state=active]:shadow-none"><AtSign className="h-4 w-4" />{t("usernamesTab")}</TabsTrigger>
+    <TabsTrigger value="mine" className="ut-tab rounded-none bg-transparent px-0.5 shadow-none data-[state=active]:bg-transparent data-[state=active]:shadow-none"><ShoppingBag className="h-4 w-4" />{t("myListings")}</TabsTrigger>
   </TabsList>
 
         {/* Marketplace */}
