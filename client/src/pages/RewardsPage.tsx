@@ -201,27 +201,27 @@ export default function RewardsPage() {
       <TraderPassSection />
 
       {/* P78 — Trader Level card: progress bar, remaining XP and the planned
-          reward unlocks (display-only — no automatic payouts) */}
+          reward unlocks (display-only — no automatic payouts).
+          P324 (owner) — restyled to the horizontal progress-bar format:
+          'LV. n · TIER' as a prominent badge on the header row, a thin XP
+          bar, XP values inline and the real reward-unlock badges below. */}
       <Card className="glass-panel border-border/50">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center justify-between gap-2 text-lg">
-            {/* P191 R8 (owner) — on phones BOTH the title and the tier chip
-                hold a single line: smaller type + nowrap instead of wrapping
-                to two rows */}
             <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-base sm:text-lg"><Zap className="h-5 w-5 shrink-0 text-primary" /><span className="truncate">{t("traderLevel")}</span></span>
             {/* PHASE 104 — legend/ultimate tiers wear the iridescent badge */}
             <span
-              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:px-2.5 sm:py-1 sm:text-xs ${levelStyle.animated ? "it-rank-badge-shimmer" : ""}`}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1.5 font-number text-xs font-black uppercase tracking-wide sm:text-sm ${levelStyle.animated ? "it-rank-badge-shimmer" : ""}`}
               style={levelStyle.gradient
                 ? { borderColor: `${levelStyle.color}66`, background: levelStyle.gradient, color: levelStyle.text }
                 : { borderColor: `${levelStyle.color}66`, color: levelStyle.color, background: `${levelStyle.color}14` }}
             >
-              Lv. {level} · {levelStyle.name}
+              LV. {level} · {levelStyle.name}
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Progress value={levelNeed > 0 ? (levelInto / levelNeed) * 100 : 100} className="h-2" />
+          <Progress value={levelNeed > 0 ? (levelInto / levelNeed) * 100 : 100} className="h-1.5" />
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="font-number font-semibold text-foreground">{xpTotal.toLocaleString()} XP</span>
             <span>{t("xpToNext").replace("{n}", levelRemaining.toLocaleString()).replace("{m}", String(level + 1))}</span>
