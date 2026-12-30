@@ -23,15 +23,22 @@ try {
 } catch { /* real session wins */ }
 
 
+const HARNESS_PARAMS = new URLSearchParams(window.location.search);
+const PREMIUM_MODE = HARNESS_PARAMS.has("premium");
 const PASS = {
   ok: true,
   pass: {
-    season: { id: "season-1", number: 1, name: "SEASON 1", startsAt: Date.UTC(2027, 0, 1), endsAt: Date.UTC(2027, 1, 1) },
-    seasonStatus: "upcoming",
-    seasonXp: 742,
-    level: 7,
-    premium: false,
-    claims: {
+    /* ?premium=1 — an ACTIVE season with premium owned and levels 1-9
+       unlocked but unclaimed (level 9, 910 XP): exercises the COLLECT ALL
+       gold button and per-card CLAIM states */
+    season: PREMIUM_MODE
+      ? { id: "season-1", number: 1, name: "SEASON 1", startsAt: Date.now() - 3 * 86_400_000, endsAt: Date.now() + 27 * 86_400_000 }
+      : { id: "season-1", number: 1, name: "SEASON 1", startsAt: Date.UTC(2027, 0, 1), endsAt: Date.UTC(2027, 1, 1) },
+    seasonStatus: PREMIUM_MODE ? ("active" as const) : ("upcoming" as const),
+    seasonXp: PREMIUM_MODE ? 910 : 742,
+    level: PREMIUM_MODE ? 9 : 7,
+    premium: PREMIUM_MODE,
+    claims: PREMIUM_MODE ? {} : {
       "1": { status: "claimed", claimedAt: Date.now() - 86_400_000 },
       "3": { status: "claimed", claimedAt: Date.now() - 43_200_000 },
     } as any,
@@ -43,7 +50,7 @@ const PASS = {
     },
     /* P313 — ?nopurchase=1 exercises the checkout-not-configured state
        (disabled "Coming soon" button, no technical message) */
-    purchaseConfigured: !new URLSearchParams(window.location.search).has("nopurchase"),
+    purchaseConfigured: !HARNESS_PARAMS.has("nopurchase"),
   },
 };
 

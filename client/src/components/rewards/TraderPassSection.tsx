@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "framer-motion";
-import { BadgeCheck, Check, ChevronLeft, ChevronRight, Clock3, Crown, Lock, Puzzle, Volume2, VolumeX, Zap } from "lucide-react";
+import { BadgeCheck, Check, ChevronLeft, ChevronRight, Clock3, Crown, Lock, PackageOpen, Puzzle, Volume2, VolumeX, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -19,29 +19,34 @@ import { CaseArt } from "@/components/rewards/CaseArt";
 import { cn } from "@/lib/utils";
 import { playLevelUpChime } from "@/components/level/LevelUpCelebration";
 
-/* P313 (owner) — WINTER-SEASON ROYALE PASS REDESIGN.
+/* P315 (owner) — the Trader Pass is restyled from the P313 winter-ice skin
+ * into a PUBG ROYALE-PASS-inspired GOLD presentation (single reward track,
+ * NO Free/Elite split rows — exactly the owner's brief):
+ *   · dark navy/slate stage with warm metallic-gold / amber accents,
+ *     sharp chamfered (angled) card edges, subtle inner glows and bold
+ *     condensed headers ("TRADER PASS", "REWARD TRACK", "LEVEL 1–50", "RP");
+ *   · compact two-column hero: season badge + title + gold hexagon "RP"
+ *     level counter + glowing gold XP bar + countdown + ONE row of actions
+ *     (MISSIONS outlined tactical · solid-gold COMING SOON / UNLOCK PASS —
+ *     $9.99 / COLLECT ALL); the right column is a compact TOP-REWARD
+ *     (level 50) showcase with a slow gold light sweep and a MAX REWARD tag;
+ *   · the reward track is ONE horizontal row of compact cards (level badge,
+ *     reward art, name, XP, lock state) connected by a thin gold progress
+ *     line that fills to the current level; milestone rewards (Gold Case,
+ *     prop fragments, prop accounts) carry a subtle gold border glow;
+ *     pagination is simplified to `<  1-50  >` (owner request) and the rail
+ *     is now properly scrollable — mouse WHEEL translates into horizontal
+ *     rail movement (vertical page scroll is preserved at the rail's edges).
  *
- * The pass is rebuilt as a mobile-game seasonal battle pass with ORIGINAL
- * InspireTrade art: a deep winter stage (radial ice-cyan light over a
- * navy→graphite gradient + falling snow on ONE canvas), ice-cyan accents,
- * cut-corner cards, a hexagon level badge, a 20-segment slanted season
- * progress bar, a featured LEVEL 50 showcase with rotating light rays, and
- * a horizontal snap reward track (levels 1–50, arrows, groups of 10, hexagon
- * node line under the cards). All rewards, XP values and dates come from the
- * REAL season data (shared/trader-pass.ts) — nothing invented.
- *
- * STRICT FUNCTIONALITY PRESERVATION — all data/logic is byte-identical to
- * the previous implementation: the same /api/rewards/claim state query
- * (15s), the same claim / celebration-seen / purchase mutations, the same
- * season countdown, XP math (100 XP per level, 5,000 max), claim eligibility
- * (unlocked + premium + active season), fragment inventory strip and season
- * history. Only the presentation layer changed.
- *
- * PERFORMANCE — only transform/opacity animations; snow draws on ONE canvas
- * with 42 particles, pauses when off-screen or the tab is hidden, and never
- * runs under prefers-reduced-motion. If checkout is not configured the user
- * sees a DISABLED "Coming soon" button — technical messages are never shown.
- */
+ * STRICT FUNCTIONALITY PRESERVATION — every piece of data/logic is identical
+ * to the previous implementation: the same /api/rewards/claim state query
+ * (15s refetch), the same claim + celebration-seen mutations, the same Whop
+ * checkout mutation with purchaseConfigured/season gating, the same XP math
+ * (100 XP per level), the same 50-reward config, REAL season dates and
+ * labels, fragment inventory strip and season history. If checkout is not
+ * configured the solid button renders DISABLED "COMING SOON" — technical
+ * messages are never shown. All animation is transform/opacity with
+ * prefers-reduced-motion guards. */
 
 interface PassState {
   season: { id: string; number: number; name: string; startsAt: number; endsAt: number };
@@ -80,49 +85,56 @@ const MONTH_YEAR_FMT = new Intl.DateTimeFormat("en-US", { month: "long", year: "
 /* short season label, e.g. "JAN 1–31" (real season window, uppercase) */
 const SEASON_SPAN_FMT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/* ── reward identity: rarity color + tag per reward kind ────────────────
-   Everything stays inside the ice-cyan / emerald / teal / gold family —
-   no rainbow. */
+/* ── reward identity: rarity color + tag per reward kind ──────────────── */
 const RARITY: Record<string, { color: string; tag: string }> = {
   trading: { color: "#34d399", tag: "TRADING CASE" },
   inspire: { color: "#2dd4bf", tag: "INSPIRE CASE" },
   gold: { color: "#fbbf24", tag: "GOLD CASE" },
-  fragment: { color: "#67e8f9", tag: "PROP FRAGMENT" },
+  fragment: { color: "#94a3b8", tag: "PROP FRAGMENT" },
   prop: { color: "#fde68a", tag: "PROP ACCOUNT" },
 };
 function rarityOf(reward: TraderPassReward): { color: string; tag: string } {
   const key = reward.kind === "case" ? reward.caseType : reward.kind === "fragment" ? "fragment" : "prop";
   return RARITY[key];
 }
+/* milestone rewards get the subtle gold border glow (owner brief: Gold
+   Case + Prop Account fragments + full prop accounts) */
+function isMilestone(reward: TraderPassReward): boolean {
+  if (reward.kind === "fragment" || reward.kind === "prop") return true;
+  return reward.kind === "case" && reward.caseType === "gold";
+}
 
-/* cut-corner card shape (subtle 10px cuts on the TL/BR corners) */
-const CUT_CORNERS = "polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)";
-/* hexagon (flat-top) for the level badge + node line */
+/* sharp chamfered card shape (angled gaming edges, 12px cuts on TL/BR) */
+const CUT_CORNERS = "polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)";
+/* tighter chamfer for small chips/buttons */
+const CUT_SMALL = "polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px)";
+/* hexagon (flat-top) for the RP level badge */
 const HEXAGON = "polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0% 50%)";
 
-/* ── P313 — inline SVG art for the non-case reward types ─────────────── */
+/* ── inline SVG art for the non-case reward types ────────────────────── */
 function FragmentArt({ accountSize, denominator, className }: { accountSize: number; denominator: number; className?: string }) {
   return (
     <svg viewBox="0 0 64 64" className={className} role="img" aria-label={`Prop fragment 1/${denominator} of $${accountSize}`}>
       <defs>
         <linearGradient id={`fpa-${accountSize}-${denominator}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#1f2c3a" />
-          <stop offset="1" stopColor="#0b1220" />
+          <stop offset="0" stopColor="#2a3442" />
+          <stop offset="1" stopColor="#10161f" />
         </linearGradient>
       </defs>
-      {/* single jigsaw piece with a knob + socket, ice-cyan identity */}
+      {/* single jigsaw piece with a knob + socket, steel identity with a
+          gold hairline (PUBG-grade fragment) */}
       <path
         d="M14 24 h12 a5 5 0 0 1 10 0 h12 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-12 a5 5 0 0 0 -10 0 h-12 a4 4 0 0 1 -4 -4 v-12 a4 4 0 0 1 4 -4 z"
         fill={`url(#fpa-${accountSize}-${denominator})`}
-        stroke="#67e8f9"
-        strokeOpacity="0.85"
+        stroke="#fbbf24"
+        strokeOpacity="0.7"
         strokeWidth="1.6"
       />
-      <path d="M14 24 h12 a5 5 0 0 1 10 0 h12" fill="none" stroke="#a8eeff" strokeOpacity="0.5" strokeWidth="1" />
-      <text x="32" y="40" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#c9efff" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <path d="M14 24 h12 a5 5 0 0 1 10 0 h12" fill="none" stroke="#fde68a" strokeOpacity="0.45" strokeWidth="1" />
+      <text x="32" y="40" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#f8fafc" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
         ${accountSize >= 1000 ? `${Math.round(accountSize / 1000)}K` : accountSize}
       </text>
-      <text x="32" y="48.5" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="#67e8f9" opacity="0.85" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <text x="32" y="48.5" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="#fbbf24" opacity="0.9" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
         1/{denominator}
       </text>
     </svg>
@@ -164,95 +176,27 @@ function TrackRewardArt({ reward, className }: { reward: TraderPassReward; class
   return <PropAccountArt accountSize={reward.accountSize} className={className} />;
 }
 
-/* ── P313 — one-canvas snowfall (42 flakes, transform-free, paused
-   off-screen / hidden tab, disabled under reduced motion) ─────────────── */
-function SnowCanvas() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const reduced = useReducedMotion() ?? false;
-  useEffect(() => {
-    if (reduced) return;
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const flakes = Array.from({ length: 42 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      r: 0.8 + Math.random() * 1.7,
-      vy: 22 + Math.random() * 38,
-      drift: (Math.random() - 0.5) * 16,
-      phase: Math.random() * Math.PI * 2,
-      o: 0.2 + Math.random() * 0.42,
-    }));
-    let w = 0, h = 0, raf = 0, running = false, onScreen = true, last = 0;
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      w = Math.max(1, Math.round(rect.width));
-      h = Math.max(1, Math.round(rect.height));
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    const draw = (t: number) => {
-      const dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016;
-      last = t;
-      ctx.clearRect(0, 0, w, h);
-      for (const f of flakes) {
-        f.y += (f.vy / h) * dt;
-        f.phase += dt * 1.3;
-        if (f.y > 1.04) { f.y = -0.04; f.x = Math.random(); }
-        const x = (f.x + Math.sin(f.phase) * (f.drift / w)) * w;
-        ctx.beginPath();
-        ctx.arc(x, f.y * h, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(224,247,255,${f.o})`;
-        ctx.fill();
-      }
-      raf = running ? requestAnimationFrame(draw) : 0;
-    };
-    const sync = () => {
-      const should = onScreen && !document.hidden;
-      if (should && !running) { running = true; last = 0; raf = requestAnimationFrame(draw); }
-      else if (!should && running) { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
-    };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    const io = new IntersectionObserver((entries) => {
-      onScreen = entries.some((e) => e.isIntersecting);
-      sync();
-    }, { threshold: 0.02 });
-    io.observe(canvas);
-    const onVis = () => sync();
-    document.addEventListener("visibilitychange", onVis);
-    sync();
-    return () => {
-      running = false;
-      if (raf) cancelAnimationFrame(raf);
-      ro.disconnect();
-      io.disconnect();
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [reduced]);
-  if (reduced) return null;
-  return <canvas ref={ref} aria-hidden className="pointer-events-none absolute inset-0 z-0 h-full w-full" />;
-}
-
 /* the REAL ways to earn season XP (shared/xp.ts + api sources — no
-   invented numbers; the same rules the server enforces) */
+   invented numbers; the same rules the server enforces). P315 (owner):
+   the copy is the owner's exact wording. */
 const MISSIONS: { title: string; detail: string }[] = [
-  { title: "Close profitable trades", detail: "+1 XP per $1 of realized profit" },
-  { title: "Claim the daily reward", detail: "+10 XP once per calendar day" },
-  { title: "Open cases", detail: "Inspire +15 · Gold +25 · Trading +40 XP" },
-  { title: "Invite a friend", detail: "+20 XP per valid completed referral" },
-  { title: "Assemble a prop account from 9 fragments", detail: "50–250 XP by account size ($5K–$25K)" },
-  { title: "Purchase a prop account", detail: "60–300+ XP by account size (any challenge type)" },
+  { title: "Daily reward claim", detail: "+10 XP" },
+  { title: "Open an Inspire Case", detail: "+15 XP" },
+  { title: "Open a Gold Case", detail: "+25 XP" },
+  { title: "Open a Trading Case", detail: "+40 XP" },
+  { title: "First VIP purchase", detail: "+500–2,000 XP" },
+  { title: "Successful referral", detail: "+20 XP" },
+  { title: "Prop purchase", detail: "+50–10,000 XP" },
+  { title: "Trade profit", detail: "$1 = +1 XP" },
 ];
 
 function levelStatus(state: PassState, level: number): "locked" | "unlocked" | "claimed" {
   if (state.claims[String(level)]?.status === "claimed") return "claimed";
   return level <= state.level ? "unlocked" : "locked";
 }
+
+/* width of one track step (card + gap) — used by the progress line */
+const TRACK_STEP = 152;
 
 export function TraderPassSection() {
   const { toast } = useToast();
@@ -262,10 +206,9 @@ export function TraderPassSection() {
   const [celebration, setCelebration] = useState<{ seasonId: string; seasonName: string; level: number } | null>(null);
   const [handledCelebrations, setHandledCelebrations] = useState<Set<string>>(() => new Set());
   const [missionsOpen, setMissionsOpen] = useState(false);
-  /* track + hexagon-node-line scrollers — kept in scroll-lockstep */
+  const [collecting, setCollecting] = useState(false);
+  /* track scroller + progress line */
   const trackRef = useRef<HTMLDivElement>(null);
-  const nodesRef = useRef<HTMLDivElement>(null);
-  const syncingRef = useRef(false);
   const [soundOn, setSoundOn] = useState(() => {
     try { return localStorage.getItem("it_levelup_sound") === "1"; } catch { return false; }
   });
@@ -298,6 +241,30 @@ export function TraderPassSection() {
     if (celebration && soundOn) playLevelUpChime();
   }, [celebration, soundOn]);
 
+  /* P315 — the reward rail must be scrollable with the MOUSE WHEEL too
+     (owner: "reward trackni scroll qilib bolmayapti"): vertical wheel
+     intent translates into horizontal rail movement; when the rail is at
+     its edge the page keeps scrolling normally. Touchpads' native
+     horizontal deltaX is left to the browser. Attached as a NON-passive
+     native listener (React's root wheel listener is passive). */
+  const trackMounted = !!state;
+  useEffect(() => {
+    if (!trackMounted) return;
+    const el = trackRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      const atEdge = e.deltaY > 0 ? el.scrollLeft >= max - 1 : el.scrollLeft <= 1;
+      if (atEdge) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [trackMounted]);
+
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["trader-pass"] });
   const markSeenMutation = useMutation({
     mutationFn: (item: { seasonId: string; level: number }) => authedFetch("/api/rewards/claim", {
@@ -326,6 +293,38 @@ export function TraderPassSection() {
     },
     onError: (error: Error) => toast({ title: "Reward claim failed", description: error.message, variant: "destructive" }),
   });
+  /* P315 — COLLECT ALL: claims every currently claimable reward through the
+     SAME per-level server mutation, strictly one at a time (server truth
+     after each claim gates the next), then one refresh. */
+  const claimableLevels = useMemo(() => {
+    if (!state) return [];
+    if (traderPassSeasonStatus(state.season, now) !== "active") return [];
+    if (!state.premium) return [];
+    return TRADER_PASS_REWARDS
+      .filter((entry) => levelStatus(state, entry.level) === "unlocked")
+      .map((entry) => entry.level);
+  }, [state, now]);
+  const collectAllMutation = useMutation({
+    mutationFn: async (levels: number[]) => {
+      let claimed = 0;
+      for (const level of levels) {
+        await authedFetch("/api/rewards/claim", { action: "trader-pass", operation: "claim", level });
+        claimed += 1;
+      }
+      return claimed;
+    },
+    onSuccess: (claimed) => {
+      if (claimed > 0) toast({ title: `Collected ${claimed} reward${claimed === 1 ? "" : "s"}`, description: "All unlocked Trader Pass rewards are yours." });
+      setCelebration(null);
+      void refresh();
+      queryClient.invalidateQueries({ queryKey: ["economy"] });
+      queryClient.invalidateQueries({ queryKey: ["inventory"] });
+    },
+    onError: (error: Error) => {
+      void refresh();
+      toast({ title: "Collect stopped", description: error.message, variant: "destructive" });
+    },
+  });
   const purchaseMutation = useMutation({
     mutationFn: async () => {
       const result = await authedFetch<{ checkoutUrl: string }>("/api/whop?action=trader-pass-checkout", { seasonId: state?.season.id });
@@ -340,7 +339,7 @@ export function TraderPassSection() {
   }
   if (passQuery.isLoading || !state) {
     return (
-      <section className="overflow-hidden rounded-3xl border border-cyan-400/20 bg-[linear-gradient(160deg,#04111f,#0b2740)] p-5 sm:p-7" aria-label="Trader Pass">
+      <section className="overflow-hidden rounded-3xl border border-amber-300/25 bg-[linear-gradient(165deg,#101a2c,#090e18)] p-5 sm:p-7" aria-label="Trader Pass">
         <div className="h-28 animate-pulse rounded-2xl bg-white/[0.05]" />
       </section>
     );
@@ -355,10 +354,14 @@ export function TraderPassSection() {
 
   /* the featured showcase is the REAL level-50 top reward */
   const featured = TRADER_PASS_REWARDS[TRADER_PASS_MAX_LEVEL - 1];
-  const featuredRarity = rarityOf(featured.reward);
   const featuredStatus = levelStatus(state, featured.level);
   const featuredClaimable = featuredStatus === "unlocked" && state.premium && status === "active";
   const featuredLabel = traderPassRewardLabel(featured.reward);
+
+  /* the ONE solid gold action: COLLECT ALL when rewards are waiting,
+     UNLOCK PASS when checkout is live, otherwise a disabled COMING SOON */
+  const showUnlock = !state.premium && state.purchaseConfigured && status === "active";
+  const showCollectAll = claimableLevels.length > 0;
 
   const closeCelebration = () => {
     if (celebration && !markSeenMutation.isPending) markSeenMutation.mutate(celebration);
@@ -366,172 +369,185 @@ export function TraderPassSection() {
   const celebrationReward = celebration ? TRADER_PASS_REWARDS[celebration.level - 1] : null;
   const celebratingCurrentSeason = celebration?.seasonId === state.season.id;
 
-  /* track scroller — arrows jump a whole group of 10 */
+  /* track scroller — arrows jump a whole group of cards */
   const scrollTrackByGroup = (dir: 1 | -1) => {
-    trackRef.current?.scrollBy({ left: dir * 10 * 152, behavior: reducedMotion ? "auto" : "smooth" });
+    trackRef.current?.scrollBy({ left: dir * 8 * TRACK_STEP, behavior: reducedMotion ? "auto" : "smooth" });
   };
-  /* keep the hexagon node line aligned with the cards while either scroller
-     moves (guarded against feedback loops) */
-  const syncNodes = (source: "track" | "nodes") => {
-    if (syncingRef.current) return;
-    syncingRef.current = true;
-    const from = source === "track" ? trackRef.current : nodesRef.current;
-    const to = source === "track" ? nodesRef.current : trackRef.current;
-    if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
-    requestAnimationFrame(() => { syncingRef.current = false; });
+  const scrollTrackToStart = () => {
+    trackRef.current?.scrollTo({ left: 0, behavior: reducedMotion ? "auto" : "smooth" });
   };
+  /* thin progress line fills up to the CURRENT level card's center */
+  const lineFillPct = state.level > 0 ? ((state.level - 0.5) / TRADER_PASS_MAX_LEVEL) * 100 : 0;
 
   return (
     <section
-      className="relative overflow-hidden rounded-3xl border border-cyan-300/20 shadow-[0_40px_120px_-48px_rgba(103,232,249,0.4)]"
+      className="relative overflow-hidden rounded-3xl border border-amber-300/25 shadow-[0_40px_120px_-48px_rgba(245,183,58,0.35)]"
       style={{
         background:
-          "radial-gradient(circle at 80% 20%, #155e75, transparent 45%), linear-gradient(160deg, #04111f, #0b2740)",
+          "radial-gradient(ellipse at 16% 6%, rgba(245,183,58,0.13), transparent 44%), radial-gradient(ellipse at 86% 104%, rgba(180,83,9,0.14), transparent 46%), linear-gradient(165deg, #111b2d 0%, #0c1424 52%, #090e18 100%)",
       }}
       aria-label={`Trader Pass ${state.season.name}`}
     >
-      {/* falling snow — one canvas, few particles, paused off-screen */}
-      <SnowCanvas />
-      {/* soft depth glows (static, transform-free) */}
-      <div aria-hidden className="pointer-events-none absolute -left-24 bottom-0 h-72 w-72 rounded-full bg-cyan-400/[0.08] blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-200/60 to-transparent" />
+      {/* gold top hairline + soft corner glows (static, transform-free) */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/70 to-transparent" />
+      <div aria-hidden className="pointer-events-none absolute -right-24 -top-16 h-72 w-72 rounded-full bg-amber-400/[0.07] blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -left-24 bottom-0 h-72 w-72 rounded-full bg-amber-500/[0.05] blur-3xl" />
 
-      {/* ══════════════ HERO ══════════════ */}
-      <div className="relative z-10 grid gap-6 px-4 pb-2 pt-6 sm:px-7 sm:pt-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] lg:items-stretch lg:gap-8">
+      {/* ══════════════ HERO (compact two-column) ══════════════ */}
+      <div className="relative z-10 grid gap-5 px-4 pb-3 pt-5 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)] lg:items-stretch lg:gap-7">
         <div className="min-w-0">
-          {/* season eyebrow — REAL season number + window */}
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-[10px] font-black uppercase tracking-[0.3em]">
-            <span className="text-cyan-200/90">SEASON {state.season.number}</span>
-            <span className="text-cyan-300/60">·</span>
-            <span className="text-cyan-100/70">{seasonSpanLabel}</span>
+          {/* season badge — REAL season number + window */}
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-flex items-center gap-2 border border-amber-300/40 bg-amber-300/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.22em] text-amber-200"
+              style={{ clipPath: CUT_SMALL }}
+            >
+              SEASON {state.season.number}
+              <span className="text-amber-300/70">•</span>
+              <span className="text-amber-100/80">{seasonSpanLabel}</span>
+            </span>
           </div>
 
-          <h2 className="font-display text-[34px] font-black italic leading-[0.95] tracking-[0.03em] text-white sm:text-5xl">
+          <h2 className="mt-2.5 font-display text-[30px] font-black italic leading-[0.95] tracking-[0.02em] text-white sm:text-[42px]">
             TRADER{" "}
-            <span className="bg-gradient-to-r from-cyan-200 via-cyan-300 to-sky-200 bg-clip-text text-transparent drop-shadow-[0_2px_18px_rgba(103,232,249,0.45)]">PASS</span>
+            <span className="bg-gradient-to-r from-amber-200 via-amber-400 to-yellow-200 bg-clip-text text-transparent drop-shadow-[0_2px_16px_rgba(245,183,58,0.4)]">PASS</span>
           </h2>
-          <p className="mt-2.5 max-w-xl text-sm text-cyan-50/60">Complete missions, earn XP and unlock exclusive rewards.</p>
 
-          {/* level hexagon + season progress */}
-          <div className="mt-5 flex items-center gap-4">
+          {/* RP hexagon + level counter + season XP bar */}
+          <div className="mt-3.5 flex items-center gap-3.5">
             <span
-              className="relative flex h-[68px] w-[60px] shrink-0 flex-col items-center justify-center border border-cyan-300/50 bg-[linear-gradient(180deg,rgba(103,232,249,0.22),rgba(4,17,31,0.92))] shadow-[0_0_26px_-6px_rgba(103,232,249,0.75)]"
+              className="relative flex h-[56px] w-[50px] shrink-0 flex-col items-center justify-center bg-[linear-gradient(180deg,#fbd977,#d99b1c_55%,#8a5a10)] shadow-[0_0_24px_-4px_rgba(245,183,58,0.75)]"
               style={{ clipPath: HEXAGON }}
             >
-              <span className="font-number text-2xl font-black leading-none text-white">{state.level}</span>
-              <span className="mt-0.5 text-[7px] font-black uppercase tracking-[0.16em] text-cyan-200/90">LVL</span>
+              <span className="font-number text-lg font-black leading-none text-[#2b1a04]">RP</span>
+              <span className="text-[6.5px] font-black uppercase tracking-[0.14em] text-[#5a3c0a]">Pass</span>
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-100/60">Season progress</p>
-              <p className="mt-0.5 font-number text-lg font-black text-white">
-                {state.level}<span className="text-sm font-semibold text-cyan-100/45"> / {TRADER_PASS_MAX_LEVEL}</span>
-                {state.level >= TRADER_PASS_MAX_LEVEL && <span className="ml-2 align-middle text-xs font-black text-amber-300">MAX LEVEL</span>}
-              </p>
-              {/* 20 slanted segments — each worth 2.5 levels of the 50 */}
-              <div className="mt-2 flex h-3 gap-[3px]" aria-hidden>
-                {Array.from({ length: 20 }, (_, i) => {
-                  const segStartPct = (i / 20) * 100;
-                  const fill = Math.max(0, Math.min(1, (totalProgress - segStartPct) / 5));
-                  return (
-                    <span key={i} className="relative h-full flex-1 bg-white/[0.08]" style={{ clipPath: "polygon(18% 0, 100% 0, 82% 100%, 0 100%)" }}>
-                      <span
-                        className="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-400 to-cyan-300 shadow-[0_0_10px_rgba(103,232,249,0.7)]"
-                        style={{ width: `${fill * 100}%` }}
-                      />
-                    </span>
-                  );
-                })}
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <p className="font-number text-xl font-black leading-none text-white">
+                  Lv. {state.level} <span className="text-amber-200/60">/ {TRADER_PASS_MAX_LEVEL}</span>
+                </p>
+                {state.level >= TRADER_PASS_MAX_LEVEL && <span className="text-xs font-black text-amber-300">MAX LEVEL</span>}
               </div>
-              <p className="mt-1.5 text-[11px] text-cyan-50/55">
-                <strong className="font-number text-white">{state.seasonXp.toLocaleString()}</strong> / 5,000 season XP
-                {state.level < TRADER_PASS_MAX_LEVEL && <span className="ml-1.5 whitespace-nowrap">· {xpToNext} XP to level {state.level + 1} ({xpInLevel}/100)</span>}
+              {/* gold-glowing XP bar — the angled tactical fill */}
+              <div
+                className="relative mt-1.5 h-3 w-full max-w-[420px] overflow-hidden bg-black/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ring-1 ring-inset ring-white/10"
+                style={{ clipPath: "polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%)" }}
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={TRADER_PASS_MAX_LEVEL * 100}
+                aria-valuenow={state.seasonXp}
+                aria-label="Season XP progress"
+              >
+                <div
+                  className="tp-bar-fill absolute inset-y-0 left-0 bg-gradient-to-r from-amber-600 via-amber-400 to-amber-300 shadow-[0_0_14px_rgba(245,183,58,0.65)]"
+                  style={{ width: `${totalProgress}%` }}
+                />
+                {!reducedMotion && <span className="tp-bar-shimmer absolute inset-y-0 left-0 w-1/2" aria-hidden />}
+              </div>
+              <p className="mt-1.5 text-[11px] text-amber-50/60">
+                <strong className="font-number text-white">{state.seasonXp.toLocaleString()}</strong> / 5,000 XP
+                {state.level < TRADER_PASS_MAX_LEVEL && <span className="ml-1.5 whitespace-nowrap">· {xpToNext} XP to Level {state.level + 1}</span>}
               </p>
             </div>
           </div>
 
-          {/* actions: unlock · missions · countdown */}
-          <div className="mt-5 flex flex-wrap items-center gap-2.5">
-            {state.premium ? (
-              <span className="inline-flex h-11 items-center gap-2 rounded-xl border border-cyan-300/40 bg-cyan-300/10 px-4 text-sm font-black tracking-wide text-cyan-100 shadow-[0_0_22px_-8px_rgba(103,232,249,0.8)]">
+          {/* actions: ONE compact row — MISSIONS + the single gold action */}
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <Button
+              variant="outline"
+              className="h-10 border-amber-300/40 bg-amber-300/[0.05] px-4 font-black tracking-wide text-amber-100 hover:bg-amber-300/15 hover:text-white"
+              style={{ clipPath: CUT_SMALL }}
+              onClick={() => setMissionsOpen(true)}
+            >
+              <Puzzle className="mr-2 h-4 w-4" /> MISSIONS
+            </Button>
+            {showCollectAll ? (
+              <Button
+                className="h-10 bg-gradient-to-r from-amber-500 to-yellow-400 px-5 font-black tracking-wide text-[#231402] shadow-[0_0_26px_-6px_rgba(245,183,58,0.9)] transition-transform hover:scale-[1.02] motion-reduce:transition-none motion-reduce:hover:scale-100"
+                style={{ clipPath: CUT_SMALL }}
+                disabled={collectAllMutation.isPending}
+                onClick={() => collectAllMutation.mutate(claimableLevels)}
+              >
+                <PackageOpen className="mr-2 h-4 w-4" />
+                {collectAllMutation.isPending ? "Collecting…" : `COLLECT ALL (${claimableLevels.length})`}
+              </Button>
+            ) : state.premium ? (
+              <span className="inline-flex h-10 items-center gap-2 border border-amber-300/40 bg-amber-300/10 px-4 text-sm font-black tracking-wide text-amber-100 shadow-[0_0_22px_-8px_rgba(245,183,58,0.8)]" style={{ clipPath: CUT_SMALL }}>
                 <BadgeCheck className="h-[18px] w-[18px]" /> PREMIUM ACTIVE
               </span>
-            ) : !state.purchaseConfigured ? (
-              /* P313 (owner) — checkout not ready → a DISABLED "Coming soon"
-                 button; users never see technical configuration messages */
+            ) : showUnlock ? (
               <Button
-                disabled
-                className="h-11 cursor-not-allowed rounded-xl bg-cyan-300/15 px-5 font-black tracking-wide text-cyan-100/60"
-              >
-                <Lock className="mr-2 h-4 w-4" /> COMING SOON
-              </Button>
-            ) : (
-              <Button
-                className="h-11 rounded-xl bg-gradient-to-r from-cyan-300 via-sky-300 to-cyan-200 px-5 font-black tracking-wide text-[#04121c] shadow-[0_0_30px_-8px_rgba(103,232,249,0.9)] transition-transform hover:scale-[1.02] motion-reduce:transition-none motion-reduce:hover:scale-100"
-                disabled={status !== "active" || purchaseMutation.isPending}
+                className="h-10 bg-gradient-to-r from-amber-500 to-yellow-400 px-5 font-black tracking-wide text-[#231402] shadow-[0_0_26px_-6px_rgba(245,183,58,0.9)] transition-transform hover:scale-[1.02] motion-reduce:transition-none motion-reduce:hover:scale-100"
+                style={{ clipPath: CUT_SMALL }}
+                disabled={purchaseMutation.isPending}
                 onClick={() => purchaseMutation.mutate()}
               >
                 <Zap className="mr-2 h-4 w-4" />
                 {purchaseMutation.isPending ? "Opening secure checkout…" : "UNLOCK PASS — $9.99"}
               </Button>
+            ) : (
+              /* checkout not configured / season not active → a DISABLED
+                 "Coming soon" button; technical messages are never shown */
+              <Button
+                disabled
+                className="h-10 cursor-not-allowed bg-amber-500/15 px-5 font-black tracking-wide text-amber-100/50"
+                style={{ clipPath: CUT_SMALL }}
+              >
+                <Lock className="mr-2 h-4 w-4" /> COMING SOON
+              </Button>
             )}
-            <Button
-              variant="outline"
-              className="h-11 rounded-xl border-cyan-300/30 bg-cyan-300/[0.06] px-4 font-black tracking-wide text-cyan-100 hover:bg-cyan-300/15 hover:text-white"
-              onClick={() => setMissionsOpen(true)}
-            >
-              <Puzzle className="mr-2 h-4 w-4" /> MISSIONS
-            </Button>
             {status !== "ended" && (
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-cyan-50/75">
-                <Clock3 className="h-3.5 w-3.5 text-cyan-300" />
-                <span className="text-[10px] font-black uppercase tracking-wider text-cyan-100/60">{status === "upcoming" ? "Starts in" : "Ends in"}</span>
+              <span className="inline-flex items-center gap-1.5 border border-white/10 bg-black/25 px-3 py-1.5 text-amber-50/75" style={{ clipPath: CUT_SMALL }}>
+                <Clock3 className="h-3.5 w-3.5 text-amber-300" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-100/60">{status === "upcoming" ? "Starts in" : "Ends in"}</span>
                 <strong className="font-number text-sm tabular-nums text-white">{countdown(countdownTarget - now)}</strong>
               </span>
             )}
           </div>
           {!state.premium && state.purchaseConfigured && status !== "active" && (
-            <p className="mt-2 text-[11px] text-cyan-100/50">{status === "upcoming" ? `Purchases open ${MONTH_YEAR_FMT.format(new Date(state.season.startsAt))} 1, when the season starts.` : "This season has ended — the next one opens on the 1st."}</p>
+            <p className="mt-2 text-[11px] text-amber-100/50">{status === "upcoming" ? `Purchases open ${MONTH_YEAR_FMT.format(new Date(state.season.startsAt))} 1, when the season starts.` : "This season has ended — the next one opens on the 1st."}</p>
           )}
         </div>
 
-        {/* ════════ RIGHT: featured LEVEL 50 showcase ════════ */}
+        {/* ════════ RIGHT: compact TOP-REWARD (level 50) showcase ════════ */}
         <div className="relative min-w-0">
           <div
-            className="relative flex h-full flex-col overflow-hidden border p-5"
-            style={{
-              clipPath: CUT_CORNERS,
-              borderColor: `${featuredRarity.color}55`,
-              background: `radial-gradient(ellipse at 78% 12%, ${featuredRarity.color}26, transparent 55%), linear-gradient(155deg, #0a1a2b, #06101d 70%)`,
-            }}
+            className="relative flex h-full flex-col overflow-hidden border border-amber-300/40 bg-[linear-gradient(155deg,rgba(245,183,58,0.10),rgba(8,12,22,0.94)_46%),linear-gradient(155deg,#0d1626,#080d18_70%)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_34px_-12px_rgba(245,183,58,0.55)]"
+            style={{ clipPath: CUT_CORNERS }}
           >
-            {/* slow rotating light rays (transform-only spin) */}
+            {/* slow rotating gold light sweep (transform-only spin) */}
             <div
               aria-hidden
               className={cn(
-                "pointer-events-none absolute left-1/2 top-1/2 h-[340px] w-[340px] -translate-x-1/2 -translate-y-1/2 opacity-35",
+                "pointer-events-none absolute left-1/2 top-1/2 h-[300px] w-[300px] -translate-x-1/2 -translate-y-1/2 opacity-30",
                 !reducedMotion && "animate-[tp-rays-spin_26s_linear_infinite]",
               )}
               style={{
-                background: `conic-gradient(from 0deg, transparent 0deg, ${featuredRarity.color}38 12deg, transparent 26deg, transparent 48deg, ${featuredRarity.color}30 60deg, transparent 74deg, transparent 96deg, ${featuredRarity.color}38 108deg, transparent 122deg, transparent 144deg, ${featuredRarity.color}30 156deg, transparent 170deg, transparent 192deg, ${featuredRarity.color}38 204deg, transparent 218deg, transparent 240deg, ${featuredRarity.color}30 252deg, transparent 266deg, transparent 288deg, ${featuredRarity.color}38 300deg, transparent 314deg, transparent 336deg, ${featuredRarity.color}30 348deg, transparent 360deg)`,
+                background: "conic-gradient(from 0deg, transparent 0deg, rgba(245,183,58,0.38) 14deg, transparent 30deg, transparent 52deg, rgba(245,183,58,0.28) 66deg, transparent 84deg, transparent 106deg, rgba(245,183,58,0.38) 120deg, transparent 138deg, transparent 160deg, rgba(245,183,58,0.28) 174deg, transparent 192deg, transparent 214deg, rgba(245,183,58,0.38) 228deg, transparent 246deg, transparent 268deg, rgba(245,183,58,0.28) 282deg, transparent 300deg, transparent 322deg, rgba(245,183,58,0.38) 336deg, transparent 354deg)",
               }}
             />
             <div className="relative flex items-center justify-between gap-2">
               <span
-                className="rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-[0.18em]"
-                style={{ borderColor: `${featuredRarity.color}66`, color: featuredRarity.color, background: `${featuredRarity.color}14` }}
+                className="border border-amber-300/60 bg-amber-300/15 px-2.5 py-1 text-[9px] font-black uppercase tracking-[0.18em] text-amber-200 shadow-[0_0_18px_-4px_rgba(245,183,58,0.8)]"
+                style={{ clipPath: CUT_SMALL }}
               >
-                {featuredRarity.tag}
+                MAX REWARD
               </span>
-              <span className="rounded-full border border-cyan-300/30 bg-black/30 px-2.5 py-1 text-[9px] font-black uppercase tracking-[0.18em] text-cyan-100/80">
-                TOP REWARD · LEVEL {featured.level}
+              <span className="border border-white/12 bg-black/30 px-2.5 py-1 text-[9px] font-black uppercase tracking-[0.18em] text-white/70" style={{ clipPath: CUT_SMALL }}>
+                LEVEL {featured.level} · {featured.xp.toLocaleString()} XP
               </span>
             </div>
-            <div className="relative mt-4 flex items-center gap-5">
-              <TrackRewardArt reward={featured.reward} className="h-24 w-24 shrink-0 drop-shadow-[0_10px_24px_rgba(0,0,0,0.5)]" />
+            <div className="relative mt-3 flex items-center gap-4">
+              <span className="relative shrink-0">
+                <TrackRewardArt reward={featured.reward} className="h-24 w-24 drop-shadow-[0_10px_26px_rgba(0,0,0,0.55)]" />
+                {/* golden glow behind the top-reward art */}
+                <span aria-hidden className="absolute inset-0 -z-10 rounded-full bg-amber-400/25 blur-xl" />
+                <Crown aria-hidden className="absolute -top-3 left-1/2 h-5 w-5 -translate-x-1/2 text-amber-300 drop-shadow-[0_0_10px_rgba(245,183,58,0.9)]" />
+              </span>
               <div className="min-w-0">
-                <p className="font-number text-2xl font-black text-white">{featured.xp.toLocaleString()} XP</p>
-                <p className="mt-1 text-sm font-bold leading-snug text-cyan-50">{featuredLabel}</p>
-                <p className="mt-1.5 text-[11px] text-cyan-100/55">
+                <p className="text-sm font-bold leading-snug text-white">{featuredLabel}</p>
+                <p className="mt-1.5 text-[11px] text-amber-100/55">
                   {featuredStatus === "claimed"
                     ? "Claimed — it's yours."
                     : featuredStatus === "unlocked"
@@ -543,7 +559,8 @@ export function TraderPassSection() {
             {featuredClaimable && (
               <Button
                 size="sm"
-                className="mt-4 h-10 w-full rounded-lg bg-gradient-to-r from-cyan-300 to-sky-300 font-black tracking-wide text-[#04121c] hover:from-cyan-200 hover:to-sky-200"
+                className="mt-3.5 h-9 w-full bg-gradient-to-r from-amber-500 to-yellow-400 font-black tracking-wide text-[#231402] hover:from-amber-400 hover:to-yellow-300"
+                style={{ clipPath: CUT_SMALL }}
                 disabled={claimMutation.isPending}
                 onClick={() => claimMutation.mutate(featured.level)}
               >
@@ -552,7 +569,7 @@ export function TraderPassSection() {
               </Button>
             )}
             {featuredStatus === "claimed" && (
-              <div className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-300/30 bg-cyan-300/10 py-2 text-sm font-black tracking-wide text-cyan-200">
+              <div className="mt-3.5 inline-flex items-center justify-center gap-2 border border-amber-300/40 bg-amber-300/10 py-2 text-sm font-black tracking-wide text-amber-200" style={{ clipPath: CUT_SMALL }}>
                 <Check className="h-4 w-4" /> CLAIMED
               </div>
             )}
@@ -560,144 +577,132 @@ export function TraderPassSection() {
         </div>
       </div>
 
-      {/* ══════════════ 50-LEVEL REWARD TRACK ══════════════ */}
-      <div className="relative z-10 mt-6 border-t border-white/[0.08] px-4 pb-6 pt-5 sm:px-7">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      {/* ══════════════ REWARD TRACK — ONE single row ══════════════ */}
+      <div className="relative z-10 mt-4 border-t border-white/[0.08] px-4 pb-5 pt-4 sm:px-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-black tracking-wide text-white">REWARD TRACK</h3>
-            <p className="mt-0.5 text-[11px] text-cyan-100/45">100 seasonal XP per level · claims are verified by the server.</p>
+            <h3 className="text-base font-black uppercase tracking-[0.14em] text-white">REWARD TRACK</h3>
+            <p className="mt-0.5 text-[11px] text-amber-100/45">100 seasonal XP per level · claims are verified by the server.</p>
           </div>
-          {/* arrows + groups of 10 */}
+          {/* simplified pagination (owner): `<  1-50  >` */}
           <div className="flex items-center gap-1.5">
-            <Button variant="outline" size="icon" aria-label="Scroll rewards back" onClick={() => scrollTrackByGroup(-1)} className="h-8 w-8 rounded-lg border-white/15 bg-black/25 text-cyan-100 hover:bg-cyan-300/15 hover:text-white">
+            <Button variant="outline" size="icon" aria-label="Scroll rewards back" onClick={() => scrollTrackByGroup(-1)} className="h-8 w-8 border-white/15 bg-black/25 text-amber-100 hover:bg-amber-300/15 hover:text-white">
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            {Array.from({ length: 5 }, (_, g) => (
-              <button
-                key={g}
-                onClick={() => trackRef.current?.scrollTo({ left: g * 10 * 152, behavior: reducedMotion ? "auto" : "smooth" })}
-                className="hidden rounded-lg border border-white/12 bg-black/25 px-2 py-1 text-[10px] font-black tabular-nums text-cyan-100/70 transition-colors hover:border-cyan-300/40 hover:text-white min-[520px]:inline-block"
-              >
-                {g * 10 + 1}–{g * 10 + 10}
-              </button>
-            ))}
-            <Button variant="outline" size="icon" aria-label="Scroll rewards forward" onClick={() => scrollTrackByGroup(1)} className="h-8 w-8 rounded-lg border-white/15 bg-black/25 text-cyan-100 hover:bg-cyan-300/15 hover:text-white">
+            <button
+              onClick={scrollTrackToStart}
+              aria-label="Jump to level 1"
+              className="border border-amber-300/35 bg-amber-300/10 px-3 py-1 text-[10px] font-black tabular-nums tracking-wider text-amber-200 transition-colors hover:border-amber-300/60 hover:text-white"
+              style={{ clipPath: CUT_SMALL }}
+            >
+              1-50
+            </button>
+            <Button variant="outline" size="icon" aria-label="Scroll rewards forward" onClick={() => scrollTrackByGroup(1)} className="h-8 w-8 border-white/15 bg-black/25 text-amber-100 hover:bg-amber-300/15 hover:text-white">
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
         </div>
 
-        {/* cards + hexagon node line share ONE scroller so they stay aligned */}
+        {/* ONE scroller holds the cards AND the thin progress line, so they
+            always stay aligned; snap is proximity (never traps the touch),
+            the wheel translates to horizontal movement, edge fades via mask */}
         <div
           ref={trackRef}
-          onScroll={() => syncNodes("track")}
-          className="tp-track flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3 [scrollbar-color:rgba(103,232,249,0.4)_transparent] [scrollbar-width:thin]"
+          className="tp-track snap-x snap-proximity overflow-x-auto overscroll-x-contain [scrollbar-color:rgba(245,183,58,0.45)_transparent] [scrollbar-width:thin]"
         >
-          {TRADER_PASS_REWARDS.map((entry: TraderPassLevelReward) => {
-            const itemStatus = levelStatus(state, entry.level);
-            const claimable = itemStatus === "unlocked" && state.premium && status === "active";
-            const isNext = entry.level === state.level + 1;
-            const rarity = rarityOf(entry.reward);
-            return (
-              <article
-                key={entry.level}
-                className={cn(
-                  "group tp-card relative flex w-[140px] shrink-0 snap-start flex-col border border-white/[0.10] p-3 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:w-[142px]",
-                  isNext && "scale-[1.05] border-cyan-300/80 shadow-[0_0_30px_-8px_rgba(103,232,249,0.85)]",
-                )}
-                style={{
-                  clipPath: CUT_CORNERS,
-                  borderBottom: `4px solid ${itemStatus === "locked" ? `${rarity.color}44` : rarity.color}`,
-                  background: itemStatus === "claimed"
-                    ? "linear-gradient(165deg, rgba(103,232,249,0.10), rgba(4,13,23,0.92) 46%)"
-                    : itemStatus === "unlocked"
-                      ? `linear-gradient(165deg, ${rarity.color}1f, rgba(5,14,24,0.94) 46%)`
-                      : "linear-gradient(165deg, rgba(255,255,255,0.04), rgba(4,12,21,0.92) 46%)",
-                }}
-              >
-                {/* level number + state chip */}
-                <div className="flex items-center justify-between gap-1">
-                  <span className={cn(
-                    "font-number text-xl font-black leading-none",
-                    isNext ? "text-cyan-200" : itemStatus === "locked" ? "text-white/40" : "text-white",
-                  )}>
-                    {String(entry.level).padStart(2, "0")}
-                  </span>
-                  {isNext && <span className="rounded-full bg-cyan-300 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-[#04121c] shadow-[0_0_12px_rgba(103,232,249,0.7)]">Next</span>}
-                  {itemStatus === "claimed" && <span className="flex h-5 w-5 items-center justify-center rounded-full bg-cyan-300/20 text-cyan-200"><Check className="h-3.5 w-3.5" /></span>}
-                  {itemStatus === "locked" && <Lock className="h-3.5 w-3.5 text-white/30" />}
-                </div>
-
-                {/* reward art */}
-                <div className={cn("mt-2.5 flex justify-center py-1", itemStatus === "locked" && "opacity-55 saturate-50")}>
-                  <TrackRewardArt reward={entry.reward} className="h-16 w-16 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]" />
-                </div>
-
-                {/* name + XP */}
-                <p className={cn("mt-2 min-h-8 text-center text-[11px] font-bold leading-snug", itemStatus === "claimed" ? "text-cyan-100/75" : itemStatus === "locked" ? "text-white/45" : "text-white")}>
-                  {traderPassRewardLabel(entry.reward)}
-                </p>
-                <p className={cn("mt-1 text-center font-number text-[10px] font-bold", itemStatus === "locked" ? "text-white/30" : "text-cyan-200/80")}>
-                  {entry.xp.toLocaleString()} XP
-                </p>
-
-                {/* state footer */}
-                {claimable && (
-                  <Button
-                    size="sm"
-                    className="mt-2.5 h-8 w-full animate-pulse rounded-lg bg-gradient-to-r from-cyan-300 to-sky-300 px-2 text-[11px] font-black text-[#04121c] hover:from-cyan-200 hover:to-sky-200 motion-reduce:animate-none"
-                    disabled={claimMutation.isPending}
-                    onClick={() => claimMutation.mutate(entry.level)}
+          <div className="w-max">
+            <div className="flex snap-start gap-3 pb-2 pt-1">
+              {TRADER_PASS_REWARDS.map((entry: TraderPassLevelReward) => {
+                const itemStatus = levelStatus(state, entry.level);
+                const claimable = itemStatus === "unlocked" && state.premium && status === "active";
+                const isNext = entry.level === state.level + 1;
+                const rarity = rarityOf(entry.reward);
+                const milestone = isMilestone(entry.reward);
+                return (
+                  <article
+                    key={entry.level}
+                    className={cn(
+                      "group tp-card relative flex w-[140px] shrink-0 snap-start flex-col border border-white/[0.10] p-2.5 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:w-[142px]",
+                      milestone && "border-amber-300/35 shadow-[0_0_22px_-10px_rgba(245,183,58,0.55)]",
+                      isNext && "scale-[1.05] border-amber-300/90 shadow-[0_0_30px_-8px_rgba(245,183,58,0.85)]",
+                    )}
+                    style={{
+                      clipPath: CUT_CORNERS,
+                      borderBottom: `4px solid ${itemStatus === "locked" ? `${rarity.color}44` : rarity.color}`,
+                      background: itemStatus === "claimed"
+                        ? "linear-gradient(165deg, rgba(245,183,58,0.10), rgba(7,11,19,0.94) 46%)"
+                        : itemStatus === "unlocked"
+                          ? `linear-gradient(165deg, ${rarity.color}1c, rgba(7,11,19,0.94) 46%)`
+                          : "linear-gradient(165deg, rgba(255,255,255,0.04), rgba(6,10,18,0.92) 46%)",
+                    }}
                   >
-                    {claimMutation.isPending && claimMutation.variables === entry.level ? "Claiming…" : "CLAIM"}
-                  </Button>
-                )}
-                {itemStatus === "unlocked" && !state.premium && (
-                  <span className="mt-2.5 inline-flex items-center justify-center gap-1 text-[10px] font-bold text-cyan-200/75"><Lock className="h-3 w-3" /> Unlock with Pass</span>
-                )}
-                {itemStatus === "claimed" && <span className="mt-2.5 text-center text-[10px] font-black tracking-wider text-cyan-300">CLAIMED</span>}
-                {itemStatus === "locked" && <span className="mt-2.5 text-center text-[9px] font-black uppercase tracking-wider text-white/30">Locked</span>}
-              </article>
-            );
-          })}
-        </div>
+                    {/* LEVEL badge + state chip */}
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={cn(
+                          "px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-[0.12em]",
+                          isNext ? "bg-amber-300/20 text-amber-200" : itemStatus === "locked" ? "bg-white/[0.05] text-white/40" : "bg-white/10 text-white",
+                        )}
+                        style={{ clipPath: "polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%)" }}
+                      >
+                        LEVEL {entry.level}
+                      </span>
+                      {isNext && <span className="bg-amber-300 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-[#231402] shadow-[0_0_12px_rgba(245,183,58,0.7)]">Next</span>}
+                      {itemStatus === "claimed" && <span className="flex h-5 w-5 items-center justify-center bg-amber-300/20 text-amber-200"><Check className="h-3.5 w-3.5" /></span>}
+                      {itemStatus === "locked" && !isNext && <Lock className="h-3.5 w-3.5 text-white/30" />}
+                    </div>
 
-        {/* hexagon level-node line — scroll-locked to the cards above */}
-        <div
-          ref={nodesRef}
-          onScroll={() => syncNodes("nodes")}
-          className="mt-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          aria-hidden
-        >
-          <div className="tp-track flex gap-3" style={{ width: "max-content" }}>
-            {TRADER_PASS_REWARDS.map((entry) => {
-              const reached = entry.level <= state.level;
-              return (
-                <span key={entry.level} className="flex w-[140px] shrink-0 items-center justify-center sm:w-[142px]">
-                  <span className="relative flex items-center">
-                    <span className={cn("absolute right-[calc(50%+9px)] h-px w-[52px]", reached ? "bg-cyan-300/60" : "bg-white/12")} />
-                    <span
-                      className={cn(
-                        "h-[14px] w-[16px] transition-colors",
-                        reached ? "bg-cyan-300 shadow-[0_0_8px_rgba(103,232,249,0.8)]" : "border border-white/20 bg-white/[0.04]",
-                      )}
-                      style={{ clipPath: HEXAGON }}
-                    />
-                    <span className={cn("absolute left-[calc(50%+9px)] h-px w-[52px]", entry.level < state.level ? "bg-cyan-300/60" : "bg-white/12")} />
-                  </span>
-                </span>
-              );
-            })}
+                    {/* reward art */}
+                    <div className={cn("mt-2 flex justify-center py-1", itemStatus === "locked" && "opacity-55 saturate-50")}>
+                      <TrackRewardArt reward={entry.reward} className="h-16 w-16 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]" />
+                    </div>
+
+                    {/* name + XP */}
+                    <p className={cn("mt-1.5 min-h-8 text-center text-[11px] font-bold leading-snug", itemStatus === "claimed" ? "text-amber-100/75" : itemStatus === "locked" ? "text-white/45" : "text-white")}>
+                      {traderPassRewardLabel(entry.reward)}
+                    </p>
+                    <p className={cn("mt-1 text-center font-number text-[10px] font-bold", itemStatus === "locked" ? "text-white/30" : "text-amber-200/85")}>
+                      {entry.xp.toLocaleString()} XP
+                    </p>
+
+                    {/* state footer */}
+                    {claimable && (
+                      <Button
+                        size="sm"
+                        className="mt-2 h-7 w-full animate-pulse bg-gradient-to-r from-amber-500 to-yellow-400 px-2 text-[11px] font-black text-[#231402] hover:from-amber-400 hover:to-yellow-300 motion-reduce:animate-none"
+                        disabled={claimMutation.isPending}
+                        onClick={() => claimMutation.mutate(entry.level)}
+                      >
+                        {claimMutation.isPending && claimMutation.variables === entry.level ? "Claiming…" : "CLAIM"}
+                      </Button>
+                    )}
+                    {itemStatus === "unlocked" && !state.premium && (
+                      <span className="mt-2 inline-flex items-center justify-center gap-1 text-[10px] font-bold text-amber-200/75"><Lock className="h-3 w-3" /> Unlock with Pass</span>
+                    )}
+                    {itemStatus === "claimed" && <span className="mt-2 text-center text-[10px] font-black tracking-wider text-amber-300">CLAIMED</span>}
+                    {itemStatus === "locked" && <span className="mt-2 text-center text-[9px] font-black uppercase tracking-wider text-white/30">Locked</span>}
+                  </article>
+                );
+              })}
+            </div>
+            {/* thin horizontal progress line — fills to the current level */}
+            <div aria-hidden className="relative mx-3 h-[3px]">
+              <span className="absolute inset-y-0 left-0 right-0 rounded-full bg-white/10" />
+              <span
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-amber-600 via-amber-400 to-amber-300 shadow-[0_0_10px_rgba(245,183,58,0.7)] transition-[width] duration-700"
+                style={{ width: `${lineFillPct}%` }}
+              />
+            </div>
           </div>
         </div>
       </div>
 
       {Object.values(state.fragmentProgress).some((item) => item.count > 0) && (
-        <div className="relative z-10 mx-4 mb-5 rounded-xl border border-white/10 bg-black/25 p-3 sm:mx-7">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-100/45">Trader Pass fragment inventory · not auto-combined</p>
+        <div className="relative z-10 mx-4 mb-4 border border-white/10 bg-black/25 p-3 sm:mx-6" style={{ clipPath: CUT_CORNERS }}>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-100/45">Trader Pass fragment inventory · not auto-combined</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {Object.entries(state.fragmentProgress).filter(([, item]) => item.count > 0).map(([id, item]) => (
-              <span key={id} className="rounded-full border border-cyan-300/15 bg-cyan-300/[0.06] px-2.5 py-1 text-[10px] text-cyan-100/80">
+              <span key={id} className="border border-amber-300/15 bg-amber-300/[0.06] px-2.5 py-1 text-[10px] text-amber-100/80">
                 {item.label} · {item.count}/{item.denominator}
               </span>
             ))}
@@ -706,10 +711,10 @@ export function TraderPassSection() {
       )}
 
       {state.history.length > 0 && (
-        <div className="relative z-10 mx-4 mb-5 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-white/40 sm:mx-7">
-          <span className="font-bold uppercase tracking-wider text-cyan-100/45">Season history:</span>
+        <div className="relative z-10 mx-4 mb-4 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-white/40 sm:mx-6">
+          <span className="font-bold uppercase tracking-wider text-amber-100/45">Season history:</span>
           {state.history.map((row) => (
-            <details key={row.seasonId} className="basis-full rounded-lg border border-white/[0.06] bg-black/10 px-2.5 py-2 sm:basis-auto">
+            <details key={row.seasonId} className="basis-full border border-white/[0.06] bg-black/10 px-2.5 py-2 sm:basis-auto">
               <summary className="cursor-pointer select-none">
                 {row.seasonName} · Lv. {row.level} · {row.seasonXp.toLocaleString()} XP · {row.claims.length} rewards claimed{row.premium ? " · Premium" : ""}
               </summary>
@@ -725,41 +730,39 @@ export function TraderPassSection() {
         </div>
       )}
 
-      {/* ════════ MISSIONS — the REAL season-XP sources ════════ */}
+      {/* ════════ MISSIONS — the REAL season-XP sources (owner copy) ════════ */}
       <Dialog open={missionsOpen} onOpenChange={setMissionsOpen}>
-        <DialogContent className="max-w-md rounded-2xl border-cyan-300/25 bg-[linear-gradient(160deg,#071527,#0b2740)] text-cyan-50">
+        <DialogContent className="max-w-md border-amber-300/25 bg-[linear-gradient(160deg,#0d1626,#0a0f1c)] text-amber-50">
           <DialogHeader>
-            <DialogTitle className="font-black tracking-wide text-white">HOW TO EARN XP</DialogTitle>
-            <DialogDescription className="text-cyan-100/60">
+            <DialogTitle className="font-black uppercase tracking-wide text-white">How XP is earned</DialogTitle>
+            <DialogDescription className="text-amber-100/60">
               Every 100 XP = 1 pass level. Season XP counts only while the season is active.
             </DialogDescription>
           </DialogHeader>
-          <ul className="space-y-2.5">
+          <ul className="space-y-2">
             {MISSIONS.map((m) => (
-              <li key={m.title} className="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-black/25 p-3">
-                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-300/15 text-cyan-200">
-                  <Zap className="h-3.5 w-3.5" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-white">{m.title}</p>
-                  <p className="text-xs text-cyan-100/55">{m.detail}</p>
-                </div>
+              <li key={m.title} className="flex items-center justify-between gap-3 border border-white/[0.08] bg-black/25 px-3 py-2.5" style={{ clipPath: CUT_SMALL }}>
+                <p className="text-sm font-bold text-white">{m.title}</p>
+                <p className="shrink-0 font-number text-xs font-bold text-amber-300">{m.detail}</p>
               </li>
             ))}
           </ul>
+          <p className="text-center text-[11px] text-amber-100/55">
+            Earn XP by daily rewards, case openings, referrals, VIP and prop purchases.
+          </p>
         </DialogContent>
       </Dialog>
 
-      {/* ════════ LEVEL-UP CELEBRATION (ice restyle, same logic) ════════ */}
+      {/* ════════ LEVEL-UP CELEBRATION (gold restyle, same logic) ════════ */}
       {celebration && celebrationReward && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Trader Pass level up">
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, scale: 0.92, y: 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 140, damping: 16 }}
-            className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-cyan-300/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(103,232,249,0.18),transparent_55%),radial-gradient(ellipse_at_50%_100%,rgba(21,94,117,0.25),transparent_50%),linear-gradient(145deg,#081827,#04111f)] p-6 text-center shadow-[0_30px_100px_rgba(0,0,0,.75),0_0_70px_rgba(103,232,249,0.16)] sm:p-9"
+            className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(245,183,58,0.16),transparent_55%),radial-gradient(ellipse_at_50%_100%,rgba(180,83,9,0.22),transparent_50%),linear-gradient(145deg,#0d1626,#090e18)] p-6 text-center shadow-[0_30px_100px_rgba(0,0,0,.75),0_0_70px_rgba(245,183,58,0.16)] sm:p-9"
           >
-            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-200/90 to-transparent" />
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-200/90 to-transparent" />
             <button
               type="button"
               onClick={() => {
@@ -772,16 +775,16 @@ export function TraderPassSection() {
             >
               {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
-            <div className="mx-auto flex h-16 w-16 items-center justify-center border border-cyan-300/40 bg-cyan-300/10 text-cyan-200 shadow-[0_0_34px_-8px_rgba(103,232,249,0.8)]" style={{ clipPath: HEXAGON }}>
+            <div className="mx-auto flex h-16 w-16 items-center justify-center border border-amber-300/40 bg-amber-300/10 text-amber-300 shadow-[0_0_34px_-8px_rgba(245,183,58,0.8)]" style={{ clipPath: HEXAGON }}>
               <Crown className="h-8 w-8" />
             </div>
-            <p className="mt-5 text-[11px] font-black uppercase tracking-[0.28em] text-cyan-200">{celebration.seasonName} · Level up</p>
+            <p className="mt-5 text-[11px] font-black uppercase tracking-[0.28em] text-amber-300">{celebration.seasonName} · Level up</p>
             <h3 className="mt-1 font-display text-2xl font-black italic text-white">TRADER PASS</h3>
             <p className="mt-4 font-number text-xl font-black text-white sm:text-2xl">
-              LEVEL {celebration.level - 1} <span className="text-cyan-300">→</span> LEVEL {celebration.level}
+              LEVEL {celebration.level - 1} <span className="text-amber-300">→</span> LEVEL {celebration.level}
             </p>
             <p className="mt-5 text-[10px] font-bold uppercase tracking-[0.2em] text-white/40">Reward unlocked</p>
-            <div className="mx-auto mt-3 flex max-w-sm items-center gap-3 rounded-2xl border border-cyan-300/25 bg-cyan-300/[0.07] p-4 text-left">
+            <div className="mx-auto mt-3 flex max-w-sm items-center gap-3 border border-amber-300/25 bg-amber-300/[0.07] p-4 text-left" style={{ clipPath: CUT_CORNERS }}>
               <TrackRewardArt reward={celebrationReward.reward} className="h-14 w-14 shrink-0" />
               <div>
                 <p className="text-sm font-extrabold leading-snug text-white">{traderPassRewardLabel(celebrationReward.reward)}</p>
@@ -792,14 +795,14 @@ export function TraderPassSection() {
             <div className="mt-6 flex flex-col gap-2 sm:flex-row">
               {celebratingCurrentSeason && state.premium && status === "active" && (
                 <Button
-                  className="h-11 flex-1 rounded-xl bg-gradient-to-r from-cyan-300 to-sky-300 font-black text-[#04121c] hover:from-cyan-200 hover:to-sky-200"
+                  className="h-11 flex-1 bg-gradient-to-r from-amber-500 to-yellow-400 font-black text-[#231402] hover:from-amber-400 hover:to-yellow-300"
                   disabled={claimMutation.isPending || status !== "active"}
                   onClick={() => claimMutation.mutate(celebration.level)}
                 >
                   {claimMutation.isPending && claimMutation.variables === celebration.level ? "Claiming…" : "CLAIM REWARD"}
                 </Button>
               )}
-              <Button variant="outline" className="h-11 flex-1 rounded-xl border-white/15 bg-white/[0.04] text-white hover:bg-white/10" onClick={closeCelebration}>
+              <Button variant="outline" className="h-11 flex-1 border-white/15 bg-white/[0.04] text-white hover:bg-white/10" onClick={closeCelebration}>
                 {celebratingCurrentSeason && state.premium ? "Later" : "Continue"}
               </Button>
             </div>
