@@ -25,7 +25,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Gift } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, Camera, ChevronLeft, ChevronRight, Globe, Plus, TrendingUp, Gift, Users } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { scheduleChartWarmup } from "@/lib/chart-warmup";
 import { useDeferredMount, DeferredSlot } from "@/lib/use-deferred-mount";
@@ -304,15 +304,15 @@ export default function Dashboard() {
                 1fr columns with thin dividers. Data, filter logic, colors
                 and the card's outer size are untouched. */}
             <Card className="rounded-2xl border border-border/25 bg-card/[0.08]">
-              <CardHeader className="pb-3 pt-4 px-5">
+              <CardHeader className="px-4 pb-2.5 pt-3.5 sm:px-5 sm:pb-3 sm:pt-4">
                 <div className="flex flex-nowrap items-center justify-between gap-3">
                   <div className="flex shrink-0 items-center gap-2 text-primary">
                     <Globe className="w-5 h-5" />
                     <span className="text-sm font-semibold uppercase tracking-wider">{t("communityStats")}</span>
                   </div>
-                  {/* Period tabs — stretch to the right edge; on phones the
-                      strip scrolls horizontally (one nowrap swipe row). */}
-                  <div className="flex min-w-0 flex-1 justify-end">
+                  {/* Period tabs (desktop) — stretch to the right edge; the
+                      same droplet pills as before, untouched. */}
+                  <div className="hidden min-w-0 flex-1 justify-end sm:flex">
                     <div className="max-w-full flex flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       <FlowGroup
                         className="w-full"
@@ -324,24 +324,47 @@ export default function Dashboard() {
                     </div>
                   </div>
                 </div>
+                {/* P315 (owner spec) — MOBILE: the five timeframe tabs move
+                    BELOW the header into a compact full-width segmented pill
+                    bar: all 5 side by side, 11px nowrap labels, balanced
+                    padding; ultra-narrow screens (<360px) swipe horizontally
+                    with a hidden scrollbar. The desktop header row is
+                    byte-identical to the previous layout. */}
+                <div className="mt-2.5 w-full sm:hidden">
+                  <div className="max-w-full flex flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <FlowGroup
+                      className="w-full"
+                      items={PERIODS.map(({ key, label }) => ({ id: key, label }))}
+                      value={statsPeriod}
+                      onChange={(v) => setStatsPeriod(v)}
+                      itemClassName="flex-1 justify-center text-center whitespace-nowrap px-2 py-1 text-[11px]"
+                    />
+                  </div>
+                </div>
               </CardHeader>
-              <CardContent className="px-5 pb-5 pt-0">
-                {/* P313 (owner spec) — the three stats are three EQUAL soft
-                    cells: the divider columns are gone, the grid is
-                    `1fr 1fr 1fr` with a 12px gap across the full card width,
-                    each cell 8px/14px padding, 12px radius, soft theme-tinted
-                    background (bg-secondary/50 — reads #1b1416-like in the red
-                    Skywalker theme) and NO border. Content left-aligned:
-                    12px muted label, 26px bold value, detail line; the
-                    win-rate gauge is a short 90×5px bar, not a full-width
-                    strip. Cells stack on phones when there is not enough
-                    width. Data, tabs and the card's outer size unchanged. */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <CardContent className="px-4 pb-3.5 pt-0 sm:px-5 sm:pb-5">
+                {/* P315 (owner spec) — MOBILE: the three stats stay in ONE
+                    single horizontal row (never stacked) as three COMPACT
+                    soft cards: grid-cols-3 gap-2, reduced padding, 11px
+                    labels with a small icon, 20px bold values, compact
+                    detail lines ("95 W • 47 L", green dot + period). The
+                    card's outer padding is slimmer so the whole section is
+                    noticeably shorter. DESKTOP (sm+): the inner card
+                    backgrounds are REMOVED again per the owner's follow-up —
+                    the three metrics sit directly on the card surface in
+                    three equal columns separated by two thin vertical
+                    divider lines (divide-white/10), px-5 inside each column,
+                    26px values, same header/tabs/container as before. Data,
+                    filter logic and colors are untouched. */}
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-white/10">
                   {/* Win Rate */}
-                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-3.5">
-                    <span className="text-xs text-muted-foreground">{t("winRate")}</span>
+                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-2.5 sm:rounded-none sm:bg-transparent sm:px-5 sm:py-1.5 sm:first:pl-0">
+                    <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground sm:text-xs">
+                      <TrendingUp className="h-3.5 w-3.5 shrink-0 text-success sm:hidden" aria-hidden />
+                      {t("winRate")}
+                    </span>
                     <span className={cn(
-                      "mt-1 font-number text-[26px] font-bold leading-none",
+                      "mt-1 font-number text-xl font-bold leading-none sm:text-[26px]",
                       !globalStats || globalStats.totalTrades === 0
                         ? "text-muted-foreground"
                         : parseFloat(globalStats.winRate) >= 50 ? "text-success" : "text-destructive"
@@ -349,7 +372,7 @@ export default function Dashboard() {
                       {globalStats?.winRate ?? "—"}%
                     </span>
                     {/* short gauge — 90px wide, 5px high */}
-                    <div className="mt-2.5 flex min-h-[18px] items-center">
+                    <div className="mt-2 flex min-h-[16px] items-center sm:mt-2.5 sm:min-h-[18px]">
                       <div className="h-[5px] w-[90px] max-w-full overflow-hidden rounded-full bg-secondary">
                         <div
                           className={cn(
@@ -363,24 +386,39 @@ export default function Dashboard() {
                   </div>
 
                   {/* Total Trades */}
-                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-3.5">
-                    <span className="text-xs text-muted-foreground">{t("totalTrades")}</span>
-                    <span className="mt-1 font-number text-[26px] font-bold leading-none">
+                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-2.5 sm:rounded-none sm:bg-transparent sm:px-5 sm:py-1.5">
+                    <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground sm:text-xs">
+                      <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-primary sm:hidden" aria-hidden />
+                      {t("totalTrades")}
+                    </span>
+                    <span className="mt-1 font-number text-xl font-bold leading-none sm:text-[26px]">
                       {globalStats?.totalTrades?.toLocaleString() ?? "—"}
                     </span>
-                    <span className="mt-2.5 flex min-h-[18px] flex-wrap items-center gap-x-2 gap-y-0 text-xs leading-tight">
-                      <span className="text-success font-number">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
-                      <span className="text-destructive font-number">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
+                    <span className="mt-2 flex min-h-[16px] items-center gap-x-2 overflow-hidden whitespace-nowrap text-[11px] leading-tight sm:mt-2.5 sm:min-h-[18px] sm:text-xs">
+                      {/* mobile compact subtext: "95 W • 47 L" */}
+                      <span className="font-number sm:hidden">
+                        <span className="text-success">{globalStats?.wins ?? 0} W</span>
+                        <span className="mx-1 text-white/30">•</span>
+                        <span className="text-destructive">{globalStats?.losses ?? 0} L</span>
+                      </span>
+                      {/* desktop detail: "✓ 95 wins ✗ 47 losses" */}
+                      <span className="hidden font-number text-success sm:inline">✓ {globalStats?.wins ?? 0} {t("wins")}</span>
+                      <span className="hidden font-number text-destructive sm:inline">✗ {globalStats?.losses ?? 0} {t("losses")}</span>
                     </span>
                   </div>
 
                   {/* Active Traders */}
-                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-3.5">
-                    <span className="text-xs text-muted-foreground">{t("activeTraders")}</span>
-                    <span className="mt-1 font-number text-[26px] font-bold leading-none">
+                  <div className="flex min-w-0 flex-col rounded-xl bg-secondary/50 p-2 px-2.5 sm:rounded-none sm:bg-transparent sm:px-5 sm:py-1.5 sm:last:pr-0">
+                    <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground sm:text-xs">
+                      <Users className="h-3.5 w-3.5 shrink-0 text-primary sm:hidden" aria-hidden />
+                      {t("activeTraders")}
+                    </span>
+                    <span className="mt-1 font-number text-xl font-bold leading-none sm:text-[26px]">
                       {globalStats?.totalUsers ?? "—"}
                     </span>
-                    <span className="mt-2.5 flex min-h-[18px] items-center text-xs leading-tight text-muted-foreground truncate">
+                    <span className="mt-2 flex min-h-[16px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-tight text-muted-foreground sm:mt-2.5 sm:min-h-[18px] sm:text-xs">
+                      {/* mobile: small green dot + the active period label */}
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success sm:hidden" aria-hidden />
                        {statsPeriod === "daily"   && t("today")}
                        {statsPeriod === "weekly"  && t("thisWeek")}
                        {statsPeriod === "monthly" && t("thisMonth")}
