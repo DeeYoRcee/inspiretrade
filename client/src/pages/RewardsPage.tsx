@@ -113,7 +113,6 @@ export default function RewardsPage() {
     { type: "trading" as const, label: "25k$ Prop", fragments: TRADING_FRAGMENTS, owned: ownedTradingTypes, canCombine: canCombineTrading },
   ];
   const selectedCollection = fragmentCollections.find((collection) => collection.type === fragmentTab) ?? fragmentCollections[0];
-  const fragmentTabIndex = fragmentCollections.findIndex((collection) => collection.type === fragmentTab);
 
   const claimMutation = useMutation({
     mutationFn: async () => authedFetch("/api/rewards/claim", {}) as Promise<ClaimResponse>,
@@ -562,21 +561,18 @@ export default function RewardsPage() {
                 <Progress value={(selectedCollection.owned / selectedCollection.fragments.length) * 100} className="h-1.5 w-28" />
               </div>
             </div>
-            <TabsList className="market-water relative grid w-full grid-cols-3 rounded-full border border-white/25 p-1 sm:w-full">
-              <span
-                aria-hidden
-                className="market-droplet"
-                style={{
-                  left: 4,
-                  width: "calc((100% - 8px) / 3)",
-                  transform: `translateX(${Math.max(0, fragmentTabIndex) * 100}%)`,
-                }}
-              />
+            {/* P321 (owner) — the collection tabs join the shared horizontal
+                UNDERLINE tab language (.ut-tabs/.ut-tab — the exact style
+                the owner approved for Prop Firm Hub / Marketplace / News):
+                full-width hairline divider, NO pill/droplet backgrounds,
+                active = bright text + a 2px emerald indicator flush on the
+                divider. The '8/9' progress stays on the header row. */}
+            <TabsList className="ut-tabs h-auto w-full justify-start gap-6 rounded-none border-white/10 bg-transparent p-0 sm:w-full">
               {fragmentCollections.map((collection) => (
                 <TabsTrigger
                   key={collection.type}
                   value={collection.type}
-                  className="h-9 min-w-0 flex-1 whitespace-nowrap rounded-full px-2 text-[11px] sm:text-sm"
+                  className="ut-tab rounded-none bg-transparent px-0.5 shadow-none data-[state=active]:bg-transparent data-[state=active]:shadow-none"
                 >
                   {collection.label}
                 </TabsTrigger>
@@ -598,9 +594,18 @@ export default function RewardsPage() {
                 complete={selectedCollection.canCombine}
               />
               <div className="flex flex-col items-center gap-2">
+                {/* P321 (owner) — the combine action reads as a muted GOLD-
+                    BORDERED button with the lock badge (locked state = quiet
+                    outline; ready state = the same outline + brighter ring),
+                    not a solid yellow slab */}
                 <Button
                   size="lg"
-                  className="w-full max-w-md rounded-xl bg-amber-500 font-semibold text-black hover:bg-amber-400"
+                  className={cn(
+                    "w-full max-w-md rounded-xl border font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]",
+                    selectedCollection.canCombine
+                      ? "border-amber-400/70 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 hover:text-amber-100"
+                      : "border-amber-400/35 bg-amber-400/[0.06] text-amber-300/70",
+                  )}
                   disabled={!selectedCollection.canCombine || combineMutation.isPending}
                   onClick={() => setCombineConfirm(fragmentTab)}
                 >

@@ -1,21 +1,23 @@
 import { motion } from "framer-motion";
-import { RARITY_META, type CaseType, type FragmentDef } from "@shared/fragments";
+import { RARITY_META, type CaseType, type FragmentDef, type Rarity } from "@shared/fragments";
 import { PUZZLE_PIECE_PATHS } from "@/components/rewards/PropPuzzle";
 import { cn } from "@/lib/utils";
 
-/* P312 (owner) — the Fragment Collection is now ONE assembled 3×3 jigsaw.
+/* P312 — the Fragment Collection is ONE assembled 3×3 jigsaw.
  *
- * The old section was nine independent rectangular cards with puzzle icons
- * inside them; the owner asked for a premium collectible puzzle: real
- * interlocking pieces (the SAME PUZZLE_PIECE_PATHS geometry the combine view
- * assembles, so tabs and sockets geometrically match their neighbours with
- * zero gaps or overlaps), collected pieces locked into place, missing pieces
- * showing their empty position with a subtle dark outline, identifiers as
- * text ("5k$ 1" … "25k$ 9") instead of oversized standalone numbers, and the
- * restrained black / graphite / emerald / metallic-gold palette — rarity
- * colors reduced to small subtle dots. Ownership, counts, rarity, the
- * combine rules and the collection tabs are all the REAL existing data —
- * this component is presentational only.
+ * P321 (owner) — the board is now COLOR-CODED BY THE REAL CS2-STYLE RARITY
+ * of every piece (the same RARITY_META palette the case-opening show uses —
+ * no invented tiers):
+ *   5k$ 1–2 Common → steel blue-gray · 5k$ 3–4 Rare → royal blue
+ *   5k$ 5–6 Epic   → violet          · 5k$ 7–8 Covert → crimson red
+ *   5k$ 9 Mythic   → gold
+ * Collected pieces carry a subtle rarity gradient + a crisp glowing edge in
+ * their tier color; a missing MYTHIC slot renders as a LOCKED piece (dashed
+ * gold outline + a padlock icon) — the empty vault piece. The same coding
+ * applies to the 10k$ and 25k$ boards because it is driven by each
+ * fragment's own rarity. Ownership, counts, identifiers, the combine rules
+ * and the collection tabs are all the REAL existing data — this component
+ * stays presentational only.
  */
 
 interface FragmentBoardProps {
@@ -27,23 +29,37 @@ interface FragmentBoardProps {
   className?: string;
 }
 
-/* restrained per-tier emerald tones — one family, no blue/purple/pink/red */
-const TIER_TONES: Record<CaseType, { fillTop: string; fillBottom: string; glow: string; label: string }> = {
-  inspire: { fillTop: "#0ea472", fillBottom: "#053b2a", glow: "#34d399", label: "$5,000" },
-  gold: { fillTop: "#0c8f6e", fillBottom: "#04302a", glow: "#2dd4a8", label: "$10,000" },
-  trading: { fillTop: "#097a58", fillBottom: "#02261f", glow: "#10b981", label: "$25,000" },
+/* per-tier puzzle fill (subtle top→bottom gradient) + glowing edge color —
+   derived from the RARITY_META palette, darkened toward the board charcoal */
+const RARITY_SKIN: Record<Rarity, { top: string; bottom: string; edge: string }> = {
+  common: { top: "#8fa3b8", bottom: "#2b3540", edge: "#b0c3d9" },
+  rare: { top: "#3d5bff", bottom: "#141d52", edge: "#4b69ff" },
+  epic: { top: "#7a3cff", bottom: "#221049", edge: "#8847ff" },
+  covert: { top: "#d43a3a", bottom: "#470e0e", edge: "#eb4b4b" },
+  mythic: { top: "#eec200", bottom: "#574000", edge: "#ffd700" },
+  /* the "black" tier never sits in an inventory board (it deposits a claim),
+     but the Record must be exhaustive */
+  black: { top: "#2a2f3a", bottom: "#0c0f14", edge: "#1c1f26" },
+};
+
+const ALL_RARITIES: Rarity[] = ["common", "rare", "epic", "covert", "mythic", "black"];
+
+/* per-collection account size for the caption */
+const SET_LABEL: Record<CaseType, string> = {
+  inspire: "$5,000",
+  gold: "$10,000",
+  trading: "$25,000",
 };
 
 const GOLD = "rgba(245,200,106,";
 
 export function FragmentBoard({ fragments, inventory, set, complete, className }: FragmentBoardProps) {
-  const tone = TIER_TONES[set];
-  /* unique gradient/filter ids per collection keep the three boards isolated */
-  const fillId = `fb-fill-${set}`;
-  const glowId = `fb-glow-${set}`;
+  /* unique gradient ids per collection keep the three boards isolated */
+  const fillId = (rarity: Rarity) => `fb-fill-${set}-${rarity}`;
   const sheenId = `fb-sheen-${set}`;
 
   const owned = fragments.map((f) => (inventory?.[f.id] || 0) >= 1);
+  const prefix = fragments[0]?.name?.split(" ")[0] ?? "";
 
   return (
     <div className={cn("relative mx-auto w-full max-w-[460px]", className)}>
@@ -61,21 +77,18 @@ export function FragmentBoard({ fragments, inventory, set, complete, className }
         viewBox="-27 -27 354 354"
         className="relative block w-full"
         role="img"
-        aria-label={`Fragment collection puzzle — ${fragments[0]?.name?.split(" ")[0] ?? ""} prop account, ${owned.filter(Boolean).length} of 9 pieces collected`}
+        aria-label={`Fragment collection puzzle — ${prefix} prop account, ${owned.filter(Boolean).length} of 9 pieces collected`}
       >
         <defs>
-          <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={tone.fillTop} />
-            <stop offset="100%" stopColor={tone.fillBottom} />
-          </linearGradient>
-          <radialGradient id={glowId} cx="0.38" cy="0.25" r="0.85">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.14" />
-            <stop offset="55%" stopColor={tone.glow} stopOpacity="0.10" />
-            <stop offset="100%" stopColor={tone.glow} stopOpacity="0" />
-          </radialGradient>
+          {ALL_RARITIES.map((rarity) => (
+            <linearGradient key={rarity} id={fillId(rarity)} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={RARITY_SKIN[rarity].top} />
+              <stop offset="100%" stopColor={RARITY_SKIN[rarity].bottom} />
+            </linearGradient>
+          ))}
           <linearGradient id={sheenId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.16" />
-            <stop offset="26%" stopColor="#ffffff" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.20" />
+            <stop offset="26%" stopColor="#ffffff" stopOpacity="0.03" />
             <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
           </linearGradient>
         </defs>
@@ -90,37 +103,39 @@ export function FragmentBoard({ fragments, inventory, set, complete, className }
           const isOwned = owned[i];
           const count = inventory?.[fragment.id] || 0;
           const meta = RARITY_META[fragment.rarity];
+          const skin = RARITY_SKIN[fragment.rarity];
           const isMythic = fragment.rarity === "mythic";
           return (
             <g
               key={fragment.id}
               style={{ transition: "opacity 0.4s ease" }}
             >
-              {/* the empty position: subtle dark fill + quiet dashed outline */}
+              {/* the piece: collected = rarity gradient + glowing tier edge,
+                  missing = dark slot with a quiet dashed tier outline */}
               <path
                 d={PUZZLE_PIECE_PATHS[i]}
-                fill={isOwned ? `url(#${fillId})` : "rgba(3,7,5,0.55)"}
-                stroke={isOwned ? `${GOLD}0.55)` : "rgba(255,255,255,0.13)"}
-                strokeWidth={isOwned ? 1.6 : 1.3}
+                fill={isOwned ? `url(#${fillId(fragment.rarity)})` : "rgba(3,7,5,0.55)"}
+                stroke={isOwned ? skin.edge : isMythic ? "#ffd700" : skin.edge}
+                strokeOpacity={isOwned ? 0.95 : isMythic ? 0.85 : 0.3}
+                strokeWidth={isMythic && !isOwned ? 1.7 : 1.5}
                 strokeDasharray={isOwned || complete ? undefined : "5 4"}
                 style={{
                   transition: "fill 0.4s ease, stroke 0.4s ease",
                   filter: isOwned
-                    ? `drop-shadow(0 0 10px ${isMythic ? `${GOLD}0.5)` : `${tone.glow}44`})`
+                    ? `drop-shadow(0 0 10px ${isMythic ? "rgba(255,215,0,0.55)" : `${skin.edge}55`})`
                     : undefined,
                 }}
               />
               {isOwned && (
                 <>
-                  {/* locked-in fills: top sheen + soft inner glow */}
-                  <path d={PUZZLE_PIECE_PATHS[i]} fill={`url(#${glowId})`} />
-                  <path d={PUZZLE_PIECE_PATHS[i]} fill={`url(#${sheenId})`} opacity="0.5" />
+                  {/* locked-in fill: top sheen */}
+                  <path d={PUZZLE_PIECE_PATHS[i]} fill={`url(#${sheenId})`} opacity="0.55" />
                 </>
               )}
 
               {isOwned ? (
                 <>
-                  {/* identifier as TEXT — '5k$ 1' … '25k$ 9' (no oversized number) */}
+                  {/* identifier as TEXT — '5k$ 1' … '25k$ 9' */}
                   <text
                     x={cx}
                     y={cy + 2}
@@ -143,12 +158,36 @@ export function FragmentBoard({ fragments, inventory, set, complete, className }
                       </text>
                     </g>
                   )}
-                  {/* rarity = a small subtle dot only */}
-                  <circle cx={cx + 33} cy={cy - 33} r={3} fill={meta.color} opacity={0.85} />
+                  {/* rarity = a small subtle dot in the tier color */}
+                  <circle cx={cx + 33} cy={cy - 33} r={3} fill={meta.color} opacity={0.9} />
                   {isMythic && (
                     <circle cx={cx + 33} cy={cy - 33} r={5.5} fill="none" stroke={`${GOLD}0.55)`} strokeWidth="0.9" />
                   )}
                 </>
+              ) : isMythic ? (
+                /* P321 — the missing MYTHIC piece is a LOCKED vault slot:
+                   dashed gold outline + a padlock icon + the faint id */
+                <g>
+                  <g opacity="0.95">
+                    <rect x={cx - 8} y={cy - 1.5} width={16} height={12} rx={2.6} fill="rgba(255,215,0,0.10)" stroke="#ffd700" strokeWidth="1.5" />
+                    <path d={`M${cx - 4.5} ${cy - 1.5} v-3 a4.5 4.5 0 0 1 9 0 v3`} fill="none" stroke="#ffd700" strokeWidth="1.5" />
+                    <circle cx={cx} cy={cy + 4} r={1.5} fill="#ffd700" />
+                    <rect x={cx - 0.7} y={cy + 4} width={1.4} height={3.2} rx={0.7} fill="#ffd700" />
+                  </g>
+                  <text
+                    x={cx}
+                    y={cy + 24}
+                    textAnchor="middle"
+                    fontSize="11"
+                    fontWeight={700}
+                    fill="rgba(255,215,0,0.5)"
+                    style={{ paintOrder: "stroke", letterSpacing: "0.04em", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}
+                    stroke="rgba(0,0,0,0.5)"
+                    strokeWidth="0.6"
+                  >
+                    {fragment.name}
+                  </text>
+                </g>
               ) : (
                 /* missing piece: faint identifier marks WHICH piece is absent */
                 <text
@@ -169,12 +208,12 @@ export function FragmentBoard({ fragments, inventory, set, complete, className }
           );
         })}
       </svg>
-      {/* assembled-board caption */}
+      {/* assembled-board caption — '5K$ PROP ACCOUNT — $5,000' */}
       <p className={cn(
         "mt-1 text-center text-[11px] font-bold uppercase tracking-[0.16em]",
         complete ? "text-amber-300" : "text-white/35",
       )}>
-        {fragments[0]?.name?.split(" ")[0] ?? ""} Prop Account · {tone.label}
+        {prefix} Prop Account — {SET_LABEL[set]}
       </p>
     </div>
   );

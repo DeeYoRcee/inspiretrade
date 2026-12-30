@@ -12,6 +12,7 @@ import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
 import { useEconomy, useInventory, useEconomyInvalidator, useCustomCases } from "@/hooks/use-economy";
 import { CaseOpeningDialog } from "@/components/rewards/CaseOpeningDialog";
+import { CaseArt } from "@/components/rewards/CaseArt";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
 import { PropPuzzle } from "@/components/rewards/PropPuzzle";
 import { FRAGMENTS, GOLD_FRAGMENTS, TRADING_FRAGMENTS, RARITY_META, getFragment, } from "@shared/fragments";
@@ -103,7 +104,10 @@ export default function InventoryPage() {
                 : isTrading
                     ? "border-emerald-500/40 bg-gradient-to-br from-emerald-500/25 via-emerald-500/5 to-transparent shadow-[0_0_24px_-6px_rgba(16,185,129,0.6)]"
                     : "border-primary/30 bg-gradient-to-br from-primary/20 via-primary/5 to-transparent shadow-[0_0_24px_-6px_hsl(var(--primary)/0.5)]")}>
-          {isGold ? <Crown className="h-7 w-7 text-amber-400"/> : isTrading ? <Briefcase className="h-7 w-7 text-emerald-400"/> : <Gem className="h-7 w-7 text-primary"/>}
+          {/* P321 (owner: 'nega bularda haliham caselarni rasmi yoq?') — the
+              rows show the REAL CS2-style case art (the same CaseArt used on
+              the Rewards page and the Trader Pass track), not flat icons. */}
+          {isGold ? <CaseArt type="gold" bare className="h-12 w-12 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]" /> : isTrading ? <CaseArt type="trading" bare className="h-12 w-12 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]" /> : <CaseArt type="inspire" bare className="h-12 w-12 drop-shadow-[0_4px_10px_rgba(0,0,0,0.45)]" />}
           <span className={cn("absolute -right-2 -top-2 rounded-full px-2 py-0.5 text-xs font-bold", isGold ? "bg-amber-500 text-black" : isTrading ? "bg-emerald-500 text-black" : "bg-primary text-primary-foreground")}>
             {count}
           </span>
