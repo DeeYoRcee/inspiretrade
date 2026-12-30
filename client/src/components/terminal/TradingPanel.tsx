@@ -14,7 +14,7 @@ import { marketHoursInfo } from "@/lib/market-status";
 import { useLanguage } from "@/lib/language-context";
 import { displaySymbol, getInstrument } from "@shared/terminal";
 import { SPREAD_PIPS, type OrderKind } from "@shared/trading-engine";
-import { Minus, Plus } from "lucide-react";
+import { Minus, Plus, TrendingUp, TrendingDown, ArrowRight } from "lucide-react";
 import { useTrading } from "@/hooks/use-trading";
 import { usePrice } from "@/lib/price-store";
 import { useServerQuote } from "@/hooks/use-server-quote";
@@ -301,23 +301,27 @@ export function TradingPanel({
               </p>
             </div>
           )}
+          {/* P323 (owner) — dual quote buttons: filled emerald/crimson when
+              active with a soft glow, quiet tinted when idle, trend icons */}
           <div className="grid grid-cols-2 gap-1.5">
-            <button onClick={() => setSide("buy")} disabled={locked || marketClosed} className={cn("rounded-lg font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-1.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-emerald-500/10 text-emerald-400")}>
-              <span className="block text-[11px] leading-tight">BUY</span>
-              <span className="block font-number text-[10px] leading-tight opacity-80">{ask != null ? ask.toFixed(d) : "—"}</span>
+            <button onClick={() => setSide("buy")} disabled={locked || marketClosed} className={cn("rounded-xl border font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-2", side === "buy" ? "border-emerald-400/70 bg-emerald-500 text-black shadow-[0_0_22px_-4px_rgba(16,185,129,0.75)]" : "border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-400 hover:bg-emerald-500/15")}>
+              <span className="flex items-center justify-center gap-1.5 text-[11px] leading-tight tracking-wide"><TrendingUp className="h-3.5 w-3.5" />BUY</span>
+              <span className="block font-number text-[13px] leading-tight opacity-90">{ask != null ? ask.toFixed(d) : "—"}</span>
             </button>
-            <button onClick={() => setSide("sell")} disabled={locked || marketClosed} className={cn("rounded-lg font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-1.5", side === "sell" ? "bg-red-500 text-black" : "bg-red-500/10 text-red-400")}>
-              <span className="block text-[11px] leading-tight">SELL</span>
-              <span className="block font-number text-[10px] leading-tight opacity-80">{bid != null ? bid.toFixed(d) : "—"}</span>
+            <button onClick={() => setSide("sell")} disabled={locked || marketClosed} className={cn("rounded-xl border font-bold transition-colors disabled:opacity-40", mobile ? "py-3.5" : "py-2", side === "sell" ? "border-red-400/70 bg-red-500 text-black shadow-[0_0_22px_-4px_rgba(239,68,68,0.75)]" : "border-red-500/25 bg-red-500/[0.08] text-red-400 hover:bg-red-500/15")}>
+              <span className="flex items-center justify-center gap-1.5 text-[11px] leading-tight tracking-wide"><TrendingDown className="h-3.5 w-3.5" />SELL</span>
+              <span className="block font-number text-[13px] leading-tight opacity-90">{bid != null ? bid.toFixed(d) : "—"}</span>
             </button>
           </div>
           <p className="text-center font-number text-[10px] text-slate-500">
             spread {(serverQuote ? Math.abs(serverQuote.ask - serverQuote.bid) : spread).toFixed(d > 4 ? 5 : d)}
             {serverQuote ? ` · ${serverQuote.source}${serverQuote.live ? "" : " (delayed)"}` : " · estimating…"}
           </p>
-          <div className="flex gap-1.5">
+          {/* P323 (owner) — segmented order-type control: one contained
+              track, the active kind highlighted cleanly */}
+          <div className="flex gap-1 rounded-xl border border-white/10 bg-black/30 p-1">
             {(["market", "limit", "stop"] as const).map((k) => (
-              <button key={k} onClick={() => setOrderKind(k)} disabled={locked || marketClosed} className={cn("flex-1 rounded-lg border px-2 font-semibold capitalize disabled:opacity-40", mobile ? "py-2.5 text-xs" : "py-1 text-[11px]", orderKind === k ? "border-emerald-500/50 text-emerald-400" : "border-border/60 text-muted-foreground")}>{k}</button>
+              <button key={k} onClick={() => setOrderKind(k)} disabled={locked || marketClosed} className={cn("flex-1 rounded-lg px-2 font-semibold capitalize transition-colors disabled:opacity-40", mobile ? "py-2.5 text-xs" : "py-1.5 text-[11px]", orderKind === k ? "bg-emerald-500/15 text-emerald-300 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.35)]" : "text-muted-foreground hover:text-foreground")}>{k}</button>
             ))}
           </div>
           {orderKind !== "market" && (<>
@@ -335,13 +339,18 @@ export function TradingPanel({
           <div className="grid grid-cols-2 gap-1.5">
             <Field label="Lots">
               <div className="flex items-stretch gap-1">
-                <button type="button" onClick={() => setLots(String(Math.max(0.01, Math.round((lotsNum - 0.01) * 100) / 100)))} className={cn("rounded border border-border/60 text-slate-400 hover:text-foreground", mobile ? "h-11 w-11" : "w-6")} title="− 0.01"><Minus className="h-3 w-3" /></button>
+                <button type="button" onClick={() => setLots(String(Math.max(0.01, Math.round((lotsNum - 0.01) * 100) / 100)))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="− 0.01"><Minus className="h-3 w-3" /></button>
                 <input type="number" inputMode="decimal" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} className={cn("num-input", mobile && "min-w-0 flex-1 min-h-11 text-base")} />
-                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className={cn("rounded border border-border/60 text-slate-400 hover:text-foreground", mobile ? "h-11 w-11" : "w-6")} title="+ 0.01"><Plus className="h-3 w-3" /></button>
+                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="+ 0.01"><Plus className="h-3 w-3" /></button>
               </div>
             </Field>
             <Field label="Risk %">
-              <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input", mobile && "min-h-11 text-base")} />
+              {/* P323 (owner) — Risk % gets the same − / value / + stepper as Lots */}
+              <div className="flex items-stretch gap-1">
+                <button type="button" onClick={() => setRiskPct(String(Math.max(0, Math.round(((Number(riskPct) || 0) - 0.1) * 10) / 10)))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="− 0.1"><Minus className="h-3 w-3" /></button>
+                <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} />
+                <button type="button" onClick={() => setRiskPct(String(Math.round(((Number(riskPct) || 0) + 0.1) * 10) / 10))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="+ 0.1"><Plus className="h-3 w-3" /></button>
+              </div>
             </Field>
             <Field label="Stop Loss">
               <div className="flex items-center gap-1">
@@ -349,7 +358,7 @@ export function TradingPanel({
                 <button
                   type="button"
                   onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx, sideRef.current)}
-                  className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-border/60 text-red-400/80 hover:border-red-400/60")}
+                  className={cn("shrink-0 rounded-md border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-red-500/30 bg-red-500/[0.07] text-red-400/90 hover:border-red-400/60")}
                   title="SL line on the chart — drag it to set the level (MT5-style)"
                 >{ORDER_LINE_LABELS.sl}</button>
               </div>
@@ -360,31 +369,36 @@ export function TradingPanel({
                 <button
                   type="button"
                   onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx, sideRef.current)}
-                  className={cn("shrink-0 rounded border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-border/60 text-emerald-400/80 hover:border-emerald-400/60")}
+                  className={cn("shrink-0 rounded-md border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-emerald-500/30 bg-emerald-500/[0.07] text-emerald-400/90 hover:border-emerald-400/60")}
                   title="TP line on the chart — drag it to set the level (MT5-style)"
                 >{ORDER_LINE_LABELS.tp}</button>
               </div>
             </Field>
           </div>
           {riskDerived && !locked && (
-            <button onClick={() => setLots(String(riskDerived))} className={cn("w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-semibold text-emerald-400", mobile ? "py-3" : "py-1.5")}>
+            <button onClick={() => setLots(String(riskDerived))} className={cn("w-full rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-500/20", mobile ? "py-3" : "py-1.5")}>
               {t("sizeByRisk")}: {riskDerived} lots
             </button>
           )}
-          <div className="space-y-1 rounded-lg bg-card/50 p-2 text-[11px] text-muted-foreground">
-            <div className="flex justify-between"><span>Entry ({side})</span><b className="text-foreground">{displayEntry != null ? displayEntry.toFixed(d) : "—"}</b></div>
-            <div className="flex justify-between"><span>Est. risk</span><b className="text-red-400">{estRisk != null ? `$${estRisk.toFixed(2)}` : "—"}</b></div>
-            <div className="flex justify-between"><span>Est. profit</span><b className="text-emerald-400">{estReward != null ? `$${estReward.toFixed(2)}` : "—"}</b></div>
-            <div className="flex justify-between"><span>R:R</span><b className="text-foreground">{rr ? `1 : ${rr.toFixed(2)}` : "—"}</b></div>
+          {/* P323 (owner) — glass summary card: hairline border + soft blur,
+              tabular values */}
+          <div className="space-y-1 rounded-xl border border-white/[0.07] bg-white/[0.03] p-2.5 text-[11px] text-muted-foreground backdrop-blur-sm">
+            <div className="flex justify-between"><span>Entry ({side})</span><b className="font-number text-foreground">{displayEntry != null ? displayEntry.toFixed(d) : "—"}</b></div>
+            <div className="flex justify-between"><span>Est. risk</span><b className="font-number text-red-400">{estRisk != null ? `$${estRisk.toFixed(2)}` : "—"}</b></div>
+            <div className="flex justify-between"><span>Est. profit</span><b className="font-number text-emerald-400">{estReward != null ? `$${estReward.toFixed(2)}` : "—"}</b></div>
+            <div className="flex justify-between"><span>R:R</span><b className="font-number text-foreground">{rr ? `1 : ${rr.toFixed(2)}` : "—"}</b></div>
             <div className="flex justify-between"><span>Margin required (1:{account?.leverage ?? 100})</span><b className="font-number text-foreground">{marginRequired != null ? `$${marginRequired.toFixed(2)}` : "—"}</b></div>
             {metrics && <div className="flex justify-between"><span>Free margin</span><b className="font-number text-foreground">${metrics.freeMargin.toFixed(2)}</b></div>}
           </div>
+          {/* P323 (owner) — full-width primary CTA with a soft glow and a
+              right arrow; side keeps its own color (emerald buy / red sell) */}
           <button
             onClick={() => void submit()}
             disabled={busy || price == null || locked || (mobile && marketClosed)}
-            className={cn("w-full rounded-lg font-bold transition-opacity disabled:opacity-40", mobile ? "min-h-[52px] py-3 text-sm" : "py-2.5", side === "buy" ? "bg-emerald-500 text-black" : "bg-red-500 text-black")}
+            className={cn("group flex w-full items-center justify-center gap-2 rounded-xl font-bold transition-all disabled:opacity-40", mobile ? "min-h-[52px] py-3 text-sm" : "py-3 text-[13px]", side === "buy" ? "bg-emerald-500 text-black shadow-[0_0_26px_-6px_rgba(16,185,129,0.85)] hover:bg-emerald-400" : "bg-red-500 text-black shadow-[0_0_26px_-6px_rgba(239,68,68,0.85)] hover:bg-red-400")}
           >
             {busy ? "Sending…" : marketClosed && mobile ? "MARKET CLOSED" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${displaySymbol(symbol)}`}
+            {!busy && !(marketClosed && mobile) && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />}
           </button>
         </div>
       </div>

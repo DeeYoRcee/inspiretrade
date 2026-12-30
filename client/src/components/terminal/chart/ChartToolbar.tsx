@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Camera, ChevronDown, Eye, EyeOff, Image as ImageIcon, LayoutTemplate, Lock, Maximize2, Palette, Plus, Redo2,
+  Camera, ChevronDown, Eye, EyeOff, Image as ImageIcon, Lock, Maximize2, Palette, Plus, Redo2,
   RotateCcw, Rewind, Settings, Undo2, X, SlidersHorizontal, Waves, Droplet, Check } from "lucide-react";
 import type { ChartType } from "@/lib/chart-types";
 import type { DrawingType } from "@/lib/drawings";
@@ -498,7 +498,10 @@ export function ChartToolbar({
         )}
         <ToolButton title="Screenshot (PNG)" onClick={onScreenshot}><Camera className="h-4 w-4" /></ToolButton>
         <ToolButton title="General settings" onClick={onOpenSettings}><Settings className="h-4 w-4" /></ToolButton>
-        <ToolButton title="Chart layouts" onClick={onOpenLayouts}><LayoutTemplate className="h-4 w-4" /></ToolButton>
+        {/* P323 (owner) — the "Chart layouts" toolbar icon is REMOVED (owner:
+            'terminaldan chart layouts ni olib tashla — general settings
+            oldidagi iconca'). The layouts dialog + its keyboard wiring stay
+            intact in PriceChart, so nothing else regresses. */}
         <ToolButton title="Reset chart view" onClick={onReset}><RotateCcw className="h-4 w-4" /></ToolButton>
         <ToolButton title="Fullscreen" onClick={onFullscreen}><Maximize2 className="h-4 w-4" /></ToolButton>
       </div>
