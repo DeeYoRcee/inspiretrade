@@ -458,6 +458,44 @@
   "ledger": {
    ".read": false,
    ".write": false
+  },
+  "presence": {
+   ".read": false,
+   "$uid": {
+    ".write": "auth !== null && auth.uid === $uid",
+    ".validate": "newData.hasChildren(['f', 'at'])",
+    "f": {
+     ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+    },
+    "at": {
+     ".validate": "newData.isNumber()"
+    },
+    "$other": {
+     ".validate": false
+    }
+   }
+  },
+  "activityDays": {
+   ".read": false,
+   "$day": {
+    "$uid": {
+     ".write": "auth !== null && auth.uid === $uid",
+     ".validate": "newData.hasChildren(['f', 'at'])",
+     "f": {
+      ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+     },
+     "at": {
+      ".validate": "newData.isNumber()"
+     },
+     "$other": {
+      ".validate": false
+     }
+    }
+   }
+  },
+  "activityMeta": {
+   ".read": false,
+   ".write": false
   }
  }
 }

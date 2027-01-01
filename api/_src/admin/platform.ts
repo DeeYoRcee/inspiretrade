@@ -1,6 +1,8 @@
 /**
- * Phase 7 — platform management handlers (user management, analytics, live
- * monitor, admin alerts, platform settings, roles). Every handler resolves
+ * Phase 7 — platform management handlers (user management, admin alerts,
+ * platform settings, roles). P329 moved the activity surfaces (former
+ * analytics / live-monitor) into ./activity.ts — this module no longer scans
+ * any trading collection. Every handler resolves
  * the caller's role server-side and enforces the shared permission matrix
  * (shared/roles.ts) — frontend checks are never trusted.
  *
@@ -13,11 +15,8 @@ import { HttpError, rtdb, firestore, type AuthedUser } from "../lib/firebase";
 import { getAdminRole, writeAdminAlert, getPlatformSettings, invalidateSettingsCache } from "../lib/platform";
 import { assertRole } from "./platform-guard";
 import * as store from "../trading/store";
-import { getQuotes } from "../trading/prices";
-import { getInstrument } from "../../../shared/terminal";
-import { convQuoteToUsd } from "../../../shared/trading-engine";
 import {
-  ADMIN_ROLES, bucketByDay, maskEmail, sanitizePlatformSettings,
+  ADMIN_ROLES, maskEmail, sanitizePlatformSettings,
   type AdminRole, type PlatformSettings,
 } from "../../../shared/roles";
 
@@ -343,158 +342,6 @@ export async function createAccount(admin: AuthedUser, role: AdminRole, body: an
   });
   await audit(admin, "account_create", { uid, aid: account.id, balance });
   return { uid, account };
-}
-
-// ---------------------------------------------------------------------------
-// 3. PLATFORM ANALYTICS
-// ---------------------------------------------------------------------------
-
-export async function analytics(admin: AuthedUser, role: AdminRole) {
-  assertRole(role, "analytics.read");
-  const now = Date.now();
-  const d30 = 30 * 86_400_000;
-
-  const users = await fetchAuthUsers();
-  void flagNewUsers(users);
-  const creationTimes = users.map((u: any) => new Date(u.metadata?.creationTime || 0).getTime());
-  const lastSignIns = users.map((u: any) => (u.metadata?.lastSignInTime ? new Date(u.metadata.lastSignInTime).getTime() : 0));
-
-  const accSnap = await db().collectionGroup("accounts").limit(500).get();
-  const accounts = accSnap.docs.map((d: any) => d.data() || {});
-  const challenges = accounts.filter((a: any) => a.type === "CHALLENGE");
-
-  const tradesSnap = await db().collectionGroup("trades").limit(3000).get();
-  const trades = tradesSnap.docs.map((d: any) => d.data() || {});
-  const tradeTimes = trades.map((t: any) => Number(t.closedAt) || 0);
-  // conversion prices for non-USD-quoted instruments (fixed minor set)
-  const convSymbols = ["USDJPY", "USDCHF", "USDCAD", "EURUSD", "GBPUSD"];
-  const convQuotes = await getQuotes(convSymbols);
-  const convPrices: Record<string, number> = {};
-  for (const [sym, q] of Object.entries(convQuotes)) convPrices[sym] = q.mid;
-  const volume = trades.reduce((sum: number, t: any) => {
-    const spec = getInstrument(String(t.symbol || ""));
-    if (!spec) return sum;
-    const notional = (Number(t.lots) || 0) * spec.contractSize * (Number(t.entry) || 0);
-    return sum + notional * (convQuoteToUsd(spec.quote, convPrices) || 1);
-  }, 0);
-
-  const posSnap = await db().collectionGroup("positions").limit(1000).get();
-
-  return {
-    users: {
-      total: users.length,
-      new30d: creationTimes.filter((t: number) => now - t < d30).length,
-      active30d: lastSignIns.filter((t: number) => t && now - t < d30).length,
-      suspended: users.filter((u: any) => u.disabled).length,
-      registrationsByDay: bucketByDay(creationTimes.filter((t: number) => now - t < d30), 30, now),
-    },
-    accounts: {
-      total: accounts.length,
-      demo: accounts.filter((a: any) => a.type !== "CHALLENGE").length,
-      challenge: challenges.length,
-      challengeActive: challenges.filter((a: any) => a.status === "active" && !a.adminSuspended).length,
-      challengePassed: challenges.filter((a: any) => a.status === "passed").length,
-      challengeFailed: challenges.filter((a: any) => a.status === "failed").length,
-      challengeSuspended: challenges.filter((a: any) => a.adminSuspended).length,
-    },
-    trading: {
-      closedTrades: trades.length,
-      openPositions: posSnap.size,
-      volumeUsd: Math.round(volume),
-    },
-    activity: { tradesByDay: bucketByDay(tradeTimes.filter((t: number) => t && now - t < d30), 30, now) },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 4. LIVE TRADING MONITOR
-// ---------------------------------------------------------------------------
-
-export async function liveMonitor(admin: AuthedUser, role: AdminRole) {
-  assertRole(role, "monitor.read");
-  const accSnap = await db().collectionGroup("accounts").limit(300).get();
-  const names = await traderNames();
-
-  const flagged: any[] = [];
-  const exposure: Record<string, { lots: number; notional: number }> = {};
-  const candidates: { uid: string; aid: string; data: any }[] = [];
-
-  for (const doc of accSnap.docs) {
-    const uid = doc.ref.parent.parent?.id;
-    const a = doc.data() || {};
-    if (!uid) continue;
-    const openCount = a.metrics?.openCount || 0;
-    if (openCount > 0) candidates.push({ uid, aid: doc.id, data: a });
-  }
-
-  const cap = candidates.slice(0, 50);
-  const posSnaps = await Promise.all(cap.map((c) => db().collection(`users/${c.uid}/accounts/${c.aid}/positions`).get()));
-  const symbolSet = new Set<string>();
-  for (const ps of posSnaps) for (const d of ps.docs) symbolSet.add(String(d.data()?.symbol || ""));
-  const symbols = [...symbolSet].filter(Boolean);
-  const quotes = symbols.length ? await getQuotes(symbols) : {};
-  const prices: Record<string, number> = {};
-  for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
-
-  const recentTrades: any[] = [];
-  for (let i = 0; i < cap.length; i++) {
-    const { uid, aid, data: a } = cap[i];
-    const positions = posSnaps[i].docs.map((d: any) => {
-      const p = d.data() || {};
-      const spec = getInstrument(String(p.symbol || ""));
-      const notional = spec ? (Number(p.lots) || 0) * spec.contractSize * (Number(p.entry) || 0) * (convQuoteToUsd(spec.quote, prices) || 1) : 0;
-      return { id: d.id, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, sl: p.sl ?? null, tp: p.tp ?? null, openedAt: p.openedAt, notionalUsd: Math.round(notional) };
-    });
-    for (const p of positions) {
-      const e = exposure[p.symbol] || { lots: 0, notional: 0 };
-      e.lots += p.lots || 0;
-      e.notional += p.notionalUsd || 0;
-      exposure[p.symbol] = e;
-    }
-    const starting = Number(a.startingBalance) || 0;
-    const balance = Number(a.balance) || 0;
-    const equity = Number(a.metrics?.equity) || balance;
-    const rules = a.rules || null;
-    const flags: string[] = [];
-    if (rules?.maxDrawdownPct && starting > 0 && (balance - starting) / starting <= -(0.6 * rules.maxDrawdownPct) / 100) flags.push("risk");
-    if (positions.length >= 10) flags.push("heavy_book");
-    const notionalSum = positions.reduce((s: number, p: any) => s + p.notionalUsd, 0);
-    if (equity > 0 && notionalSum > 5 * equity) flags.push("high_exposure");
-    if (a.adminSuspended) flags.push("suspended");
-    if (a.status === "failed") flags.push("failed");
-
-    flagged.push({
-      uid, aid,
-      traderName: names[uid] ? `@${names[uid]}` : `trader ${uid.slice(0, 6)}`,
-      label: a.label || "DEMO",
-      type: a.type || "DEMO",
-      challengeName: a.challengeName ?? null,
-      balance, startingBalance: starting, equity,
-      floatingPnl: Number(a.metrics?.floatingPnl) || 0,
-      status: a.status || "active",
-      adminSuspended: !!a.adminSuspended,
-      rules,
-      flags,
-      positions,
-    });
-
-    // recent fills for the recent-activity tape (cap 5 per account)
-    const ts = await db().collection(`users/${uid}/accounts/${aid}/trades`).orderBy("closedAt", "desc").limit(5).get();
-    for (const d of ts.docs) {
-      const t = d.data() || {};
-      recentTrades.push({ uid, aid, traderName: names[uid] ? `@${names[uid]}` : uid.slice(0, 6), id: d.id, ...t });
-    }
-  }
-
-  recentTrades.sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
-  return {
-    accounts: flagged,
-    exposure: Object.entries(exposure)
-      .map(([symbol, e]) => ({ symbol, lots: Math.round(e.lots * 100) / 100, notionalUsd: Math.round(e.notional) }))
-      .sort((a, b) => b.notionalUsd - a.notionalUsd),
-    recentTrades: recentTrades.slice(0, 30),
-    openAccounts: candidates.length,
-  };
 }
 
 // ---------------------------------------------------------------------------

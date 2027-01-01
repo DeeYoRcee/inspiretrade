@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import {
-  platformApi, type AdminUserDetail, type AdminAnalytics, type MonitorData, type PlatformSettingsShape,
+  platformApi, type AdminUserDetail, type RetentionBlock, type PlatformSettingsShape,
 } from "@/lib/platform-api";
 import { cn } from "@/lib/utils";
 import { TasksAdminSection } from "@/components/admin/TasksAdmin";
@@ -64,35 +64,107 @@ function MiniChart({ data, color, title }: { data: { day: string; count: number 
   );
 }
 
+// P329 — shared activity-UI helpers. The feature taxonomy mirrors the
+// server whitelist; labels are display-only (never trusted as counts).
+const FEATURE_ORDER = ["journal", "terminal", "prop", "rewards", "market", "news", "other"];
+const featLabel = (f: string) => `${f.charAt(0).toUpperCase()}${f.slice(1)}`;
+const agoLabel = (at: number) => {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86_400)}d`;
+};
+
+function Freshness({ data, onRefresh, fetching }: { data?: { cached: boolean; cacheAgeSec: number }; onRefresh: () => void; fetching: boolean }) {
+  const { t } = useLanguage();
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[11px] text-muted-foreground">
+        {!data ? "…" : data.cached ? t("adminCachedAgo").replace("{s}", String(data.cacheAgeSec)) : t("adminLiveData")}
+      </span>
+      <Button variant="outline" className="h-9 rounded-xl" disabled={fetching} onClick={onRefresh}>
+        <RefreshCw className={fetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+      </Button>
+    </div>
+  );
+}
+
 function OverviewSection() {
   const { t } = useLanguage();
-  // P159C — analytics is a heavy aggregation (whole nodes + Auth listUsers):
-  // 60s polling → 3 minutes; a manual refresh button sits in the header.
-  const q = useQuery({ queryKey: ["admin-analytics"], queryFn: platformApi.analytics, refetchInterval: 180_000 });
-  const a: AdminAnalytics | undefined = q.data;
+  // P329 — analytics reads ZERO Firestore (RTDB day nodes + a 10-minute Auth
+  // snapshot behind the 600s server cache). Polling follows the cache; the
+  // manual refresh forces ?fresh=1 (freshTick rides the query key).
+  const [freshTick, setFreshTick] = useState(0);
+  const q = useQuery({
+    queryKey: ["admin-analytics", freshTick],
+    queryFn: () => platformApi.platformAnalytics(freshTick > 0),
+    refetchInterval: 600_000,
+  });
+  const a = q.data;
+  // honest windows: an uncovered window renders "—", never a fabricated zero
+  const windowVal = (w: { count: number; windowCovered: boolean } | undefined) =>
+    w && w.windowCovered ? String(w.count) : "—";
+  const dist = a?.features.distribution || {};
+  const maxFeat = Math.max(1, ...FEATURE_ORDER.map((f) => dist[f] ?? 0));
+  const retCard = (label: string, r?: RetentionBlock) => (
+    <Card key={label} className="glass-panel border-border/50">
+      <CardContent className="p-3">
+        <p className="text-[11px] text-muted-foreground">{label}</p>
+        {r && r.status === "ok" ? (
+          <>
+            <p className="font-number text-xl font-bold text-emerald-400">{r.averagePct}%</p>
+            <p className="text-[10px] text-muted-foreground">{r.cohorts} {t("adminCohorts")}</p>
+          </>
+        ) : (
+          <>
+            <p className="font-number text-xl font-bold text-muted-foreground">—</p>
+            <p className="text-[10px] text-muted-foreground">{t("adminNoHistory")}</p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
   return (
     <div className="space-y-4">
-      {/* P159C — manual refresh pairs with the slower cadence */}
-      <div className="flex justify-end">
-        <Button variant="outline" className="h-9 rounded-xl" disabled={q.isFetching} onClick={() => q.refetch()}>
-          <RefreshCw className={q.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-        </Button>
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted-foreground">
+          {t("adminTrackingSince")}: {a?.trackingSince ? date(new Date(`${a.trackingSince}T00:00:00Z`).getTime()) : t("adminNever")}
+        </span>
+        <Freshness data={a} fetching={q.isFetching} onRefresh={() => setFreshTick((v) => v + 1)} />
       </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <StatCard label={t("adminTotalUsers")} value={a ? String(a.users.total) : "…"} sub={a ? `${a.users.suspended} suspended` : undefined} />
-        <StatCard label={t("adminActiveUsers")} value={a ? String(a.users.active30d) : "…"} tone="up" />
-        <StatCard label={t("adminNewUsers")} value={a ? String(a.users.new30d) : "…"} />
-        <StatCard label={t("adminTotalAccounts")} value={a ? String(a.accounts.total) : "…"} sub={a ? `${a.accounts.demo} demo · ${a.accounts.challenge} challenge` : undefined} />
-        <StatCard label={t("adminActiveChallenges")} value={a ? String(a.accounts.challengeActive) : "…"} />
-        <StatCard label={t("adminPassedChallenges")} value={a ? String(a.accounts.challengePassed) : "…"} tone="up" />
-        <StatCard label={t("adminFailedChallenges")} value={a ? String(a.accounts.challengeFailed) : "…"} tone="down" />
-        <StatCard label={t("adminOpenPositions")} value={a ? String(a.trading.openPositions) : "…"} tone={a && a.trading.openPositions > 0 ? "warn" : undefined} />
-        <StatCard label={t("adminClosedTrades")} value={a ? String(a.trading.closedTrades) : "…"} />
-        <StatCard label={t("adminVolume")} value={a ? money(a.trading.volumeUsd) : "…"} />
+        <StatCard label={t("adminDau")} value={windowVal(a?.dau)} tone="up" />
+        <StatCard label={t("adminWau")} value={windowVal(a?.wau)} />
+        <StatCard label={t("adminMau")} value={windowVal(a?.mau)} />
+        <StatCard label={t("adminRegsToday")} value={a ? String(a.registrations.today) : "…"} sub={a ? `7d: ${a.registrations.last7d} · 30d: ${a.registrations.last30d}` : undefined} />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <MiniChart data={a?.users.registrationsByDay || []} color="#38bdf8" title={t("adminRegistrations")} />
-        <MiniChart data={a?.activity.tradesByDay || []} color="#a78bfa" title={t("adminTradesPerDay")} />
+        <MiniChart data={a?.registrations.byDay30 || []} color="#38bdf8" title={t("adminRegistrations")} />
+        <MiniChart data={a?.dauTrend || []} color="#a78bfa" title={t("adminDau")} />
+      </div>
+      <Card className="glass-panel border-border/50">
+        <CardContent className="p-4">
+          <p className="mb-2 text-sm font-semibold">{t("adminFeatureUsage")}</p>
+          <div className="space-y-1.5">
+            {FEATURE_ORDER.map((f) => (
+              <div key={f} className="flex items-center gap-2">
+                <span className="w-16 shrink-0 text-xs text-muted-foreground">{featLabel(f)}</span>
+                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted/60">
+                  <div className="h-full rounded-full bg-sky-500/80" style={{ width: `${Math.round(((dist[f] ?? 0) / maxFeat) * 100)}%` }} />
+                </div>
+                <span className="w-10 text-right font-number text-xs">{dist[f] ?? 0}</span>
+              </div>
+            ))}
+          </div>
+          {a && !a.features.windowCovered && <p className="mt-2 text-[11px] text-muted-foreground">{t("adminNoHistory")}</p>}
+        </CardContent>
+      </Card>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        {retCard(t("adminD1"), a?.retention.d1)}
+        {retCard(t("adminD7"), a?.retention.d7)}
+        {retCard(t("adminD30"), a?.retention.d30)}
       </div>
     </div>
   );
@@ -256,82 +328,66 @@ function UsersSection() {
 
 function MonitorSection() {
   const { t } = useLanguage();
-  const [userFilter, setUserFilter] = useState("");
-  const [symbolFilter, setSymbolFilter] = useState("");
-  // P159C — Live Monitor sweeps three collectionGroups per call: 20s → 45s
-  // (manual refresh stays). react-query already pauses polls while hidden.
-  const q = useQuery({ queryKey: ["admin-monitor"], queryFn: platformApi.liveMonitor, refetchInterval: 45_000 });
-  const d: MonitorData | undefined = q.data;
-  const flagLabel = (f: string) =>
-    f === "risk" ? t("adminFlagRisk") : f === "heavy_book" ? t("adminFlagHeavy") : f === "high_exposure" ? t("adminFlagExposure")
-      : f === "suspended" ? t("adminFlagSuspended") : f === "failed" ? t("adminFlagFailed") : f;
-  const accounts = (d?.accounts || []).filter((a) =>
-    (!userFilter || a.traderName.toLowerCase().includes(userFilter.toLowerCase()) || a.uid.includes(userFilter.toLowerCase()))
-    && (!symbolFilter || a.positions.some((p) => p.symbol.toLowerCase().includes(symbolFilter.toLowerCase()))),
-  );
+  // P329 — live activity rides the 90s server cache; manual refresh forces
+  // ?fresh=1. Every row is USER ACTIVITY — individual trading behavior is
+  // removed from this surface by design.
+  const [freshTick, setFreshTick] = useState(0);
+  const q = useQuery({
+    queryKey: ["admin-live-activity", freshTick],
+    queryFn: () => platformApi.liveActivity(freshTick > 0),
+    refetchInterval: 90_000,
+  });
+  const d = q.data;
+  const chips = Object.entries(d?.onlineByFeature || {}).filter(([, n]) => n > 0);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <Input value={userFilter} onChange={(e) => setUserFilter(e.target.value)} placeholder="trader / uid" className="h-10 max-w-[220px] rounded-xl" />
-        <Input value={symbolFilter} onChange={(e) => setSymbolFilter(e.target.value)} placeholder="symbol" className="h-10 max-w-[160px] rounded-xl" />
-        <Button variant="outline" className="h-10 rounded-xl" onClick={() => q.refetch()}><RefreshCw className="h-4 w-4" /></Button>
-        <span className="self-center text-xs text-muted-foreground">{d ? `${d.openAccounts} ${t("adminOpenAccounts")}` : "…"}</span>
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold">{t("adminLiveActive")}</span>
+        <Freshness data={d} fetching={q.isFetching} onRefresh={() => setFreshTick((v) => v + 1)} />
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Card className="glass-panel border-border/50">
-          <CardContent className="p-3">
-            <p className="mb-2 text-sm font-semibold">{t("adminExposure")}</p>
-            {(d?.exposure || []).slice(0, 10).map((e) => (
-              <div key={e.symbol} className="flex items-center justify-between border-t border-border/30 py-1 text-xs">
-                <b>{e.symbol}</b>
-                <span className="font-number text-muted-foreground">{e.lots} lots · {t("adminNotional")} {money(e.notionalUsd)}</span>
-              </div>
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatCard label={t("adminOnlineNow")} value={d ? String(d.onlineCount) : "…"} tone="up" />
+        <StatCard label={t("adminActiveToday")} value={d ? String(d.dau) : "…"} />
+        <StatCard label={t("adminNewToday")} value={d ? String(d.newToday) : "…"} />
+        <StatCard label={t("adminReturningToday")} value={d ? String(d.returningToday) : "…"} />
+      </div>
+      <Card className="glass-panel border-border/50">
+        <CardContent className="p-3">
+          <p className="mb-2 text-sm font-semibold">{t("adminCurrentlyUsing")}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {chips.map(([f, n]) => (
+              <Badge key={f} variant="outline" className="rounded-full border-primary/40 text-primary">
+                {featLabel(f)} · <span className="font-number">{n}</span>
+              </Badge>
             ))}
-            {(d?.exposure || []).length === 0 && <p className="py-3 text-xs text-muted-foreground">{t("adminNoOpen")}</p>}
-          </CardContent>
-        </Card>
-        <Card className="glass-panel border-border/50">
-          <CardContent className="p-3">
-            <p className="mb-2 text-sm font-semibold">{t("adminRecentTape")}</p>
-            {(d?.recentTrades || []).slice(0, 10).map((tr: any) => (
-              <div key={tr.id} className="flex items-center justify-between border-t border-border/30 py-1 text-xs">
-                <span><b>{tr.traderName}</b> · {tr.symbol} {String(tr.side).toUpperCase()} {tr.lots}</span>
-                <span className={cn("font-number font-semibold", (Number(tr.pnl) + Number(tr.swap)) >= 0 ? "text-emerald-400" : "text-red-400")}>
-                  {(Number(tr.pnl) + Number(tr.swap)) >= 0 ? "+" : ""}${(Number(tr.pnl) + Number(tr.swap)).toFixed(2)}
+            {chips.length === 0 && <p className="text-xs text-muted-foreground">{t("adminEmpty")}</p>}
+          </div>
+        </CardContent>
+      </Card>
+      <Card className="glass-panel border-border/50">
+        <CardContent className="p-3">
+          <p className="mb-2 text-sm font-semibold">{t("adminRecentlyActive")}</p>
+          <div className="space-y-1">
+            {(d?.recent || []).map((r) => (
+              <div key={r.uid} className="flex items-center justify-between gap-2 border-t border-border/30 py-1 text-xs">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", r.online ? "bg-emerald-400" : "bg-muted-foreground/40")} />
+                  <b className="truncate">{r.name || r.email || r.uid.slice(0, 10)}</b>
+                  <span className="truncate text-muted-foreground">{r.email || ""}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
+                  <Badge variant="outline" className="rounded-full text-[9px]">{featLabel(r.feature)}</Badge>
+                  <span className="font-number">{agoLabel(r.at)}</span>
                 </span>
               </div>
             ))}
-            {(d?.recentTrades || []).length === 0 && <p className="py-3 text-xs text-muted-foreground">{t("adminEmpty")}</p>}
-          </CardContent>
-        </Card>
-      </div>
-      <div className="space-y-2">
-        {accounts.map((a) => (
-          <div key={a.aid} className="rounded-xl border border-border/50 bg-card/50 px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                {a.traderName}
-                <span className="text-xs font-normal text-muted-foreground">{a.challengeName || a.label} · {money(a.startingBalance)}</span>
-                {a.flags.map((f) => (
-                  <Badge key={f} variant="outline" className={cn("rounded-full text-[9px] font-bold uppercase",
-                    f === "risk" || f === "failed" ? "border-red-500/40 text-red-400"
-                      : f === "suspended" ? "border-amber-500/40 text-amber-400"
-                        : "border-sky-500/40 text-sky-400")}>{flagLabel(f)}</Badge>
-                ))}
-              </span>
-              <span className="font-number text-xs text-muted-foreground">
-                {t("adminBalance")} {money(a.balance)} · {t("pfEquity")} {money(a.equity)} · <span className={a.floatingPnl >= 0 ? "text-emerald-400" : "text-red-400"}>{t("adminMonitorFloating")} {a.floatingPnl >= 0 ? "+" : ""}${a.floatingPnl.toFixed(2)}</span>
-              </span>
-            </div>
-            {a.positions.length > 0 && (
-              <p className="mt-1 font-number text-[11px] text-muted-foreground">
-                {a.positions.map((p) => `${p.symbol} ${String(p.side).toUpperCase()} ${p.lots} (${money(p.notionalUsd)})`).join(" · ")}
-              </p>
-            )}
+            {(d?.recent || []).length === 0 && <p className="py-3 text-xs text-muted-foreground">{t("adminEmpty")}</p>}
           </div>
-        ))}
-        {accounts.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{t("adminNoOpen")}</p>}
-      </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("adminTrackingSince")}: {d?.trackingSince || t("adminNever")}
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }

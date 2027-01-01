@@ -77,6 +77,7 @@ import { authedFetch } from "@/lib/api";
 import { captureRefFromUrl, clearStoredRef, peekStoredRef, shouldAttemptStoredReferral } from "@/lib/referral";
 import { useTerminalSettings, setTerminalSettingsUser } from "@/lib/terminal-settings";
 import { setInstrumentSettingsUser } from "@/lib/instrument-settings";
+import { useActivityBeacon } from "@/lib/activity-beacon";
 import { setWatchlistsUser } from "@/lib/watchlists";
 import { loadChartSettingsCloud , saveChartSettingsCloud } from "@/lib/chart-persistence";
 import { Activity } from "lucide-react";
@@ -404,6 +405,11 @@ function useSplashHold(): boolean {
  */
 function AuthedShell() {
   const { user, loading } = useAuth();
+  // P329 — the user-activity beacon mounts ONCE for the whole signed-in
+  // session: presence/{uid} + today's activityDays/{uid} self-writes feed
+  // the Owner Panel's live-activity/analytics surfaces. Silent degradation
+  // when the RTDB rules are not yet published.
+  useActivityBeacon(user?.uid);
   // Idle prefetch of the authed route chunks once signed in: static dynamic
   // imports resolve to the same built chunks React.lazy uses, so the module
   // cache dedupes and the first click on each section pays no network fetch.

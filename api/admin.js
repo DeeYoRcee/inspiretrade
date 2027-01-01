@@ -100,32 +100,6 @@ function sanitizePlatformSettings(raw, current) {
     updatedBy: null
   };
 }
-function bucketByDay(timestamps, days, now = Date.now()) {
-  const start = new Date(now);
-  start.setUTCHours(0, 0, 0, 0);
-  const buckets = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const from = start.getTime() - i * 864e5;
-    buckets.push({
-      day: new Date(from).toISOString().slice(5, 10),
-      count: 0,
-      from
-    });
-  }
-  for (const ts of timestamps) {
-    const t = Number(ts);
-    if (!Number.isFinite(t)) continue;
-    for (let i = 0; i < buckets.length; i++) {
-      const b = buckets[i];
-      const until = i + 1 < buckets.length ? buckets[i + 1].from : b.from + 864e5;
-      if (t >= b.from && t < until) {
-        b.count += 1;
-        break;
-      }
-    }
-  }
-  return buckets.map(({ day, count }) => ({ day, count }));
-}
 var ROLE_RANK, ADMIN_ROLES, ACTION_MIN_RANK, PLATFORM_SETTINGS_DEFAULTS, num, optNum, KNOWN_LEVERAGES;
 var init_roles = __esm({
   "shared/roles.ts"() {
@@ -2719,19 +2693,19 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/web-push/node_modules/agent-base/dist/helpers.js
+// node_modules/agent-base/dist/helpers.js
 var init_helpers = __esm({
-  "node_modules/web-push/node_modules/agent-base/dist/helpers.js"() {
+  "node_modules/agent-base/dist/helpers.js"() {
   }
 });
 
-// node_modules/web-push/node_modules/agent-base/dist/index.js
+// node_modules/agent-base/dist/index.js
 import * as net from "net";
 import * as http from "http";
 import { Agent as HttpsAgent } from "https";
 var INTERNAL, Agent2;
 var init_dist = __esm({
-  "node_modules/web-push/node_modules/agent-base/dist/index.js"() {
+  "node_modules/agent-base/dist/index.js"() {
     init_helpers();
     INTERNAL = Symbol("AgentBaseInternalState");
     Agent2 = class extends http.Agent {
@@ -2848,7 +2822,7 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// node_modules/https-proxy-agent/dist/parse-proxy-response.js
 function parseProxyResponse(socket) {
   return new Promise((resolve, reject) => {
     let buffersLength = 0;
@@ -2932,7 +2906,7 @@ function parseProxyResponse(socket) {
 }
 var import_debug, debug;
 var init_parse_proxy_response = __esm({
-  "node_modules/web-push/node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
+  "node_modules/https-proxy-agent/dist/parse-proxy-response.js"() {
     import_debug = __toESM(require_src(), 1);
     debug = (0, import_debug.default)("https-proxy-agent:parse-proxy-response");
   }
@@ -2972,7 +2946,7 @@ var init_dist2 = __esm({
   }
 });
 
-// node_modules/web-push/node_modules/https-proxy-agent/dist/index.js
+// node_modules/https-proxy-agent/dist/index.js
 import * as net2 from "net";
 import * as tls from "tls";
 import assert from "assert";
@@ -2994,7 +2968,7 @@ function omit(obj, ...keys) {
 }
 var import_debug2, debug2, setServernameFromNonIpHost, HttpsProxyAgent;
 var init_dist3 = __esm({
-  "node_modules/web-push/node_modules/https-proxy-agent/dist/index.js"() {
+  "node_modules/https-proxy-agent/dist/index.js"() {
     import_debug2 = __toESM(require_src(), 1);
     init_dist();
     init_parse_proxy_response();
@@ -14063,9 +14037,6 @@ init_firebase();
 init_platform();
 import * as adminNamespace3 from "firebase-admin";
 init_store();
-init_prices();
-init_terminal();
-init_trading_engine();
 init_roles();
 var adminPkg = adminNamespace3.default ?? adminNamespace3;
 var MAX_LIST_USERS = 1e3;
@@ -14348,135 +14319,6 @@ async function createAccount2(admin3, role, body) {
   await audit(admin3, "account_create", { uid, aid: account.id, balance });
   return { uid, account };
 }
-async function analytics(admin3, role) {
-  assertRole(role, "analytics.read");
-  const now = Date.now();
-  const d30 = 30 * 864e5;
-  const users = await fetchAuthUsers();
-  void flagNewUsers(users);
-  const creationTimes = users.map((u) => new Date(u.metadata?.creationTime || 0).getTime());
-  const lastSignIns = users.map((u) => u.metadata?.lastSignInTime ? new Date(u.metadata.lastSignInTime).getTime() : 0);
-  const accSnap = await db2().collectionGroup("accounts").limit(500).get();
-  const accounts = accSnap.docs.map((d) => d.data() || {});
-  const challenges = accounts.filter((a) => a.type === "CHALLENGE");
-  const tradesSnap = await db2().collectionGroup("trades").limit(3e3).get();
-  const trades = tradesSnap.docs.map((d) => d.data() || {});
-  const tradeTimes = trades.map((t) => Number(t.closedAt) || 0);
-  const convSymbols = ["USDJPY", "USDCHF", "USDCAD", "EURUSD", "GBPUSD"];
-  const convQuotes = await getQuotes(convSymbols);
-  const convPrices = {};
-  for (const [sym, q] of Object.entries(convQuotes)) convPrices[sym] = q.mid;
-  const volume = trades.reduce((sum, t) => {
-    const spec = getInstrument(String(t.symbol || ""));
-    if (!spec) return sum;
-    const notional = (Number(t.lots) || 0) * spec.contractSize * (Number(t.entry) || 0);
-    return sum + notional * (convQuoteToUsd(spec.quote, convPrices) || 1);
-  }, 0);
-  const posSnap = await db2().collectionGroup("positions").limit(1e3).get();
-  return {
-    users: {
-      total: users.length,
-      new30d: creationTimes.filter((t) => now - t < d30).length,
-      active30d: lastSignIns.filter((t) => t && now - t < d30).length,
-      suspended: users.filter((u) => u.disabled).length,
-      registrationsByDay: bucketByDay(creationTimes.filter((t) => now - t < d30), 30, now)
-    },
-    accounts: {
-      total: accounts.length,
-      demo: accounts.filter((a) => a.type !== "CHALLENGE").length,
-      challenge: challenges.length,
-      challengeActive: challenges.filter((a) => a.status === "active" && !a.adminSuspended).length,
-      challengePassed: challenges.filter((a) => a.status === "passed").length,
-      challengeFailed: challenges.filter((a) => a.status === "failed").length,
-      challengeSuspended: challenges.filter((a) => a.adminSuspended).length
-    },
-    trading: {
-      closedTrades: trades.length,
-      openPositions: posSnap.size,
-      volumeUsd: Math.round(volume)
-    },
-    activity: { tradesByDay: bucketByDay(tradeTimes.filter((t) => t && now - t < d30), 30, now) }
-  };
-}
-async function liveMonitor(admin3, role) {
-  assertRole(role, "monitor.read");
-  const accSnap = await db2().collectionGroup("accounts").limit(300).get();
-  const names = await traderNames();
-  const flagged = [];
-  const exposure = {};
-  const candidates = [];
-  for (const doc of accSnap.docs) {
-    const uid = doc.ref.parent.parent?.id;
-    const a = doc.data() || {};
-    if (!uid) continue;
-    const openCount = a.metrics?.openCount || 0;
-    if (openCount > 0) candidates.push({ uid, aid: doc.id, data: a });
-  }
-  const cap = candidates.slice(0, 50);
-  const posSnaps = await Promise.all(cap.map((c) => db2().collection(`users/${c.uid}/accounts/${c.aid}/positions`).get()));
-  const symbolSet = /* @__PURE__ */ new Set();
-  for (const ps of posSnaps) for (const d of ps.docs) symbolSet.add(String(d.data()?.symbol || ""));
-  const symbols = [...symbolSet].filter(Boolean);
-  const quotes = symbols.length ? await getQuotes(symbols) : {};
-  const prices = {};
-  for (const [sym, q] of Object.entries(quotes)) prices[sym] = q.mid;
-  const recentTrades = [];
-  for (let i = 0; i < cap.length; i++) {
-    const { uid, aid, data: a } = cap[i];
-    const positions = posSnaps[i].docs.map((d) => {
-      const p = d.data() || {};
-      const spec = getInstrument(String(p.symbol || ""));
-      const notional = spec ? (Number(p.lots) || 0) * spec.contractSize * (Number(p.entry) || 0) * (convQuoteToUsd(spec.quote, prices) || 1) : 0;
-      return { id: d.id, symbol: p.symbol, side: p.side, lots: p.lots, entry: p.entry, sl: p.sl ?? null, tp: p.tp ?? null, openedAt: p.openedAt, notionalUsd: Math.round(notional) };
-    });
-    for (const p of positions) {
-      const e = exposure[p.symbol] || { lots: 0, notional: 0 };
-      e.lots += p.lots || 0;
-      e.notional += p.notionalUsd || 0;
-      exposure[p.symbol] = e;
-    }
-    const starting = Number(a.startingBalance) || 0;
-    const balance = Number(a.balance) || 0;
-    const equity = Number(a.metrics?.equity) || balance;
-    const rules = a.rules || null;
-    const flags = [];
-    if (rules?.maxDrawdownPct && starting > 0 && (balance - starting) / starting <= -(0.6 * rules.maxDrawdownPct) / 100) flags.push("risk");
-    if (positions.length >= 10) flags.push("heavy_book");
-    const notionalSum = positions.reduce((s, p) => s + p.notionalUsd, 0);
-    if (equity > 0 && notionalSum > 5 * equity) flags.push("high_exposure");
-    if (a.adminSuspended) flags.push("suspended");
-    if (a.status === "failed") flags.push("failed");
-    flagged.push({
-      uid,
-      aid,
-      traderName: names[uid] ? `@${names[uid]}` : `trader ${uid.slice(0, 6)}`,
-      label: a.label || "DEMO",
-      type: a.type || "DEMO",
-      challengeName: a.challengeName ?? null,
-      balance,
-      startingBalance: starting,
-      equity,
-      floatingPnl: Number(a.metrics?.floatingPnl) || 0,
-      status: a.status || "active",
-      adminSuspended: !!a.adminSuspended,
-      rules,
-      flags,
-      positions
-    });
-    const ts = await db2().collection(`users/${uid}/accounts/${aid}/trades`).orderBy("closedAt", "desc").limit(5).get();
-    for (const d of ts.docs) {
-      const t = d.data() || {};
-      recentTrades.push({ uid, aid, traderName: names[uid] ? `@${names[uid]}` : uid.slice(0, 6), id: d.id, ...t });
-    }
-  }
-  recentTrades.sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
-  return {
-    accounts: flagged,
-    exposure: Object.entries(exposure).map(([symbol, e]) => ({ symbol, lots: Math.round(e.lots * 100) / 100, notionalUsd: Math.round(e.notional) })).sort((a, b) => b.notionalUsd - a.notionalUsd),
-    recentTrades: recentTrades.slice(0, 30),
-    openAccounts: candidates.length
-  };
-}
 async function listAlerts(admin3, role) {
   assertRole(role, "alerts.read");
   const snap = await rtdb().ref("adminAlerts").orderByChild("at").limitToLast(100).once("value");
@@ -14604,6 +14446,402 @@ async function setRole(admin3, role, body) {
   });
   await audit(admin3, "role_set", { uid, role: target });
   return { ok: true, uid, role: target };
+}
+
+// api/_src/admin/activity.ts
+init_firebase();
+import * as adminNamespace4 from "firebase-admin";
+init_roles();
+
+// api/_src/admin/activity-core.ts
+var ACTIVITY_FEATURES = [
+  "journal",
+  "terminal",
+  "prop",
+  "rewards",
+  "market",
+  "news",
+  "other"
+];
+var FEATURE_MAX_LEN = 20;
+function normalizeFeature(raw) {
+  const s = String(typeof raw === "string" ? raw : "").trim().toLowerCase().slice(0, FEATURE_MAX_LEN);
+  return ACTIVITY_FEATURES.includes(s) ? s : "other";
+}
+function utcDayKey2(ts) {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+function dayStartTs(dayKey2) {
+  return (/* @__PURE__ */ new Date(`${dayKey2}T00:00:00.000Z`)).getTime();
+}
+function addDays(dayKey2, n) {
+  return new Date(dayStartTs(dayKey2) + n * 864e5).toISOString().slice(0, 10);
+}
+function daysBetween(fromDay, toDay) {
+  return Math.round((dayStartTs(toDay) - dayStartTs(fromDay)) / 864e5);
+}
+function rowsFromNodeMap(node, now = Date.now(), staleMs = 12e4) {
+  const out = [];
+  if (!node || typeof node !== "object") return out;
+  for (const [uid, row] of Object.entries(node)) {
+    if (!row || typeof row !== "object") continue;
+    const at = Number(row.at) || 0;
+    out.push({
+      uid,
+      f: normalizeFeature(row.f),
+      at,
+      online: at > 0 && now - at >= 0 && now - at < staleMs
+    });
+  }
+  return out;
+}
+function unionUids(sets) {
+  const out = /* @__PURE__ */ new Set();
+  for (const s of sets) {
+    if (!s || typeof s !== "object") continue;
+    for (const k of Object.keys(s)) out.add(k);
+  }
+  return out;
+}
+function countByFeature(rows) {
+  const dist = emptyDistribution();
+  for (const r of rows) dist[r.f] += 1;
+  return dist;
+}
+function featureUsage(sets) {
+  const dist = emptyDistribution();
+  for (const set of sets) {
+    if (!set || typeof set !== "object") continue;
+    for (const row of Object.values(set)) {
+      dist[normalizeFeature(row?.f)] += 1;
+    }
+  }
+  return dist;
+}
+function emptyDistribution() {
+  const dist = {};
+  for (const f of ACTIVITY_FEATURES) dist[f] = 0;
+  return dist;
+}
+function featureExtremes(dist) {
+  let most = null;
+  let least = null;
+  for (const f of ACTIVITY_FEATURES) {
+    if (most === null || dist[f] > dist[most]) most = f;
+    if (least === null || dist[f] < dist[least]) least = f;
+  }
+  return { mostUsed: most, leastUsed: least };
+}
+function isWindowCovered(trackingStart, today, windowDays) {
+  if (!trackingStart) return false;
+  return daysBetween(trackingStart, today) >= windowDays - 1;
+}
+function newVsReturning(activeTodayUids, creationTsByUid, now) {
+  const todayStart = dayStartTs(utcDayKey2(now));
+  let newToday = 0;
+  let returningToday = 0;
+  for (const uid of activeTodayUids) {
+    const ct = creationTsByUid[uid] ?? 0;
+    if (ct >= todayStart) newToday += 1;
+    else returningToday += 1;
+  }
+  return { newToday, returningToday };
+}
+function recentRows(presence, todayRows, cap) {
+  const byUid = /* @__PURE__ */ new Map();
+  for (const r of presence) {
+    const cur = byUid.get(r.uid);
+    if (!cur || r.at > cur.at || r.online && !cur.online) byUid.set(r.uid, r);
+  }
+  for (const r of todayRows) {
+    const cur = byUid.get(r.uid);
+    if (!cur) byUid.set(r.uid, { ...r, online: false });
+    else if (r.at > cur.at) byUid.set(r.uid, { ...cur, at: r.at });
+  }
+  return [...byUid.values()].sort((a, b) => b.at - a.at).slice(0, Math.max(0, cap));
+}
+function registrationBuckets(creationTimes, now) {
+  const today = utcDayKey2(now);
+  const todayStart = dayStartTs(today);
+  const tomorrowStart = todayStart + 864e5;
+  const inRange = (ts, from, until) => Number.isFinite(ts) && ts >= from && ts < until;
+  const byDay30 = [];
+  for (let i = 29; i >= 0; i--) {
+    const from = todayStart - i * 864e5;
+    byDay30.push({
+      day: new Date(from).toISOString().slice(5, 10),
+      count: creationTimes.filter((t) => inRange(t, from, from + 864e5)).length
+    });
+  }
+  const byWeek12 = [];
+  for (let i = 11; i >= 0; i--) {
+    const until = tomorrowStart - i * 7 * 864e5;
+    const from = until - 7 * 864e5;
+    byWeek12.push({
+      day: new Date(from).toISOString().slice(0, 10),
+      count: creationTimes.filter((t) => inRange(t, from, until)).length
+    });
+  }
+  const byMonth12 = [];
+  const nowD = new Date(now);
+  for (let i = 11; i >= 0; i--) {
+    const from = new Date(Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth() - i, 1));
+    const until = new Date(Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth() - i + 1, 1));
+    byMonth12.push({
+      month: `${from.getUTCFullYear()}-${String(from.getUTCMonth() + 1).padStart(2, "0")}`,
+      count: creationTimes.filter((t) => inRange(t, from.getTime(), until.getTime())).length
+    });
+  }
+  return {
+    today: creationTimes.filter((t) => inRange(t, todayStart, tomorrowStart)).length,
+    yesterday: creationTimes.filter((t) => inRange(t, todayStart - 864e5, todayStart)).length,
+    last7d: creationTimes.filter((t) => inRange(t, todayStart - 6 * 864e5, tomorrowStart)).length,
+    last30d: creationTimes.filter((t) => inRange(t, todayStart - 29 * 864e5, tomorrowStart)).length,
+    byDay30,
+    byWeek12,
+    byMonth12
+  };
+}
+function trackedDayTrend(daySetFor, trackingStart, today, maxDays = 30) {
+  if (!trackingStart || daysBetween(trackingStart, today) < 0) return [];
+  const from = daysBetween(trackingStart, today) >= maxDays - 1 ? addDays(today, -(maxDays - 1)) : trackingStart;
+  const out = [];
+  for (let d = from; daysBetween(d, today) >= 0; d = addDays(d, 1)) {
+    const set = daySetFor(d);
+    out.push({ day: d.slice(5, 10), count: set ? Object.keys(set).length : 0 });
+  }
+  return out;
+}
+function cohortRetention(daySetFor, trackingStart, today, offset) {
+  const insufficient = (note) => ({
+    status: "insufficient",
+    note,
+    cohorts: 0,
+    averagePct: null,
+    perCohort: []
+  });
+  if (!trackingStart) return insufficient("tracking-not-started");
+  if (daysBetween(trackingStart, today) < 0) return insufficient("tracking-not-started");
+  const per = [];
+  let notElapsed = 0;
+  let missingTarget = 0;
+  for (let d = trackingStart; daysBetween(d, today) >= 0; d = addDays(d, 1)) {
+    if (daysBetween(d, today) < offset) {
+      notElapsed += 1;
+      continue;
+    }
+    const cohortSet = daySetFor(d);
+    if (!cohortSet || Object.keys(cohortSet).length === 0) continue;
+    const targetSet = daySetFor(addDays(d, offset));
+    if (targetSet == null) {
+      missingTarget += 1;
+      continue;
+    }
+    const uids = Object.keys(cohortSet);
+    const returned = uids.filter((u) => targetSet[u] != null).length;
+    per.push({
+      cohort: d,
+      cohortSize: uids.length,
+      returned,
+      pct: Math.round(returned / uids.length * 1e3) / 10
+    });
+  }
+  if (per.length === 0) {
+    return insufficient(
+      missingTarget > 0 ? "target-day-missing" : notElapsed > 0 ? "window-not-elapsed" : "no-cohorts"
+    );
+  }
+  const averagePct = Math.round(per.reduce((s, c) => s + c.pct, 0) / per.length * 10) / 10;
+  return { status: "ok", note: null, cohorts: per.length, averagePct, perCohort: per };
+}
+
+// api/_src/admin/activity.ts
+var adminPkg2 = adminNamespace4.default ?? adminNamespace4;
+var ONLINE_STALE_MS = 12e4;
+var PRESENCE_TTL_MS = 24 * 60 * 6e4;
+var PRESENCE_SWEEP_MAX = 200;
+var AUTH_USERS_CACHE_TTL_MS = 6e5;
+var LIVE_CACHE_TTL_MS = 9e4;
+var ANALYTICS_CACHE_TTL_MS = 6e5;
+var MAX_RECENT_ROWS = 20;
+async function nodeVal(path) {
+  try {
+    return (await rtdb().ref(path).once("value")).val();
+  } catch {
+    return null;
+  }
+}
+var authSnapshot = null;
+async function fetchAuthUsersCached() {
+  if (authSnapshot && Date.now() - authSnapshot.at < AUTH_USERS_CACHE_TTL_MS) {
+    return authSnapshot.users;
+  }
+  const out = [];
+  let pageToken;
+  for (let page = 0; page < 3 && out.length < 3e3; page++) {
+    const res = await adminPkg2.auth().listUsers(1e3, pageToken);
+    out.push(...res.users);
+    pageToken = res.pageToken;
+    if (!pageToken) break;
+  }
+  authSnapshot = { at: Date.now(), users: out };
+  return out;
+}
+async function sweepStalePresence(presence, now) {
+  if (!presence || typeof presence !== "object") return;
+  const stale = [];
+  for (const [uid, row] of Object.entries(presence)) {
+    const at = Number(row?.at) || 0;
+    if (at <= 0 || now - at >= PRESENCE_TTL_MS) stale.push(uid);
+  }
+  const slice = stale.slice(0, PRESENCE_SWEEP_MAX);
+  if (slice.length === 0) return;
+  const patch = {};
+  for (const uid of slice) patch[uid] = null;
+  try {
+    await rtdb().ref("presence").update(patch);
+  } catch {
+  }
+}
+async function ensureTrackingStart(today, hasActivity, known) {
+  if (known) return known;
+  if (!hasActivity) return null;
+  try {
+    await rtdb().ref("activityMeta/firstActivityKey").set(today);
+  } catch {
+    return null;
+  }
+  return today;
+}
+var liveCache = null;
+var analyticsCache = null;
+function cacheHit(entry, ttlMs, wantsFresh2) {
+  if (wantsFresh2 || !entry) return null;
+  const age = Date.now() - entry.at;
+  if (age >= ttlMs) return null;
+  return { ...entry.data, cacheAgeSec: Math.round(age / 1e3), cached: true };
+}
+function wantsFresh(body) {
+  return body?.fresh === 1 || String(body?.fresh ?? "") === "1" || String(body?.fresh ?? "").toLowerCase() === "true";
+}
+function stamp(entry, data) {
+  return { ...data, cacheAgeSec: Math.round((Date.now() - entry.at) / 1e3), cached: false };
+}
+function registrationTsMap(users) {
+  const out = {};
+  for (const u of users) out[u.uid] = new Date(u.metadata?.creationTime || 0).getTime() || 0;
+  return out;
+}
+async function liveActivity(_admin, role, body) {
+  assertRole(role, "monitor.read");
+  const fresh = wantsFresh(body);
+  const hit = cacheHit(liveCache, LIVE_CACHE_TTL_MS, fresh);
+  if (hit) return hit;
+  const now = Date.now();
+  const today = utcDayKey2(now);
+  const [presenceRaw, todayRaw, metaRaw] = await Promise.all([
+    nodeVal("presence"),
+    nodeVal(`activityDays/${today}`),
+    nodeVal("activityMeta/firstActivityKey")
+  ]);
+  const presence = rowsFromNodeMap(presenceRaw, now, ONLINE_STALE_MS);
+  await sweepStalePresence(presenceRaw, now);
+  const online = presence.filter((r) => r.online);
+  const onlineByFeature = countByFeature(online);
+  const todayRows = rowsFromNodeMap(todayRaw, now, ONLINE_STALE_MS).map(
+    ({ uid, f, at }) => ({ uid, f, at })
+  );
+  const dauUids = unionUids([todayRaw, {}]);
+  for (const r of online) dauUids.add(r.uid);
+  const users = await fetchAuthUsersCached();
+  const split = newVsReturning(dauUids, registrationTsMap(users), now);
+  const emailByUid = /* @__PURE__ */ new Map();
+  const nameByUid = /* @__PURE__ */ new Map();
+  for (const u of users) {
+    if (u.email) emailByUid.set(u.uid, String(u.email));
+    if (u.displayName) nameByUid.set(u.uid, String(u.displayName));
+  }
+  const mask = role === "analyst";
+  const recent = recentRows(presence, todayRows, MAX_RECENT_ROWS).map((r) => ({
+    uid: r.uid,
+    email: mask ? maskEmail(emailByUid.get(r.uid) ?? null) : emailByUid.get(r.uid) ?? null,
+    name: nameByUid.get(r.uid) ?? null,
+    feature: r.f,
+    at: r.at,
+    online: r.online
+  }));
+  const hasActivity = presence.length > 0 || todayRows.length > 0;
+  const trackingSince = await ensureTrackingStart(
+    today,
+    hasActivity,
+    typeof metaRaw === "string" ? metaRaw : null
+  );
+  const data = {
+    onlineCount: online.length,
+    dau: dauUids.size,
+    newToday: split.newToday,
+    returningToday: split.returningToday,
+    onlineByFeature,
+    recent,
+    trackingSince
+  };
+  liveCache = { at: Date.now(), data };
+  return stamp(liveCache, data);
+}
+var ANALYTICS_LOOKBACK_DAYS = 30;
+async function platformAnalytics(_admin, role, body) {
+  assertRole(role, "analytics.read");
+  const fresh = wantsFresh(body);
+  const hit = cacheHit(analyticsCache, ANALYTICS_CACHE_TTL_MS, fresh);
+  if (hit) return hit;
+  const now = Date.now();
+  const today = utcDayKey2(now);
+  const days = [];
+  for (let i = ANALYTICS_LOOKBACK_DAYS; i >= 0; i--) days.push(addDays(today, -i));
+  const [dayVals, metaRaw] = await Promise.all([
+    Promise.all(days.map((d) => nodeVal(`activityDays/${d}`))),
+    nodeVal("activityMeta/firstActivityKey")
+  ]);
+  const setFor = /* @__PURE__ */ new Map();
+  days.forEach((d, i) => setFor.set(d, dayVals[i] && typeof dayVals[i] === "object" ? dayVals[i] : null));
+  const daySetFor = (d) => setFor.get(d) ?? null;
+  const trackingSince = typeof metaRaw === "string" ? metaRaw : null;
+  const users = await fetchAuthUsersCached();
+  const dauSet = unionUids([daySetFor(today)]);
+  const wauSet = unionUids(days.slice(-7).map(daySetFor));
+  const mauSet = unionUids(days.map(daySetFor));
+  const registrations = registrationBuckets(
+    users.map((u) => new Date(u.metadata?.creationTime || 0).getTime() || 0),
+    now
+  );
+  const dist = featureUsage(days.map(daySetFor));
+  const extremes = featureExtremes(dist);
+  const data = {
+    users: {
+      total: users.length,
+      suspended: users.filter((u) => u.disabled).length
+    },
+    dau: { count: dauSet.size, windowCovered: isWindowCovered(trackingSince, today, 1) },
+    wau: { count: wauSet.size, windowCovered: isWindowCovered(trackingSince, today, 7) },
+    mau: { count: mauSet.size, windowCovered: isWindowCovered(trackingSince, today, 30) },
+    registrations,
+    dauTrend: trackedDayTrend(daySetFor, trackingSince, today, 30),
+    features: {
+      distribution: dist,
+      mostUsed: extremes.mostUsed,
+      leastUsed: extremes.leastUsed,
+      windowCovered: isWindowCovered(trackingSince, today, 30)
+    },
+    retention: {
+      d1: cohortRetention(daySetFor, trackingSince, today, 1),
+      d7: cohortRetention(daySetFor, trackingSince, today, 7),
+      d30: cohortRetention(daySetFor, trackingSince, today, 30)
+    },
+    trackingSince
+  };
+  void ensureTrackingStart(today, dauSet.size > 0, trackingSince);
+  analyticsCache = { at: Date.now(), data };
+  return stamp(analyticsCache, data);
 }
 
 // api/_src/wallet/pay402-core.ts
@@ -15645,8 +15883,11 @@ function getAction3(req) {
 var PLATFORM_ACTIONS = {
   "users-list": { GET: true, run: (_q, res, a, r, b) => listUsers(a, r, b).then((x) => res.json(x)) },
   "user-detail": { GET: true, run: (_q, res, a, r, b) => userDetail(a, r, b).then((x) => res.json(x)) },
-  "analytics": { GET: true, run: (_q, res, a, r) => analytics(a, r).then((x) => res.json(x)) },
-  "live-monitor": { GET: true, run: (_q, res, a, r) => liveMonitor(a, r).then((x) => res.json(x)) },
+  // P329 — the activity surfaces replaced the trading-collection sweeps
+  // (the old ?action=analytics / ?action=live-monitor actions are GONE —
+  // breaking change by design; see ./activity.ts).
+  "platform-analytics": { GET: true, run: (_q, res, a, r, b) => platformAnalytics(a, r, b).then((x) => res.json(x)) },
+  "live-activity": { GET: true, run: (_q, res, a, r, b) => liveActivity(a, r, b).then((x) => res.json(x)) },
   "admin-alerts": { GET: true, run: (_q, res, a, r) => listAlerts(a, r).then((x) => res.json(x)) },
   "admin-settings-get": { GET: true, run: (_q, res, a, r) => getSettings(a, r).then((x) => res.json(x)) },
   "admin-roles-get": { GET: true, run: (_q, res, a, r) => getRoles(a, r).then((x) => res.json(x)) },

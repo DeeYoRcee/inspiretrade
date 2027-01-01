@@ -41,6 +41,7 @@ import caseAdmin from "./cases";
 import frameAdmin from "./frame";
 import tasksAdmin from "./tasks";
 import * as platform from "./platform";
+import * as activity from "./activity";
 import { payProbe } from "./pay-probe";
 import partnersAdmin from "./partners";
 import { giveawayStatus, giveawayEnter, giveawayAdmin, giveawayEntrants } from "./giveaway";
@@ -69,8 +70,11 @@ function getAction(req: any): string {
 const PLATFORM_ACTIONS: Record<string, { GET: boolean; run: (req: any, res: any, admin: any, role: any, body: any) => Promise<void> }> = {
   "users-list": { GET: true, run: (_q, res, a, r, b) => platform.listUsers(a, r, b).then((x) => res.json(x)) },
   "user-detail": { GET: true, run: (_q, res, a, r, b) => platform.userDetail(a, r, b).then((x) => res.json(x)) },
-  "analytics": { GET: true, run: (_q, res, a, r) => platform.analytics(a, r).then((x) => res.json(x)) },
-  "live-monitor": { GET: true, run: (_q, res, a, r) => platform.liveMonitor(a, r).then((x) => res.json(x)) },
+  // P329 — the activity surfaces replaced the trading-collection sweeps
+  // (the old ?action=analytics / ?action=live-monitor actions are GONE —
+  // breaking change by design; see ./activity.ts).
+  "platform-analytics": { GET: true, run: (_q, res, a, r, b) => activity.platformAnalytics(a, r, b).then((x) => res.json(x)) },
+  "live-activity": { GET: true, run: (_q, res, a, r, b) => activity.liveActivity(a, r, b).then((x) => res.json(x)) },
   "admin-alerts": { GET: true, run: (_q, res, a, r) => platform.listAlerts(a, r).then((x) => res.json(x)) },
   "admin-settings-get": { GET: true, run: (_q, res, a, r) => platform.getSettings(a, r).then((x) => res.json(x)) },
   "admin-roles-get": { GET: true, run: (_q, res, a, r) => platform.getRoles(a, r).then((x) => res.json(x)) },

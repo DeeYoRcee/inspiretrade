@@ -35,8 +35,10 @@ test("P159 §B — challenge catalog: 60s server cache + 5min client cache + own
 
 test("P159 §C — owner panel polling is slower, hidden-tab-safe, and manually refreshable", () => {
   const pa = read("../client/src/components/admin/PlatformAdmin.tsx");
-  assert.ok(pa.includes("refetchInterval: 45_000"), "Live Monitor 20s → 45s");
-  assert.ok(pa.includes("refetchInterval: 180_000"), "Analytics 60s → 180s");
+  // P329 — the activity surfaces poll at their server-cache cadences
+  // (live-activity cache = 90s, platform-analytics cache = 600s)
+  assert.ok(pa.includes("refetchInterval: 90_000"), "live activity 45s → 90s (follows the server cache)");
+  assert.ok(pa.includes("refetchInterval: 600_000"), "analytics 180s → 600s (follows the server cache)");
   assert.ok(pa.includes("refetchInterval: 60_000"), "admin alerts 30s → 60s");
   assert.ok(pa.includes("onClick={() => q.refetch()}"), "manual refresh buttons remain");
   const si = read("../client/src/components/admin/SupportInbox.tsx");

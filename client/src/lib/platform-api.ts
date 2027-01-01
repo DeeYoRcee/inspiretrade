@@ -48,35 +48,71 @@ export interface AdminUserDetail extends AdminUserRow {
   activity: { id: string; at: number; type?: string; amount?: number; note?: string }[];
 }
 
-export interface AdminAnalytics {
-  users: { total: number; new30d: number; active30d: number; suspended: number; registrationsByDay: { day: string; count: number }[] };
-  accounts: { total: number; demo: number; challenge: number; challengeActive: number; challengePassed: number; challengeFailed: number; challengeSuspended: number };
-  trading: { closedTrades: number; openPositions: number; volumeUsd: number };
-  activity: { tradesByDay: { day: string; count: number }[] };
-}
-
-export interface MonitorAccount {
+/**
+ * P329 — live Monitor surface response (user ACTIVITY, not trading):
+ * online/active/new/returning + feature chips + recently-active rows.
+ * Emails arrive masked for the analyst role (server-side). cacheAgeSec/cached
+ * accompany every response (the 90s server cache).
+ */
+export interface LiveActivityRow {
   uid: string;
-  aid: string;
-  traderName: string;
-  label: string;
-  type: string;
-  challengeName: string | null;
-  balance: number;
-  startingBalance: number;
-  equity: number;
-  floatingPnl: number;
-  status: string;
-  adminSuspended: boolean;
-  flags: string[];
-  positions: { id: string; symbol: string; side: string; lots: number; entry: number; sl: number | null; tp: number | null; openedAt: number; notionalUsd: number }[];
+  email: string | null;
+  name: string | null;
+  feature: string;
+  at: number;
+  online: boolean;
 }
 
-export interface MonitorData {
-  accounts: MonitorAccount[];
-  exposure: { symbol: string; lots: number; notionalUsd: number }[];
-  recentTrades: Record<string, unknown>[];
-  openAccounts: number;
+export interface LiveActivityData {
+  onlineCount: number;
+  dau: number;
+  newToday: number;
+  returningToday: number;
+  onlineByFeature: Record<string, number>;
+  recent: LiveActivityRow[];
+  trackingSince: string | null;
+  cacheAgeSec: number;
+  cached: boolean;
+}
+
+/**
+ * P329 — product-intelligence analytics response. Windows carry
+ * windowCovered:false until real history exists — the UI renders "—" then,
+ * never a fabricated zero. Retention blocks are status:"insufficient" with
+ * a note until cohorts genuinely age into their windows.
+ */
+export interface RetentionBlock {
+  status: "ok" | "insufficient";
+  note: string | null;
+  cohorts: number;
+  averagePct: number | null;
+}
+
+export interface PlatformAnalyticsData {
+  users: { total: number; suspended: number };
+  dau: { count: number; windowCovered: boolean };
+  wau: { count: number; windowCovered: boolean };
+  mau: { count: number; windowCovered: boolean };
+  registrations: {
+    today: number;
+    yesterday: number;
+    last7d: number;
+    last30d: number;
+    byDay30: { day: string; count: number }[];
+    byWeek12: { day: string; count: number }[];
+    byMonth12: { month: string; count: number }[];
+  };
+  dauTrend: { day: string; count: number }[];
+  features: {
+    distribution: Record<string, number>;
+    mostUsed: string | null;
+    leastUsed: string | null;
+    windowCovered: boolean;
+  };
+  retention: { d1: RetentionBlock; d7: RetentionBlock; d30: RetentionBlock };
+  trackingSince: string | null;
+  cacheAgeSec: number;
+  cached: boolean;
 }
 
 export interface AdminAlert {
@@ -134,8 +170,12 @@ export const platformApi = {
     authedFetch<{ uid: string; account: { id: string } }>(`/api/admin?action=admin-account-create`, {
       uid, label, startingBalance, leverage,
     }),
-  analytics: () => authedFetch<AdminAnalytics>(`/api/admin?action=analytics`),
-  liveMonitor: () => authedFetch<MonitorData>(`/api/admin?action=live-monitor`),
+  // P329 — user-activity surfaces. `fresh` (manual refresh) forces the
+  // server to bypass its cache (?fresh=1) and recompute.
+  platformAnalytics: (fresh?: boolean) =>
+    authedFetch<PlatformAnalyticsData>(`/api/admin?action=platform-analytics${fresh ? "&fresh=1" : ""}`),
+  liveActivity: (fresh?: boolean) =>
+    authedFetch<LiveActivityData>(`/api/admin?action=live-activity${fresh ? "&fresh=1" : ""}`),
   alerts: () => authedFetch<{ alerts: AdminAlert[]; unread: number }>(`/api/admin?action=admin-alerts`),
   markAlertsRead: (ids?: string[]) =>
     authedFetch<{ ok: boolean; marked: number }>(`/api/admin?action=admin-alerts-read`, { ids: ids ?? [] }),
