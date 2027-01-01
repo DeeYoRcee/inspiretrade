@@ -658,7 +658,10 @@ export default function Dashboard() {
                           )}>
                             {format(date, "d")}
                           </span>
-                          {hasTrades && inMonth && (
+                          {/* P329-owner — past-month days DIMMED but VISIBLE:
+                              overflow days keep their P/L block (the cell's
+                              opacity-45 dims it); it used to be hidden entirely */}
+                          {hasTrades && (
                             <span className="mt-auto flex w-full flex-col items-center gap-0.5">
                               <TradeSparkline trades={dayTrades} positive={dayPnL >= 0} />
                               <span className={cn(
@@ -765,7 +768,10 @@ export default function Dashboard() {
                               {format(date, "d")}
                             </span>
                           </div>
-                          {hasTrades && inMonth && (
+                          {/* P329-owner — past-month days DIMMED but VISIBLE:
+                              outside days keep their P/L block (the card's
+                              opacity-45 dims it); it used to be hidden entirely */}
+                          {hasTrades && (
                             <div className="mt-auto flex w-full flex-col items-center gap-0.5">
                               <TradeSparkline trades={dayTrades} positive={dayPnL >= 0} />
                               <span className={cn(

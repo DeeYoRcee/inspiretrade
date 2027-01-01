@@ -180,11 +180,14 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
         </span>
       </div>
 
-      {/* big level number + per-level XP progress.
+      {/* big level number; the per-level XP progress is its own FULL-WIDTH
+          row under the number (P329 owner request: the bar used to share the
+          row with the digits and was squeezed into the leftover sliver of
+          this narrow 1/5 tile — it now spans the whole card width).
           P229 (owner) — the counter ticks 0 → level IN PLACE: the number
           keeps the landed size during the whole count (no text-4xl growth,
           no it-level-landed 1.45× pop); only the glow color changes. */}
-      <div className="flex items-end gap-1.5 sm:gap-3">
+      <div className="flex items-end justify-between gap-1.5 sm:gap-3">
         <span
           key={counting ? "count" : "landed"}
           ref={numRef}
@@ -196,30 +199,30 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
         >
           {counting ? "0" : level}
         </span>
-        <div className="min-w-0 flex-1 pb-0.5">
-          {counting ? (
-            <>
-              <span className="block h-2 w-full overflow-hidden rounded-full bg-secondary/60">
-                <span ref={barRef} className="block h-full w-full origin-left rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ transform: "scaleX(0.08)" }} />
-              </span>
-              <p ref={xpRef} className="mt-1 text-[10px] leading-snug text-muted-foreground">
-                XP 0
-              </p>
-            </>
-          ) : (
-            <>
-              <Progress value={pct} className="h-2" />
-              {/* P313 (owner) — "100 XP to level 1" must never clip to
-                  "to le…" on phones: the line wraps to two lines instead of
-                  truncating (smaller card padding keeps the row compact). */}
-              <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-                {isMax
-                  ? t("dashLevelMax")
-                  : t("dashLevelNext").replace("{n}", Math.max(0, need - into).toLocaleString()).replace("{m}", String(level + 1))}
-              </p>
-            </>
-          )}
-        </div>
+      </div>
+      <div className="w-full">
+        {counting ? (
+          <>
+            <span className="block h-2 w-full overflow-hidden rounded-full bg-secondary/60">
+              <span ref={barRef} className="block h-full w-full origin-left rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ transform: "scaleX(0.08)" }} />
+            </span>
+            <p ref={xpRef} className="mt-1 text-[10px] leading-snug text-muted-foreground">
+              XP 0
+            </p>
+          </>
+        ) : (
+          <>
+            <Progress value={pct} className="h-2 w-full" />
+            {/* P313 (owner) — "100 XP to level 1" must never clip to
+                "to le…" on phones: the line wraps to two lines instead of
+                truncating (smaller card padding keeps the row compact). */}
+            <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
+              {isMax
+                ? t("dashLevelMax")
+                : t("dashLevelNext").replace("{n}", Math.max(0, need - into).toLocaleString()).replace("{m}", String(level + 1))}
+            </p>
+          </>
+        )}
       </div>
 
       {/* PHASE 108 (owner) — the prestige-tier row ("Professional Trader @ 30"
