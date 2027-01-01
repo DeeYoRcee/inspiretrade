@@ -13,7 +13,7 @@ import { chartOrderLines, ORDER_LINE_LABELS, type OrderLineField } from "@/lib/c
 import { marketHoursInfo } from "@/lib/market-status";
 import { useLanguage } from "@/lib/language-context";
 import { displaySymbol, getInstrument } from "@shared/terminal";
-import { SPREAD_PIPS, type OrderKind } from "@shared/trading-engine";
+import { SPREAD_PIPS, MIN_LOTS, MAX_LOTS, type OrderKind } from "@shared/trading-engine";
 import { Minus, Plus, TrendingUp, TrendingDown, ArrowRight } from "lucide-react";
 import { useTrading } from "@/hooks/use-trading";
 import { usePrice } from "@/lib/price-store";
@@ -38,6 +38,15 @@ function endOfUtcDay(): number {
   const d = new Date();
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - 1;
 }
+
+// P330 — KEYIN box system: every sizing/risk/SL-TP field is ONE boxed
+// control — 1px #3b4252 border, 8px radius, #11141b fill, 40px tall, label
+// above, two equal-width columns. Accent border on focus-within; red border
+// + a server-worded error line when the field is invalid. Mobile keeps the
+// panel's 44px touch-target discipline (h-11, 16px input text).
+const KEYIN_BOX = "flex h-10 w-full items-stretch overflow-hidden rounded-lg border bg-[#11141b] transition-colors";
+const KEYIN_STEP_BTN = "grid w-9 shrink-0 place-items-center text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-foreground";
+const KEYIN_INPUT = "h-full w-full min-w-0 flex-1 bg-transparent px-2.5 font-semibold text-foreground outline-none";
 
 export function TradingPanel({
   symbol, className, eventGuard, mobile = false,
@@ -152,6 +161,42 @@ export function TradingPanel({
   const estReward = displayEntry && tpPx != null ? Math.abs(tpPx - displayEntry) * lotsNum * contract : null;
   const rr = estRisk && estReward ? estReward / estRisk : null;
 
+  // P330 — KEYIN validation mirrors the SERVER's validateNewOrder rules
+  // exactly (shared/trading-engine.ts — the same functions the server runs
+  // before any fill): lot bounds (MIN_LOTS/MAX_LOTS from the shared engine)
+  // and the SL/TP side rules against the fill entry (market = bid/ask,
+  // pending = the trigger price), with the SERVER'S exact rejection wording.
+  // An invalid ticket disables BUY/SELL instead of round-tripping a
+  // guaranteed 400. Server-side enforcement is unchanged and authoritative.
+  const lotsRaw = Number(lots);
+  const lotsInvalid: string | null =
+    !Number.isFinite(lotsRaw) || lotsRaw < MIN_LOTS
+      ? `Minimum size is ${MIN_LOTS} lots`
+      : lotsRaw > MAX_LOTS
+        ? `Maximum size is ${MAX_LOTS} lots`
+        : null;
+  const riskInvalid: string | null =
+    Number.isFinite(Number(riskPct)) && Number(riskPct) >= 0 ? null : "Risk % must be 0 or more";
+  const slInvalid: string | null = slPrice.trim() === ""
+    ? null
+    : slPx == null
+      ? "Enter a valid price"
+      : displayEntry != null && side === "buy" && slPx >= displayEntry
+        ? "For a BUY, Stop Loss must be below the entry price"
+        : displayEntry != null && side === "sell" && slPx <= displayEntry
+          ? "For a SELL, Stop Loss must be above the entry price"
+          : null;
+  const tpInvalid: string | null = tpPrice.trim() === ""
+    ? null
+    : tpPx == null
+      ? "Enter a valid price"
+      : displayEntry != null && side === "buy" && tpPx <= displayEntry
+        ? "For a BUY, Take Profit must be above the entry price"
+        : displayEntry != null && side === "sell" && tpPx >= displayEntry
+          ? "For a SELL, Take Profit must be below the entry price"
+          : null;
+  const ticketInvalid = !!(lotsInvalid || riskInvalid || slInvalid || tpInvalid);
+
   const [confirmOpen, setConfirmOpen] = useState(false);
   // the side chosen at submit time (a shortcut may override the UI side)
   const confirmSideRef = useRef<"buy" | "sell">("buy");
@@ -200,6 +245,7 @@ export function TradingPanel({
   const doSubmit = async (sideOverride?: "buy" | "sell") => {
     const eff = sideOverride ?? sideRef.current;
     if (busy || locked || marketClosed) return;
+    if (ticketInvalid) return; // P330 — an invalid ticket never reaches the server
     const kind: OrderKind = orderKind;
     // P204 — a rejected order toasts the server's real reason (NO_QUOTE,
     // margin, bad SL/TP side…) instead of silently doing nothing
@@ -337,39 +383,39 @@ export function TradingPanel({
             </Field>
           </>)}
           <div className="grid grid-cols-2 gap-1.5">
-            <Field label="Lots">
-              <div className="flex items-stretch gap-1">
-                <button type="button" onClick={() => setLots(String(Math.max(0.01, Math.round((lotsNum - 0.01) * 100) / 100)))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="− 0.01"><Minus className="h-3 w-3" /></button>
-                <input type="number" inputMode="decimal" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} className={cn("num-input", mobile && "min-w-0 flex-1 min-h-11 text-base")} />
-                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="+ 0.01"><Plus className="h-3 w-3" /></button>
+            <Field label="Lots" error={lotsInvalid}>
+              <div className={cn(KEYIN_BOX, mobile && "h-11", lotsInvalid ? "border-red-500/70" : "border-[#3b4252]", "focus-within:border-sky-400/80")}>
+                <button type="button" onClick={() => setLots(String(Math.max(MIN_LOTS, Math.round((lotsNum - 0.01) * 100) / 100)))} className={KEYIN_STEP_BTN} title="− 0.01"><Minus className="h-3.5 w-3.5" /></button>
+                <div className="flex min-w-0 flex-1 items-center border-x border-[#3b4252]">
+                  <input type="number" inputMode="decimal" step="0.01" min={MIN_LOTS} max={MAX_LOTS} value={lots} onChange={(e) => setLots(e.target.value)} className={cn(KEYIN_INPUT, "text-center", mobile && "text-base")} />
+                </div>
+                <button type="button" onClick={() => setLots(String(Math.round((lotsNum + 0.01) * 100) / 100))} className={KEYIN_STEP_BTN} title="+ 0.01"><Plus className="h-3.5 w-3.5" /></button>
               </div>
             </Field>
-            <Field label="Risk %">
-              {/* P323 (owner) — Risk % gets the same − / value / + stepper as Lots */}
-              <div className="flex items-stretch gap-1">
-                <button type="button" onClick={() => setRiskPct(String(Math.max(0, Math.round(((Number(riskPct) || 0) - 0.1) * 10) / 10)))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="− 0.1"><Minus className="h-3 w-3" /></button>
-                <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} />
-                <button type="button" onClick={() => setRiskPct(String(Math.round(((Number(riskPct) || 0) + 0.1) * 10) / 10))} className={cn("rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:border-emerald-400/40 hover:text-foreground", mobile ? "h-11 w-11" : "w-7")} title="+ 0.1"><Plus className="h-3 w-3" /></button>
+            <Field label="Risk %" error={riskInvalid}>
+              <div className={cn(KEYIN_BOX, mobile && "h-11", riskInvalid ? "border-red-500/70" : "border-[#3b4252]", "focus-within:border-sky-400/80")}>
+                <input type="number" inputMode="decimal" step="0.1" min="0" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} className={cn(KEYIN_INPUT, mobile && "text-base")} />
+                <span className="grid shrink-0 place-items-center border-l border-[#3b4252] px-2 text-[11px] font-semibold text-slate-400">%</span>
               </div>
             </Field>
-            <Field label="Stop Loss">
-              <div className="flex items-center gap-1">
-                <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
+            <Field label="Stop Loss" error={slInvalid}>
+              <div className={cn(KEYIN_BOX, mobile && "h-11", slInvalid ? "border-red-500/70" : "border-[#3b4252]", "focus-within:border-sky-400/80")}>
+                <input type="text" inputMode="decimal" autoComplete="off" value={slPrice} onChange={(e) => setSlPrice(e.target.value)} placeholder="—" className={cn(KEYIN_INPUT, mobile && "text-base")} />
                 <button
                   type="button"
                   onClick={() => chartOrderLines.setTicketLine(symbol, "sl", !lineActive("sl"), slPx, sideRef.current)}
-                  className={cn("shrink-0 rounded-md border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("sl") ? "border-red-400 bg-red-500/25 text-red-300" : "border-red-500/30 bg-red-500/[0.07] text-red-400/90 hover:border-red-400/60")}
+                  className={cn("grid w-9 shrink-0 place-items-center border-l border-[#3b4252] font-bold uppercase transition-colors", lineActive("sl") ? "bg-red-500/25 text-red-300" : "text-red-400/90 hover:bg-red-500/10", mobile && "text-[11px]")}
                   title="SL line on the chart — drag it to set the level (MT5-style)"
                 >{ORDER_LINE_LABELS.sl}</button>
               </div>
             </Field>
-            <Field label="Take Profit">
-              <div className="flex items-center gap-1">
-                <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} className={cn("num-input min-w-0 flex-1", mobile && "min-h-11 text-base")} placeholder="—" />
+            <Field label="Take Profit" error={tpInvalid}>
+              <div className={cn(KEYIN_BOX, mobile && "h-11", tpInvalid ? "border-red-500/70" : "border-[#3b4252]", "focus-within:border-sky-400/80")}>
+                <input type="text" inputMode="decimal" autoComplete="off" value={tpPrice} onChange={(e) => setTpPrice(e.target.value)} placeholder="—" className={cn(KEYIN_INPUT, mobile && "text-base")} />
                 <button
                   type="button"
                   onClick={() => chartOrderLines.setTicketLine(symbol, "tp", !lineActive("tp"), tpPx, sideRef.current)}
-                  className={cn("shrink-0 rounded-md border px-1.5 font-bold uppercase transition-colors", mobile ? "h-11 text-[11px]" : "h-7 text-[10px]", lineActive("tp") ? "border-emerald-400 bg-emerald-500/25 text-emerald-300" : "border-emerald-500/30 bg-emerald-500/[0.07] text-emerald-400/90 hover:border-emerald-400/60")}
+                  className={cn("grid w-9 shrink-0 place-items-center border-l border-[#3b4252] font-bold uppercase transition-colors", lineActive("tp") ? "bg-emerald-500/25 text-emerald-300" : "text-emerald-400/90 hover:bg-emerald-500/10", mobile && "text-[11px]")}
                   title="TP line on the chart — drag it to set the level (MT5-style)"
                 >{ORDER_LINE_LABELS.tp}</button>
               </div>
@@ -394,7 +440,7 @@ export function TradingPanel({
               right arrow; side keeps its own color (emerald buy / red sell) */}
           <button
             onClick={() => void submit()}
-            disabled={busy || price == null || locked || (mobile && marketClosed)}
+            disabled={busy || price == null || locked || (mobile && marketClosed) || ticketInvalid}
             className={cn("group flex w-full items-center justify-center gap-2 rounded-xl font-bold transition-all disabled:opacity-40", mobile ? "min-h-[52px] py-3 text-sm" : "py-3 text-[13px]", side === "buy" ? "bg-emerald-500 text-black shadow-[0_0_26px_-6px_rgba(16,185,129,0.85)] hover:bg-emerald-400" : "bg-red-500 text-black shadow-[0_0_26px_-6px_rgba(239,68,68,0.85)] hover:bg-red-400")}
           >
             {busy ? "Sending…" : marketClosed && mobile ? "MARKET CLOSED" : `${side === "buy" ? "BUY" : "SELL"} ${lotsNum} ${displaySymbol(symbol)}`}
@@ -440,11 +486,14 @@ export function TradingPanel({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, error, children }: { label: string; error?: string | null; children: React.ReactNode }) {
   return (
     <label className="block">
       <span className="mb-0.5 block text-[10px] font-medium text-muted-foreground">{label}</span>
       {children}
+      {/* P330 — the invalid state's message lives UNDER the field in the
+          server's exact rejection wording */}
+      {error ? <span className="mt-1 block text-[10px] font-medium leading-snug text-red-400">{error}</span> : null}
     </label>
   );
 }
