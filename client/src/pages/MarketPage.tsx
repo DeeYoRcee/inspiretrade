@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AtSign, Briefcase, DollarSign, Crown, Store, Tag, XCircle, ShoppingBag, Info, Gem, Box } from "lucide-react";
+import { AtSign, Briefcase, DollarSign, Crown, Store, Tag, XCircle, ShoppingBag, Info, Box } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/lib/language-context";
 import { authedFetch } from "@/lib/api";
 import { useEconomy, useInventory, useEconomyInvalidator, useCustomCases, type CustomCaseDef } from "@/hooks/use-economy";
+import { CaseArt } from "@/components/rewards/CaseArt";
 import { useMarketListings, type MarketListing } from "@/hooks/use-market";
 import { useIsAdmin } from "@/hooks/use-admin";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
@@ -515,7 +516,13 @@ function CaseListCard({ listing, customCases, children }: {
                 ? "border-primary/30 bg-gradient-to-br from-primary/20 via-primary/5 to-transparent"
                 : "border-sky-500/40 bg-gradient-to-br from-sky-500/25 via-sky-500/5 to-transparent",
         )}>
-          {isTrading ? <Briefcase className="h-7 w-7 text-emerald-400" /> : isGold ? <Crown className="h-7 w-7 text-amber-400" /> : listing.caseId === "inspire" ? <Gem className="h-7 w-7 text-primary" /> : <Box className="h-7 w-7 text-sky-400" />}
+          {isBuiltin ? (
+            /* P331 — the marketplace case cards show the SAME 3D renders as
+               every other surface (one shared map in CaseArt) */
+            <CaseArt type={listing.caseId || "inspire"} bare className="h-16 w-16" glow={isGold ? 0.8 : 0.55} />
+          ) : (
+            <Box className="h-7 w-7 text-sky-400" />
+          )}
         </div>
         <p className="max-w-[180px] truncate text-sm font-semibold">{name}</p>
         <Badge variant="outline" className="rounded-full border-border/60 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">

@@ -11,6 +11,7 @@ import { useEconomy, useEconomyInvalidator, todayTashkent } from "@/hooks/use-ec
 import { useAuth } from "@/hooks/use-auth";
 import { usePremiumStatus, useUserProfile } from "@/hooks/use-premium";
 import { CaseOpeningDialog, type BlackResult } from "@/components/rewards/CaseOpeningDialog";
+import { CaseArt } from "@/components/rewards/CaseArt";
 import {
   REWARD_CYCLE_DAYS, GOLD_CASE_DAY, CASES, cycleDayOf, caseTypeForCycleDay,
   type CaseType, type FragmentDef,
@@ -457,7 +458,8 @@ export function DailyRewardDialog() {
                     : "border-primary/30 bg-gradient-to-br from-primary/25 via-primary/10 to-transparent shadow-[0_0_40px_-8px_hsl(var(--primary)/0.6)]",
                 )}
               >
-                {granted?.caseType === "gold" ? <Crown className="h-11 w-11 text-amber-400" /> : <Gem className="h-11 w-11 text-primary" />}
+                {/* P331 — the reward is the REAL case render (one shared map) */}
+                <CaseArt type={granted?.caseType ?? "inspire"} bare className="h-16 w-16" glow={granted?.caseType === "gold" ? 0.8 : 0.55} />
               </div>
               <div>
                 <h3 className="flex items-center justify-center gap-2 text-xl font-bold font-display">
@@ -475,7 +477,7 @@ export function DailyRewardDialog() {
               </div>
               {vipGranted && (
                 <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-left">
-                  <Crown className="h-7 w-7 shrink-0 text-emerald-400" />
+                  <CaseArt type={vipGranted.caseType} bare className="h-9 w-9 shrink-0" glow={vipGranted.caseType === "gold" ? 0.8 : 0.55} />
                   <div className="min-w-0 flex-1">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">VIP reward</p>
                     <p className="truncate text-sm font-semibold">+1 {vipGranted.caseName}</p>
@@ -490,7 +492,7 @@ export function DailyRewardDialog() {
                 </div>
               )}
               <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/10 px-4 py-3 text-left">
-                {granted?.caseType === "gold" ? <Crown className="h-7 w-7 shrink-0 text-amber-400" /> : <Gem className="h-7 w-7 shrink-0 text-primary" />}
+                <CaseArt type={granted?.caseType ?? "inspire"} bare className="h-9 w-9 shrink-0" glow={granted?.caseType === "gold" ? 0.8 : 0.55} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Daily reward</p>
                   <p className="truncate text-sm font-semibold">+1 {granted?.caseName}</p>

@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { case3dAsset } from "@/components/rewards/CaseArt";
 import { CASES, RARITY_META, type CaseType, type FragmentDef } from "@shared/fragments";
 import { FragmentCard } from "./FragmentCard";
-import { Gem, Sparkles, Crown, Lock, TrendingUp } from "lucide-react";
+import { Sparkles, Lock } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
 import { casePop, caseRattle, caseReveal, caseSpin, caseSpinStop } from "@/lib/sfx";
 import { cn } from "@/lib/utils";
@@ -61,58 +62,6 @@ function blackAsItem(black: BlackResult): FragmentDef {
   return { id: "__prop_black__", name: black.label, icon: "Crown", rarity: "black", dropPercent: 0 };
 }
 
-/** P313 — per-case REAL materials for the 3D container: each case now has
- *  its own metal (graphite+emerald / full gold / graphite+brushed silver),
- *  its own panel and ring — the case the user inspects in the preview is the
- *  same physical object the CaseArt tiles show on the Rewards page. */
-const grain = (over: string) =>
-  `repeating-linear-gradient(180deg, rgba(255,255,255,0.05) 0 1px, rgba(0,0,0,0.07) 1px 3px), ${over}`;
-
-const CASE_SKIN: Record<CaseType, {
-  border: string; glow: string; iconTint: string; badge: string; lid: string; body: string;
-  metal: (dark: boolean) => string; panelBg: string; ringA: string; ringB: string;
-}> = {
-  inspire: {
-    border: "border-emerald-500/50",
-    glow: "rgba(52,211,153,0.75)",
-    iconTint: "text-emerald-300",
-    badge: "text-emerald-200/90",
-    lid: "border-emerald-500/50 bg-gradient-to-b from-emerald-400/45 to-emerald-500/10",
-    body: "from-emerald-500/25 via-emerald-500/10",
-    metal: (dark) => grain(dark
-      ? "linear-gradient(180deg, #1b2126 0%, #12171b 52%, #0a0d10 100%)"
-      : "linear-gradient(180deg, #2b323a 0%, #1b2127 52%, #10141a 100%)"),
-    panelBg: "radial-gradient(ellipse at 50% 40%, rgba(4,20,14,0.85), rgba(2,8,6,0.92) 75%)",
-    ringA: "#3f4a55", ringB: "#1a2026",
-  },
-  gold: {
-    border: "border-amber-500/60",
-    glow: "rgba(245,158,11,0.75)",
-    iconTint: "text-amber-300",
-    badge: "text-amber-200/90",
-    lid: "border-amber-400/60 bg-gradient-to-b from-amber-300/60 to-amber-600/15",
-    body: "from-amber-500/35 via-amber-600/12",
-    metal: (dark) => grain(dark
-      ? "linear-gradient(180deg, #b98c2a 0%, #8a641a 52%, #563c0c 100%)"
-      : "linear-gradient(180deg, #f0cd7c 0%, #cb9c34 52%, #8a6018 100%)"),
-    panelBg: "radial-gradient(ellipse at 50% 40%, rgba(28,16,4,0.9), rgba(12,7,2,0.94) 75%)",
-    ringA: "#ffe9a8", ringB: "#7d5510",
-  },
-  trading: {
-    border: "border-emerald-500/60",
-    glow: "rgba(16,185,129,0.7)",
-    iconTint: "text-emerald-300",
-    badge: "text-emerald-200/90",
-    lid: "border-emerald-500/60 bg-gradient-to-b from-emerald-400/50 to-emerald-500/10",
-    body: "from-emerald-500/25 via-emerald-600/10",
-    metal: (dark) => grain(dark
-      ? "linear-gradient(180deg, #20262f 0%, #161b22 52%, #0c0f14 100%)"
-      : "linear-gradient(180deg, #3d4553 0%, #29303c 52%, #171c24 100%)"),
-    panelBg: "radial-gradient(ellipse at 50% 40%, rgba(3,10,8,0.85), rgba(4,7,10,0.92) 75%)",
-    ringA: "#c9d3e0", ringB: "#2a323d",
-  },
-};
-
 /**
  * P208 — one-shot particle burst when the case pops: a dozen accent shards
  * fly outward and fade. Transform/opacity only (no layout, no canvas), mounts
@@ -149,38 +98,31 @@ function CaseBurst({ accent }: { accent: string }) {
 }
 
 /**
- * P77 — the CS2-style 3D container, rebuilt to read like a REAL metal case:
- * brushed-steel faces, a recessed front panel with corner brackets and
- * rivets, twin latch plates with screws, a hasp lock on the lid, a metal
- * emblem ring and per-case accents (pure CSS 3D — no assets). One component
- * drives BOTH the preview ("Unlock Container") and the opening show, so the
- * case the user inspects is the case that opens.
+ * P331 — the case itself is the PRESERVED 3D RENDER from the ONE shared map
+ * (CaseArt.tsx — the same tiles the Rewards/Trader Pass/market surfaces
+ * show). object-contain, per-case glow from the map. The pop/shake/idle show
+ * and the light beam stay; the lid no longer separates because the render is
+ * a single object — the pop tips the whole case toward the viewer instead.
  */
-function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
-  skin: { border: string; lid: string; body: string; glow: string; iconTint: string; badge: string; metal: (dark: boolean) => string; panelBg: string; ringA: string; ringB: string };
+function Case3D({ kind, name, open: popped, shake, size = 1 }: {
   kind: CaseType | string;
   name: string;
   open: boolean;
   shake: boolean;
   size?: number;
 }) {
-  const w = 208 * size; // front face width px
-  const h = 124 * size; // front face height px
-  const d = 84 * size; // depth px
+  const asset = case3dAsset(String(kind));
+  const accent = asset.glow;
+  const w = 208 * size; // stage width px (kept from the cuboid layout)
+  const h = 124 * size; // stage height px
+  const d = 84 * size; // depth px (kept for the beam/aura geometry)
   const lidH = 32 * size;
-  const accent = skin.glow;
-  const Emblem = kind === "gold" ? Crown : kind === "trading" ? TrendingUp : Gem;
   // P208 — reduced-motion users get a still case; everyone else gets the
   // gentle shelf life: a slow rotateY sway layered over the float.
   const reduced = useReducedMotion();
   const idleMotion = reduced
     ? { x: 0, rotateY: -14, rotateX: 0, y: 0 }
     : { x: 0, rotateY: [-14, -8, -14], rotateX: [0, 2.2, 0], y: [0, -3.5, 0] };
-  // P313 — per-case metal (was one shared steel ramp for every case)
-  const steel = skin.metal;
-  const Rivet = ({ className, style }: { className?: string; style?: React.CSSProperties }) => (
-    <span className={cn("absolute h-1.5 w-1.5 rounded-full", className)} style={{ background: "radial-gradient(circle at 35% 30%, #8a93a5, #3a4150 65%, #161a22)", boxShadow: "0 1px 1px rgba(0,0,0,0.6)", ...style }} />
-  );
   return (
     <div className="relative" style={{ width: w + d, height: h + lidH + 26 * size, perspective: 880 }}>
       {/* P208 — stage-aware aura: idle subtle, activation brighter, open max */}
@@ -238,145 +180,17 @@ function Case3D({ skin, kind, name, open: popped, shake, size = 1 }: {
               : { duration: 7.5, repeat: Infinity, ease: "easeInOut" }
         }
       >
-        {/* LID — metal cap with a center hasp; pops up and tilts on open */}
-        <motion.div
-          className="absolute rounded-t-xl"
+        {/* P331 — the preserved 3D render from the ONE shared map: centered,
+            object-contain, glow drop-shadows tinted per case. The motion.div
+            above still drives the idle sway / shake / pop choreography. */}
+        <img
+          src={asset.src}
+          alt={`${name} case`}
+          draggable={false}
+          className="pointer-events-none absolute left-1/2 top-1/2 max-h-full -translate-x-1/2 -translate-y-1/2 object-contain"
           style={{
-            width: w, height: lidH, left: d / 2,
-            transformStyle: "preserve-3d",
-            transformOrigin: "bottom center",
-            zIndex: 30,
-            boxShadow: `0 0 26px -4px ${accent}`,
-          }}
-          initial={false}
-          animate={popped
-            ? { rotateX: -104, y: -14 * size, opacity: 0.9 }
-            : { rotateX: 0, y: 0, opacity: 1 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-        >
-          <div className="absolute inset-0 overflow-hidden rounded-t-xl" style={{ background: steel(false), boxShadow: `inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -2px 0 ${accent}55` }}>
-            {/* accent stripe along the lid */}
-            <div className="absolute left-3 right-3 top-1.5 h-[3px] rounded-full" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)`, opacity: 0.8 }} />
-            {/* hasp lock — a real clasp with a keyhole; P208: it flips open
-                on its top hinge a beat before the lid rises */}
-            <motion.div
-              className="absolute left-1/2 top-1/2 h-[62%] w-9 rounded-b-md rounded-t-sm border border-black/60"
-              style={{ background: steel(true), boxShadow: "0 2px 4px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.14)", transformOrigin: "top center" }}
-              initial={false}
-              animate={popped ? { rotateX: -80, x: "-50%", y: "-50%", opacity: 0 } : { rotateX: 0, x: "-50%", y: "-50%", opacity: 1 }}
-              transition={{ duration: 0.28, ease: "easeOut" }}
-            >
-              <span className="absolute left-1/2 top-[58%] h-2 w-2 -translate-x-1/2 rounded-full border border-black/70 bg-[#0c0f15]" />
-              <Rivet className="left-0.5 top-0.5" />
-              <Rivet className="right-0.5 top-0.5" />
-            </motion.div>
-            {/* lid corner screws */}
-            <Rivet className="left-1.5 bottom-1" />
-            <Rivet className="right-1.5 bottom-1" />
-          </div>
-          {/* lid front edge (depth) */}
-          <div className="absolute left-0 right-0 top-full origin-top"
-            style={{ height: d * 0.42, transform: "rotateX(-88deg)", transformOrigin: "top center", background: steel(true), boxShadow: `inset 0 -2px 0 ${accent}44` }} />
-        </motion.div>
-
-        {/* BODY — front face: brushed steel with a recessed emblem panel */}
-        <div
-          className="absolute rounded-b-xl rounded-t-md border border-black/60"
-          style={{ width: w, height: h, left: d / 2, top: lidH, transform: `translateZ(${d / 2}px)`, zIndex: 20, background: steel(false), boxShadow: `inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.5), 0 10px 26px -8px rgba(0,0,0,0.7)` }}
-        >
-          {/* accent seam under the lid */}
-          <div className="absolute left-0 right-0 top-0 h-[3px]" style={{ background: `linear-gradient(90deg, transparent, ${accent}aa 30%, ${accent}aa 70%, transparent)` }} />
-          {/* recessed panel — per-case interior */}
-          <div className="absolute left-3 right-3 top-4 bottom-7 rounded-lg" style={{ background: skin.panelBg, boxShadow: "inset 0 2px 8px rgba(0,0,0,0.65), inset 0 -1px 0 rgba(255,255,255,0.08)", border: `1px solid ${accent}2e` }}>
-            {/* metal emblem ring + icon */}
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full p-[3px]" style={{ background: `conic-gradient(from 210deg, ${skin.ringA}, ${skin.ringB} 25%, ${skin.ringA} 50%, ${skin.ringB} 75%, ${skin.ringA})`, boxShadow: `0 0 16px -3px ${accent}` }}>
-              <div className="flex items-center justify-center rounded-full border border-black/50" style={{ width: h * 0.42, height: h * 0.42, background: "radial-gradient(circle at 38% 30%, #2e3542, #14181f 70%)", boxShadow: `inset 0 0 12px ${accent}33` }}>
-                <Emblem className={cn("h-[46%] w-[46%]", skin.iconTint)} style={{ filter: `drop-shadow(0 0 6px ${accent})` }} />
-              </div>
-            </div>
-            {/* corner brackets */}
-            <span className="absolute left-1 top-1 h-3.5 w-3.5 rounded-tl border-l-2 border-t-2" style={{ borderColor: `${accent}66` }} />
-            <span className="absolute right-1 top-1 h-3.5 w-3.5 rounded-tr border-r-2 border-t-2" style={{ borderColor: `${accent}66` }} />
-            <span className="absolute bottom-1 left-1 h-3.5 w-3.5 rounded-bl border-b-2 border-l-2" style={{ borderColor: `${accent}66` }} />
-            <span className="absolute bottom-1 right-1 h-3.5 w-3.5 rounded-br border-b-2 border-r-2" style={{ borderColor: `${accent}66` }} />
-            {/* panel rivets */}
-            <Rivet className="left-2 top-2" />
-            <Rivet className="right-2 top-2" />
-            <Rivet className="bottom-2 left-2" />
-            <Rivet className="bottom-2 right-2" />
-          </div>
-          {/* P210 (owner) — hinge knuckles live on the BODY top edge (the real
-              hinge line): they no longer fly away with the opening lid */}
-          {[-0.24, 0.24].map((f) => (
-            <span
-              key={f}
-              className="absolute h-3 w-5 rounded-b-sm border border-black/60"
-              style={{ left: `calc(${50 + f * 100}% - 10px)`, top: -6, background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)" }}
-            >
-              <Rivet className="left-1 top-0.5" />
-              <Rivet className="right-1 top-0.5" />
-            </span>
-          ))}
-          {/* latch plates, left + right */}
-          <div className="absolute -left-0.5 top-3 h-6 w-3.5 rounded-l border border-black/60" style={{ background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12)" }}>
-            <Rivet className="left-0.5 top-1" />
-            <Rivet className="left-0.5 bottom-1" />
-          </div>
-          <div className="absolute -right-0.5 top-3 h-6 w-3.5 rounded-r border border-black/60" style={{ background: steel(true), boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12)" }}>
-            <Rivet className="right-0.5 top-1" />
-            <Rivet className="right-0.5 bottom-1" />
-          </div>
-          {/* engraved name plate */}
-          <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-black/50 px-2 text-[8px] font-black uppercase tracking-[0.28em]" style={{ color: "inherit", background: "rgba(0,0,0,0.45)", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.06)" }}>
-            <span className={cn(skin.badge)}>{name}</span>
-          </span>
-        </div>
-
-        {/* BODY — right side face: a true cuboid wall, hinged on the front
-            face's right edge and swung 90° into depth (P210 (owner) — the old
-            rotateY(64°)/right:0 hack rendered as slabs floating away) */}
-        <div
-          className="absolute rounded-r-md border border-black/60"
-          style={{
-            width: d, height: h, top: lidH, left: d / 2 + w - d,
-            transform: `translateZ(${d / 2}px) rotateY(-90deg)`,
-            transformOrigin: "right center",
-            zIndex: 10,
-            background: steel(true),
-            filter: "brightness(0.8)",
-            boxShadow: "inset -6px 0 12px rgba(0,0,0,0.45)",
-          }}
-        >
-          {/* vent grooves */}
-          <div className="absolute left-2 top-1/2 h-1/2 w-2/3 -translate-y-1/2 space-y-1.5">
-            {[0, 1, 2, 3].map((i) => <div key={i} className="h-0.5 rounded-full bg-white/10" />)}
-          </div>
-        </div>
-
-        {/* BODY — left side face (mostly hidden, closes the silhouette) */}
-        <div
-          className="absolute rounded-l-md border border-black/60"
-          style={{
-            width: d * 0.9, height: h, top: lidH, left: d / 2,
-            transform: `translateZ(${d / 2}px) rotateY(90deg)`,
-            transformOrigin: "left center",
-            zIndex: 5,
-            background: steel(true),
-            filter: "brightness(0.65)",
-          }}
-        />
-
-        {/* BODY — top face (visible under the open lid) */}
-        <div
-          className="absolute border border-black/60"
-          style={{
-            width: w, height: d * 0.92, left: d / 2, top: lidH,
-            transform: `rotateX(90deg) translateZ(0px) translateY(-${d * 0.46}px)`,
-            transformOrigin: "center",
-            zIndex: 8,
-            background: popped ? `radial-gradient(ellipse at 50% 32%, ${accent}59, rgba(8,10,14,0.92) 72%)` : steel(false),
-            filter: popped ? "none" : "brightness(0.85)",
-            boxShadow: popped ? `0 0 34px -6px ${accent}` : undefined,
+            width: (w + d) * 0.92,
+            filter: `drop-shadow(0 0 ${(16 * size).toFixed(0)}px ${accent}55) drop-shadow(0 0 ${(42 * size).toFixed(0)}px ${accent}2e)`,
           }}
         />
       </motion.div>
@@ -407,7 +221,6 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
   const caseDef = isBuiltin
     ? CASES[caseType as CaseType]
     : { id: caseType as CaseType, name: caseName || caseType, fragments: pool || [], blackDrop: null };
-  const skin = CASE_SKIN[caseType as CaseType] ?? CASE_SKIN.inspire;
   const activeBlack = rolledBlack ?? black;
   const activeFragment = rolledFragment ?? result;
   const hasPool = caseDef.fragments.length > 0;
@@ -542,7 +355,7 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
               </div>
               <div className="flex justify-center py-2">
                 <div className="scale-[0.82] sm:scale-100">
-                  <Case3D skin={skin} kind={caseType} name={caseDef.name} open={false} shake={false} />
+                  <Case3D kind={caseType} name={caseDef.name} open={false} shake={false} />
                 </div>
               </div>
               <div className="w-full min-w-0">
@@ -595,13 +408,13 @@ export function CaseOpeningDialog({ open, result, black = null, caseType = "insp
                     animate={{ opacity: 0, scale: 2.6 }}
                     transition={{ duration: 0.7, ease: "easeOut" }}
                     className="absolute bottom-2 h-24 w-44 rounded-full"
-                    style={{ background: `radial-gradient(ellipse at center, ${skin.glow.replace("hsl(var(--primary))", "hsl(var(--primary)/0.55)")}, transparent 65%)` }}
+                    style={{ background: `radial-gradient(ellipse at center, ${case3dAsset(caseType).glow}8c, transparent 65%)` }}
                   />
                 )}
-                <Case3D skin={skin} kind={caseType} name={caseDef.name} open={stage !== "case"} shake={true} />
+                <Case3D kind={caseType} name={caseDef.name} open={stage !== "case"} shake={true} />
                 {/* P208 stage 2 — mechanical pop releases an accent burst
                     (case-accent on purpose: no rarity hint before the reel lands) */}
-                {stage !== "case" && <CaseBurst accent={skin.glow} />}
+                {stage !== "case" && <CaseBurst accent={case3dAsset(caseType).glow} />}
               </div>
 
               {/* fragments dropping from the case */}
