@@ -158,20 +158,20 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
           : "border-border/25 bg-card/[0.08]"
       }`}
     >
-      {/* header: title · rank chip — P112.3 revert (owner): rank NAMES stay
-          (Elite Trader, …, animated tiers shimmer); only the milestone badge
-          (CONTENDER, …) stays removed from this card.
-          P181 (owner) — on phones the card is 2/5 wide next to the tracker:
-          the rank chip truncates and the level number scales down a notch. */}
-      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-        <span className="flex items-center gap-1.5 text-primary">
+      {/* P335 (owner) — KEYIN header: medal + title + FULL rank badge in ONE
+          line on every screen size. The badge may never ellipsize ("Expert",
+          never "Exp…"), so it renders nowrap and the TITLE row shrinks its
+          font one step on the narrowest phones instead; the title truncates
+          only as the last-resort overflow guard on <360px screens. */}
+      <div className="flex min-w-0 items-center justify-between gap-1 sm:gap-2">
+        <span className="flex min-w-0 shrink items-center gap-1.5 text-primary">
           <Medal className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden text-[11px] font-semibold uppercase tracking-wider min-[420px]:inline">
+          <span className="min-w-0 truncate whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider min-[420px]:text-[10px]">
             {t("dashLevelTitle")}
           </span>
         </span>
         <span
-          className={`min-w-0 shrink truncate rounded-full px-1.5 py-0.5 text-[10px] font-bold sm:px-2 ${style.animated ? "it-rank-badge-shimmer" : ""}`}
+          className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none min-[420px]:px-2 min-[420px]:text-[10px] ${style.animated ? "it-rank-badge-shimmer" : ""}`}
           style={style.gradient
             ? { background: style.gradient, color: style.text, border: `1px solid ${style.color}66` }
             : { backgroundColor: `${style.color}22`, color: style.color, border: `1px solid ${style.color}55` }}
@@ -180,18 +180,19 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
         </span>
       </div>
 
-      {/* big level number; the per-level XP progress is its own FULL-WIDTH
-          row under the number (P329 owner request: the bar used to share the
-          row with the digits and was squeezed into the leftover sliver of
-          this narrow 1/5 tile — it now spans the whole card width).
-          P229 (owner) — the counter ticks 0 → level IN PLACE: the number
-          keeps the landed size during the whole count (no text-4xl growth,
-          no it-level-landed 1.45× pop); only the glow color changes. */}
-      <div className="flex items-end justify-between gap-1.5 sm:gap-3">
+      {/* P335 (owner) — KEYIN middle row: the big level number on the LEFT,
+          to its RIGHT one column (flex-1) with the 8px progress bar on top
+          and the "N XP to Lv.M" caption under it — the column takes all the
+          remaining width and is vertically centered with the number.
+          P229 count-up behavior is unchanged: the digits tick 0 → level IN
+          PLACE (same landed size the whole count, no size pops), the bar
+          breathes until the economy lands, then sweeps once and lands on
+          the real progress. */}
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <span
           key={counting ? "count" : "landed"}
           ref={numRef}
-          className={`font-number font-bold leading-none transition-all duration-500 ${
+          className={`shrink-0 font-number font-bold leading-none transition-all duration-500 ${
             counting
               ? "text-2xl text-primary it-level-count sm:text-3xl"
               : "text-2xl text-foreground sm:text-3xl"
@@ -199,47 +200,32 @@ export const TraderLevelCard = memo(function TraderLevelCard() {
         >
           {counting ? "0" : level}
         </span>
-      </div>
-      <div className="w-full">
-        {counting ? (
-          <>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {counting ? (
             <span className="block h-2 w-full overflow-hidden rounded-full bg-secondary/60">
               <span ref={barRef} className="block h-full w-full origin-left rounded-full bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.7)]" style={{ transform: "scaleX(0.08)" }} />
             </span>
-            <p ref={xpRef} className="mt-1 text-[10px] leading-snug text-muted-foreground">
-              XP 0
-            </p>
-          </>
-        ) : (
-          <>
+          ) : (
             <Progress value={pct} className="h-2 w-full" />
-            {/* P313 (owner) — "100 XP to level 1" must never clip to
-                "to le…" on phones: the line wraps to two lines instead of
-                truncating (smaller card padding keeps the row compact). */}
-            <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-              {isMax
+          )}
+          <p ref={xpRef} className="truncate text-[10px] leading-snug text-muted-foreground">
+            {counting
+              ? "XP 0"
+              : isMax
                 ? t("dashLevelMax")
                 : t("dashLevelNext").replace("{n}", Math.max(0, need - into).toLocaleString()).replace("{m}", String(level + 1))}
-            </p>
-          </>
-        )}
+          </p>
+        </div>
       </div>
 
-      {/* PHASE 108 (owner) — the prestige-tier row ("Professional Trader @ 30"
-          + its bar) and the 100-999 milestone line are gone from the card;
-          only the XP total stays under the level progress. */}
-      <div className="space-y-1">
-        {/* P191 R6 (owner) — on PHONES the raw XP-total line becomes the plain
-            "Trader Level" label; desktop keeps the XP total. */}
-        <p className="hidden items-center gap-1 font-number text-[10px] text-muted-foreground sm:flex">
-          {isMax
-            ? <><Zap className="h-2.5 w-2.5 text-amber-400" />{t("dashLevelMaxBadge")}</>
-            : t("dashLevelTotal").replace("{n}", xp.toLocaleString())}
-        </p>
-        <p className="flex items-center gap-1 text-[10px] font-semibold tracking-wide text-muted-foreground sm:hidden">
-          <Zap className="h-2.5 w-2.5 text-amber-400" />{t("dashLevelTitle")}
-        </p>
-      </div>
+      {/* P335 (owner) — KEYIN footer: the XP total in small muted monospace
+          on EVERY screen (the old phone-only "Trader Level" label swap is
+          gone); MAX badge keeps its Zap icon. */}
+      <p className="flex items-center gap-1 truncate font-number text-[10px] leading-snug text-muted-foreground">
+        {isMax
+          ? <><Zap className="h-2.5 w-2.5 shrink-0 text-amber-400" />{t("dashLevelMaxBadge")}</>
+          : t("dashLevelTotal").replace("{n}", xp.toLocaleString())}
+      </p>
     </button>
   );
 });
