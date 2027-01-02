@@ -15,6 +15,7 @@ import { useLanguage } from "@/lib/language-context";
 import { authedFetch, combineKey } from "@/lib/api";
 import { useEconomy, useInventory, useEconomyInvalidator, useCustomCases, type CustomCaseDef } from "@/hooks/use-economy";
 import { CaseOpeningDialog } from "@/components/rewards/CaseOpeningDialog";
+import { CaseArt } from "@/components/rewards/CaseArt";
 import { FragmentCard } from "@/components/rewards/FragmentCard";
 import { PropPuzzle } from "@/components/rewards/PropPuzzle";
 import {
@@ -142,24 +143,30 @@ export default function InventoryPage() {
     const isGold = set === "gold";
     const isTrading = set === "trading";
     const count = isGold ? goldCases : isTrading ? tradingCases : cases;
+    /* P335 (owner) — the case rows use the SAME shared 3D renders as the
+       Rewards cases block (CaseArt → CASE_3D_ASSETS: identical assets,
+       per-case glow, hover lift). Counts, names, the preview dialog and the
+       open API are untouched; custom cases keep their icon tiles (they have
+       no 3D render of their own). */
     return (
       <div
-        className="flex cursor-pointer items-center gap-4 rounded-xl border border-transparent p-1 -m-1 transition-colors hover:border-border/50 hover:bg-accent/30"
+        className="group/case flex cursor-pointer items-center gap-4 rounded-xl border border-transparent p-1 -m-1 transition-colors hover:border-border/50 hover:bg-accent/30"
         onClick={() => setPreviewCase(set)}
         title={t("caseContents")}
       >
-        <div
-          className={cn(
-            "relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border",
-            isGold
-              ? "border-amber-500/40 bg-gradient-to-br from-amber-500/25 via-amber-500/5 to-transparent shadow-[0_0_24px_-6px_rgba(245,158,11,0.6)]"
-              : isTrading
-                ? "border-emerald-500/40 bg-gradient-to-br from-emerald-500/25 via-emerald-500/5 to-transparent shadow-[0_0_24px_-6px_rgba(16,185,129,0.6)]"
-                : "border-primary/30 bg-gradient-to-br from-primary/20 via-primary/5 to-transparent shadow-[0_0_24px_-6px_hsl(var(--primary)/0.5)]",
-          )}
-        >
-          {isGold ? <Crown className="h-7 w-7 text-amber-400" /> : isTrading ? <Briefcase className="h-7 w-7 text-emerald-400" /> : <Gem className="h-7 w-7 text-primary" />}
-          <span className={cn("absolute -right-2 -top-2 rounded-full px-2 py-0.5 text-xs font-bold", isGold ? "bg-amber-500 text-black" : isTrading ? "bg-emerald-500 text-black" : "bg-primary text-primary-foreground")}>
+        <div className="relative shrink-0">
+          <CaseArt
+            type={set}
+            className={cn(
+              "h-16 w-16 transition-transform duration-300 ease-out group-hover/case:-translate-y-1 group-hover/case:-rotate-2 motion-reduce:transition-none motion-reduce:group-hover/case:translate-y-0",
+              isGold
+                ? "drop-shadow-[0_6px_14px_rgba(245,158,11,0.4)]"
+                : isTrading
+                  ? "drop-shadow-[0_6px_14px_rgba(16,185,129,0.35)]"
+                  : "drop-shadow-[0_6px_14px_rgba(52,211,153,0.35)]",
+            )}
+          />
+          <span className={cn("absolute -right-2 -top-2 rounded-full px-2 py-0.5 text-xs font-bold shadow-[0_0_10px_rgba(0,0,0,0.5)]", isGold ? "bg-amber-500 text-black" : isTrading ? "bg-emerald-500 text-black" : "bg-primary text-primary-foreground")}>
             {count}
           </span>
         </div>
